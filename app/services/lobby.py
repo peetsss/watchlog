@@ -22,7 +22,7 @@ from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.schemas.lobby import LobbySummary
 from app.services.identity import Viewer
 from app.services.lobby_pool import resolve_pool
-from app.services.lobby_projection import get_join_preview, get_state, get_summary
+from app.services.lobby_projection import get_summary
 from app.services.lobby_store import (
     add_participant,
     find_participant,
@@ -35,8 +35,6 @@ from app.services.lobby_store import (
     save_game,
 )
 from app.services.viewer_session import guest_is_active, lock_active_guest
-
-__all__ = ["get_active_lobby_for_group", "get_join_preview", "get_state"]
 
 
 async def _get_lobby(db: AsyncSession, lobby_id: UUID, *, lock: bool = False) -> Lobby:
@@ -429,15 +427,3 @@ async def get_active_lobby_for_viewer(db: AsyncSession, viewer: Viewer) -> Lobby
     if lobby is None:
         return None
     return await get_summary(db, lobby)
-
-
-async def get_active_lobby_for_group(db: AsyncSession, group_id: UUID) -> Lobby | None:
-    return await db.scalar(
-        select(Lobby)
-        .where(
-            Lobby.group_id == group_id,
-            Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
-        )
-        .order_by(Lobby.created_at.desc(), Lobby.id.desc())
-        .limit(1)
-    )

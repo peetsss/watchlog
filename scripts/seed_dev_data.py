@@ -13,6 +13,7 @@ from app.core.config import Settings  # noqa: E402
 from app.models.group import Group, GroupMembership, GroupMovie, Review  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.models.user import User  # noqa: E402
+from app.services.group_status import status_for  # noqa: E402
 
 PASSWORD = "correct horse"
 GROUP_NAME = "Friday Film Club"
@@ -105,8 +106,6 @@ def _refresh_statuses(session: Session, group: Group) -> None:
     member_count = session.scalar(
         select(func.count()).select_from(GroupMembership).where(GroupMembership.group_id == group.id)
     )
-    if not member_count:
-        return
     group_movies = list(session.scalars(select(GroupMovie).where(GroupMovie.group_id == group.id)))
     for group_movie in group_movies:
         score_count = session.scalar(
@@ -117,8 +116,7 @@ def _refresh_statuses(session: Session, group: Group) -> None:
             )
             .where(Review.group_movie_id == group_movie.id)
         )
-        watched_threshold = int(member_count) // 2 + 1
-        group_movie.status = "watched" if (score_count or 0) >= watched_threshold else "up_next"
+        group_movie.status = status_for(int(score_count or 0), int(member_count or 0))
 
 
 def main() -> None:

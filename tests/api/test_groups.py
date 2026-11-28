@@ -1,7 +1,9 @@
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 import time_machine
 from fastapi import FastAPI
 from httpx import AsyncClient
@@ -10,9 +12,11 @@ from app.api.deps import get_tmdb_client
 from tests.api.helpers import (
     add_film,
     create_group,
+    create_group_lobby,
     csrf_headers,
     current_csrf,
     join_group,
+    lobby_state,
     new_client,
     register_member,
     score_film,
@@ -483,6 +487,212 @@ async def test_leave_recomputes_the_watched_rule(
         )
         watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
         assert watchlist.json()["films"][0]["status"] == "watched"
+
+
+async def test_leaving_a_group_closes_a_solo_group_room(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_factory(tmdb_id=27205, title="Inception")
+    lobby = await create_group_lobby(client, group["id"])
+    published = []
+
+    async def fake_publish(event: object) -> None:
+        published.append(event)
+
+    monkeypatch.setattr(app.state.hub, "publish", fake_publish)
+    response = await client.delete(
+        f"/api/groups/{group['id']}/members/me",
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 204
+    state = await client.get(f"/api/lobby/{lobby['uuid']}/")
+    assert state.status_code == 404
+    deletion = next(event for event in published if getattr(event, "reason", None) == "lobby_deleted")
+    assert str(deletion.lobby_id) == lobby["uuid"]
+    assert deletion.version == 1
+
+
+async def test_join_recomputes_the_watched_status(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_factory(tmdb_id=27205, title="Inception")
+    film = await add_film(client, group["id"], 27205)
+
+    async with new_client(app) as bob, new_client(app) as carol:
+        await register_member(bob, "bob")
+        await join_group(bob, group["id"])
+        await register_member(carol, "carol")
+        await join_group(carol, group["id"])
+        await score_film(client, group["id"], film["id"], 8.0)
+        await score_film(bob, group["id"], film["id"], 7.0)
+
+        watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+        assert watchlist.json()["films"][0]["status"] == "watched"
+
+        async with new_client(app) as dave:
+            await register_member(dave, "dave")
+            await join_group(dave, group["id"])
+
+    watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+    assert watchlist.json()["films"][0]["status"] == "up_next"
+
+
+async def test_invite_join_recomputes_the_watched_status(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_factory(tmdb_id=27205, title="Inception")
+    film = await add_film(client, group["id"], 27205)
+
+    async with new_client(app) as bob, new_client(app) as carol:
+        await register_member(bob, "bob")
+        await join_group(bob, group["id"])
+        await register_member(carol, "carol")
+        await join_group(carol, group["id"])
+        await score_film(client, group["id"], film["id"], 8.0)
+        await score_film(bob, group["id"], film["id"], 7.0)
+
+        invite = await client.get(f"/api/groups/{group['id']}/invite")
+        token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+        async with new_client(app) as dave:
+            await register_member(dave, "dave")
+            response = await dave.post(
+                f"/api/group-invites/{token}/join",
+                headers=csrf_headers(current_csrf(dave)),
+            )
+            assert response.status_code == 200
+
+    watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+    assert watchlist.json()["films"][0]["status"] == "up_next"
+
+
+async def test_concurrent_scores_both_persist(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_factory(tmdb_id=27205, title="Inception")
+    film = await add_film(client, group["id"], 27205)
+
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        await join_group(bob, group["id"])
+        await asyncio.gather(
+            score_film(client, group["id"], film["id"], 8.0),
+            score_film(bob, group["id"], film["id"], 9.0),
+        )
+
+    watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+    updated = watchlist.json()["films"][0]
+    assert updated["score_count"] == 2
+    assert updated["status"] == "watched"
+
+
+async def test_non_host_leaving_a_group_removes_the_lobby_seat(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_factory(tmdb_id=27205, title="Inception")
+    published = []
+
+    async def fake_publish(event: object) -> None:
+        published.append(event)
+
+    monkeypatch.setattr(app.state.hub, "publish", fake_publish)
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        await join_group(bob, group["id"])
+        lobby = await create_group_lobby(client, group["id"])
+        response = await bob.delete(
+            f"/api/groups/{group['id']}/members/me",
+            headers=csrf_headers(current_csrf(bob)),
+        )
+        assert response.status_code == 204
+        state = await lobby_state(client, lobby["uuid"])
+
+    assert state["player_count"] == 1
+    assert state["viewer_is_host"] is True
+    assert any(getattr(event, "reason", None) == "member_left" for event in published)
+
+
+async def test_leaving_a_group_reassigns_the_host_in_a_live_room(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_factory(tmdb_id=27205, title="Inception")
+
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        await join_group(bob, group["id"])
+        lobby = await create_group_lobby(client, group["id"])
+        response = await client.delete(
+            f"/api/groups/{group['id']}/members/me",
+            headers=csrf_headers(current_csrf(client)),
+        )
+        assert response.status_code == 204
+        state = await lobby_state(bob, lobby["uuid"])
+
+    assert state["player_count"] == 1
+    assert state["viewer_is_host"] is True
+
+
+async def test_join_with_a_revoked_invite_fails(client: AsyncClient, app: FastAPI) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    invite = await client.get(f"/api/groups/{group['id']}/invite")
+    token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+    revoked = await client.delete(
+        f"/api/groups/{group['id']}/invite",
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert revoked.status_code == 204
+
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        response = await bob.post(
+            f"/api/group-invites/{token}/join",
+            headers=csrf_headers(current_csrf(bob)),
+        )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "invalid_invite"
+
+
+async def test_new_invite_revokes_the_previous_link(client: AsyncClient, app: FastAPI) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    first = (await client.get(f"/api/groups/{group['id']}/invite")).json()["invite_link"].rsplit("/", 1)[-1]
+    second = (await client.get(f"/api/groups/{group['id']}/invite")).json()["invite_link"].rsplit("/", 1)[-1]
+
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        stale = await bob.get(f"/api/group-invites/{first}")
+        fresh = await bob.get(f"/api/group-invites/{second}")
+
+    assert stale.status_code == 404
+    assert fresh.status_code == 200
 
 
 async def test_invite_link(client: AsyncClient) -> None:

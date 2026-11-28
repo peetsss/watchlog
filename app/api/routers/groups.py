@@ -25,6 +25,7 @@ from app.schemas.lobby import LobbyStateEnvelope
 from app.services import groups as group_service
 from app.services import invites as invite_service
 from app.services import lobby as lobby_service
+from app.services import lobby_projection
 from app.services.identity import Viewer
 
 router = APIRouter(prefix="/api/groups", tags=["groups"])
@@ -61,10 +62,12 @@ async def get_group(group_id: UUID, context: GroupContextDep, db: SessionDep) ->
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit("groups.lobby_create", 60, 3600, scope="viewer"))],
 )
-async def create_group_lobby(context: GroupContextDep, db: LobbySessionDep) -> LobbyStateEnvelope:
+async def create_group_lobby(
+    context: GroupContextDep, db: LobbySessionDep, settings: SettingsDep
+) -> LobbyStateEnvelope:
     viewer = Viewer.for_user(context.user)
     lobby = await lobby_service.create_lobby(db, viewer, group=context.group)
-    state = await lobby_service.get_state(db, lobby.id, viewer)
+    state = await lobby_projection.get_state(db, lobby.id, viewer, settings)
     return LobbyStateEnvelope(lobby=state)
 
 
@@ -175,5 +178,5 @@ async def join_group(
 
 
 @router.delete("/{group_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
-async def leave_group(context: GroupContextDep, db: SessionDep) -> None:
+async def leave_group(context: GroupContextDep, db: LobbySessionDep) -> None:
     await group_service.leave_group(db, context.group, context.user)
