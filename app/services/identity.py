@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from app.core.identity import identity_key
 from app.models.guest import Guest
 from app.models.user import User
 
@@ -44,8 +45,4 @@ class Viewer:
 
     @property
     def identity_key(self) -> str:
-        if self.user is not None:
-            return f"user:{self.user.id}"
-        if self.guest is not None:
-            return f"guest:{self.guest.id}"
-        raise RuntimeError("A viewer must have an identity")
+        return identity_key(self.user_id, self.guest_id)

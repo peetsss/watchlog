@@ -1,13 +1,22 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.models.group import Group
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.tasks.guests import cleanup_abandoned_lobbies, cleanup_expired_guests
 from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
+
+
+@pytest.fixture(autouse=True)
+def stub_publish(monkeypatch: pytest.MonkeyPatch) -> list:
+    published: list = []
+    monkeypatch.setattr("app.tasks.guests._publish", lambda events: published.extend(events))
+    return published
 
 
 def _guest(session: Session) -> Guest:
@@ -55,6 +64,7 @@ def _lobby_with_participants(
 def test_expired_guest_host_transfers_the_room(
     sync_session: Session,
     test_settings: Settings,
+    stub_publish: list,
 ) -> None:
     guest = _guest(sync_session)
     member = _member(sync_session, "alice")
@@ -76,11 +86,16 @@ def test_expired_guest_host_transfers_the_room(
     host = sync_session.get(LobbyParticipant, stored.host_participant_id)
     assert host is not None
     assert host.user_id == member.id
+    assert len(stub_publish) == 1
+    assert stub_publish[0].lobby_id == lobby_id
+    assert stub_publish[0].reason == "guest_cleanup"
+    assert stub_publish[0].version == stored.version
 
 
 def test_expired_guest_host_with_no_replacement_deletes_the_room(
     sync_session: Session,
     test_settings: Settings,
+    stub_publish: list,
 ) -> None:
     guest = _guest(sync_session)
     lobby, _ = _lobby_with_participants(sync_session, guest)
@@ -96,11 +111,176 @@ def test_expired_guest_host_with_no_replacement_deletes_the_room(
     sync_session.expire_all()
     assert sync_session.get(Guest, guest_id) is None
     assert sync_session.get(Lobby, lobby_id) is None
+    assert len(stub_publish) == 1
+    assert stub_publish[0].lobby_id == lobby_id
+    assert stub_publish[0].reason == "lobby_deleted"
+    assert stub_publish[0].version == 1
 
 
-def test_cleanup_abandoned_lobbies_only_deletes_stale_open_rooms(
+def test_expired_guest_host_does_not_transfer_to_another_expired_guest(
     sync_session: Session,
     test_settings: Settings,
+) -> None:
+    host = _guest(sync_session)
+    other = _guest(sync_session)
+    lobby, _ = _lobby_with_participants(sync_session, host)
+    lobby_id = lobby.id
+    sync_session.add(
+        LobbyParticipant(
+            lobby_id=lobby.id,
+            guest_id=other.id,
+            display_name=other.display_name,
+        )
+    )
+    sync_session.commit()
+    init_worker_runtime(test_settings)
+
+    try:
+        deleted = cleanup_expired_guests.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    assert deleted == 2
+    assert sync_session.get(Lobby, lobby_id) is None
+
+
+def test_cleanup_removes_a_non_host_guest_and_bumps_the_version(
+    sync_session: Session,
+    test_settings: Settings,
+    stub_publish: list,
+) -> None:
+    host = _member(sync_session, "alice")
+    guest = _guest(sync_session)
+    lobby = Lobby(type="open", status="ready", pool=[], finalists=[], version=0)
+    sync_session.add(lobby)
+    sync_session.flush()
+    host_participant = LobbyParticipant(
+        lobby_id=lobby.id,
+        user_id=host.id,
+        display_name=host.username,
+    )
+    guest_participant = LobbyParticipant(
+        lobby_id=lobby.id,
+        guest_id=guest.id,
+        display_name=guest.display_name,
+    )
+    sync_session.add_all([host_participant, guest_participant])
+    sync_session.flush()
+    lobby.host_participant_id = host_participant.id
+    sync_session.commit()
+    lobby_id = lobby.id
+    guest_id = guest.id
+    guest_participant_id = guest_participant.id
+    init_worker_runtime(test_settings)
+
+    try:
+        deleted = cleanup_expired_guests.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(Lobby, lobby_id)
+    assert deleted == 1
+    assert sync_session.get(Guest, guest_id) is None
+    assert stored is not None
+    assert stored.version == 1
+    assert stored.host_participant_id == host_participant.id
+    assert sync_session.get(LobbyParticipant, guest_participant_id) is None
+    assert len(stub_publish) == 1
+    assert stub_publish[0].reason == "guest_cleanup"
+    assert stub_publish[0].version == 1
+
+
+def test_cleanup_skips_a_claimed_guest(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    user = _member(sync_session, "alice")
+    guest = _guest(sync_session)
+    guest.claimed_by_user_id = user.id
+    sync_session.commit()
+    guest_id = guest.id
+    init_worker_runtime(test_settings)
+
+    try:
+        deleted = cleanup_expired_guests.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    assert deleted == 0
+    assert sync_session.get(Guest, guest_id) is not None
+
+
+def test_cleanup_keeps_unexpired_and_no_expiry_guests(
+    sync_session: Session,
+    test_settings: Settings,
+    stub_publish: list,
+) -> None:
+    future = Guest(display_name="Future", expires_at=datetime.now(UTC) + timedelta(hours=1))
+    forever = Guest(display_name="Forever", expires_at=None)
+    sync_session.add_all([future, forever])
+    sync_session.commit()
+    future_id = future.id
+    forever_id = forever.id
+    init_worker_runtime(test_settings)
+
+    try:
+        deleted = cleanup_expired_guests.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    assert deleted == 0
+    assert sync_session.get(Guest, future_id) is not None
+    assert sync_session.get(Guest, forever_id) is not None
+    assert stub_publish == []
+
+
+def test_cleanup_removes_a_guest_from_every_lobby(
+    sync_session: Session,
+    test_settings: Settings,
+    stub_publish: list,
+) -> None:
+    guest = _guest(sync_session)
+    hosts = [_member(sync_session, f"host{index}") for index in range(2)]
+    lobbies = []
+    for host in hosts:
+        lobby = Lobby(type="open", status="ready", pool=[], finalists=[], version=0)
+        sync_session.add(lobby)
+        sync_session.flush()
+        host_seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+        guest_seat = LobbyParticipant(
+            lobby_id=lobby.id,
+            guest_id=guest.id,
+            display_name=guest.display_name,
+        )
+        sync_session.add_all([host_seat, guest_seat])
+        sync_session.flush()
+        lobby.host_participant_id = host_seat.id
+        lobbies.append(lobby)
+    sync_session.commit()
+    guest_id = guest.id
+    lobby_ids = {lobby.id for lobby in lobbies}
+    init_worker_runtime(test_settings)
+
+    try:
+        deleted = cleanup_expired_guests.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    assert deleted == 1
+    assert sync_session.get(Guest, guest_id) is None
+    assert {event.lobby_id for event in stub_publish} == lobby_ids
+    assert all(event.reason == "guest_cleanup" for event in stub_publish)
+
+
+def test_cleanup_abandoned_lobbies_only_deletes_stale_active_open_rooms(
+    sync_session: Session,
+    test_settings: Settings,
+    stub_publish: list,
 ) -> None:
     stale = Lobby(
         type="open",
@@ -110,11 +290,42 @@ def test_cleanup_abandoned_lobbies_only_deletes_stale_open_rooms(
         version=0,
         updated_at=datetime.now(UTC) - timedelta(hours=25),
     )
+    stale_playing = Lobby(
+        type="open",
+        status="playing",
+        pool=[],
+        finalists=[],
+        version=3,
+        updated_at=datetime.now(UTC) - timedelta(hours=25),
+    )
+    finished = Lobby(
+        type="open",
+        status="finished",
+        pool=[],
+        finalists=[],
+        version=0,
+        updated_at=datetime.now(UTC) - timedelta(hours=25),
+    )
     fresh = Lobby(type="open", status="ready", pool=[], finalists=[], version=0)
-    sync_session.add_all([stale, fresh])
+    group = Group(name="Friday Film Club")
+    sync_session.add_all([stale, stale_playing, finished, fresh, group])
+    sync_session.flush()
+    stale_group = Lobby(
+        type="group",
+        group_id=group.id,
+        status="ready",
+        pool=[],
+        finalists=[],
+        version=0,
+        updated_at=datetime.now(UTC) - timedelta(hours=25),
+    )
+    sync_session.add(stale_group)
     sync_session.commit()
     stale_id = stale.id
+    stale_playing_id = stale_playing.id
+    finished_id = finished.id
     fresh_id = fresh.id
+    stale_group_id = stale_group.id
     init_worker_runtime(test_settings)
 
     try:
@@ -123,6 +334,15 @@ def test_cleanup_abandoned_lobbies_only_deletes_stale_open_rooms(
         dispose_worker_runtime()
 
     sync_session.expire_all()
-    assert deleted == 1
+    assert deleted == 2
     assert sync_session.get(Lobby, stale_id) is None
+    assert sync_session.get(Lobby, stale_playing_id) is None
+    assert sync_session.get(Lobby, finished_id) is not None
     assert sync_session.get(Lobby, fresh_id) is not None
+    assert sync_session.get(Lobby, stale_group_id) is not None
+    assert {event.lobby_id for event in stub_publish} == {stale_id, stale_playing_id}
+    assert {event.lobby_id: event.version for event in stub_publish} == {
+        stale_id: 1,
+        stale_playing_id: 4,
+    }
+    assert all(event.reason == "lobby_deleted" for event in stub_publish)

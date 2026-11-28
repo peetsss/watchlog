@@ -9,6 +9,7 @@ from app.core.sessions import SessionData, SessionStore, new_session, ttl_for
 from app.models.user import User
 from app.services.moderation import is_allowed_name
 from app.services.passwords import hash_password, verify_dummy_password, verify_password
+from app.services.viewer_session import user_is_active
 
 
 def _normalize_email(email: str) -> str:
@@ -35,9 +36,9 @@ async def create_user(db: AsyncSession, username: str, email: str, password: str
     )
     db.add(user)
     try:
-        await db.commit()
+        async with db.begin_nested():
+            await db.flush()
     except IntegrityError as exc:
-        await db.rollback()
         if await db.scalar(select(User.id).where(User.username == username)) is not None:
             raise AppError("That username is already taken.", code="username_taken", status_code=409) from exc
         if await db.scalar(select(User.id).where(User.email == normalized_email)) is not None:
@@ -59,7 +60,7 @@ async def authenticate(db: AsyncSession, identifier: str, password: str) -> User
     if user is None:
         await verify_dummy_password(password)
         return None
-    if not user.is_active:
+    if not user_is_active(user):
         return None
     if not await verify_password(password, user.password_hash):
         return None

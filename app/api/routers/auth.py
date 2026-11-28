@@ -1,12 +1,10 @@
 import logging
-from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, SessionDataDep, SessionStoreDep, SettingsDep
+from app.api.deps import CurrentUser, LobbySessionDep, SessionDataDep, SessionStoreDep, SettingsDep
 from app.core.db import SessionDep
 from app.core.errors import AppError
 from app.core.rate_limit import rate_limit
@@ -18,7 +16,7 @@ from app.core.sessions import (
     set_session_cookie,
     ttl_for,
 )
-from app.models.group import Review
+from app.core.uow import unit_of_work
 from app.models.guest import Guest
 from app.models.user import User
 from app.schemas.auth import (
@@ -31,16 +29,15 @@ from app.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     SessionEnvelope,
-    SessionViewer,
     VerifyEmailRequest,
     ViewerEnvelope,
-    ViewerStats,
 )
 from app.services import account as account_service
+from app.services import lobby_store
 from app.services.auth import authenticate, create_user, ensure_session, start_member_session
 from app.services.guest import claim_guest, create_guest
-from app.services.scores import round_score
-from app.services.viewer import color_for, initials_for, viewer_for
+from app.services.viewer import session_viewer_for, session_viewer_for_guest, viewer_for, viewer_stats
+from app.services.viewer_session import guest_is_active, user_is_active
 
 logger = logging.getLogger(__name__)
 
@@ -55,24 +52,10 @@ def _guest_id_from_request(request: Request) -> UUID | None:
 
 
 async def _member_session(db: AsyncSession, user: User) -> SessionEnvelope:
-    count, average = (
-        await db.execute(select(func.count(Review.id), func.avg(Review.score)).where(Review.user_id == user.id))
-    ).one()
     return SessionEnvelope(
         mode="member",
-        viewer=SessionViewer(
-            mode="member",
-            id=str(user.id),
-            name=user.username,
-            initials=initials_for(user.username),
-            color=color_for(user.id),
-            is_guest=False,
-            email_verified=user.email_verified_at is not None,
-        ),
-        stats=ViewerStats(
-            titles_watched=int(count or 0),
-            average_score=round_score(average),
-        ),
+        viewer=session_viewer_for(user),
+        stats=await viewer_stats(db, user.id),
         email=user.email,
     )
 
@@ -80,15 +63,7 @@ async def _member_session(db: AsyncSession, user: User) -> SessionEnvelope:
 def _guest_session(guest: Guest) -> SessionEnvelope:
     return SessionEnvelope(
         mode="guest",
-        viewer=SessionViewer(
-            mode="guest",
-            id=str(guest.id),
-            name=guest.display_name,
-            initials=initials_for(guest.display_name),
-            color=color_for(str(guest.id)),
-            is_guest=True,
-            email_verified=False,
-        ),
+        viewer=session_viewer_for_guest(guest),
         stats=None,
         email=None,
     )
@@ -117,15 +92,11 @@ async def session(data: SessionDataDep, response: Response, db: SessionDep) -> S
     response.headers["Cache-Control"] = "no-store"
     if data is not None and data.kind == "member" and data.user_id is not None:
         user = await db.get(User, data.user_id)
-        if user is not None and user.is_active:
+        if user_is_active(user):
             return await _member_session(db, user)
     if data is not None and data.kind == "guest" and data.guest_id is not None:
         guest = await db.get(Guest, data.guest_id)
-        if (
-            guest is not None
-            and guest.claimed_by_user_id is None
-            and (guest.expires_at is None or guest.expires_at > datetime.now(UTC))
-        ):
+        if guest_is_active(guest):
             return _guest_session(guest)
     return SessionEnvelope(mode="anonymous", viewer=None, stats=None, email=None)
 
@@ -149,11 +120,7 @@ async def guest(
         raise AppError("You are already signed in.", code="already_member", status_code=409)
     if current is not None and current.kind == "guest" and current.guest_id is not None:
         existing = await db.get(Guest, current.guest_id)
-        if (
-            existing is not None
-            and existing.claimed_by_user_id is None
-            and (existing.expires_at is None or existing.expires_at > datetime.now(UTC))
-        ):
+        if guest_is_active(existing):
             return _guest_session(existing)
 
     created = await create_guest(db, payload.display_name, settings.guest_session_ttl_seconds)
@@ -180,20 +147,25 @@ async def register(
     payload: RegisterRequest,
     request: Request,
     response: Response,
-    db: SessionDep,
+    db: LobbySessionDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
-    user = await create_user(db, payload.username, str(payload.email), payload.password)
-    await account_service.queue_verification_email(db, settings, user)
+    async with unit_of_work(db):
+        user = await create_user(db, payload.username, str(payload.email), payload.password)
+        await account_service.queue_verification_email(db, settings, user)
+        if guest_id is not None:
+            pending_before = len(db.info.get(lobby_store.PENDING_EVENTS_KEY, []))
+            try:
+                async with db.begin_nested():
+                    await claim_guest(db, guest_id, user, commit=False)
+            except Exception:
+                lobby_store.discard_pending_events(db, keep=pending_before)
+                logger.exception("Failed to claim guest %s for user %s", guest_id, user.id)
+    await lobby_store.flush_pending_events(db)
     session_id, data = await start_member_session(request, store, settings, user)
     set_auth_cookies(response, session_id, data, settings)
-    if guest_id is not None:
-        try:
-            await claim_guest(db, guest_id, user)
-        except Exception:
-            logger.exception("Failed to claim guest %s for user %s", guest_id, user.id)
     return ViewerEnvelope(viewer=viewer_for(user))
 
 
@@ -206,7 +178,7 @@ async def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
-    db: SessionDep,
+    db: LobbySessionDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> ViewerEnvelope:
@@ -220,6 +192,7 @@ async def login(
         try:
             await claim_guest(db, guest_id, user)
         except Exception:
+            await db.rollback()
             logger.exception("Failed to claim guest %s for user %s", guest_id, user.id)
     return ViewerEnvelope(viewer=viewer_for(user))
 

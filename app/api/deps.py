@@ -1,6 +1,5 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -14,11 +13,10 @@ from app.core.db import SessionDep
 from app.core.errors import AppError
 from app.core.sessions import SessionData, SessionStore
 from app.models.group import Group, GroupMembership
-from app.models.guest import Guest
 from app.models.user import User
 from app.realtime.hub import LobbyHub
-from app.services.guest import touch_guest
 from app.services.identity import Viewer
+from app.services.viewer_session import resolve_viewer, user_is_active
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -56,6 +54,13 @@ async def get_lobby_session(
 LobbySessionDep = Annotated[AsyncSession, Depends(get_lobby_session)]
 
 
+def get_prefetch_finalists(request: Request) -> Callable[[UUID], None]:
+    return request.app.state.prefetch_finalists
+
+
+PrefetchFinalistsDep = Annotated[Callable[[UUID], None], Depends(get_prefetch_finalists)]
+
+
 async def get_tmdb_client(settings: SettingsDep) -> AsyncIterator[TMDBClient]:
     async with TMDBClient(
         api_key=settings.tmdb_api_key.get_secret_value(),
@@ -77,7 +82,7 @@ async def get_current_user(
         raise AppError("Authentication is required.", code="unauthorized", status_code=401)
 
     user = await db.get(User, data.user_id)
-    if user is None or not user.is_active:
+    if not user_is_active(user):
         session_id = getattr(request.state, "session_id", None)
         if session_id is not None:
             await store.delete(session_id)
@@ -102,32 +107,8 @@ async def get_verified_user(user: CurrentUser, settings: SettingsDep) -> User:
 VerifiedUser = Annotated[User, Depends(get_verified_user)]
 
 
-async def _resolve_lobby_viewer(
-    data: SessionData | None,
-    db: AsyncSession,
-    settings: Settings,
-) -> Viewer | None:
-    if data is None:
-        return None
-    if data.kind == "member" and data.user_id is not None:
-        user = await db.get(User, data.user_id)
-        if user is None or not user.is_active:
-            return None
-        return Viewer.for_user(user)
-    if data.kind == "guest" and data.guest_id is not None:
-        guest = await db.get(Guest, data.guest_id)
-        now = datetime.now(UTC)
-        if guest is None or guest.claimed_by_user_id is not None:
-            return None
-        if guest.expires_at is not None and guest.expires_at <= now:
-            return None
-        await touch_guest(db, guest, settings.guest_session_ttl_seconds)
-        return Viewer.for_guest(guest)
-    return None
-
-
 async def get_lobby_viewer(data: SessionDataDep, db: SessionDep, settings: SettingsDep) -> Viewer:
-    viewer = await _resolve_lobby_viewer(data, db, settings)
+    viewer = await resolve_viewer(db, data, settings)
     if viewer is None:
         raise AppError("Authentication is required.", code="unauthorized", status_code=401)
     return viewer
@@ -141,7 +122,7 @@ async def get_optional_lobby_viewer(
     db: SessionDep,
     settings: SettingsDep,
 ) -> Viewer | None:
-    return await _resolve_lobby_viewer(data, db, settings)
+    return await resolve_viewer(db, data, settings)
 
 
 OptionalLobbyViewer = Annotated[Viewer | None, Depends(get_optional_lobby_viewer)]

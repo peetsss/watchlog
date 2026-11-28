@@ -87,6 +87,54 @@ def insert_movies(movie_factory: Callable[..., int], count: int) -> None:
         movie_factory(tmdb_id=200000 + index, title=f"WebSocket Movie {index}")
 
 
+def test_disabled_user_is_rejected_mid_socket(
+    ws_client: TestClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        welcome = websocket.receive_json()
+        assert welcome["type"] == "lobby.state"
+        with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+            connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
+        websocket.send_json({"action": "state.get"})
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 4401
+
+
+def test_websocket_payload_actions_and_final_round_prefetch(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+    prefetched: list[UUID] = []
+    ws_client.app.state.prefetch_finalists = prefetched.append
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        websocket.receive_json()
+        websocket.send_json({"action": "ready"})
+        websocket.receive_json()
+        websocket.send_json({"action": "start"})
+        playing = websocket.receive_json()["lobby"]
+        current = playing["current_movie"]["id"]
+        websocket.send_json({"action": "vote", "movie_id": current, "choice": "interested"})
+        revealed = websocket.receive_json()["lobby"]
+        assert revealed["revealed"] is True
+        websocket.send_json({"action": "next-round"})
+        final = websocket.receive_json()["lobby"]
+
+    assert final["status"] == "final_round"
+    assert prefetched == [UUID(lobby["uuid"])]
+
+
 def test_guest_can_connect_to_an_open_lobby(
     ws_client: TestClient,
     movie_factory: Callable[..., int],

@@ -4,16 +4,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.api.deps import _resolve_lobby_viewer
 from app.core.config import Settings
 from app.core.rate_limit import rate_limit_key
 from app.domain.lobby.errors import error_details
 from app.domain.lobby.exceptions import LobbyError, LobbyNotFoundError, NotAMemberError
 from app.realtime.events import LobbyEvent, LobbyRestarted
 from app.schemas.lobby import LobbyState
-from app.services import lobby as lobby_service
-from app.services import lobby_actions
+from app.services import lobby_actions, lobby_projection
 from app.services.identity import Viewer
+from app.services.viewer_session import resolve_viewer
 
 logger = logging.getLogger(__name__)
 
@@ -24,21 +23,6 @@ CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_LEFT = 4000
 CLOSE_RESTARTED = 4001
-
-_ACTION_ALIASES = {
-    "ready": "ready",
-    "unready": "unready",
-    "start": "start",
-    "vote": "vote",
-    "pick": "pick",
-    "advance": "advance",
-    "next-round": "next_round",
-    "next_round": "next_round",
-    "finalize": "finalize",
-    "leave": "leave",
-    "end": "end",
-    "restart": "restart",
-}
 
 
 def _cookie_value(websocket: WebSocket, name: str) -> str | None:
@@ -67,7 +51,7 @@ async def _authenticate(websocket: WebSocket) -> Viewer | None:
     if data is None:
         return None
     async with websocket.app.state.sessionmaker() as session:
-        return await _resolve_lobby_viewer(data, session, settings)
+        return await resolve_viewer(session, data, settings)
 
 
 async def _load_state(
@@ -77,7 +61,7 @@ async def _load_state(
 ) -> tuple[LobbyState | None, str | None]:
     async with websocket.app.state.sessionmaker() as session:
         try:
-            return await lobby_service.get_state(session, lobby_id, viewer), None
+            return await lobby_projection.get_state(session, lobby_id, viewer, websocket.app.state.settings), None
         except LobbyNotFoundError:
             return None, "not_found"
         except NotAMemberError:
@@ -113,9 +97,7 @@ def _state_payload(state: LobbyState, reason: str | None = None) -> dict[str, ob
 
 
 def _viewer_identity(viewer: Viewer) -> str:
-    if viewer.user_id is not None:
-        return f"user:{viewer.user_id}"
-    return f"guest:{viewer.guest_id}"
+    return viewer.identity_key
 
 
 async def _action_allowed(websocket: WebSocket, viewer: Viewer) -> bool:
@@ -190,6 +172,12 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
             except WebSocketDisconnect:
                 break
 
+            refreshed = await _authenticate(websocket)
+            if refreshed is None:
+                await _safe_close(websocket, CLOSE_UNAUTHORIZED)
+                break
+            viewer = refreshed
+
             if not isinstance(message, dict):
                 await _send_error(websocket, "invalid_action", "Message must be a JSON object")
                 continue
@@ -198,7 +186,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await _send_error(websocket, "invalid_action", "action must be a string")
                 continue
 
-            action_name = _ACTION_ALIASES.get(action)
+            action_name = lobby_actions.resolve_action(action)
             if action != "leave" and not await _action_allowed(websocket, viewer):
                 await _send_error(
                     websocket,
@@ -252,6 +240,9 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 logger.exception("Unexpected lobby websocket action failure")
                 await _send_error(websocket, "server_error", "The action could not be completed.")
                 continue
+
+            if lobby_actions.should_prefetch(lobby, action_name):
+                websocket.app.state.prefetch_finalists(lobby.id)
 
             if action_name == "restart":
                 if not holder["restarted"]:

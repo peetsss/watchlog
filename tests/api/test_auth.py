@@ -39,10 +39,59 @@ def latest_outbox(settings: Settings, template: str) -> dict:
     return row[0]
 
 
+async def test_registration_survives_a_failed_guest_claim(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await csrf_token(client)
+    guest = await client.post(
+        "/api/auth/guest",
+        json={"display_name": "Riley"},
+        headers=csrf_headers(token),
+    )
+    assert guest.status_code == 201
+
+    async def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("claim failed")
+
+    monkeypatch.setattr("app.api.routers.auth.claim_guest", fail)
+    response = await client.post(
+        "/api/auth/register",
+        json=REGISTER,
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 201
+    session = await client.get("/api/auth/session")
+    assert session.json()["mode"] == "member"
+
+
 async def register(client: AsyncClient, token: str) -> dict:
     response = await client.post("/api/auth/register", json=REGISTER, headers=csrf_headers(token))
     assert response.status_code == 201
     return response.json()["viewer"]
+
+
+async def test_inactive_member_cannot_login_or_use_the_session(
+    client: AsyncClient,
+    test_settings: Settings,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    with psycopg.connect(_database_url(test_settings), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
+
+    login = await client.post(
+        "/api/auth/login",
+        json=LOGIN,
+        headers=csrf_headers(current_csrf(client)),
+    )
+    me = await client.get("/api/me")
+    session = await client.get("/api/auth/session")
+
+    assert login.status_code == 401
+    assert me.status_code == 401
+    assert session.json()["mode"] == "anonymous"
 
 
 async def test_csrf_bootstraps_an_anonymous_session(client: AsyncClient) -> None:

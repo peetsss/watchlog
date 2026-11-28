@@ -100,6 +100,7 @@ class LobbyState(BaseModel):
 
 class LobbyStateEnvelope(BaseModel):
     lobby: LobbyState
+    previous_uuid: UUID | None = None
 
 
 class JoinPreview(BaseModel):
