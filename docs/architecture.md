@@ -324,10 +324,12 @@ valid for seven days; creating one revokes the group’s previous live link.
 
 ## 13. Data operations
 
-The app reads films from the local `movies` table, not live from TMDB. Search
-and film detail stay fast, a TMDB outage does not empty the catalogue, and the
-lobby pool is a plain ordered query. The cost is an explicit import step after a
-fresh deploy.
+Lists, lobby pools and film detail rows read films from the local `movies`
+table. Title search is a live TMDB call that attaches local movie ids to the
+results, and a detail request refreshes stale watch availability on demand. A
+TMDB outage therefore degrades search and fresh availability, but does not
+empty the catalogue, lists or lobby pools. The cost is an explicit import step
+after a fresh deploy.
 
 ```bash
 just ingest --dry-run                 # parse the TMDB CSV without writing

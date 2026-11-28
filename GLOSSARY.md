@@ -3,8 +3,9 @@
 Terms used in the watchlog backend. Prefer these names in code, commits and
 architecture discussions.
 
-- **Catalogue**: the local `movies` table. The app reads films from here, not
-  from TMDB at request time.
+- **Catalogue**: the local `movies` table. Lists, lobby pools and film detail
+  rows read from here; title search and stale availability refresh still call
+  TMDB at request time.
 - **Catalogue sync**: the discover, split-window and import process that keeps
   the catalogue current. Implemented by `CatalogSync`; used by the daily Celery
   task and the resumable backfill script.
