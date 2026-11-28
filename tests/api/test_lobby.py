@@ -2,11 +2,13 @@ import asyncio
 from collections.abc import Callable
 from uuid import UUID, uuid4
 
+import psycopg
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
 from app.api.deps import get_prefetch_finalists
+from app.core.config import Settings
 from tests.api.helpers import (
     create_group,
     create_group_lobby,
@@ -21,6 +23,7 @@ from tests.api.helpers import (
     new_client,
     register_member,
 )
+from tests.conftest import _database_url
 
 
 def insert_movies(movie_factory: Callable[..., int], count: int) -> None:
@@ -466,6 +469,28 @@ async def test_end_and_restart(client: AsyncClient, movie_factory: Callable[...,
 
     active = await client.get("/api/lobby/active/")
     assert active.json()["active"]["uuid"] == body["lobby"]["uuid"]
+
+
+async def test_group_lobby_skips_inactive_members(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_group(bob_client, group["id"])
+
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'bob'")
+
+    lobby = await create_group_lobby(client, group["id"])
+
+    assert lobby["player_count"] == 1
 
 
 async def test_group_lobby_and_privacy(client: AsyncClient, app: FastAPI) -> None:

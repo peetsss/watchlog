@@ -126,7 +126,7 @@ async def create_lobby(
             await db.scalars(
                 select(User)
                 .join(GroupMembership, GroupMembership.user_id == User.id)
-                .where(GroupMembership.group_id == group.id)
+                .where(GroupMembership.group_id == group.id, User.is_active.is_(True))
                 .order_by(User.username)
             )
         )
