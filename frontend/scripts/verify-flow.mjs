@@ -65,6 +65,16 @@ try {
   check("start keeps only ready players", (await bob.locator(".reel-head").innerText()).toLowerCase().includes("2 in the room"));
 
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.getByText(/You chose/).waitFor({ timeout: 10_000 });
+  check("vote choices remain available after voting", (await alice.locator(".reel-choice").count()) === 3);
+
+  await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.locator(".reel-choice", { hasText: "Seen it" }).click();
+  await alice.locator('.reel-choice[aria-pressed="true"]', { hasText: "Seen it" }).waitFor();
+  check("vote can change before the reveal", true);
+
+  await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.locator('.reel-choice[aria-pressed="true"]', { hasText: "I'm in" }).waitFor();
   await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
   await bob.getByText("Everyone was in.").waitFor({ timeout: 10_000 });

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ArrowRight, Check, Eye, Info, Loader2, X } from "lucide-react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
@@ -43,24 +43,40 @@ export function PlayingRoom({
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
 }) {
   const movie = lobby.currentMovie;
+  const votingRef = useRef(false);
 
   useEffect(() => {
-    if (!movie || lobby.revealed || lobby.viewerVote) return;
+    if (pendingAction !== "vote") votingRef.current = false;
+  }, [pendingAction]);
+
+  const castVote = useCallback(
+    (choice: LobbyVote) => {
+      if (!movie || lobby.revealed || lobby.viewerVote === choice || votingRef.current) return;
+      votingRef.current = true;
+      void send("vote", {
+        movie_id: movie.id,
+        choice: VOTE_TO_API[choice],
+      }).then((ok) => {
+        if (!ok) votingRef.current = false;
+      });
+    },
+    [lobby.revealed, lobby.viewerVote, movie, send],
+  );
+
+  useEffect(() => {
+    if (!movie || lobby.revealed || pendingAction === "vote") return;
 
     const handleKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
       if (document.querySelector('[role="dialog"]')) return;
       const option = VOTE_OPTIONS[Number(event.key) - 1];
       if (!option) return;
-      void send("vote", {
-        movie_id: movie.id,
-        choice: VOTE_TO_API[option.choice],
-      });
+      castVote(option.choice);
     };
 
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [lobby.revealed, lobby.viewerVote, movie, send]);
+  }, [castVote, lobby.revealed, movie, pendingAction]);
 
   if (!movie) {
     return (
@@ -125,7 +141,13 @@ export function PlayingRoom({
 
               {myVote && !reveal ? (
                 <span className="reel-stamp is-waiting">
-                  <Loader2 className="spin" size={14} /> Vote in — waiting
+                  {pendingAction === "vote" ? (
+                    <>
+                      <Loader2 className="spin" size={14} /> Saving vote…
+                    </>
+                  ) : (
+                    "Vote in — change anytime"
+                  )}
                 </span>
               ) : null}
 
@@ -169,11 +191,11 @@ export function PlayingRoom({
         </div>
 
         <div className="reel-panel">
-          {!myVote && !reveal ? (
+          {!reveal ? (
             <>
               <div className="reel-call">
                 <span className="section-kicker">Your call</span>
-                <p>Are you in?</p>
+                <p>{myVote ? "Change your mind?" : "Are you in?"}</p>
               </div>
               <div className="reel-choices">
                 {VOTE_OPTIONS.map((option, index) => {
@@ -182,13 +204,13 @@ export function PlayingRoom({
                     <button
                       key={option.choice}
                       type="button"
-                      className={cx("reel-choice", option.choice === "in" && "is-in")}
-                      onClick={() =>
-                        void send("vote", {
-                          movie_id: movie.id,
-                          choice: VOTE_TO_API[option.choice],
-                        })
-                      }
+                      className={cx(
+                        "reel-choice",
+                        option.choice === "in" && "is-in",
+                        myVote === option.choice && "is-selected",
+                      )}
+                      aria-pressed={myVote === option.choice}
+                      onClick={() => castVote(option.choice)}
                       disabled={pendingAction === "vote"}
                     >
                       <Icon size={17} strokeWidth={2.2} aria-hidden="true" />
@@ -198,17 +220,14 @@ export function PlayingRoom({
                   );
                 })}
               </div>
-              <p className="reel-hint">
-                A unanimous yes puts it on the shortlist. Votes reveal together.
+              <p className="reel-hint" role="status" aria-live="polite">
+                {pendingAction === "vote"
+                  ? "Saving your vote…"
+                  : myVote
+                    ? `You chose “${VOTE_LABEL[myVote]}”. You can change it until the reveal.`
+                    : "A unanimous yes puts it on the shortlist. Votes reveal together."}
               </p>
             </>
-          ) : myVote && !reveal ? (
-            <div className="reel-wait" role="status" aria-live="polite">
-              <Loader2 className="spin" size={18} aria-hidden="true" />
-              <p>
-                You chose <strong>{VOTE_LABEL[myVote]}</strong>. Waiting for the room…
-              </p>
-            </div>
           ) : (
             <div
               className={cx("reel-result", lobby.shortlisted ? "is-yes" : "is-no")}
