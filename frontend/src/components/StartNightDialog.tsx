@@ -39,6 +39,12 @@ export function StartNightDialog({
     );
   }, [groups, initialGroupId, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
+    void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
+  }, [open, queryClient]);
+
   const selectedGroup = groups.find((group) => group.id === groupId) ?? null;
   const activeLobby = mode === "group" ? selectedGroup?.activeLobby ?? null : null;
   const canJoinActive = Boolean(activeLobby && (activeLobby.isParticipant || activeLobby.canJoin));
