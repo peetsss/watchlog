@@ -11,6 +11,7 @@ from app.core.errors import AppError
 from app.models.group import Group, GroupMembership
 from app.models.invite import GroupInvite
 from app.models.user import User
+from app.services.group_status import recompute_watched_statuses
 
 INVITE_TTL_SECONDS: Final[int] = 7 * 24 * 60 * 60
 INVITE_TOKEN_BYTES: Final[int] = 32
@@ -22,6 +23,7 @@ def hash_invite_token(raw_token: str) -> str:
 
 async def create_invite(db: AsyncSession, group: Group, user: User) -> str:
     now = datetime.now(UTC)
+    await db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
     await db.execute(
         update(GroupInvite)
         .where(
@@ -66,6 +68,8 @@ async def get_invite_group(db: AsyncSession, raw_token: str) -> Group:
 
 async def join_invite(db: AsyncSession, raw_token: str, user: User) -> Group:
     group = await get_invite_group(db, raw_token)
+    await db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
+    await get_invite(db, raw_token)
     membership = await db.scalar(
         select(GroupMembership).where(
             GroupMembership.group_id == group.id,
@@ -75,13 +79,25 @@ async def join_invite(db: AsyncSession, raw_token: str, user: User) -> Group:
     if membership is None:
         db.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
         try:
-            await db.commit()
+            async with db.begin_nested():
+                await db.flush()
         except IntegrityError:
-            await db.rollback()
+            existing = await db.scalar(
+                select(GroupMembership).where(
+                    GroupMembership.group_id == group.id,
+                    GroupMembership.user_id == user.id,
+                )
+            )
+            if existing is None:
+                raise
+        else:
+            await recompute_watched_statuses(db, group.id)
+    await db.commit()
     return group
 
 
 async def revoke_invites(db: AsyncSession, group: Group) -> int:
+    await db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
     result = await db.execute(
         update(GroupInvite)
         .where(

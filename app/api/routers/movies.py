@@ -6,10 +6,9 @@ from app.api.deps import CurrentUser, LobbyViewer, SettingsDep, TMDBDep
 from app.core.db import SessionDep
 from app.core.errors import AppError
 from app.core.rate_limit import rate_limit
-from app.models.movie import Movie
 from app.schemas.movies import MovieDetail, MovieSearchEnvelope
+from app.services import movie_detail
 from app.services.movies import attach_local_ids
-from app.services.watch_providers import get_watch_availability
 
 router = APIRouter(prefix="/api/movies", tags=["movies"])
 
@@ -43,15 +42,4 @@ async def get_movie(
     settings: SettingsDep,
     tmdb: TMDBDep,
 ) -> MovieDetail:
-    movie = await db.get(Movie, movie_id)
-    if movie is None:
-        raise AppError("Movie not found.", code="not_found", status_code=404)
-    region = viewer.user.region if viewer.user is not None else settings.default_region
-    watch = await get_watch_availability(
-        db,
-        movie,
-        region,
-        settings.watch_provider_ttl_seconds,
-        tmdb,
-    )
-    return MovieDetail.model_validate(movie).model_copy(update={"watch": watch})
+    return await movie_detail.get_movie_detail(db, movie_id, viewer, settings, tmdb)
