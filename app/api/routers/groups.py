@@ -164,7 +164,7 @@ async def revoke_invite_link(context: GroupContextDep, db: SessionDep) -> None:
 )
 async def join_group(
     group_id: UUID,
-    user: CurrentUser,
+    user: VerifiedUser,
     db: SessionDep,
     settings: SettingsDep,
 ) -> GroupDetail:

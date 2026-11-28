@@ -75,6 +75,31 @@ async def test_group_invite_token_preview_join_and_revoke(client: AsyncClient, a
         assert (await carol.get(f"/api/group-invites/{token}")).status_code == 404
 
 
+async def test_unverified_account_cannot_join_an_invite(
+    client: AsyncClient,
+    app: FastAPI,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    invite = await client.get(f"/api/groups/{group['id']}/invite")
+    token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        original = app.state.settings.require_verified_email
+        app.state.settings.require_verified_email = True
+        try:
+            response = await bob.post(
+                f"/api/group-invites/{token}/join",
+                headers=csrf_headers(current_csrf(bob)),
+            )
+        finally:
+            app.state.settings.require_verified_email = original
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "email_unverified"
+
+
 async def test_group_invite_expires_after_seven_days(client: AsyncClient) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
