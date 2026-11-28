@@ -386,6 +386,25 @@ async def test_scores_and_the_watched_rule(
         assert me.json()["stats"] == {"titles_watched": 1, "average_score": 8.0}
 
 
+async def test_viewer_stats_count_distinct_titles(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    first = await create_group(client, "First Club")
+    second = await create_group(client, "Second Club")
+    movie_factory(tmdb_id=27205, title="Inception")
+
+    first_film = await add_film(client, first["id"], 27205)
+    second_film = await add_film(client, second["id"], 27205)
+    await score_film(client, first["id"], first_film["id"], 8.0)
+    await score_film(client, second["id"], second_film["id"], 6.0)
+
+    me = await client.get("/api/me")
+
+    assert me.json()["stats"]["titles_watched"] == 1
+
+
 async def test_club_score_rounds_half_up(
     client: AsyncClient,
     app: FastAPI,

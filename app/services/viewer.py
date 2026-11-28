@@ -4,7 +4,7 @@ import zlib
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.group import Review
+from app.models.group import GroupMovie, Review
 from app.models.guest import Guest
 from app.models.user import User
 from app.schemas.auth import SessionViewer, Viewer, ViewerStats
@@ -67,7 +67,14 @@ def session_viewer_for_guest(guest: Guest) -> SessionViewer:
 
 async def viewer_stats(db: AsyncSession, user_id: int) -> ViewerStats:
     count, average = (
-        await db.execute(select(func.count(Review.id), func.avg(Review.score)).where(Review.user_id == user_id))
+        await db.execute(
+            select(
+                func.count(func.distinct(GroupMovie.movie_id)),
+                func.avg(Review.score),
+            )
+            .join(GroupMovie, GroupMovie.id == Review.group_movie_id)
+            .where(Review.user_id == user_id)
+        )
     ).one()
     return ViewerStats(
         titles_watched=int(count or 0),
