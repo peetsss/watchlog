@@ -41,10 +41,13 @@ async def touch_guest(db: AsyncSession, guest: Guest, ttl_seconds: int) -> None:
 
 
 async def claim_guest(db: AsyncSession, guest_id: UUID, user: User, *, commit: bool = True) -> Guest | None:
+    now = datetime.now(UTC)
     guest = await db.scalar(
         select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
     )
     if guest is None or guest.claimed_by_user_id is not None:
+        return None
+    if guest.expires_at is not None and guest.expires_at <= now:
         return None
 
     participants = list(await db.scalars(select(LobbyParticipant).where(LobbyParticipant.guest_id == guest.id)))
@@ -93,7 +96,7 @@ async def claim_guest(db: AsyncSession, guest_id: UUID, user: User, *, commit: b
         )
 
     guest.claimed_by_user_id = user.id
-    guest.expires_at = None
+    guest.expires_at = now
     if commit:
         await db.commit()
         await flush_pending_events(db)

@@ -11,6 +11,7 @@ from app.realtime.events import LobbyChanged
 from app.services import lobby as lobby_service
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
+from app.services.viewer_session import guest_is_active
 
 
 async def test_claim_guest_publishes_the_room_change(db_session: AsyncSession) -> None:
@@ -121,5 +122,35 @@ async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSessio
 
     assert claimed is not None
     assert claimed.claimed_by_user_id == user.id
-    assert claimed.expires_at is None
+    assert claimed.expires_at is not None
+    assert guest_is_active(claimed) is False
     assert published == []
+
+
+async def test_expired_guest_cannot_be_claimed(db_session: AsyncSession) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    db_session.add_all([user, guest])
+    await db_session.commit()
+
+    claimed = await claim_guest(db_session, guest.id, user)
+
+    assert claimed is None
+    refreshed = await db_session.get(Guest, guest.id)
+    assert refreshed is not None
+    assert refreshed.claimed_by_user_id is None
+
+
+async def test_claimed_guest_stays_inactive_after_user_deletion(db_session: AsyncSession) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(hours=1))
+    db_session.add_all([user, guest])
+    await db_session.commit()
+
+    claimed = await claim_guest(db_session, guest.id, user)
+    assert claimed is not None
+
+    claimed.claimed_by_user_id = None
+    await db_session.flush()
+
+    assert guest_is_active(claimed) is False
