@@ -129,3 +129,26 @@ async def test_first_watch_failure_records_the_region_error(db_session: AsyncSes
     row = await db_session.get(MovieWatchRegion, (movie.id, "PL"))
     assert row is not None
     assert row.last_error == "TMDB unavailable"
+
+
+async def test_recent_failure_backoff_does_not_call_tmdb(db_session: AsyncSession) -> None:
+    movie = Movie(tmdb_id=78, title="Dune", media_type="movie")
+    db_session.add(movie)
+    await db_session.flush()
+    db_session.add(
+        MovieWatchRegion(
+            movie_id=movie.id,
+            region="PL",
+            last_error="TMDB unavailable",
+            last_attempt_at=datetime.now(UTC),
+        )
+    )
+    await db_session.commit()
+    await db_session.refresh(movie)
+    tmdb = FakeTMDB()
+
+    availability = await get_watch_availability(db_session, movie, "PL", 24 * 60 * 60, tmdb)
+
+    assert availability is not None
+    assert availability.stale is True
+    assert tmdb.calls == 0

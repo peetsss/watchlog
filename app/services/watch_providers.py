@@ -16,6 +16,7 @@ from app.schemas.watch import WatchAvailability, WatchOffers, WatchProviderRef
 OFFER_TYPES: Final[tuple[str, ...]] = ("flatrate", "free", "ads", "rent", "buy")
 WATCH_LOGO_BASE_URL: Final[str] = "https://image.tmdb.org/t/p/w92"
 TMDB_UNAVAILABLE: Final[str] = "TMDB unavailable"
+WATCH_FAILURE_BACKOFF_SECONDS: Final[int] = 15 * 60
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,13 @@ def is_fresh(fetched_at: datetime | None, ttl_seconds: int) -> bool:
     if fetched_at is None:
         return False
     return fetched_at >= datetime.now(UTC) - timedelta(seconds=ttl_seconds)
+
+
+def failure_backoff_active(row: MovieWatchRegion, now: datetime | None = None) -> bool:
+    if row.last_error is None or row.last_attempt_at is None:
+        return False
+    moment = now or datetime.now(UTC)
+    return row.last_attempt_at > moment - timedelta(seconds=WATCH_FAILURE_BACKOFF_SECONDS)
 
 
 def mark_region_failed(row: MovieWatchRegion, now: datetime | None = None) -> None:
@@ -225,10 +233,13 @@ async def get_watch_availability(
     if not refresh or movie.tmdb_id is None:
         return existing
 
+    row = await db.get(MovieWatchRegion, (movie.id, region))
+    if row is not None and failure_backoff_active(row):
+        return existing
+
     payload = await tmdb.get_watch_providers(movie.tmdb_id, movie.media_type)
     parsed = parse_watch_providers(payload, region) if payload is not None else None
     if parsed is None:
-        row = await db.get(MovieWatchRegion, (movie.id, region))
         if row is None:
             row = MovieWatchRegion(movie_id=movie.id, region=region)
             db.add(row)

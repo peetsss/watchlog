@@ -1,7 +1,8 @@
 import logging
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.celery_app import celery_app
 from app.clients.tmdb import sync_watch_provider_client
@@ -11,6 +12,7 @@ from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.watch import MovieWatchRegion
 from app.services.watch_providers import (
+    failure_backoff_active,
     is_fresh,
     mark_region_failed,
     parse_watch_providers,
@@ -30,8 +32,11 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
         if movie is None or movie.tmdb_id is None:
             return False
         row = session.get(MovieWatchRegion, (movie_id, region))
-        if not force and row is not None and is_fresh(row.fetched_at, settings.watch_provider_ttl_seconds):
-            return False
+        if not force and row is not None:
+            if failure_backoff_active(row):
+                return False
+            if is_fresh(row.fetched_at, settings.watch_provider_ttl_seconds):
+                return False
 
         try:
             with sync_watch_provider_client(settings) as client:
@@ -42,9 +47,11 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
 
         parsed = parse_watch_providers(payload, region) if payload is not None else None
         if parsed is None:
-            if row is not None:
-                mark_region_failed(row)
-                session.commit()
+            if row is None:
+                row = MovieWatchRegion(movie_id=movie_id, region=region)
+                session.add(row)
+            mark_region_failed(row)
+            session.commit()
             return False
 
         upsert_watch_region_sync(session, movie_id, region, parsed)
@@ -57,10 +64,31 @@ def refresh_stale_watch_providers() -> int:
     settings = get_settings()
     sessionmaker = get_worker_runtime().sessionmaker
     region = settings.default_region
+    stale_before = datetime.now(UTC) - timedelta(seconds=settings.watch_provider_ttl_seconds)
     with sessionmaker() as session:
-        movie_ids = list(session.scalars(select(GroupMovie.movie_id).distinct()))
+        movie_ids = list(
+            session.scalars(
+                select(GroupMovie.movie_id)
+                .outerjoin(
+                    MovieWatchRegion,
+                    and_(
+                        MovieWatchRegion.movie_id == GroupMovie.movie_id,
+                        MovieWatchRegion.region == region,
+                    ),
+                )
+                .where(
+                    or_(
+                        MovieWatchRegion.fetched_at.is_(None),
+                        MovieWatchRegion.fetched_at < stale_before,
+                    )
+                )
+                .distinct()
+                .order_by(GroupMovie.movie_id)
+                .limit(settings.provider_refresh_limit)
+            )
+        )
     queued = 0
-    for movie_id in movie_ids[: settings.provider_refresh_limit]:
+    for movie_id in movie_ids:
         refresh_movie_watch_providers.delay(movie_id, region)
         queued += 1
     return queued
