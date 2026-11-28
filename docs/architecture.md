@@ -230,10 +230,13 @@ Email is transactional, not fire-and-forget:
 
 1. The service hashes the token, stores it in `email_tokens` and writes a row to
    `email_outbox` in the same database transaction.
-2. Beat enqueues `watchlog.email.dispatch_outbox` every 5 seconds.
+2. Beat enqueues `watchlog.email.dispatch_outbox` every 5 seconds. A claimed
+   row is marked `queued` with a 60-second lease; the next dispatch recovers a
+   queued row whose lease expired, covering a crash before the broker enqueue.
 3. A worker claims rows, sends through Resend (or logs in development), and
    records `sent`/`failed` with attempts and backoff (up to 8 attempts, capped at
-   one hour).
+   one hour). Pending rows whose retry is not due yet are skipped, so duplicate
+   broker messages cannot bypass the backoff.
 
 Tokens are single-use, SHA-256 hashed at rest, and replacing a token invalidates
 the previous one for that purpose. TTLs: verification 24 h, password reset 1 h,

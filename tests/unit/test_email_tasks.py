@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.orm import Session
@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.clients.resend import EmailMessage, MailError
 from app.core.config import Settings
 from app.models.email import EmailOutbox
-from app.tasks.email import dispatch_email_outbox, send_email
+from app.tasks.email import QUEUED_LEASE_SECONDS, dispatch_email_outbox, send_email
 from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
 
 
@@ -111,4 +111,170 @@ def test_dispatch_marks_rows_queued_and_enqueues_them(
     assert count == 1
     assert stored is not None
     assert stored.status == "queued"
+    assert stored.next_attempt_at >= datetime.now(UTC) + timedelta(seconds=QUEUED_LEASE_SECONDS - 1)
+    assert stored.attempts == 0
+    assert enqueued == [row.id]
+
+
+def test_dispatch_skips_a_queued_row_with_a_live_lease(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.tasks.email.send_email.delay", lambda outbox_id: enqueued.append(outbox_id))
+    row = _outbox_row()
+    row.status = "queued"
+    row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=QUEUED_LEASE_SECONDS)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        count = dispatch_email_outbox.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    assert count == 0
+    assert enqueued == []
+
+
+def test_dispatch_returns_a_row_to_pending_when_enqueue_fails(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+
+    def fail(_: int) -> None:
+        raise RuntimeError("broker unavailable")
+
+    monkeypatch.setattr("app.tasks.email.send_email.delay", fail)
+    row = _outbox_row()
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        count = dispatch_email_outbox.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert count == 1
+    assert stored is not None
+    assert stored.status == "pending"
+    assert stored.next_attempt_at > datetime.now(UTC)
+
+
+def test_send_skips_a_pending_retry(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    mailer = FakeMailer()
+    monkeypatch.setattr("app.tasks.email.build_mailer", lambda _: mailer)
+    row = _outbox_row()
+    row.status = "pending"
+    row.attempts = 1
+    row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=30)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        send_email.apply(args=[row.id])
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "pending"
+    assert stored.attempts == 1
+    assert mailer.messages == []
+
+
+def test_send_skips_a_live_leased_sending_row(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    mailer = FakeMailer()
+    monkeypatch.setattr("app.tasks.email.build_mailer", lambda _: mailer)
+    row = _outbox_row()
+    row.status = "sending"
+    row.attempts = 1
+    row.next_attempt_at = datetime.now(UTC) + timedelta(minutes=5)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        send_email.apply(args=[row.id])
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sending"
+    assert stored.attempts == 1
+    assert mailer.messages == []
+
+
+def test_send_recovers_an_expired_sending_row(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    mailer = FakeMailer()
+    monkeypatch.setattr("app.tasks.email.build_mailer", lambda _: mailer)
+    row = _outbox_row()
+    row.status = "sending"
+    row.attempts = 1
+    row.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        send_email.apply(args=[row.id])
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sent"
+    assert stored.attempts == 2
+    assert len(mailer.messages) == 1
+
+
+def test_dispatch_recovers_an_abandoned_queued_row(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.tasks.email.send_email.delay", lambda outbox_id: enqueued.append(outbox_id))
+    row = _outbox_row()
+    row.status = "queued"
+    row.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        count = dispatch_email_outbox.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert count == 1
+    assert stored is not None
+    assert stored.status == "queued"
+    assert stored.next_attempt_at >= datetime.now(UTC) + timedelta(seconds=QUEUED_LEASE_SECONDS - 1)
+    assert stored.attempts == 0
     assert enqueued == [row.id]
