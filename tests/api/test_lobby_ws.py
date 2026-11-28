@@ -347,3 +347,23 @@ def test_state_get_and_invalid_action_keep_the_socket_open(
 
         alice_ws.send_json({"action": "state.get"})
         assert alice_ws.receive_json()["type"] == "lobby.state"
+
+
+def test_invalid_json_keeps_the_socket_open(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        websocket.send_text("{not json")
+        error = websocket.receive_json()
+        assert error["type"] == "lobby.error"
+        assert error["code"] == "invalid_action"
+
+        websocket.send_json({"action": "state.get"})
+        assert websocket.receive_json()["type"] == "lobby.state"

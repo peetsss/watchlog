@@ -1,3 +1,4 @@
+import json
 import logging
 from http.cookies import CookieError, SimpleCookie
 from uuid import UUID
@@ -171,6 +172,9 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 message = await websocket.receive_json()
             except WebSocketDisconnect:
                 break
+            except json.JSONDecodeError:
+                await _send_error(websocket, "invalid_action", "Message must be valid JSON")
+                continue
 
             refreshed = await _authenticate(websocket)
             if refreshed is None:
