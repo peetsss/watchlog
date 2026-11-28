@@ -67,7 +67,7 @@ def _apply(
     monkeypatch: pytest.MonkeyPatch,
     client: FakeSyncClient,
 ) -> dict[str, int]:
-    monkeypatch.setattr("app.tasks.catalog.SyncTMDBClient", lambda **_: client)
+    monkeypatch.setattr("app.tasks.catalog.sync_tmdb_client", lambda _: client)
     init_worker_runtime(test_settings)
     try:
         result = task.apply().get()
@@ -149,7 +149,7 @@ def test_sync_recent_passes_the_vote_threshold_from_settings(
 ) -> None:
     client = FakeSyncClient()
     settings = test_settings.model_copy(update={"tmdb_sync_min_vote_count": 5})
-    monkeypatch.setattr("app.tasks.catalog.SyncTMDBClient", lambda **_: client)
+    monkeypatch.setattr("app.tasks.catalog.sync_tmdb_client", lambda _: client)
     monkeypatch.setattr("app.tasks.catalog.get_settings", lambda: settings)
     init_worker_runtime(test_settings)
     try:

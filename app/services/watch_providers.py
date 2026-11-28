@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final
@@ -7,13 +7,15 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.clients.tmdb import TMDBClient
+from app.clients.tmdb import AsyncMovieClient
+from app.clients.tmdb_payload import as_int, as_list, as_str
 from app.models.movie import Movie
 from app.models.watch import MovieWatchProvider, MovieWatchRegion
 from app.schemas.watch import WatchAvailability, WatchOffers, WatchProviderRef
 
 OFFER_TYPES: Final[tuple[str, ...]] = ("flatrate", "free", "ads", "rent", "buy")
 WATCH_LOGO_BASE_URL: Final[str] = "https://image.tmdb.org/t/p/w92"
+TMDB_UNAVAILABLE: Final[str] = "TMDB unavailable"
 
 
 @dataclass(frozen=True)
@@ -30,24 +32,6 @@ class ParsedWatchRegion:
     offers: dict[str, tuple[ProviderOffer, ...]]
 
 
-def _as_dict(value: object) -> dict[str, object]:
-    return value if isinstance(value, dict) else {}
-
-
-def _as_list(value: object) -> list[object]:
-    return value if isinstance(value, list) else []
-
-
-def _as_str(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _as_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
-
-
 def parse_watch_providers(payload: Mapping[str, object], region: str) -> ParsedWatchRegion | None:
     results = payload.get("results")
     if not isinstance(results, dict):
@@ -59,23 +43,23 @@ def parse_watch_providers(payload: Mapping[str, object], region: str) -> ParsedW
     offers: dict[str, tuple[ProviderOffer, ...]] = {}
     for offer_type in OFFER_TYPES:
         by_id: dict[int, ProviderOffer] = {}
-        for item in _as_list(region_payload.get(offer_type)):
+        for item in as_list(region_payload.get(offer_type)):
             if not isinstance(item, dict):
                 continue
-            provider_id = _as_int(item.get("provider_id"))
-            provider_name = _as_str(item.get("provider_name"))
+            provider_id = as_int(item.get("provider_id"))
+            provider_name = as_str(item.get("provider_name"))
             if provider_id is None or provider_name is None:
                 continue
             by_id[provider_id] = ProviderOffer(
                 provider_id=provider_id,
                 provider_name=provider_name,
-                logo_path=_as_str(item.get("logo_path")),
-                display_priority=_as_int(item.get("display_priority")) or 1000,
+                logo_path=as_str(item.get("logo_path")),
+                display_priority=as_int(item.get("display_priority")) or 1000,
             )
         offers[offer_type] = tuple(
             sorted(by_id.values(), key=lambda offer: (offer.display_priority, offer.provider_name.casefold()))
         )
-    return ParsedWatchRegion(link=_as_str(region_payload.get("link")), offers=offers)
+    return ParsedWatchRegion(link=as_str(region_payload.get("link")), offers=offers)
 
 
 def _provider_ref(provider: ProviderOffer | MovieWatchProvider) -> WatchProviderRef:
@@ -109,10 +93,37 @@ def build_availability(
     )
 
 
-def _is_stale(fetched_at: datetime | None, ttl_seconds: int) -> bool:
+def is_fresh(fetched_at: datetime | None, ttl_seconds: int) -> bool:
     if fetched_at is None:
-        return True
-    return fetched_at < datetime.now(UTC) - timedelta(seconds=ttl_seconds)
+        return False
+    return fetched_at >= datetime.now(UTC) - timedelta(seconds=ttl_seconds)
+
+
+def mark_region_failed(row: MovieWatchRegion, now: datetime | None = None) -> None:
+    row.last_attempt_at = now or datetime.now(UTC)
+    row.last_error = TMDB_UNAVAILABLE
+
+
+def _apply_snapshot(row: MovieWatchRegion, parsed: ParsedWatchRegion, now: datetime) -> None:
+    row.tmdb_link = parsed.link
+    row.fetched_at = now
+    row.last_attempt_at = now
+    row.last_error = None
+    row.offer_count = sum(len(entries) for entries in parsed.offers.values())
+
+
+def _provider_rows(movie_id: int, region: str, parsed: ParsedWatchRegion) -> Iterator[MovieWatchProvider]:
+    for offer_type, entries in parsed.offers.items():
+        for offer in entries:
+            yield MovieWatchProvider(
+                movie_id=movie_id,
+                region=region,
+                offer_type=offer_type,
+                provider_id=offer.provider_id,
+                provider_name=offer.provider_name,
+                logo_path=offer.logo_path,
+                display_priority=offer.display_priority,
+            )
 
 
 async def load_cached_availability(
@@ -163,7 +174,7 @@ async def load_cached_availability(
             link=row.tmdb_link,
             fetched_at=row.fetched_at,
             offers=grouped,
-            stale=_is_stale(row.fetched_at, ttl_seconds),
+            stale=not is_fresh(row.fetched_at, ttl_seconds),
         )
     return result
 
@@ -179,12 +190,7 @@ async def _upsert_async(
     if row is None:
         row = MovieWatchRegion(movie_id=movie_id, region=region)
         db.add(row)
-    row.tmdb_link = parsed.link
-    row.fetched_at = now
-    row.last_attempt_at = now
-    row.last_error = None
-    count = sum(len(entries) for entries in parsed.offers.values())
-    row.offer_count = count
+    _apply_snapshot(row, parsed, now)
     await db.flush()
     await db.execute(
         delete(MovieWatchProvider).where(
@@ -192,19 +198,8 @@ async def _upsert_async(
             MovieWatchProvider.region == region,
         )
     )
-    for offer_type, entries in parsed.offers.items():
-        for offer in entries:
-            db.add(
-                MovieWatchProvider(
-                    movie_id=movie_id,
-                    region=region,
-                    offer_type=offer_type,
-                    provider_id=offer.provider_id,
-                    provider_name=offer.provider_name,
-                    logo_path=offer.logo_path,
-                    display_priority=offer.display_priority,
-                )
-            )
+    for provider in _provider_rows(movie_id, region, parsed):
+        db.add(provider)
     return build_availability(
         region=region,
         link=parsed.link,
@@ -219,7 +214,7 @@ async def get_watch_availability(
     movie: Movie,
     region: str,
     settings_ttl_seconds: int,
-    tmdb: TMDBClient,
+    tmdb: AsyncMovieClient,
     *,
     refresh: bool = True,
 ) -> WatchAvailability | None:
@@ -233,14 +228,13 @@ async def get_watch_availability(
     payload = await tmdb.get_watch_providers(movie.tmdb_id, movie.media_type)
     parsed = parse_watch_providers(payload, region) if payload is not None else None
     if parsed is None:
-        if existing is not None:
-            row = await db.get(MovieWatchRegion, (movie.id, region))
-            if row is not None:
-                row.last_attempt_at = datetime.now(UTC)
-                row.last_error = "TMDB unavailable"
-                await db.commit()
-            return existing
-        return None
+        row = await db.get(MovieWatchRegion, (movie.id, region))
+        if row is None:
+            row = MovieWatchRegion(movie_id=movie.id, region=region)
+            db.add(row)
+        mark_region_failed(row)
+        await db.commit()
+        return existing
     availability = await _upsert_async(db, movie.id, region, parsed)
     await db.commit()
     return availability
@@ -257,11 +251,7 @@ def upsert_watch_region_sync(
     if row is None:
         row = MovieWatchRegion(movie_id=movie_id, region=region)
         session.add(row)
-    row.tmdb_link = parsed.link
-    row.fetched_at = now
-    row.last_attempt_at = now
-    row.last_error = None
-    row.offer_count = sum(len(entries) for entries in parsed.offers.values())
+    _apply_snapshot(row, parsed, now)
     session.flush()
     session.execute(
         delete(MovieWatchProvider).where(
@@ -269,16 +259,4 @@ def upsert_watch_region_sync(
             MovieWatchProvider.region == region,
         )
     )
-    for offer_type, entries in parsed.offers.items():
-        for offer in entries:
-            session.add(
-                MovieWatchProvider(
-                    movie_id=movie_id,
-                    region=region,
-                    offer_type=offer_type,
-                    provider_id=offer.provider_id,
-                    provider_name=offer.provider_name,
-                    logo_path=offer.logo_path,
-                    display_priority=offer.display_priority,
-                )
-            )
+    session.add_all(list(_provider_rows(movie_id, region, parsed)))

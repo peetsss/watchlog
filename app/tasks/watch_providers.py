@@ -1,24 +1,24 @@
 import logging
-from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
 
 from app.celery_app import celery_app
-from app.clients.tmdb import SyncTMDBWatchProviderClient
+from app.clients.tmdb import sync_watch_provider_client
 from app.core.config import get_settings
 from app.models.group import GroupMovie
 from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.watch import MovieWatchRegion
-from app.services.watch_providers import parse_watch_providers, upsert_watch_region_sync
+from app.services.watch_providers import (
+    is_fresh,
+    mark_region_failed,
+    parse_watch_providers,
+    upsert_watch_region_sync,
+)
 from app.workers.runtime import get_worker_runtime
 
 logger = logging.getLogger(__name__)
-
-
-def _is_fresh(fetched_at: datetime | None, ttl_seconds: int) -> bool:
-    return fetched_at is not None and fetched_at >= datetime.now(UTC) - timedelta(seconds=ttl_seconds)
 
 
 @celery_app.task(name="watchlog.watch.refresh_movie")
@@ -30,16 +30,11 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
         if movie is None or movie.tmdb_id is None:
             return False
         row = session.get(MovieWatchRegion, (movie_id, region))
-        if not force and row is not None and _is_fresh(row.fetched_at, settings.watch_provider_ttl_seconds):
+        if not force and row is not None and is_fresh(row.fetched_at, settings.watch_provider_ttl_seconds):
             return False
 
         try:
-            with SyncTMDBWatchProviderClient(
-                api_key=settings.tmdb_api_key.get_secret_value(),
-                access_token=settings.tmdb_access_token.get_secret_value(),
-                language=settings.tmdb_language,
-                requests_per_second=settings.tmdb_rate_limit_per_second,
-            ) as client:
+            with sync_watch_provider_client(settings) as client:
                 payload = client.get_watch_providers(movie.tmdb_id, movie.media_type)
         except Exception:
             logger.warning("TMDB watch-provider fetch failed for movie %s", movie_id)
@@ -48,8 +43,7 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
         parsed = parse_watch_providers(payload, region) if payload is not None else None
         if parsed is None:
             if row is not None:
-                row.last_attempt_at = datetime.now(UTC)
-                row.last_error = "TMDB unavailable"
+                mark_region_failed(row)
                 session.commit()
             return False
 

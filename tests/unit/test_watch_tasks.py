@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -56,7 +58,7 @@ def test_refresh_movie_watch_providers_upserts_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     movie = _movie(sync_session)
-    monkeypatch.setattr("app.tasks.watch_providers.SyncTMDBWatchProviderClient", lambda **_: FakeWatchClient())
+    monkeypatch.setattr("app.tasks.watch_providers.sync_watch_provider_client", lambda _: FakeWatchClient())
     init_worker_runtime(test_settings)
 
     try:
@@ -123,3 +125,36 @@ def test_stale_refresh_enqueues_watchlist_movies(
 
     assert result == 1
     assert enqueued == [movie.id]
+
+
+class FailingWatchClient(FakeWatchClient):
+    def get_watch_providers(self, tmdb_id: int, media_type: str) -> None:
+        return None
+
+
+def test_refresh_marks_the_region_failed_when_tmdb_is_unavailable(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session)
+    row = MovieWatchRegion(
+        movie_id=movie.id,
+        region="PL",
+        fetched_at=datetime.now(UTC) - timedelta(days=2),
+    )
+    sync_session.add(row)
+    sync_session.commit()
+    monkeypatch.setattr("app.tasks.watch_providers.sync_watch_provider_client", lambda _: FailingWatchClient())
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_movie_watch_providers.apply(args=[movie.id, "PL", True]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    region_row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert result is False
+    assert region_row is not None
+    assert region_row.last_error == "TMDB unavailable"

@@ -1,115 +1,66 @@
-from datetime import date
-
 from sqlalchemy import select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.clients.tmdb import BACKDROP_BASE_URL, POSTER_BASE_URL, TMDBClient
+from app.clients.tmdb import BACKDROP_BASE_URL, POSTER_BASE_URL, AsyncMovieClient
+from app.clients.tmdb_payload import as_date, as_dict, as_float, as_int, as_list, as_str, image_url, joined_names
 from app.core.errors import AppError
 from app.models.movie import Movie
 from app.schemas.movies import MovieSearchResult
-
-
-def _as_dict(value: object) -> dict[str, object]:
-    return value if isinstance(value, dict) else {}
-
-
-def _as_list(value: object) -> list[object]:
-    return value if isinstance(value, list) else []
-
-
-def _as_str(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _as_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
-
-
-def _as_float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return float(value)
-
-
-def _parse_date(value: object) -> date | None:
-    text = _as_str(value)
-    if text is None:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        return None
-
-
-def _join_names(items: object, key: str = "name") -> str | None:
-    names: list[str] = []
-    for item in _as_list(items):
-        if not isinstance(item, dict):
-            continue
-        name = _as_str(item.get(key))
-        if name is not None:
-            names.append(name)
-    return ", ".join(names) if names else None
-
-
-def _full_url(base_url: str, value: object) -> str | None:
-    path = _as_str(value)
-    return f"{base_url}{path}" if path else None
 
 
 def create_movie_from_details(details: dict[str, object], media_type: str) -> Movie:
     if media_type not in {"movie", "series"}:
         raise ValueError(f"Unsupported media type: {media_type}")
 
-    tmdb_id = _as_int(details.get("id"))
+    tmdb_id = as_int(details.get("id"))
     if tmdb_id is None:
         raise ValueError("TMDB details are missing a numeric id")
 
-    credits = _as_dict(details.get("credits"))
-    crew = _as_list(credits.get("crew"))
-    cast = _as_list(credits.get("cast"))
-    keywords_block = _as_dict(details.get("keywords"))
-    keywords = _as_list(keywords_block.get("keywords")) or _as_list(keywords_block.get("results"))
-    external_ids = _as_dict(details.get("external_ids"))
-    imdb_id = _as_str(external_ids.get("imdb_id"))
-    runtimes = _as_list(details.get("episode_run_time"))
-    runtime = _as_int(details.get("runtime"))
+    credits = as_dict(details.get("credits"))
+    crew = as_list(credits.get("crew"))
+    cast = as_list(credits.get("cast"))
+    keywords_block = as_dict(details.get("keywords"))
+    keywords = as_list(keywords_block.get("keywords")) or as_list(keywords_block.get("results"))
+    external_ids = as_dict(details.get("external_ids"))
+    imdb_id = as_str(external_ids.get("imdb_id"))
+    runtimes = as_list(details.get("episode_run_time"))
+    runtime = as_int(details.get("runtime"))
     if runtime is None and runtimes:
-        runtime = _as_int(runtimes[0])
+        runtime = as_int(runtimes[0])
 
     return Movie(
         tmdb_id=tmdb_id,
         imdb_id=imdb_id,
-        title=_as_str(details.get("title")) or _as_str(details.get("name")) or "",
-        original_title=_as_str(details.get("original_title")) or _as_str(details.get("original_name")),
+        title=as_str(details.get("title")) or as_str(details.get("name")) or "",
+        original_title=as_str(details.get("original_title")) or as_str(details.get("original_name")),
         media_type=media_type,
-        description=_as_str(details.get("overview")),
-        tagline=_as_str(details.get("tagline")),
-        status=_as_str(details.get("status")),
+        description=as_str(details.get("overview")),
+        tagline=as_str(details.get("tagline")),
+        status=as_str(details.get("status")),
         runtime=runtime,
-        release_date=_parse_date(details.get("release_date") or details.get("first_air_date")),
+        release_date=as_date(details.get("release_date") or details.get("first_air_date")),
         adult=details.get("adult") is True,
-        genres=_join_names(details.get("genres")),
-        keywords=_join_names(keywords),
-        director=_join_names([item for item in crew if isinstance(item, dict) and item.get("job") == "Director"]),
-        writers=_join_names(
+        genres=joined_names(details.get("genres")),
+        keywords=joined_names(keywords),
+        director=joined_names([item for item in crew if isinstance(item, dict) and item.get("job") == "Director"]),
+        writers=joined_names(
             [item for item in crew if isinstance(item, dict) and item.get("job") in {"Writer", "Screenplay", "Story"}]
         ),
-        actors=_join_names(cast),
-        country=_join_names(details.get("production_countries")),
-        original_language=_as_str(details.get("original_language")),
-        spoken_languages=_join_names(details.get("spoken_languages")),
-        production_companies=_join_names(details.get("production_companies")),
-        poster_path=_full_url(POSTER_BASE_URL, details.get("poster_path")),
-        backdrop_path=_full_url(BACKDROP_BASE_URL, details.get("backdrop_path")),
-        tmdb_score=_as_float(details.get("vote_average")),
-        revenue=_as_int(details.get("revenue")),
-        budget=_as_int(details.get("budget")),
+        actors=joined_names(cast),
+        country=joined_names(details.get("production_countries")),
+        original_language=as_str(details.get("original_language")),
+        spoken_languages=joined_names(details.get("spoken_languages")),
+        production_companies=joined_names(details.get("production_companies")),
+        poster_path=image_url(POSTER_BASE_URL, details.get("poster_path")),
+        backdrop_path=image_url(BACKDROP_BASE_URL, details.get("backdrop_path")),
+        tmdb_score=as_float(details.get("vote_average")),
+        vote_count=as_int(details.get("vote_count")),
+        popularity=as_float(details.get("popularity")),
+        revenue=as_int(details.get("revenue")),
+        budget=as_int(details.get("budget")),
         imdb_url=f"https://www.imdb.com/title/{imdb_id}" if imdb_id else None,
-        homepage=_as_str(details.get("homepage")),
+        homepage=as_str(details.get("homepage")),
     )
 
 
@@ -117,7 +68,7 @@ async def get_or_create_movie(
     db: AsyncSession,
     tmdb_id: int,
     media_type: str,
-    client: TMDBClient,
+    client: AsyncMovieClient,
 ) -> Movie:
     if media_type not in {"movie", "series"}:
         raise ValueError(f"Unsupported media type: {media_type}")
@@ -130,12 +81,14 @@ async def get_or_create_movie(
     if details is None:
         raise AppError("Failed to fetch movie details from TMDB.", code="tmdb_unavailable", status_code=502)
 
+    # User-directed additions deliberately bypass the catalogue discovery policy:
+    # the member chose this title, so release-status and overview gating would surprise them.
     movie = create_movie_from_details(details, media_type)
     db.add(movie)
     try:
-        await db.commit()
+        async with db.begin_nested():
+            await db.flush()
     except IntegrityError:
-        await db.rollback()
         existing = await db.scalar(select(Movie).where(Movie.tmdb_id == tmdb_id, Movie.media_type == media_type))
         if existing is not None:
             return existing

@@ -3,10 +3,12 @@ import threading
 import time
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
-from typing import Final
+from typing import Final, Protocol
 
 import httpx
 
+from app.clients.tmdb_payload import as_float, as_int, as_list, as_str
+from app.core.config import Settings
 from app.schemas.movies import MovieSearchResult
 
 logger = logging.getLogger(__name__)
@@ -20,28 +22,25 @@ MAX_BACKOFF_SECONDS: Final[float] = 60.0
 THROTTLE_STATUS_CODES: Final[frozenset[int]] = frozenset({409, 429})
 
 
-def _as_dict(value: object) -> dict[str, object]:
-    return value if isinstance(value, dict) else {}
+class CatalogueClient(Protocol):
+    def discover(
+        self,
+        media_type: str,
+        start: date,
+        end: date,
+        page: int = 1,
+        min_votes: int = 0,
+    ) -> dict[str, object] | None: ...
+
+    def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None: ...
 
 
-def _as_list(value: object) -> list[object]:
-    return value if isinstance(value, list) else []
+class AsyncMovieClient(Protocol):
+    async def search(self, query: str) -> list[MovieSearchResult] | None: ...
 
+    async def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None: ...
 
-def _as_str(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _as_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
-
-
-def _as_float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return float(value)
+    async def get_watch_providers(self, tmdb_id: int, media_type: str) -> dict[str, object] | None: ...
 
 
 def _auth(api_key: str, access_token: str, language: str) -> tuple[dict[str, str], dict[str, object]]:
@@ -184,26 +183,26 @@ class TMDBClient:
             return None
 
         results: list[MovieSearchResult] = []
-        for item in _as_list(data.get("results")):
+        for item in as_list(data.get("results")):
             if not isinstance(item, dict):
                 continue
-            item_type = _as_str(item.get("media_type"))
+            item_type = as_str(item.get("media_type"))
             if item_type not in {"movie", "tv"}:
                 continue
-            tmdb_id = _as_int(item.get("id"))
+            tmdb_id = as_int(item.get("id"))
             if tmdb_id is None:
                 continue
-            release_date = _as_str(item.get("release_date")) or _as_str(item.get("first_air_date")) or ""
-            poster_path = _as_str(item.get("poster_path"))
+            release_date = as_str(item.get("release_date")) or as_str(item.get("first_air_date")) or ""
+            poster_path = as_str(item.get("poster_path"))
             results.append(
                 MovieSearchResult(
                     tmdb_id=tmdb_id,
-                    title=_as_str(item.get("title")) or _as_str(item.get("name")) or "",
+                    title=as_str(item.get("title")) or as_str(item.get("name")) or "",
                     year=release_date[:4] or None,
                     poster_url=f"{POSTER_BASE_URL}{poster_path}" if poster_path else None,
                     media_type="series" if item_type == "tv" else "movie",
-                    overview=_as_str(item.get("overview")),
-                    tmdb_score=_as_float(item.get("vote_average")),
+                    overview=as_str(item.get("overview")),
+                    tmdb_score=as_float(item.get("vote_average")),
                 )
             )
         return results
@@ -285,3 +284,21 @@ class SyncTMDBClient(_SyncTMDBBase):
             raise ValueError(f"Unsupported media type: {media_type}")
         endpoint = f"/tv/{tmdb_id}" if media_type == "series" else f"/movie/{tmdb_id}"
         return self._get(endpoint, {"append_to_response": "credits,keywords,external_ids"})
+
+
+def sync_tmdb_client(settings: Settings) -> SyncTMDBClient:
+    return SyncTMDBClient(
+        api_key=settings.tmdb_api_key.get_secret_value(),
+        access_token=settings.tmdb_access_token.get_secret_value(),
+        language=settings.tmdb_language,
+        requests_per_second=settings.tmdb_rate_limit_per_second,
+    )
+
+
+def sync_watch_provider_client(settings: Settings) -> SyncTMDBWatchProviderClient:
+    return SyncTMDBWatchProviderClient(
+        api_key=settings.tmdb_api_key.get_secret_value(),
+        access_token=settings.tmdb_access_token.get_secret_value(),
+        language=settings.tmdb_language,
+        requests_per_second=settings.tmdb_rate_limit_per_second,
+    )

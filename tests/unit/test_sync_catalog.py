@@ -1,10 +1,22 @@
 from datetime import date
 
+from app.services.catalog import discover_window
 from scripts.sync_catalog import BudgetClient, build_parser
 
 
 class FakeClient:
-    def discover(self, media_type: str, start: date, end: date, page: int = 1) -> dict[str, object]:
+    def __init__(self) -> None:
+        self.min_votes: list[int] = []
+
+    def discover(
+        self,
+        media_type: str,
+        start: date,
+        end: date,
+        page: int = 1,
+        min_votes: int = 0,
+    ) -> dict[str, object]:
+        self.min_votes.append(min_votes)
         return {"total_pages": 1, "results": []}
 
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object]:
@@ -21,6 +33,17 @@ def test_budget_client_stops_after_the_budget() -> None:
     assert client.discover("movie", date(2026, 1, 1), date(2026, 1, 2)) is None
     assert client.get_details(2, "movie") is None
     assert client.used == 2
+
+
+def test_budget_client_satisfies_the_discover_window_interface() -> None:
+    inner = FakeClient()
+    client = BudgetClient(inner, budget=10)
+
+    window = discover_window(client, "movie", date(2026, 1, 1), date(2026, 1, 2), min_votes=10)
+
+    assert window is not None
+    assert window.complete is True
+    assert inner.min_votes == [10]
 
 
 def test_parser_defaults() -> None:

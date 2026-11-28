@@ -1,6 +1,5 @@
 import argparse
 import sys
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -8,12 +7,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sqlalchemy import create_engine, select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.clients.tmdb import SyncTMDBWatchProviderClient  # noqa: E402
-from app.core.config import Settings  # noqa: E402
+from app.clients.tmdb import sync_watch_provider_client  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
 from app.models.group import GroupMovie  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.models.watch import MovieWatchRegion  # noqa: E402
-from app.services.watch_providers import parse_watch_providers, upsert_watch_region_sync  # noqa: E402
+from app.services.watch_providers import (  # noqa: E402
+    is_fresh,
+    parse_watch_providers,
+    upsert_watch_region_sync,
+)
 
 
 def _movies(session: Session, scope: str, limit: int) -> list[Movie]:
@@ -31,22 +34,20 @@ def _movies(session: Session, scope: str, limit: int) -> list[Movie]:
 
 def _fresh_region(session: Session, movie_id: int, region: str, ttl_seconds: int) -> bool:
     row = session.get(MovieWatchRegion, (movie_id, region))
-    if row is None or row.fetched_at is None:
-        return False
-    return row.fetched_at >= datetime.now(UTC) - timedelta(seconds=ttl_seconds)
+    return row is not None and is_fresh(row.fetched_at, ttl_seconds)
 
 
 def main() -> None:
+    settings = get_settings()
     parser = argparse.ArgumentParser(description="Backfill TMDB/JustWatch availability into Postgres.")
-    parser.add_argument("--region", default=None)
+    parser.add_argument("--region", choices=settings.supported_regions, default=settings.default_region)
     parser.add_argument("--scope", choices=("watchlists", "popular", "all"), default="watchlists")
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    settings = Settings()
-    region = args.region or settings.default_region
+    region = args.region
     api_key = settings.tmdb_api_key.get_secret_value()
     access_token = settings.tmdb_access_token.get_secret_value()
 
@@ -63,11 +64,7 @@ def main() -> None:
             raise SystemExit("TMDB_ACCESS_TOKEN or TMDB_API_KEY is required")
 
         updated = skipped = failed = 0
-        with SyncTMDBWatchProviderClient(
-            api_key=api_key,
-            access_token=access_token,
-            language=settings.tmdb_language,
-        ) as client:
+        with sync_watch_provider_client(settings) as client:
             for index, movie in enumerate(movies, start=1):
                 if movie.tmdb_id is None:
                     continue
