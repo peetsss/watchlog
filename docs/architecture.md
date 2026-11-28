@@ -69,9 +69,14 @@ middleware first, so a request passes through:
 6. Router → dependencies → service → SQLAlchemy session.
 
 A request-scoped `AsyncSession` comes from `app/core/db.py`
-(`expire_on_commit=False`, `autoflush=False`). Services own commits; routers do
-not. Lobby mutations additionally receive a session whose `db.info` carries the
-pub/sub publisher, so state changes can be broadcast after the transaction.
+(`expire_on_commit=False`, `autoflush=False`). Mutating modules flush and own
+their transaction; multi-step request flows wrap the sequence in
+`app/core/uow.py` so one failure rolls back every step (registration is the
+current example). Read endpoints do not write, except the on-demand
+watch-availability refresh in the movie detail module and the guest-session
+touch that extends an active guest’s expiry. Lobby mutations additionally
+receive a session whose `db.info` carries the pub/sub publisher, so state changes
+can be broadcast after the transaction.
 
 All errors use one envelope:
 
@@ -163,7 +168,7 @@ Rules:
 - Group rooms start with every current member in a seat. A member who leaves may
   rejoin while the room is still `ready`; once it starts, seats are locked.
 - The pool is 25 random non-adult films, excluding the group’s existing
-  watchlist for group rooms, or an explicit pool for tests.
+  watchlist for group rooms.
 - Ready players are the players; unready members are removed on start. The host
   cannot leave.
 - Each playing film receives one vote per player: `interested`, `watched` or
@@ -177,20 +182,24 @@ Rules:
 - `finalize` awards the winner to the most-picked finalist; ties break
   deterministically by the lower movie id. For group rooms the winner is written
   to the group watchlist.
-- `start`, `advance`, `next-round`, `end` and `restart` are host-only.
-  `finalize` is host-only until every pick is in, then any player may trigger it.
+- `start`, `advance`, `end` and `restart` are host-only; `next-round` is open to
+  any player after the reveal. `finalize` is host-only until every pick is in,
+  then any player may trigger it.
 - `restart` creates a new lobby and emits a restart event; the old room stays
   finished.
 - Every mutation increments `version`. REST state responses expose an `ETag` of
   `"v<version>"` and support `If-None-Match`.
 
 Group watch status: a movie moves to `watched` once more than half of the
-current members have scored it. Recomputing after a member leaves can therefore
-promote a movie; scoring never moves a movie back.
+current members have scored it. Recomputing after a membership change can
+promote or demote a movie to match the current membership; scoring only
+promotes. A manual status override is replaced by the next membership change.
 
 Lobby writes take a row lock (`SELECT … FOR UPDATE`) and are serialised per
-room. After commit, a `LobbyChanged` or `LobbyRestarted` event is published to
-Redis; clients receive the full personalised state, not a patch.
+room. Guest-seat writers lock the Guest row before the group and lobby rows
+(Guest → Group → Lobby); `lock_active_guest` is the entry point for that guard.
+After commit, a `LobbyChanged` or `LobbyRestarted` event is published to Redis;
+clients receive the full personalised state, not a patch.
 
 ## 7. Realtime
 
