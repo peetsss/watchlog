@@ -38,7 +38,11 @@ architecture discussions.
   active/claimed/expiry checks, guest touch, the identity key and the viewer's
   watch region.
 - **Unit of work**: `app/core/uow.py`. Multi-step request flows flush inside the
-  block and commit once at the end, so a failure rolls back every step.
+  block and commit once at the end, so a failure rolls back every step and
+  discards queued lobby events.
+- **Event policy**: `LobbyEventPolicy` in `app/services/lobby_events.py`.
+  `PUBLISH` commits and publishes, `QUEUE` leaves the event for the caller,
+  `NONE` writes without an event. Queued events are discarded on rollback.
 - **Group read model**: bulk loaders plus one projection builder for group
   details, watchlists and home log entries.
 - **Pool selector**: the seam that chooses a lobby pool. `RandomPoolSelector` is

@@ -1,6 +1,7 @@
 from dataclasses import replace
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -11,14 +12,17 @@ from app.models.movie import Movie
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.lobby import remove_group_member_from_lobbies
-from app.services.lobby_store import (
+from app.services.lobby_events import (
     PENDING_EVENTS_KEY,
+    LobbyEventPolicy,
     discard_pending_events,
     flush_pending_events,
+    queue_event,
+)
+from app.services.lobby_store import (
     load_game,
     load_game_sync,
     merge_participant,
-    queue_event,
     remove_participants,
     save_game,
     save_game_sync,
@@ -82,8 +86,7 @@ async def test_save_game_bumps_the_version_and_flushes_queued_events(db_session:
         before,
         after,
         "reveal",
-        commit=False,
-        queue_events=True,
+        policy=LobbyEventPolicy.QUEUE,
     )
     await db_session.commit()
     await flush_pending_events(db_session)
@@ -98,7 +101,7 @@ async def test_save_game_is_a_noop_without_force(db_session: AsyncSession) -> No
     lobby, players, _ = await _playing_lobby(db_session)
     game = await load_game(db_session, lobby, players)
 
-    await save_game(db_session, lobby, players, game, game, "noop", commit=False)
+    await save_game(db_session, lobby, players, game, game, "noop", policy=LobbyEventPolicy.NONE)
 
     assert lobby.version == 0
 
@@ -107,9 +110,29 @@ async def test_force_saves_an_unchanged_game(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     game = await load_game(db_session, lobby, players)
 
-    await save_game(db_session, lobby, players, game, game, "participant_change", force=True, commit=False)
+    await save_game(
+        db_session,
+        lobby,
+        players,
+        game,
+        game,
+        "participant_change",
+        force=True,
+        policy=LobbyEventPolicy.NONE,
+    )
 
     assert lobby.version == 1
+
+
+async def test_publish_policy_requires_a_publisher(db_session: AsyncSession) -> None:
+    lobby, players, _ = await _playing_lobby(db_session)
+    before = await load_game(db_session, lobby, players)
+    after = replace(before, revealed=True)
+
+    with pytest.raises(RuntimeError, match="publisher"):
+        await save_game(db_session, lobby, players, before, after, "reveal")
+
+    assert lobby.version == 0
 
 
 async def test_merge_participant_drops_duplicate_votes_and_picks(db_session: AsyncSession) -> None:
@@ -157,7 +180,7 @@ async def test_remove_participants_queues_and_flushes_an_event(db_session: Async
         published.append(event)
 
     db_session.info["lobby_publisher"] = publisher
-    await remove_participants(db_session, lobby, {players[1].id}, "leave", commit=False)
+    await remove_participants(db_session, lobby, {players[1].id}, "leave")
     await db_session.commit()
     await flush_pending_events(db_session)
 
@@ -225,17 +248,13 @@ async def test_remove_group_member_does_not_commit(db_session: AsyncSession) -> 
     assert await db_session.get(LobbyParticipant, member_seat_id) is not None
 
 
-def test_discard_pending_events_keeps_only_the_requested_prefix() -> None:
-    class FakeSession:
-        info: dict[str, object] = {}
+async def test_discard_pending_events_keeps_only_the_requested_prefix(db_session: AsyncSession) -> None:
+    queue_event(db_session, LobbyChanged(uuid4(), 1, "first"))
+    queue_event(db_session, LobbyChanged(uuid4(), 2, "second"))
+    queue_event(db_session, LobbyChanged(uuid4(), 3, "third"))
 
-    session = FakeSession()
-    queue_event(session, LobbyChanged(uuid4(), 1, "first"))
-    queue_event(session, LobbyChanged(uuid4(), 2, "second"))
-    queue_event(session, LobbyChanged(uuid4(), 3, "third"))
+    discard_pending_events(db_session, keep=2)
+    assert [event.reason for event in db_session.info[PENDING_EVENTS_KEY]] == ["first", "second"]
 
-    discard_pending_events(session, keep=2)
-    assert [event.reason for event in session.info[PENDING_EVENTS_KEY]] == ["first", "second"]
-
-    discard_pending_events(session)
-    assert PENDING_EVENTS_KEY not in session.info
+    discard_pending_events(db_session)
+    assert PENDING_EVENTS_KEY not in db_session.info

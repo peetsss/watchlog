@@ -21,10 +21,10 @@ from app.schemas.groups import (
     MemberScoreStats,
 )
 from app.services import lobby as lobby_service
-from app.services import lobby_store
 from app.services.group_reads import build_films, build_group_detail, build_group_details
 from app.services.group_status import member_count as group_member_count
 from app.services.group_status import promote, recompute_watched_statuses
+from app.services.lobby_events import flush_pending_events, publish
 from app.services.movies import get_or_create_movie
 from app.services.scores import round_score, score_decimal
 from app.services.viewer import color_for, initials_for
@@ -181,9 +181,9 @@ async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
     await recompute_watched_statuses(db, group.id)
     deleted_events = await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
     await db.commit()
-    await lobby_store.flush_pending_events(db)
+    await flush_pending_events(db)
     for event in deleted_events:
-        await lobby_store.publish(db, event)
+        await publish(db, event)
 
 
 async def add_film(

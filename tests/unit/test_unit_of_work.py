@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -5,7 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.uow import unit_of_work
 from app.models.movie import Movie
 from app.models.user import User
+from app.realtime.events import LobbyChanged
 from app.services.auth import create_user
+from app.services.lobby_events import PENDING_EVENTS_KEY, queue_event
 from app.services.movies import get_or_create_movie
 
 
@@ -45,3 +49,12 @@ async def test_unit_of_work_rolls_back_on_error(db_session: AsyncSession) -> Non
             raise RuntimeError("boom")
 
     assert await db_session.scalar(select(Movie).where(Movie.tmdb_id == 700002)) is None
+
+
+async def test_unit_of_work_discards_pending_lobby_events_on_rollback(db_session: AsyncSession) -> None:
+    with pytest.raises(RuntimeError):
+        async with unit_of_work(db_session):
+            queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+            raise RuntimeError("boom")
+
+    assert PENDING_EVENTS_KEY not in db_session.info

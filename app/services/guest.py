@@ -10,6 +10,7 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.services import lobby_store
+from app.services.lobby_events import LobbyEventPolicy, flush_pending_events
 from app.services.moderation import is_allowed_name
 
 
@@ -88,15 +89,14 @@ async def claim_guest(db: AsyncSession, guest_id: UUID, user: User, *, commit: b
             after,
             "guest_claim",
             force=True,
-            commit=False,
-            queue_events=True,
+            policy=LobbyEventPolicy.QUEUE,
         )
 
     guest.claimed_by_user_id = user.id
     guest.expires_at = None
     if commit:
         await db.commit()
-        await lobby_store.flush_pending_events(db)
+        await flush_pending_events(db)
     else:
         await db.flush()
     return guest

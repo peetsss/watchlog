@@ -33,7 +33,7 @@ from app.schemas.auth import (
     ViewerEnvelope,
 )
 from app.services import account as account_service
-from app.services import lobby_store
+from app.services import lobby_events
 from app.services.auth import authenticate, create_user, ensure_session, start_member_session
 from app.services.guest import claim_guest, create_guest
 from app.services.viewer import session_viewer_for, session_viewer_for_guest, viewer_for, viewer_stats
@@ -156,14 +156,14 @@ async def register(
         user = await create_user(db, payload.username, str(payload.email), payload.password)
         await account_service.queue_verification_email(db, settings, user)
         if guest_id is not None:
-            pending_before = len(db.info.get(lobby_store.PENDING_EVENTS_KEY, []))
+            pending_before = len(db.info.get(lobby_events.PENDING_EVENTS_KEY, []))
             try:
                 async with db.begin_nested():
                     await claim_guest(db, guest_id, user, commit=False)
             except Exception:
-                lobby_store.discard_pending_events(db, keep=pending_before)
+                lobby_events.discard_pending_events(db, keep=pending_before)
                 logger.exception("Failed to claim guest %s for user %s", guest_id, user.id)
-    await lobby_store.flush_pending_events(db)
+    await lobby_events.flush_pending_events(db)
     session_id, data = await start_member_session(request, store, settings, user)
     set_auth_cookies(response, session_id, data, settings)
     return ViewerEnvelope(viewer=viewer_for(user))

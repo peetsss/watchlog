@@ -89,6 +89,12 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     await db_session.flush()
     lobby.host_participant_id = seats[0].id
     await db_session.commit()
+    published: list[object] = []
+
+    async def publisher(event: object) -> None:
+        published.append(event)
+
+    db_session.info["lobby_publisher"] = publisher
 
     new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host))
 
@@ -99,6 +105,7 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     assert {seat.display_name for seat in new_seats} == {"Host", "Active"}
     host_seat = next(seat for seat in new_seats if seat.display_name == "Host")
     assert new_lobby.host_participant_id == host_seat.id
+    assert len(published) == 1
 
 
 async def test_lock_active_guest_refreshes_a_stale_identity_map(db_session: AsyncSession) -> None:

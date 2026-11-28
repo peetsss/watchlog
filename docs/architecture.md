@@ -198,8 +198,10 @@ promotes. A manual status override is replaced by the next membership change.
 Lobby writes take a row lock (`SELECT … FOR UPDATE`) and are serialised per
 room. Guest-seat writers lock the Guest row before the group and lobby rows
 (Guest → Group → Lobby); `lock_active_guest` is the entry point for that guard.
-After commit, a `LobbyChanged` or `LobbyRestarted` event is published to Redis;
-clients receive the full personalised state, not a patch.
+Lobby events are queued on the session, discarded on rollback and flushed after
+commit; a publish without a bound publisher is an error rather than a silent
+no-op. After commit, a `LobbyChanged` or `LobbyRestarted` event is published to
+Redis; clients receive the full personalised state, not a patch.
 
 ## 7. Realtime
 

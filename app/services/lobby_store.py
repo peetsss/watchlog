@@ -1,7 +1,5 @@
-import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -14,17 +12,9 @@ from app.domain.lobby.exceptions import NotAMemberError
 from app.models.group import GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
-from app.realtime.events import LobbyChanged, LobbyRestarted
+from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
-
-logger = logging.getLogger(__name__)
-
-PENDING_EVENTS_KEY = "pending_lobby_events"
-Event = LobbyChanged | LobbyRestarted
-
-
-class EventQueue(Protocol):
-    info: dict[str, object]
+from app.services.lobby_events import LobbyEventPolicy, has_publisher, publish, queue_event
 
 
 def now() -> datetime:
@@ -267,11 +257,12 @@ async def save_game(
     reason: str = "change",
     *,
     force: bool = False,
-    commit: bool = True,
-    queue_events: bool = False,
+    policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
 ) -> Lobby:
     if before == after and not force:
         return lobby
+    if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
+        raise RuntimeError("Lobby state cannot be committed without a publisher")
     if after.status == rules.FINISHED:
         await _record_group_winner(db, lobby, after)
 
@@ -282,10 +273,10 @@ async def save_game(
     db.add_all(_pick_rows(lobby.id, after))
 
     event = LobbyChanged(lobby.id, lobby.version, reason)
-    if commit:
+    if policy is LobbyEventPolicy.PUBLISH:
         await db.commit()
         await publish(db, event)
-    elif queue_events:
+    elif policy is LobbyEventPolicy.QUEUE:
         queue_event(db, event)
     return lobby
 
@@ -351,7 +342,13 @@ async def merge_participant(db: AsyncSession, lobby: Lobby, source: LobbyPartici
     await db.delete(source)
 
 
-async def add_participant(db: AsyncSession, lobby: Lobby, viewer: Viewer, *, commit: bool = True) -> Lobby:
+async def add_participant(
+    db: AsyncSession,
+    lobby: Lobby,
+    viewer: Viewer,
+    *,
+    policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
+) -> Lobby:
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
     db.add(
@@ -373,8 +370,7 @@ async def add_participant(db: AsyncSession, lobby: Lobby, viewer: Viewer, *, com
         after,
         "join",
         force=True,
-        commit=commit,
-        queue_events=not commit,
+        policy=policy,
     )
 
 
@@ -385,7 +381,7 @@ async def remove_participants(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
-    commit: bool = False,
+    policy: LobbyEventPolicy = LobbyEventPolicy.QUEUE,
 ) -> Lobby:
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
@@ -405,8 +401,7 @@ async def remove_participants(
         after,
         reason,
         force=True,
-        commit=commit,
-        queue_events=not commit,
+        policy=policy,
     )
 
 
@@ -429,30 +424,3 @@ def remove_participants_sync(
     after_participants = participants_sync(session, lobby.id)
     after = engine.reconcile(load_game_sync(session, lobby, after_participants))
     return save_game_sync(session, lobby, after_participants, before, after, reason, force=True)
-
-
-def queue_event(db: EventQueue, event: Event) -> None:
-    db.info.setdefault(PENDING_EVENTS_KEY, []).append(event)
-
-
-def discard_pending_events(db: EventQueue, keep: int = 0) -> None:
-    if keep > 0:
-        db.info[PENDING_EVENTS_KEY] = db.info.get(PENDING_EVENTS_KEY, [])[:keep]
-    else:
-        db.info.pop(PENDING_EVENTS_KEY, None)
-
-
-async def flush_pending_events(db: AsyncSession) -> None:
-    events = db.info.pop(PENDING_EVENTS_KEY, [])
-    for event in events:
-        await publish(db, event)
-
-
-async def publish(db: AsyncSession, event: Event) -> None:
-    publisher = db.info.get("lobby_publisher")
-    if publisher is None:
-        return
-    try:
-        await publisher(event)
-    except Exception:
-        logger.exception("Failed to publish a lobby event")

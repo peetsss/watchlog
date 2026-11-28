@@ -21,6 +21,7 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.schemas.lobby import LobbySummary
 from app.services.identity import Viewer
+from app.services.lobby_events import LobbyEventPolicy, publish
 from app.services.lobby_pool import resolve_pool
 from app.services.lobby_projection import get_summary
 from app.services.lobby_store import (
@@ -30,7 +31,6 @@ from app.services.lobby_store import (
     load_game,
     participant_for_viewer,
     participants,
-    publish,
     remove_participants,
     save_game,
 )
@@ -212,7 +212,13 @@ async def leave_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby
     if participant.id == lobby.host_participant_id:
         raise NotAMemberError("The host cannot leave the room.")
     _require_status(lobby, rules.READY, rules.PLAYING, rules.FINAL_ROUND)
-    return await remove_participants(db, lobby, {participant.id}, "leave", commit=True)
+    return await remove_participants(
+        db,
+        lobby,
+        {participant.id},
+        "leave",
+        policy=LobbyEventPolicy.PUBLISH,
+    )
 
 
 async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, user_id: int) -> list[LobbyChanged]:
@@ -247,7 +253,6 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
             {participant.id},
             "member_left",
             host_replacement_id=replacement_id,
-            commit=False,
         )
     return deleted_events
 
