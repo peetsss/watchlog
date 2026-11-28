@@ -29,6 +29,8 @@ export type LobbyCloseReason =
   | "left"
   | null;
 
+const REST_FALLBACK_INTERVAL_MS = 5_000;
+
 function actionError(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return "The room couldn't complete that action.";
@@ -38,6 +40,8 @@ export function useLobbyRoom(lobbyId: string | undefined) {
   const queryClient = useQueryClient();
   const stateQuery = useLobbyState(lobbyId);
   const socketRef = useRef<WebSocket | null>(null);
+  const restartedRef = useRef<string | null>(null);
+  const fallbackInFlightRef = useRef(false);
   const [connection, setConnection] = useState<LobbyConnection>("connecting");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -74,6 +78,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
     let retryTimer: number | undefined;
     let socket: WebSocket | null = null;
 
+    restartedRef.current = null;
     setClosed(null);
     setRestartedTo(null);
     setActionMessage(null);
@@ -122,6 +127,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
           return;
         }
         if (message.type === "lobby.restarted" && message.new_lobby_uuid) {
+          restartedRef.current = message.new_lobby_uuid;
           setRestartedTo(message.new_lobby_uuid);
         }
       };
@@ -151,6 +157,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
           return;
         }
         if (event.code === 4001) {
+          if (!restartedRef.current) setClosed("not_found");
           return;
         }
 
@@ -172,6 +179,29 @@ export function useLobbyRoom(lobbyId: string | undefined) {
       }
     };
   }, [applyState, lobbyId, queryClient]);
+
+  useEffect(() => {
+    if (!lobbyId || closed || connection === "open") return;
+    const timer = window.setInterval(() => {
+      if (fallbackInFlightRef.current) return;
+      fallbackInFlightRef.current = true;
+      void stateQuery.refetch().finally(() => {
+        fallbackInFlightRef.current = false;
+      });
+    }, REST_FALLBACK_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [closed, connection, lobbyId, stateQuery.refetch]);
+
+  useEffect(() => {
+    if (connection === "open" || !(stateQuery.error instanceof ApiError)) return;
+    if (stateQuery.error.status === 401) {
+      setClosed((value) => value ?? "unauthorized");
+    } else if (stateQuery.error.status === 403) {
+      setClosed((value) => value ?? "forbidden");
+    } else if (stateQuery.error.status === 404) {
+      setClosed((value) => value ?? "not_found");
+    }
+  }, [connection, stateQuery.error]);
 
   const send = useCallback(
     async (

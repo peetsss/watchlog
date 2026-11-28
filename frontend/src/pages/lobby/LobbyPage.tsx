@@ -88,6 +88,13 @@ export function LobbyPage() {
   }, [navigate, room.closed]);
 
   useEffect(() => {
+    if (room.closed === "unauthorized") {
+      const next = id ? `/lobby/${id}` : "/";
+      navigate(`/auth?next=${encodeURIComponent(next)}`, { replace: true });
+    }
+  }, [id, navigate, room.closed]);
+
+  useEffect(() => {
     if (room.actionMessage) showToast(room.actionMessage);
   }, [room.actionMessage, showToast]);
 
