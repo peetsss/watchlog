@@ -14,7 +14,7 @@ from app.models.watch import MovieWatchRegion
 from app.services.watch_providers import (
     failure_backoff_active,
     is_fresh,
-    mark_region_failed,
+    mark_watch_region_failed_sync,
     parse_watch_providers,
     upsert_watch_region_sync,
 )
@@ -47,10 +47,7 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
 
         parsed = parse_watch_providers(payload, region) if payload is not None else None
         if parsed is None:
-            if row is None:
-                row = MovieWatchRegion(movie_id=movie_id, region=region)
-                session.add(row)
-            mark_region_failed(row)
+            mark_watch_region_failed_sync(session, movie_id, region)
             session.commit()
             return False
 

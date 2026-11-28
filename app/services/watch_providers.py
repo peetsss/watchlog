@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -187,6 +188,23 @@ async def load_cached_availability(
     return result
 
 
+async def _lock_region_async(db: AsyncSession, movie_id: int, region: str) -> MovieWatchRegion:
+    await db.execute(
+        pg_insert(MovieWatchRegion)
+        .values(movie_id=movie_id, region=region)
+        .on_conflict_do_nothing(index_elements=["movie_id", "region"])
+    )
+    row = await db.scalar(
+        select(MovieWatchRegion)
+        .where(MovieWatchRegion.movie_id == movie_id, MovieWatchRegion.region == region)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise RuntimeError(f"Could not lock watch region for movie {movie_id} and region {region}")
+    return row
+
+
 async def _upsert_async(
     db: AsyncSession,
     movie_id: int,
@@ -194,10 +212,7 @@ async def _upsert_async(
     parsed: ParsedWatchRegion,
 ) -> WatchAvailability:
     now = datetime.now(UTC)
-    row = await db.get(MovieWatchRegion, (movie_id, region))
-    if row is None:
-        row = MovieWatchRegion(movie_id=movie_id, region=region)
-        db.add(row)
+    row = await _lock_region_async(db, movie_id, region)
     _apply_snapshot(row, parsed, now)
     await db.flush()
     await db.execute(
@@ -240,15 +255,34 @@ async def get_watch_availability(
     payload = await tmdb.get_watch_providers(movie.tmdb_id, movie.media_type)
     parsed = parse_watch_providers(payload, region) if payload is not None else None
     if parsed is None:
-        if row is None:
-            row = MovieWatchRegion(movie_id=movie.id, region=region)
-            db.add(row)
+        row = await _lock_region_async(db, movie.id, region)
         mark_region_failed(row)
         await db.commit()
         return existing
     availability = await _upsert_async(db, movie.id, region, parsed)
     await db.commit()
     return availability
+
+
+def _lock_region_sync(session: Session, movie_id: int, region: str) -> MovieWatchRegion:
+    session.execute(
+        pg_insert(MovieWatchRegion)
+        .values(movie_id=movie_id, region=region)
+        .on_conflict_do_nothing(index_elements=["movie_id", "region"])
+    )
+    row = session.scalar(
+        select(MovieWatchRegion)
+        .where(MovieWatchRegion.movie_id == movie_id, MovieWatchRegion.region == region)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise RuntimeError(f"Could not lock watch region for movie {movie_id} and region {region}")
+    return row
+
+
+def mark_watch_region_failed_sync(session: Session, movie_id: int, region: str) -> None:
+    mark_region_failed(_lock_region_sync(session, movie_id, region))
 
 
 def upsert_watch_region_sync(
@@ -258,10 +292,7 @@ def upsert_watch_region_sync(
     parsed: ParsedWatchRegion,
 ) -> None:
     now = datetime.now(UTC)
-    row = session.get(MovieWatchRegion, (movie_id, region))
-    if row is None:
-        row = MovieWatchRegion(movie_id=movie_id, region=region)
-        session.add(row)
+    row = _lock_region_sync(session, movie_id, region)
     _apply_snapshot(row, parsed, now)
     session.flush()
     session.execute(
