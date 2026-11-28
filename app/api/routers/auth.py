@@ -255,12 +255,16 @@ async def forgot_password(
 )
 async def reset_password(
     payload: ResetPasswordRequest,
+    response: Response,
     db: SessionDep,
+    settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
     user = await account_service.reset_password(db, payload.token, payload.new_password)
     await store.revoke_user_sessions(user.id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_auth_cookies(response, settings)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
 
 
 @router.post(
@@ -270,13 +274,17 @@ async def reset_password(
 )
 async def change_password(
     payload: ChangePasswordRequest,
+    response: Response,
     user: CurrentUser,
     db: SessionDep,
+    settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
     await account_service.change_password(db, user, payload.current_password, payload.new_password)
     await store.revoke_user_sessions(user.id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_auth_cookies(response, settings)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
 
 
 @router.post(

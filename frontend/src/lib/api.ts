@@ -26,9 +26,14 @@ export const api = createClient<paths>({
 });
 
 let csrfRequest: Promise<void> | null = null;
+let csrfReady = false;
+
+function invalidateCsrf(): void {
+  csrfReady = false;
+}
 
 export async function ensureCsrf(): Promise<void> {
-  if (getCookie(CSRF_COOKIE)) return;
+  if (csrfReady && getCookie(CSRF_COOKIE)) return;
   if (!csrfRequest) {
     csrfRequest = api
       .GET("/api/auth/csrf")
@@ -36,6 +41,7 @@ export async function ensureCsrf(): Promise<void> {
         if (!result.response.ok) {
           throw new ApiError("Could not start a session.", "csrf_failed", result.response.status);
         }
+        csrfReady = true;
       })
       .finally(() => {
         csrfRequest = null;
@@ -81,6 +87,7 @@ export async function unwrap<T>(pending: Promise<Result<T>>): Promise<T> {
 
   const retryAfterHeader = result.response.headers.get("Retry-After");
   const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : null;
+  if (code === "csrf_failed") invalidateCsrf();
 
   throw new ApiError(
     message,

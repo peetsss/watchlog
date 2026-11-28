@@ -36,7 +36,7 @@ function authMessage(error: unknown): string {
       case "invalid_request":
         return "Check the details and try again.";
       case "csrf_failed":
-        return "Your session expired. Reload the page and try again.";
+        return "Your session expired. Try again.";
       default:
         return error.message;
     }

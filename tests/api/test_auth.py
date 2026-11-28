@@ -441,6 +441,8 @@ async def test_password_reset_changes_the_password_and_revokes_sessions(
     )
     assert reset_response.status_code == 204
     assert (await client.get("/api/me")).status_code == 401
+    assert client.cookies.get("wl_session") is None
+    assert client.cookies.get("wl_csrf") is None
 
     token = await csrf_token(client)
     login = await client.post(
@@ -501,6 +503,8 @@ async def test_change_password_revokes_sessions_and_requires_the_new_password(
 
     assert response.status_code == 204
     assert (await client.get("/api/me")).status_code == 401
+    assert client.cookies.get("wl_session") is None
+    assert client.cookies.get("wl_csrf") is None
     assert latest_outbox(test_settings, "password_changed")["username"] == "alice"
 
     token = await csrf_token(client)
