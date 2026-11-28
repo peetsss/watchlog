@@ -39,8 +39,9 @@ def latest_outbox(settings: Settings, template: str) -> dict:
     return row[0]
 
 
-async def test_registration_survives_a_failed_guest_claim(
+async def test_registration_rolls_back_when_guest_claim_fails(
     client: AsyncClient,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     token = await csrf_token(client)
@@ -61,9 +62,45 @@ async def test_registration_survives_a_failed_guest_claim(
         headers=csrf_headers(current_csrf(client)),
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "guest_claim_failed"
     session = await client.get("/api/auth/session")
-    assert session.json()["mode"] == "member"
+    assert session.json()["mode"] == "guest"
+    with psycopg.connect(_database_url(test_settings)) as connection:
+        row = connection.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()
+    assert row is None
+
+
+async def test_login_keeps_guest_session_when_claim_fails(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    await client.post("/api/auth/logout", headers=csrf_headers(current_csrf(client)))
+
+    token = await csrf_token(client)
+    guest = await client.post(
+        "/api/auth/guest",
+        json={"display_name": "Riley"},
+        headers=csrf_headers(token),
+    )
+    assert guest.status_code == 201
+
+    async def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("claim failed")
+
+    monkeypatch.setattr("app.api.routers.auth.claim_guest", fail)
+    response = await client.post(
+        "/api/auth/login",
+        json=LOGIN,
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "guest_claim_failed"
+    session = await client.get("/api/auth/session")
+    assert session.json()["mode"] == "guest"
 
 
 async def register(client: AsyncClient, token: str) -> dict:

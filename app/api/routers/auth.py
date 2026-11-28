@@ -39,9 +39,13 @@ from app.services.guest import claim_guest, create_guest
 from app.services.viewer import session_viewer_for, session_viewer_for_guest, viewer_for, viewer_stats
 from app.services.viewer_session import guest_is_active, user_is_active
 
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+class GuestClaimFailed(Exception):
+    pass
 
 
 def _guest_id_from_request(request: Request) -> UUID | None:
@@ -152,17 +156,22 @@ async def register(
     store: SessionStoreDep,
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
-    async with unit_of_work(db):
-        user = await create_user(db, payload.username, str(payload.email), payload.password)
-        await account_service.queue_verification_email(db, settings, user)
-        if guest_id is not None:
-            pending_before = len(db.info.get(lobby_events.PENDING_EVENTS_KEY, []))
-            try:
-                async with db.begin_nested():
+    try:
+        async with unit_of_work(db):
+            user = await create_user(db, payload.username, str(payload.email), payload.password)
+            await account_service.queue_verification_email(db, settings, user)
+            if guest_id is not None:
+                try:
                     await claim_guest(db, guest_id, user, commit=False)
-            except Exception:
-                lobby_events.discard_pending_events(db, keep=pending_before)
-                logger.exception("Failed to claim guest %s for user %s", guest_id, user.id)
+                except Exception as exc:
+                    raise GuestClaimFailed from exc
+    except GuestClaimFailed as exc:
+        logger.exception("Failed to claim guest during registration")
+        raise AppError(
+            "We couldn't move your guest seat into the new account. Try again.",
+            code="guest_claim_failed",
+            status_code=503,
+        ) from exc
     await lobby_events.flush_pending_events(db)
     session_id, data = await start_member_session(request, store, settings, user)
     set_auth_cookies(response, session_id, data, settings)
@@ -186,14 +195,19 @@ async def login(
     user = await authenticate(db, payload.identifier, payload.password)
     if user is None:
         raise AppError("Invalid username or password.", code="invalid_credentials", status_code=401)
-    session_id, data = await start_member_session(request, store, settings, user)
-    set_auth_cookies(response, session_id, data, settings)
     if guest_id is not None:
         try:
             await claim_guest(db, guest_id, user)
-        except Exception:
+        except Exception as exc:
             await db.rollback()
-            logger.exception("Failed to claim guest %s for user %s", guest_id, user.id)
+            logger.exception("Failed to claim guest during login")
+            raise AppError(
+                "We couldn't move your guest seat into this account. Try again.",
+                code="guest_claim_failed",
+                status_code=503,
+            ) from exc
+    session_id, data = await start_member_session(request, store, settings, user)
+    set_auth_cookies(response, session_id, data, settings)
     return ViewerEnvelope(viewer=viewer_for(user))
 
 
