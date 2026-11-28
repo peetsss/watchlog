@@ -2,7 +2,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -11,15 +11,18 @@ from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.movie import Movie
 from app.models.user import User
 from app.realtime.events import LobbyChanged
+from app.services.identity import Viewer
 from app.services.lobby import remove_group_member_from_lobbies
 from app.services.lobby_events import (
     PENDING_EVENTS_KEY,
     LobbyEventPolicy,
+    bind_publisher,
     discard_pending_events,
     flush_pending_events,
     queue_event,
 )
 from app.services.lobby_store import (
+    add_participant,
     load_game,
     load_game_sync,
     merge_participant,
@@ -133,6 +136,65 @@ async def test_publish_policy_requires_a_publisher(db_session: AsyncSession) -> 
         await save_game(db_session, lobby, players, before, after, "reveal")
 
     assert lobby.version == 0
+
+
+async def test_none_policy_writes_without_an_event(db_session: AsyncSession) -> None:
+    lobby, players, _ = await _playing_lobby(db_session)
+    before = await load_game(db_session, lobby, players)
+    after = replace(before, revealed=True)
+    published: list[object] = []
+
+    async def publisher(event: object) -> None:
+        published.append(event)
+
+    bind_publisher(db_session, publisher)
+    await save_game(db_session, lobby, players, before, after, "reveal", policy=LobbyEventPolicy.NONE)
+
+    assert lobby.version == 1
+    assert PENDING_EVENTS_KEY not in db_session.info
+    assert published == []
+
+
+async def test_publish_policy_commits_and_publishes(db_session: AsyncSession) -> None:
+    lobby, players, _ = await _playing_lobby(db_session)
+    before = await load_game(db_session, lobby, players)
+    after = replace(before, revealed=True)
+    published: list[LobbyChanged] = []
+
+    async def publisher(event: LobbyChanged) -> None:
+        published.append(event)
+
+    bind_publisher(db_session, publisher)
+    await save_game(db_session, lobby, players, before, after, "reveal")
+
+    assert lobby.version == 1
+    assert len(published) == 1
+    assert published[0].version == 1
+    assert PENDING_EVENTS_KEY not in db_session.info
+
+
+async def test_publish_guard_precedes_participant_inserts(db_session: AsyncSession) -> None:
+    lobby, players, _ = await _playing_lobby(db_session)
+    newcomer = User(username="newcomer", password_hash="unused")
+    db_session.add(newcomer)
+    await db_session.flush()
+
+    with pytest.raises(RuntimeError, match="publisher"):
+        await add_participant(db_session, lobby, Viewer.for_user(newcomer))
+
+    count = await db_session.scalar(
+        select(func.count()).select_from(LobbyParticipant).where(LobbyParticipant.lobby_id == lobby.id)
+    )
+    assert count == len(players)
+
+
+async def test_publish_guard_precedes_participant_removal(db_session: AsyncSession) -> None:
+    lobby, players, _ = await _playing_lobby(db_session)
+
+    with pytest.raises(RuntimeError, match="publisher"):
+        await remove_participants(db_session, lobby, {players[1].id}, "leave", policy=LobbyEventPolicy.PUBLISH)
+
+    assert await db_session.get(LobbyParticipant, players[1].id) is not None
 
 
 async def test_merge_participant_drops_duplicate_votes_and_picks(db_session: AsyncSession) -> None:

@@ -41,8 +41,9 @@ architecture discussions.
   block and commit once at the end, so a failure rolls back every step and
   discards queued lobby events.
 - **Event policy**: `LobbyEventPolicy` in `app/services/lobby_events.py`.
-  `PUBLISH` commits and publishes, `QUEUE` leaves the event for the caller,
-  `NONE` writes without an event. Queued events are discarded on rollback.
+  `PUBLISH` commits and publishes, `QUEUE` leaves the event and the commit for
+  the caller, `NONE` writes without an event. Queued events are discarded on an
+  outer rollback; savepoint callers discard their own prefix.
 - **Group read model**: bulk loaders plus one projection builder for group
   details, watchlists and home log entries.
 - **Pool selector**: the seam that chooses a lobby pool. `RandomPoolSelector` is

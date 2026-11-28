@@ -10,7 +10,7 @@ from app.domain.lobby.errors import error_details
 from app.domain.lobby.exceptions import LobbyError, LobbyNotFoundError, NotAMemberError
 from app.realtime.events import LobbyEvent, LobbyRestarted
 from app.schemas.lobby import LobbyState
-from app.services import lobby_actions, lobby_projection
+from app.services import lobby_actions, lobby_events, lobby_projection
 from app.services.identity import Viewer
 from app.services.viewer_session import resolve_viewer
 
@@ -212,7 +212,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 holder["closing"] = True
                 try:
                     async with websocket.app.state.sessionmaker() as session:
-                        session.info["lobby_publisher"] = hub.publish
+                        lobby_events.bind_publisher(session, hub.publish)
                         await lobby_actions.perform_action(session, lobby_uuid, viewer, "leave", message)
                 except LobbyError as exc:
                     holder["closing"] = False
@@ -230,7 +230,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
 
             try:
                 async with websocket.app.state.sessionmaker() as session:
-                    session.info["lobby_publisher"] = hub.publish
+                    lobby_events.bind_publisher(session, hub.publish)
                     lobby = await lobby_actions.perform_action(session, lobby_uuid, viewer, action_name, message)
             except LobbyError as exc:
                 _, code = error_details(exc)

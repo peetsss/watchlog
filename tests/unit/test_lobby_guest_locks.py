@@ -8,6 +8,7 @@ from app.domain.lobby.exceptions import NotJoinableError
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
+from app.realtime.events import LobbyRestarted
 from app.services import lobby as lobby_service
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
@@ -106,6 +107,9 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     host_seat = next(seat for seat in new_seats if seat.display_name == "Host")
     assert new_lobby.host_participant_id == host_seat.id
     assert len(published) == 1
+    assert isinstance(published[0], LobbyRestarted)
+    assert published[0].lobby_id == lobby.id
+    assert published[0].new_lobby_id == new_lobby.id
 
 
 async def test_lock_active_guest_refreshes_a_stale_identity_map(db_session: AsyncSession) -> None:

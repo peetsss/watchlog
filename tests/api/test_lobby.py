@@ -39,7 +39,9 @@ async def test_active_is_null(client: AsyncClient) -> None:
 
 async def test_guest_can_host_play_and_claim_an_open_lobby(
     client: AsyncClient,
+    app: FastAPI,
     movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     insert_movies(movie_factory, 3)
     guest = await create_guest(client, "Riley")
@@ -54,7 +56,12 @@ async def test_guest_can_host_play_and_claim_an_open_lobby(
     assert ready["status"] == "ready"
     playing = await lobby_action(client, lobby["uuid"], "start")
     assert playing["status"] == "playing"
+    published: list[object] = []
 
+    async def fake_publish(event: object) -> None:
+        published.append(event)
+
+    monkeypatch.setattr(app.state.hub, "publish", fake_publish)
     await register_member(client)
     claimed = await lobby_state(client, lobby["uuid"])
 
@@ -62,6 +69,7 @@ async def test_guest_can_host_play_and_claim_an_open_lobby(
     assert claimed["players"][0]["name"] == "alice"
     assert claimed["players"][0]["is_guest"] is False
     assert claimed["players"][0]["is_host"] is True
+    assert any(getattr(event, "reason", None) == "guest_claim" for event in published)
 
 
 async def test_guest_claim_merges_into_an_existing_member_seat(

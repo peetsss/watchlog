@@ -16,6 +16,7 @@ from app.models.group import Group, GroupMembership
 from app.models.user import User
 from app.realtime.hub import LobbyHub
 from app.services.identity import Viewer
+from app.services.lobby_events import bind_publisher
 from app.services.viewer_session import resolve_viewer, user_is_active
 
 
@@ -47,7 +48,7 @@ async def get_lobby_session(
     db: SessionDep,
     hub: LobbyHubDep,
 ) -> AsyncSession:
-    db.info["lobby_publisher"] = hub.publish
+    bind_publisher(db, hub.publish)
     return db
 
 

@@ -21,7 +21,7 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.schemas.lobby import LobbySummary
 from app.services.identity import Viewer
-from app.services.lobby_events import LobbyEventPolicy, publish
+from app.services.lobby_events import LobbyEventPolicy, has_publisher, publish
 from app.services.lobby_pool import resolve_pool
 from app.services.lobby_projection import get_summary
 from app.services.lobby_store import (
@@ -382,6 +382,8 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
         raise InvalidStateError("That action is not available right now.")
     snapshot = await participants(db, lobby_id)
     _require_host(snapshot, lobby, viewer)
+    if not has_publisher(db):
+        raise RuntimeError("Lobby restart cannot be committed without a publisher")
     if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
         raise NotJoinableError("This guest session is no longer active.")
     for guest_id in sorted({row.guest_id for row in snapshot if row.guest_id is not None}, key=str):

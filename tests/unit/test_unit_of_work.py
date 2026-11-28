@@ -55,6 +55,7 @@ async def test_unit_of_work_discards_pending_lobby_events_on_rollback(db_session
     with pytest.raises(RuntimeError):
         async with unit_of_work(db_session):
             queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+            assert PENDING_EVENTS_KEY in db_session.info
             raise RuntimeError("boom")
 
     assert PENDING_EVENTS_KEY not in db_session.info
