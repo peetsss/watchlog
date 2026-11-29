@@ -169,9 +169,17 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
     try:
         while True:
             try:
-                message = await websocket.receive_json()
+                frame = await websocket.receive()
             except WebSocketDisconnect:
                 break
+            if frame["type"] == "websocket.disconnect":
+                break
+            text = frame.get("text")
+            if text is None:
+                await _send_error(websocket, "invalid_action", "Message must be valid JSON")
+                continue
+            try:
+                message = json.loads(text)
             except json.JSONDecodeError:
                 await _send_error(websocket, "invalid_action", "Message must be valid JSON")
                 continue
