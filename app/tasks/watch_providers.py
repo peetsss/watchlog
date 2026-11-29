@@ -12,6 +12,7 @@ from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.watch import MovieWatchRegion
 from app.services.watch_providers import (
+    WATCH_FAILURE_BACKOFF_SECONDS,
     failure_backoff_active,
     is_fresh,
     mark_watch_region_failed_sync,
@@ -38,16 +39,22 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
             if is_fresh(row.fetched_at, settings.watch_provider_ttl_seconds):
                 return False
 
+        attempt_started_at = datetime.now(UTC)
         try:
             with sync_watch_provider_client(settings) as client:
                 payload = client.get_watch_providers(movie.tmdb_id, movie.media_type)
         except Exception:
-            logger.warning("TMDB watch-provider fetch failed for movie %s", movie_id)
+            logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region)
             payload = None
 
         parsed = parse_watch_providers(payload, region) if payload is not None else None
         if parsed is None:
-            mark_watch_region_failed_sync(session, movie_id, region)
+            mark_watch_region_failed_sync(
+                session,
+                movie_id,
+                region,
+                attempt_started_at=attempt_started_at,
+            )
             session.commit()
             return False
 
@@ -61,11 +68,14 @@ def refresh_stale_watch_providers() -> int:
     settings = get_settings()
     sessionmaker = get_worker_runtime().sessionmaker
     region = settings.default_region
-    stale_before = datetime.now(UTC) - timedelta(seconds=settings.watch_provider_ttl_seconds)
+    now = datetime.now(UTC)
+    stale_before = now - timedelta(seconds=settings.watch_provider_ttl_seconds)
+    backoff_before = now - timedelta(seconds=WATCH_FAILURE_BACKOFF_SECONDS)
     with sessionmaker() as session:
         movie_ids = list(
             session.scalars(
                 select(GroupMovie.movie_id)
+                .join(Movie, Movie.id == GroupMovie.movie_id)
                 .outerjoin(
                     MovieWatchRegion,
                     and_(
@@ -74,10 +84,16 @@ def refresh_stale_watch_providers() -> int:
                     ),
                 )
                 .where(
+                    Movie.tmdb_id.is_not(None),
                     or_(
                         MovieWatchRegion.fetched_at.is_(None),
                         MovieWatchRegion.fetched_at < stale_before,
-                    )
+                    ),
+                    or_(
+                        MovieWatchRegion.last_error.is_(None),
+                        MovieWatchRegion.last_attempt_at.is_(None),
+                        MovieWatchRegion.last_attempt_at < backoff_before,
+                    ),
                 )
                 .distinct()
                 .order_by(GroupMovie.movie_id)

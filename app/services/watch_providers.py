@@ -171,6 +171,8 @@ async def load_cached_availability(
 
     result: dict[int, WatchAvailability] = {}
     for row in regions:
+        if row.fetched_at is None and row.last_error is not None:
+            continue
         raw_offers = offers_by_movie.get(row.movie_id, {})
         grouped = {
             offer_type: tuple(
@@ -189,6 +191,9 @@ async def load_cached_availability(
 
 
 async def _lock_region_async(db: AsyncSession, movie_id: int, region: str) -> MovieWatchRegion:
+    # A caller may already have a pending region row; flush it so the insert
+    # below conflicts with that row instead of creating a duplicate.
+    await db.flush()
     await db.execute(
         pg_insert(MovieWatchRegion)
         .values(movie_id=movie_id, region=region)
@@ -252,11 +257,13 @@ async def get_watch_availability(
     if row is not None and failure_backoff_active(row):
         return existing
 
+    attempt_started_at = datetime.now(UTC)
     payload = await tmdb.get_watch_providers(movie.tmdb_id, movie.media_type)
     parsed = parse_watch_providers(payload, region) if payload is not None else None
     if parsed is None:
         row = await _lock_region_async(db, movie.id, region)
-        mark_region_failed(row)
+        if row.fetched_at is None or row.fetched_at < attempt_started_at:
+            mark_region_failed(row)
         await db.commit()
         return existing
     availability = await _upsert_async(db, movie.id, region, parsed)
@@ -265,6 +272,7 @@ async def get_watch_availability(
 
 
 def _lock_region_sync(session: Session, movie_id: int, region: str) -> MovieWatchRegion:
+    session.flush()
     session.execute(
         pg_insert(MovieWatchRegion)
         .values(movie_id=movie_id, region=region)
@@ -281,8 +289,17 @@ def _lock_region_sync(session: Session, movie_id: int, region: str) -> MovieWatc
     return row
 
 
-def mark_watch_region_failed_sync(session: Session, movie_id: int, region: str) -> None:
-    mark_region_failed(_lock_region_sync(session, movie_id, region))
+def mark_watch_region_failed_sync(
+    session: Session,
+    movie_id: int,
+    region: str,
+    *,
+    attempt_started_at: datetime | None = None,
+) -> None:
+    row = _lock_region_sync(session, movie_id, region)
+    if attempt_started_at is not None and row.fetched_at is not None and row.fetched_at >= attempt_started_at:
+        return
+    mark_region_failed(row)
 
 
 def upsert_watch_region_sync(

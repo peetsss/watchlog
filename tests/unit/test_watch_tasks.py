@@ -127,6 +127,262 @@ def test_stale_refresh_enqueues_watchlist_movies(
     assert enqueued == [movie.id]
 
 
+def test_refresh_replaces_an_existing_snapshot(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, tmdb_id=600)
+    sync_session.add(
+        MovieWatchRegion(
+            movie_id=movie.id,
+            region="PL",
+            tmdb_link="https://old.example",
+            fetched_at=datetime.now(UTC) - timedelta(days=2),
+            offer_count=1,
+        )
+    )
+    sync_session.flush()
+    sync_session.add(
+        MovieWatchProvider(
+            movie_id=movie.id,
+            region="PL",
+            offer_type="flatrate",
+            provider_id=99,
+            provider_name="Old Provider",
+        )
+    )
+    sync_session.commit()
+    monkeypatch.setattr("app.tasks.watch_providers.sync_watch_provider_client", lambda _: FakeWatchClient())
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_movie_watch_providers.apply(args=[movie.id, "PL"]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    providers = list(sync_session.scalars(select(MovieWatchProvider).where(MovieWatchProvider.movie_id == movie.id)))
+    assert result is True
+    assert row is not None
+    assert row.tmdb_link == "https://www.themoviedb.org/movie/1/watch?locale=PL"
+    assert row.offer_count == 1
+    assert [(provider.offer_type, provider.provider_name) for provider in providers] == [("flatrate", "Netflix")]
+
+
+def test_stale_refresh_enqueues_a_stale_snapshot(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, tmdb_id=601)
+    group = Group(name="Friday Film Club")
+    sync_session.add(group)
+    sync_session.flush()
+    sync_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
+    sync_session.add(
+        MovieWatchRegion(
+            movie_id=movie.id,
+            region="PL",
+            fetched_at=datetime.now(UTC) - timedelta(days=2),
+        )
+    )
+    sync_session.commit()
+    enqueued: list[int] = []
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.refresh_movie_watch_providers.delay",
+        lambda movie_id, region: enqueued.append(movie_id),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_stale_watch_providers.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    assert result == 1
+    assert enqueued == [movie.id]
+
+
+def test_stale_refresh_skips_recent_failures_and_movies_without_tmdb_ids(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failing = _movie(sync_session, tmdb_id=606)
+    missing_tmdb = _movie(sync_session, tmdb_id=None)
+    group = Group(name="Friday Film Club")
+    sync_session.add(group)
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            GroupMovie(group_id=group.id, movie_id=failing.id),
+            GroupMovie(group_id=group.id, movie_id=missing_tmdb.id),
+        ]
+    )
+    sync_session.add(
+        MovieWatchRegion(
+            movie_id=failing.id,
+            region="PL",
+            fetched_at=datetime.now(UTC) - timedelta(days=2),
+            last_error="TMDB unavailable",
+            last_attempt_at=datetime.now(UTC),
+        )
+    )
+    sync_session.add(
+        MovieWatchRegion(
+            movie_id=missing_tmdb.id,
+            region="PL",
+            fetched_at=datetime.now(UTC) - timedelta(days=2),
+        )
+    )
+    sync_session.commit()
+    enqueued: list[int] = []
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.refresh_movie_watch_providers.delay",
+        lambda movie_id, region: enqueued.append(movie_id),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_stale_watch_providers.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    assert result == 0
+    assert enqueued == []
+
+
+def test_stale_refresh_limit_applies_after_the_stale_filter(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fresh = _movie(sync_session, tmdb_id=602)
+    missing = _movie(sync_session, tmdb_id=603)
+    group = Group(name="Friday Film Club")
+    sync_session.add(group)
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            GroupMovie(group_id=group.id, movie_id=fresh.id),
+            GroupMovie(group_id=group.id, movie_id=missing.id),
+        ]
+    )
+    sync_session.add(MovieWatchRegion(movie_id=fresh.id, region="PL", fetched_at=datetime.now(UTC)))
+    sync_session.commit()
+    enqueued: list[int] = []
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.refresh_movie_watch_providers.delay",
+        lambda movie_id, region: enqueued.append(movie_id),
+    )
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.get_settings",
+        lambda: test_settings.model_copy(update={"provider_refresh_limit": 1}),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_stale_watch_providers.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    assert result == 1
+    assert enqueued == [missing.id]
+
+
+def test_refresh_skips_a_fresh_snapshot_without_force(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, tmdb_id=604)
+    sync_session.add(MovieWatchRegion(movie_id=movie.id, region="PL", fetched_at=datetime.now(UTC)))
+    sync_session.commit()
+    calls = 0
+
+    class CountingWatchClient(FakeWatchClient):
+        def get_watch_providers(self, tmdb_id: int, media_type: str) -> dict[str, object]:
+            nonlocal calls
+            calls += 1
+            return WATCH_PAYLOAD
+
+    monkeypatch.setattr("app.tasks.watch_providers.sync_watch_provider_client", lambda _: CountingWatchClient())
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_movie_watch_providers.apply(args=[movie.id, "PL"]).get()
+    finally:
+        dispose_worker_runtime()
+
+    assert result is False
+    assert calls == 0
+
+
+def test_refresh_retries_after_backoff_expires(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, tmdb_id=605)
+    sync_session.add(
+        MovieWatchRegion(
+            movie_id=movie.id,
+            region="PL",
+            last_error="TMDB unavailable",
+            last_attempt_at=datetime.now(UTC) - timedelta(minutes=16),
+        )
+    )
+    sync_session.commit()
+    monkeypatch.setattr("app.tasks.watch_providers.sync_watch_provider_client", lambda _: FakeWatchClient())
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_movie_watch_providers.apply(args=[movie.id, "PL"]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert result is True
+    assert row is not None
+    assert row.last_error is None
+    assert row.fetched_at is not None
+
+
+def test_stale_refresh_uses_the_default_region(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, tmdb_id=606)
+    group = Group(name="Friday Film Club")
+    sync_session.add(group)
+    sync_session.flush()
+    sync_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
+    sync_session.add(MovieWatchRegion(movie_id=movie.id, region="PL", fetched_at=datetime.now(UTC)))
+    sync_session.commit()
+    enqueued: list[tuple[int, str]] = []
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.refresh_movie_watch_providers.delay",
+        lambda movie_id, region: enqueued.append((movie_id, region)),
+    )
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.get_settings",
+        lambda: test_settings.model_copy(update={"default_region": "US"}),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_stale_watch_providers.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    assert result == 1
+    assert enqueued == [(movie.id, "US")]
+
+
 def test_stale_refresh_skips_fresh_snapshots(
     sync_session: Session,
     test_settings: Settings,
@@ -215,6 +471,7 @@ def test_refresh_records_a_failure_without_an_existing_snapshot(
     assert result is False
     assert row is not None
     assert row.last_error == "TMDB unavailable"
+    assert row.last_attempt_at is not None
 
 
 class FailingWatchClient(FakeWatchClient):
