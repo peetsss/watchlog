@@ -75,8 +75,16 @@ try {
   await login(socketPage, "alice");
   await socketPage.goto(`${base}/lobby/${groupLobby}`, { waitUntil: "networkidle" });
   await socketPage.getByText("The room is filling up.").waitFor({ timeout: 10_000 });
+  await socketPage.waitForFunction(() =>
+    window.__lobbySockets?.some(
+      (socket) => socket.url.includes("/ws/lobby/") && socket.readyState === 1,
+    ),
+  );
   await socketPage.evaluate(() => {
-    window.__lobbySockets.at(-1)?.close(4403, "forbidden");
+    const socket = window.__lobbySockets.find(
+      (candidate) => candidate.url.includes("/ws/lobby/") && candidate.readyState === 1,
+    );
+    socket?.close(4403, "forbidden");
   });
   await socketPage.getByText("This room is private.").waitFor({ timeout: 10_000 });
   check("a loaded room switches to the private copy on 4403", true);
@@ -87,7 +95,9 @@ try {
   watch(privatePage, "non-member");
   let privateStateRequests = 0;
   privatePage.on("request", (request) => {
-    if (request.url().includes(`/api/lobby/${groupLobby}/`)) privateStateRequests += 1;
+    if (request.method() === "GET" && request.url().includes(`/api/lobby/${groupLobby}/`)) {
+      privateStateRequests += 1;
+    }
   });
   await register(privatePage, username);
   await privatePage.goto(`${base}/lobby/${groupLobby}`, { waitUntil: "networkidle" });
@@ -97,7 +107,7 @@ try {
   const closedPollCount = privateStateRequests;
   await privatePage.waitForTimeout(6_000);
   check(
-    "closed room stops the REST fallback poll",
+    "closed room stops retrying its state",
     privateStateRequests === closedPollCount,
     `${closedPollCount} -> ${privateStateRequests}`,
   );

@@ -60,6 +60,7 @@ def test_send_email_marks_a_message_as_sent(
     stored = sync_session.get(EmailOutbox, row.id)
     assert stored is not None
     assert stored.status == "sent"
+    assert stored.sent_at is not None
     assert stored.payload == {}
     assert mailer.messages[0].to == "alice@example.com"
     assert "token-123" in mailer.messages[0].text
@@ -172,7 +173,7 @@ def test_stale_attempt_number_cannot_record_a_failure(
     assert stored.next_attempt_at == datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def test_stale_attempt_number_cannot_mark_a_row_sent(
+def test_same_attempt_cannot_mark_an_already_sent_row_again(
     sync_session: Session,
     test_settings: Settings,
 ) -> None:
@@ -183,6 +184,7 @@ def test_stale_attempt_number_cannot_mark_a_row_sent(
     row.sent_at = datetime(2026, 1, 1, tzinfo=UTC)
     sync_session.add(row)
     sync_session.commit()
+    payload = dict(row.payload)
 
     try:
         _mark_sent(get_worker_runtime().sessionmaker, row.id, 2)
@@ -194,7 +196,32 @@ def test_stale_attempt_number_cannot_mark_a_row_sent(
     assert stored is not None
     assert stored.status == "sent"
     assert stored.sent_at == datetime(2026, 1, 1, tzinfo=UTC)
-    assert stored.payload
+    assert stored.payload == payload
+
+
+def test_stale_attempt_number_cannot_mark_a_sending_row_sent(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "sending"
+    row.attempts = 3
+    sync_session.add(row)
+    sync_session.commit()
+    payload = dict(row.payload)
+
+    try:
+        _mark_sent(get_worker_runtime().sessionmaker, row.id, 2)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sending"
+    assert stored.sent_at is None
+    assert stored.payload == payload
 
 
 def test_dispatch_skips_a_queued_row_with_a_live_lease(

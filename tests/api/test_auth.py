@@ -106,6 +106,37 @@ async def test_login_keeps_guest_session_when_claim_fails(
     assert session.json()["mode"] == "guest"
 
 
+async def test_login_continues_when_the_guest_claim_expired(
+    client: AsyncClient,
+    test_settings: Settings,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    await client.post("/api/auth/logout", headers=csrf_headers(current_csrf(client)))
+
+    token = await csrf_token(client)
+    guest = await client.post(
+        "/api/auth/guest",
+        json={"display_name": "Riley"},
+        headers=csrf_headers(token),
+    )
+    assert guest.status_code == 201
+    with psycopg.connect(_database_url(test_settings)) as connection:
+        connection.execute(
+            "UPDATE guests SET expires_at = now() - interval '1 minute' WHERE claimed_by_user_id IS NULL"
+        )
+
+    response = await client.post(
+        "/api/auth/login",
+        json=LOGIN,
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 200
+    session = await client.get("/api/auth/session")
+    assert session.json()["mode"] == "member"
+
+
 async def register(client: AsyncClient, token: str) -> dict:
     response = await client.post("/api/auth/register", json=REGISTER, headers=csrf_headers(token))
     assert response.status_code == 201

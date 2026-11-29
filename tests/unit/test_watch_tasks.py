@@ -452,6 +452,50 @@ def test_refresh_skips_a_recent_failure(
     assert calls == 0
 
 
+def test_forced_refresh_bypasses_a_recent_failure(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, tmdb_id=608)
+    sync_session.add(
+        MovieWatchRegion(
+            movie_id=movie.id,
+            region="PL",
+            fetched_at=datetime.now(UTC) - timedelta(days=2),
+            last_error="TMDB unavailable",
+            last_attempt_at=datetime.now(UTC),
+        )
+    )
+    sync_session.commit()
+    calls = 0
+
+    class CountingWatchClient(FakeWatchClient):
+        def get_watch_providers(self, tmdb_id: int, media_type: str) -> dict[str, object]:
+            nonlocal calls
+            calls += 1
+            return WATCH_PAYLOAD
+
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.sync_watch_provider_client",
+        lambda _: CountingWatchClient(),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_movie_watch_providers.apply(args=[movie.id, "PL", True]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert result is True
+    assert calls == 1
+    assert row is not None
+    assert row.last_error is None
+    assert row.fetched_at is not None
+
+
 def test_refresh_records_a_failure_without_an_existing_snapshot(
     sync_session: Session,
     test_settings: Settings,
@@ -494,11 +538,16 @@ def test_refresh_does_not_record_a_failure_over_a_newer_snapshot(
         )
     )
     sync_session.commit()
-    newer = datetime.now(UTC) + timedelta(minutes=5)
+    newer: datetime | None = None
     session_factory = sessionmaker(sync_session.bind)
 
     class RacingFailingClient(FakeWatchClient):
+        calls = 0
+
         def get_watch_providers(self, tmdb_id: int, media_type: str) -> None:
+            nonlocal newer
+            self.calls += 1
+            newer = datetime.now(UTC)
             with session_factory() as other:
                 row = other.get(MovieWatchRegion, (movie.id, "PL"))
                 assert row is not None
@@ -506,9 +555,10 @@ def test_refresh_does_not_record_a_failure_over_a_newer_snapshot(
                 other.commit()
             return None
 
+    client = RacingFailingClient()
     monkeypatch.setattr(
         "app.tasks.watch_providers.sync_watch_provider_client",
-        lambda _: RacingFailingClient(),
+        lambda _: client,
     )
     init_worker_runtime(test_settings)
 
@@ -519,8 +569,10 @@ def test_refresh_does_not_record_a_failure_over_a_newer_snapshot(
 
     sync_session.expire_all()
     row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert client.calls == 1
     assert result is False
     assert row is not None
+    assert newer is not None
     assert row.last_error is None
     assert row.last_attempt_at is None
     assert row.fetched_at == newer

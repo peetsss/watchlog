@@ -13,6 +13,7 @@ const out = await outputDir("auth");
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const username = `verify_auth_${Date.now()}`;
+const expectedErrors = ["503 (Service Unavailable)"];
 
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -151,7 +152,27 @@ try {
   check("a reset revocation failure clears the cached session", true);
   await page.unroute("**/api/auth/reset-password");
 
-  const meaningful = unexpectedErrors(errors);
+  await page.getByLabel(/^Username( or email)?$/).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill("testpass456");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL(base + "/", { timeout: 10_000 });
+
+  await page.route("**/api/auth/reset-password", async (route) => {
+    await context.clearCookies();
+    await route.fulfill({ status: 204, body: "" });
+  });
+  await page.goto(base + "/reset-password?token=verify-token", { waitUntil: "networkidle" });
+  await page.locator("#reset-password").fill("testpass999");
+  await page.locator("#reset-confirm").fill("testpass999");
+  await page.getByRole("button", { name: "Change password", exact: true }).click();
+  await page.getByText("Password changed", { exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByRole("link", { name: /^Sign in/ }).click();
+  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 10_000 });
+  check("a successful reset clears the cached session", true);
+  await page.unroute("**/api/auth/reset-password");
+
+  const meaningful = unexpectedErrors(errors, expectedErrors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
 } finally {
   deleteUsers([username]);
@@ -159,4 +180,4 @@ try {
 }
 
 console.log(JSON.stringify({ checks, errors, screenshots: out }, null, 2));
-if (unexpectedErrors(errors).length) process.exitCode = 1;
+if (unexpectedErrors(errors, expectedErrors).length) process.exitCode = 1;

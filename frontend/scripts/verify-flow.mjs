@@ -45,6 +45,13 @@ try {
     if (!groupsIntercepted) {
       groupsIntercepted = true;
       await groupsGate;
+      const response = await route.fetch();
+      const body = await response.json();
+      if (Array.isArray(body.groups) && body.groups.length) {
+        body.groups[0].name = `${body.groups[0].name} (refetched)`;
+      }
+      await route.fulfill({ response, json: body });
+      return;
     }
     await route.continue();
   });
@@ -57,6 +64,7 @@ try {
   for (let attempt = 0; attempt < 40 && !groupsIntercepted; attempt += 1) {
     await alice.waitForTimeout(50);
   }
+  check("start dialog refetch was intercepted", groupsIntercepted);
   await dialog.locator(".choice-open").click();
   const groupsResponse = alice.waitForResponse(
     (response) => response.url().includes("/api/groups") && response.request().method() === "GET",
@@ -64,7 +72,7 @@ try {
   );
   releaseGroups();
   await groupsResponse;
-  await alice.waitForTimeout(250);
+  await dialog.getByText(/\(refetched\)/).waitFor({ timeout: 10_000 });
   check(
     "open mode survives a group refetch",
     (await dialog.locator(".choice-open").getAttribute("aria-pressed")) === "true",

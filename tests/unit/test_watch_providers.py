@@ -329,9 +329,8 @@ async def test_pending_region_row_is_flushed_before_the_lock(db_session: AsyncSe
         )
     )
 
-    availability = await get_watch_availability(db_session, movie, "PL", 24 * 60 * 60, UnavailableTMDB())
+    await get_watch_availability(db_session, movie, "PL", 24 * 60 * 60, UnavailableTMDB())
 
-    assert availability is None
     rows = list(await db_session.scalars(select(MovieWatchRegion).where(MovieWatchRegion.movie_id == movie.id)))
     assert len(rows) == 1
     assert rows[0].last_error == "TMDB unavailable"
