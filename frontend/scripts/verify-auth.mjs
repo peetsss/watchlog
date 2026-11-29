@@ -103,6 +103,54 @@ try {
   await page.waitForURL(base + "/", { timeout: 10_000 });
   check("the new password signs the member in", true);
 
+  const revocationMessage = "Password changed, but sessions could not be revoked.";
+  await page.goto(base + "/account", { waitUntil: "networkidle" });
+  await page.route("**/api/auth/change-password", async (route) => {
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: { code: "session_revocation_failed", message: revocationMessage },
+      }),
+    });
+  });
+  await page.locator("#account-current-password").fill("testpass456");
+  await page.locator("#account-new-password").fill("testpass789");
+  await page.locator("#account-confirm-password").fill("testpass789");
+  await page.getByRole("button", { name: "Change password", exact: true }).click();
+  await page.getByText(revocationMessage).waitFor({ timeout: 10_000 });
+  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  check("a revocation failure still signs the member out", true);
+  await page.unroute("**/api/auth/change-password");
+
+  await page.getByLabel(/^Username( or email)?$/).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill("testpass456");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL(base + "/", { timeout: 10_000 });
+
+  await page.route("**/api/auth/reset-password", async (route) => {
+    await context.clearCookies();
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: { code: "session_revocation_failed", message: revocationMessage },
+      }),
+    });
+  });
+  await page.goto(base + "/reset-password?token=verify-token", { waitUntil: "networkidle" });
+  await page.locator("#reset-password").fill("testpass789");
+  await page.locator("#reset-confirm").fill("testpass789");
+  await page.getByRole("button", { name: "Change password", exact: true }).click();
+  await page.getByText("Password changed, with a warning").waitFor({ timeout: 10_000 });
+  await page.getByText(revocationMessage).waitFor();
+  check("a reset revocation failure shows the warning", true);
+  await page.getByRole("link", { name: /^Sign in/ }).click();
+  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 10_000 });
+  check("a reset revocation failure clears the cached session", true);
+  await page.unroute("**/api/auth/reset-password");
+
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
 } finally {

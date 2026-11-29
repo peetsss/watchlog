@@ -5,7 +5,7 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Person } from "../data";
 import { api, unwrap } from "../lib/api";
 import type { components } from "../lib/api-types";
@@ -25,6 +25,11 @@ const ANONYMOUS_SESSION: SessionEnvelope = {
   stats: null,
   email: null,
 };
+
+export function clearSessionCache(queryClient: QueryClient) {
+  queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
+  void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+}
 
 const EMPTY_STATS = { titles_watched: 0, average_score: null };
 

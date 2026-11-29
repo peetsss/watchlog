@@ -8,7 +8,7 @@ import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { forgotPassword, resetPassword, verifyEmail } from "../lib/api-auth";
 import { usePageTitle } from "../lib/usePageTitle";
-import { SESSION_QUERY_KEY } from "../state/Session";
+import { clearSessionCache } from "../state/Session";
 import "./auth.css";
 
 function UtilityLayout({ title, eyebrow, children }: { title: string; eyebrow: string; children: ReactNode }) {
@@ -212,13 +212,11 @@ export function ResetPasswordPage() {
     setBusy(true);
     try {
       await resetPassword(token, password);
-      queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      clearSessionCache(queryClient);
       setDone(true);
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.code === "session_revocation_failed") {
-        queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY });
-        void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+        clearSessionCache(queryClient);
         setWarning(submitError.message);
         setDone(true);
         return;
