@@ -126,9 +126,10 @@ automatically:
   never reused. Keeping the expiry non-null prevents a later user-delete FK
   `SET NULL` from making the claimed row look active again.
 
-This is the invariant behind “claim keeps your votes, picks and host seat”. If a
-claim fails, login/registration abort before rotating to a member session, so the
-guest seat stays available for a retry.
+This is the invariant behind “claim keeps your votes, picks and host seat”. If the
+claim raises, login/registration abort before rotating to a member session, so the
+guest seat stays available for a retry. If the guest has expired or was already
+claimed, the claim returns no guest and auth continues without the seat.
 
 ## 5. Data model
 
@@ -244,8 +245,10 @@ Email is transactional, not fire-and-forget:
    queued row whose lease expired, covering a crash before the broker enqueue.
 3. A worker claims rows, sends through Resend (or logs in development), and
    records `sent`/`failed` with attempts and backoff (up to 8 attempts, capped at
-   one hour). Pending rows whose retry is not due yet are skipped, so duplicate
-   broker messages cannot bypass the backoff.
+   one hour). Completion writes are fenced on the row's current status and
+   attempt number, so a slow attempt cannot overwrite a newer outcome. Pending
+   rows whose retry is not due yet are skipped, so duplicate broker messages
+   cannot bypass the backoff.
 
 Tokens are single-use, SHA-256 hashed at rest, and replacing a token invalidates
 the previous one for that purpose. TTLs: verification 24 h, password reset 1 h,
@@ -267,7 +270,8 @@ availability is a Postgres snapshot, never a live request from a list render:
   Stale rows render immediately with `stale: true` and refresh in the background
   or on the next detail request.
 - A failed fetch records `last_error` and `last_attempt_at`; the same movie/region
-  is not retried for 15 minutes. A failed row with no previous snapshot makes the
+  is not retried for 15 minutes unless a refresh is forced. A failed row with no
+  previous snapshot makes the
   detail sheet show temporarily unavailable rather than “nothing streaming”; the
   compact lobby view omits the badge.
 - Snapshot writes take a row lock on `movie_watch_regions` before replacing
