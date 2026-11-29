@@ -6,8 +6,14 @@ from sqlalchemy.orm import Session
 from app.clients.resend import EmailMessage, MailError
 from app.core.config import Settings
 from app.models.email import EmailOutbox
-from app.tasks.email import QUEUED_LEASE_SECONDS, dispatch_email_outbox, send_email
-from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
+from app.tasks.email import (
+    QUEUED_LEASE_SECONDS,
+    _mark_failed_or_retry,
+    _mark_sent,
+    dispatch_email_outbox,
+    send_email,
+)
+from app.workers.runtime import dispose_worker_runtime, get_worker_runtime, init_worker_runtime
 
 
 class FakeMailer:
@@ -114,6 +120,104 @@ def test_dispatch_marks_rows_queued_and_enqueues_them(
     assert stored.next_attempt_at >= datetime.now(UTC) + timedelta(seconds=QUEUED_LEASE_SECONDS - 1)
     assert stored.attempts == 0
     assert enqueued == [row.id]
+
+
+def test_late_failure_does_not_overwrite_a_completed_row(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "sent"
+    row.attempts = 2
+    row.payload = {}
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        _mark_failed_or_retry(get_worker_runtime().sessionmaker, row.id, 2, "late failure", retryable=True)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sent"
+    assert stored.last_error is None
+
+
+def test_stale_attempt_number_cannot_record_a_failure(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "sending"
+    row.attempts = 2
+    row.next_attempt_at = datetime(2026, 1, 1, tzinfo=UTC)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        _mark_failed_or_retry(get_worker_runtime().sessionmaker, row.id, 1, "stale failure", retryable=True)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sending"
+    assert stored.attempts == 2
+    assert stored.last_error is None
+    assert stored.next_attempt_at == datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def test_stale_attempt_number_cannot_mark_a_row_sent(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "sending"
+    row.attempts = 3
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        _mark_sent(get_worker_runtime().sessionmaker, row.id, 2)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sending"
+    assert stored.sent_at is None
+    assert stored.payload
+
+
+def test_mark_sent_clears_the_payload_for_the_current_attempt(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "sending"
+    row.attempts = 1
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        _mark_sent(get_worker_runtime().sessionmaker, row.id, 1)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sent"
+    assert stored.sent_at is not None
+    assert stored.payload == {}
 
 
 def test_dispatch_skips_a_queued_row_with_a_live_lease(

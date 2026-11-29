@@ -105,14 +105,30 @@ def send_email(outbox_id: int) -> None:
         _mark_failed_or_retry(sessionmaker, outbox_id, attempts, str(exc), retryable=True)
         return
 
-    with sessionmaker() as session:
-        row = session.get(EmailOutbox, outbox_id)
-        if row is not None:
+    _mark_sent(sessionmaker, outbox_id, attempts)
+
+
+def _mark_sent(
+    session_factory: sessionmaker[Session],
+    outbox_id: int,
+    attempts: int,
+) -> None:
+    with session_factory() as session:
+        row = session.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id).with_for_update())
+        if row is not None and row.status == "sending" and row.attempts == attempts:
             row.status = "sent"
             row.sent_at = _now()
             row.payload = {}
             row.last_error = None
             session.commit()
+        elif row is not None:
+            logger.warning(
+                "Ignoring stale success for email outbox row %s at attempt %s (status %s, attempts %s)",
+                outbox_id,
+                attempts,
+                row.status,
+                row.attempts,
+            )
 
 
 def _mark_failed_or_retry(
@@ -124,8 +140,8 @@ def _mark_failed_or_retry(
     retryable: bool,
 ) -> None:
     with session_factory() as session:
-        row = session.get(EmailOutbox, outbox_id)
-        if row is None:
+        row = session.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id).with_for_update())
+        if row is None or row.status != "sending" or row.attempts != attempts:
             return
         if not retryable or attempts >= MAX_SEND_ATTEMPTS:
             row.status = "failed"
