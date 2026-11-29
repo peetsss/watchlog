@@ -112,6 +112,34 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     assert published[0].new_lobby_id == new_lobby.id
 
 
+async def test_restart_open_lobby_excludes_inactive_members(db_session: AsyncSession) -> None:
+    host = User(username="host", password_hash="unused")
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
+    db_session.add_all([host, inactive])
+    await db_session.flush()
+    lobby = Lobby(type="open", status="finished", pool=[], finalists=[], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    seats = [
+        LobbyParticipant(lobby_id=lobby.id, user_id=user.id, display_name=user.username) for user in (host, inactive)
+    ]
+    db_session.add_all(seats)
+    await db_session.flush()
+    lobby.host_participant_id = seats[0].id
+    await db_session.commit()
+
+    async def publisher(event: object) -> None:
+        return None
+
+    db_session.info["lobby_publisher"] = publisher
+    new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+
+    new_seats = list(
+        await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == new_lobby.id))
+    )
+    assert [seat.user_id for seat in new_seats] == [host.id]
+
+
 async def test_lock_active_guest_refreshes_a_stale_identity_map(db_session: AsyncSession) -> None:
     user = User(username="alice", email="alice@example.com", password_hash="unused")
     guest = _guest("Riley")

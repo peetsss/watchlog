@@ -201,9 +201,11 @@ Rules:
   `"v<version>"` and support `If-None-Match`.
 
 Group watch status: a movie moves to `watched` once more than half of the
-current members have scored it. Recomputing after a membership change can
-promote or demote a movie to match the current membership; scoring only
-promotes. A manual status override is replaced by the next membership change.
+current active members have scored it. Inactive accounts keep their membership
+row but do not count toward the threshold, seating or group reads. Recomputing
+after a membership change can promote or demote a movie to match the current
+membership; scoring only promotes. A manual status override is replaced by the
+next membership change.
 
 Lobby writes take a row lock (`SELECT … FOR UPDATE`) and are serialised per
 room. Guest-seat writers lock the Guest row before the group and lobby rows

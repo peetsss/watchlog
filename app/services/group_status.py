@@ -5,6 +5,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.user import User
 
 UP_NEXT: Final[str] = "up_next"
 WATCHED: Final[str] = "watched"
@@ -28,7 +29,12 @@ def promote(current: str, score_count: int, member_count: int) -> str:
 
 async def member_count(db: AsyncSession, group_id: UUID) -> int:
     return int(
-        await db.scalar(select(func.count()).select_from(GroupMembership).where(GroupMembership.group_id == group_id))
+        await db.scalar(
+            select(func.count())
+            .select_from(GroupMembership)
+            .join(User, User.id == GroupMembership.user_id)
+            .where(GroupMembership.group_id == group_id, User.is_active.is_(True))
+        )
         or 0
     )
 
@@ -42,7 +48,8 @@ async def recompute_watched_statuses(db: AsyncSession, group_id: UUID) -> None:
             GroupMembership,
             and_(GroupMembership.user_id == Review.user_id, GroupMembership.group_id == group_id),
         )
-        .where(GroupMembership.group_id == group_id)
+        .join(User, User.id == GroupMembership.user_id)
+        .where(GroupMembership.group_id == group_id, User.is_active.is_(True))
         .group_by(Review.group_movie_id)
         .subquery()
     )

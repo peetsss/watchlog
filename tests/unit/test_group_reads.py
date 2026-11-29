@@ -22,6 +22,11 @@ async def test_list_groups_bulk_loads_summaries(db_session: AsyncSession) -> Non
         await db_session.flush()
         db_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
     await db_session.flush()
+    if index == 0:
+        inactive = User(username="inactive", password_hash="unused", is_active=False)
+        db_session.add(inactive)
+        await db_session.flush()
+        db_session.add(GroupMembership(group_id=group.id, user_id=inactive.id))
     first_group = await db_session.scalar(select(Group).where(Group.name == "Club 0"))
     assert first_group is not None
     lobby = Lobby(type="group", group_id=first_group.id, status="ready", pool=[], finalists=[], version=0)
@@ -44,6 +49,7 @@ async def test_list_groups_bulk_loads_summaries(db_session: AsyncSession) -> Non
 
     assert len(result.groups) == 3
     assert all(group.film_count == 1 for group in result.groups)
+    assert all("inactive" not in {member.username for member in group.members} for group in result.groups)
     assert result.groups[0].active_lobby is not None
     assert result.groups[0].active_lobby.player_count == 1
     assert len(statements) <= 9

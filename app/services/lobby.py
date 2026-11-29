@@ -234,6 +234,13 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
         )
     )
     deleted_events: list[LobbyChanged] = []
+    active_user_ids = set(
+        await db.scalars(
+            select(GroupMembership.user_id)
+            .join(User, User.id == GroupMembership.user_id)
+            .where(GroupMembership.group_id == group_id, User.is_active.is_(True))
+        )
+    )
     for lobby in lobbies:
         current_participants = await participants(db, lobby.id)
         participant = next((row for row in current_participants if row.user_id == user_id), None)
@@ -241,7 +248,10 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
             continue
         replacement_id = None
         if participant.id == lobby.host_participant_id:
-            replacement = next((row for row in current_participants if row.id != participant.id), None)
+            replacement = next(
+                (row for row in current_participants if row.id != participant.id and row.user_id in active_user_ids),
+                None,
+            )
             if replacement is None:
                 deleted_events.append(LobbyChanged(lobby.id, lobby.version + 1, "lobby_deleted"))
                 await db.delete(lobby)
@@ -404,7 +414,7 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
         for participant in current_participants:
             if participant.user_id is not None:
                 user_model = await db.get(User, participant.user_id)
-                if user_model is not None:
+                if user_model is not None and user_model.is_active:
                     viewers.append(Viewer.for_user(user_model))
             elif participant.guest_id is not None:
                 guest = await db.get(Guest, participant.guest_id)

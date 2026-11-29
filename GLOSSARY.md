@@ -34,8 +34,8 @@ architecture discussions.
   payload parser and handler. REST and WebSocket both execute descriptors
   through `perform_action`; prefetch is a caller-owned effect.
 - **Group watch status**: the rule that a film is watched once more than half of
-  the current members have scored it. One module owns the threshold, status
-  rule and recompute.
+  the current active members have scored it. One module owns the threshold,
+  status rule and recompute; inactive accounts do not count or take seats.
 - **Viewer resolver**: the module that turns a session into a `Viewer`, owning
   active/claimed/expiry checks, guest touch, the identity key and the viewer's
   watch region.

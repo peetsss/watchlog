@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMovie
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.movie import Movie
 from app.models.user import User
@@ -308,6 +308,58 @@ async def test_remove_group_member_does_not_commit(db_session: AsyncSession) -> 
     await db_session.rollback()
 
     assert await db_session.get(LobbyParticipant, member_seat_id) is not None
+
+
+async def test_remove_host_requires_a_remaining_replacement(db_session: AsyncSession) -> None:
+    lobby, players, _ = await _playing_lobby(db_session)
+
+    with pytest.raises(ValueError, match="replacement"):
+        await remove_participants(db_session, lobby, {players[0].id}, "leave")
+
+    assert await db_session.get(LobbyParticipant, players[0].id) is not None
+
+
+async def test_remove_host_rejects_a_replacement_that_is_not_present(db_session: AsyncSession) -> None:
+    lobby, players, _ = await _playing_lobby(db_session)
+
+    with pytest.raises(ValueError, match="current participant"):
+        await remove_participants(
+            db_session,
+            lobby,
+            {players[0].id},
+            "leave",
+            host_replacement_id=uuid4(),
+        )
+
+
+async def test_group_leave_replacement_skips_inactive_members(db_session: AsyncSession) -> None:
+    group = Group(name="Friday Film Club")
+    host = User(username="host", password_hash="unused")
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
+    active = User(username="active", password_hash="unused")
+    db_session.add_all([group, host, inactive, active])
+    await db_session.flush()
+    for user in (host, inactive, active):
+        db_session.add(GroupMembership(group_id=group.id, user_id=user.id))
+    lobby = Lobby(type="group", group_id=group.id, status="ready", pool=[], finalists=[], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    seats = [
+        LobbyParticipant(lobby_id=lobby.id, user_id=user.id, display_name=user.username)
+        for user in (host, inactive, active)
+    ]
+    db_session.add_all(seats)
+    await db_session.flush()
+    lobby.host_participant_id = seats[0].id
+    await db_session.commit()
+
+    await remove_group_member_from_lobbies(db_session, group.id, host.id)
+
+    stored = await db_session.get(Lobby, lobby.id)
+    assert stored is not None
+    host_seat = await db_session.get(LobbyParticipant, stored.host_participant_id)
+    assert host_seat is not None
+    assert host_seat.user_id == active.id
 
 
 async def test_discard_pending_events_keeps_only_the_requested_prefix(db_session: AsyncSession) -> None:

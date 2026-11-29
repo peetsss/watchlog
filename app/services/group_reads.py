@@ -21,7 +21,7 @@ async def members_by_group(db: AsyncSession, group_ids: list[UUID]) -> dict[UUID
     rows = await db.execute(
         select(GroupMembership.group_id, User, GroupMembership)
         .join(GroupMembership, GroupMembership.user_id == User.id)
-        .where(GroupMembership.group_id.in_(group_ids))
+        .where(GroupMembership.group_id.in_(group_ids), User.is_active.is_(True))
         .order_by(User.username)
     )
     grouped: dict[UUID, list[GroupMember]] = {}

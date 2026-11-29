@@ -376,6 +376,22 @@ async def add_participant(
     )
 
 
+def _validate_host_removal(
+    lobby: Lobby,
+    participants: list[LobbyParticipant],
+    participant_ids: set[UUID],
+    host_replacement_id: UUID | None,
+) -> None:
+    if lobby.host_participant_id not in participant_ids:
+        if host_replacement_id is not None:
+            raise ValueError("A host replacement is only valid when the host is removed")
+        return
+    if host_replacement_id is None or host_replacement_id in participant_ids:
+        raise ValueError("Removing the host requires a remaining replacement")
+    if not any(participant.id == host_replacement_id for participant in participants):
+        raise ValueError("The host replacement must be a current participant")
+
+
 async def remove_participants(
     db: AsyncSession,
     lobby: Lobby,
@@ -388,6 +404,7 @@ async def remove_participants(
     if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
         raise RuntimeError("Lobby state cannot be committed without a publisher")
     before_participants = await participants(db, lobby.id)
+    _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = await load_game(db, lobby, before_participants)
     if host_replacement_id is not None:
         lobby.host_participant_id = host_replacement_id
@@ -418,6 +435,7 @@ def remove_participants_sync(
     host_replacement_id: UUID | None = None,
 ) -> LobbyChanged | None:
     before_participants = participants_sync(session, lobby.id)
+    _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = load_game_sync(session, lobby, before_participants)
     if host_replacement_id is not None:
         lobby.host_participant_id = host_replacement_id

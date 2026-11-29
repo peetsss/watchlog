@@ -145,6 +145,38 @@ def test_expired_guest_host_does_not_transfer_to_another_expired_guest(
     assert sync_session.get(Lobby, lobby_id) is None
 
 
+def test_expired_guest_host_skips_an_inactive_replacement(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    guest = _guest(sync_session)
+    inactive = _member(sync_session, "inactive")
+    inactive.is_active = False
+    active = _member(sync_session, "active")
+    lobby, _ = _lobby_with_participants(sync_session, guest)
+    sync_session.add_all(
+        [
+            LobbyParticipant(lobby_id=lobby.id, user_id=inactive.id, display_name=inactive.username),
+            LobbyParticipant(lobby_id=lobby.id, user_id=active.id, display_name=active.username),
+        ]
+    )
+    sync_session.commit()
+    lobby_id = lobby.id
+    init_worker_runtime(test_settings)
+
+    try:
+        cleanup_expired_guests.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(Lobby, lobby_id)
+    assert stored is not None
+    host = sync_session.get(LobbyParticipant, stored.host_participant_id)
+    assert host is not None
+    assert host.user_id == active.id
+
+
 def test_cleanup_removes_a_non_host_guest_and_bumps_the_version(
     sync_session: Session,
     test_settings: Settings,
