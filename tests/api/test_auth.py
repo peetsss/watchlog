@@ -163,6 +163,19 @@ async def test_inactive_member_cannot_login_or_use_the_session(
     assert login.status_code == 401
     assert me.status_code == 401
     assert session.json()["mode"] == "anonymous"
+    assert client.cookies.get("wl_session") is None
+
+
+async def test_authenticated_responses_refresh_the_session_cookie(client: AsyncClient) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    session_id = client.cookies.get("wl_session")
+    assert session_id
+
+    response = await client.get("/api/me")
+
+    assert response.status_code == 200
+    assert response.cookies.get("wl_session") == session_id
 
 
 async def test_csrf_bootstraps_an_anonymous_session(client: AsyncClient) -> None:

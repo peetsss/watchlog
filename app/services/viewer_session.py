@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.sessions import SessionData
+from app.core.sessions import SessionData, SessionStore, ttl_for
 from app.models.guest import Guest
 from app.models.user import User
 from app.services.guest import touch_guest
@@ -32,22 +32,57 @@ async def lock_active_guest(db: AsyncSession, guest_id: UUID) -> Guest | None:
     return guest
 
 
+async def refresh_session(
+    store: SessionStore,
+    session_id: str,
+    data: SessionData,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+) -> SessionData:
+    ttl = ttl_for(data.kind, settings)
+    moment = now or datetime.now(UTC)
+    if (moment - data.last_seen).total_seconds() >= settings.session_touch_interval_seconds:
+        refreshed = data.model_copy(update={"last_seen": moment})
+        await store.save(session_id, refreshed, ttl)
+        return refreshed
+    await store.touch(session_id, ttl)
+    return data
+
+
 def viewer_region(viewer: Viewer, settings: Settings) -> str:
     return viewer.user.region if viewer.user is not None else settings.default_region
 
 
-async def resolve_viewer(db: AsyncSession, data: SessionData | None, settings: Settings) -> Viewer | None:
-    if data is None:
+async def resolve_member(db: AsyncSession, data: SessionData | None) -> User | None:
+    if data is None or data.kind != "member" or data.user_id is None:
         return None
-    if data.kind == "member" and data.user_id is not None:
-        user = await db.get(User, data.user_id)
-        if user is None or not user_is_active(user):
-            return None
-        return Viewer.for_user(user)
-    if data.kind == "guest" and data.guest_id is not None:
-        guest = await db.get(Guest, data.guest_id)
-        if guest is None or not guest_is_active(guest):
-            return None
+    user = await db.get(User, data.user_id)
+    return user if user_is_active(user) else None
+
+
+async def resolve_guest(
+    db: AsyncSession,
+    data: SessionData | None,
+    settings: Settings,
+    *,
+    touch: bool,
+) -> Guest | None:
+    if data is None or data.kind != "guest" or data.guest_id is None:
+        return None
+    guest = await db.get(Guest, data.guest_id)
+    if guest is None or not guest_is_active(guest):
+        return None
+    if touch:
         await touch_guest(db, guest, settings.guest_session_ttl_seconds)
+    return guest
+
+
+async def resolve_viewer(db: AsyncSession, data: SessionData | None, settings: Settings) -> Viewer | None:
+    user = await resolve_member(db, data)
+    if user is not None:
+        return Viewer.for_user(user)
+    guest = await resolve_guest(db, data, settings, touch=True)
+    if guest is not None:
         return Viewer.for_guest(guest)
     return None

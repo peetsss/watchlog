@@ -114,6 +114,16 @@ Anonymous callers can read a join preview but cannot join, vote or hold a seat.
 `VerifiedUser` additionally enforces the soft email gate used by group creation,
 invite links and joining a group.
 
+Every entry point resolves principals through `app/services/viewer_session.py`:
+`resolve_member` and `resolve_guest` apply the active, claimed and expiry rules,
+`resolve_viewer` touches a guest and builds the `Viewer`, and `refresh_session`
+slides the Redis TTL and `last_seen` on the same schedule for HTTP middleware and
+WebSocket authentication. The session cookie is refreshed on every authenticated
+response so its browser lifetime follows the server-side TTL. When a member
+session is found inactive, the dependency revokes the Redis row and the session
+middleware clears both auth cookies on that response, so `/me`, `/auth/session`
+and the WebSocket agree on what "revoked" means.
+
 A guest is a row in `guests` with an expiry. Active play extends the expiry; an
 expired guest cannot be claimed. When a guest registers or logs in, claim runs
 automatically:
@@ -231,10 +241,13 @@ patch.
 | `4001` | A restart moved the room |
 
 On connect and after every change the server sends `lobby.state` with the full
-personalised state. The hub uses one Redis channel per lobby
-(`watchlog:lobby:<uuid>`) so multiple API processes see the same events. The SPA
-reconnects with backoff, ignores stale versions and falls back to
-`GET /api/lobby/<uuid>/` when the socket is unavailable.
+personalised state. An accepted action always produces a reply: a changed action
+may be answered by the broadcast event, an unchanged action is acknowledged with
+the current state, and the descriptor's effect decides whether the socket sends
+`lobby.left` and closes `4000`, or sends `lobby.restarted` and closes `4001`.
+The hub uses one Redis channel per lobby (`watchlog:lobby:<uuid>`) so multiple API
+processes see the same events. The SPA reconnects with backoff, ignores stale
+versions and falls back to `GET /api/lobby/<uuid>/` when the socket is unavailable.
 
 ## 8. Email and account flows
 

@@ -40,7 +40,7 @@ from app.services import lobby_events
 from app.services.auth import authenticate, create_user, ensure_session, start_member_session
 from app.services.guest import claim_guest, create_guest
 from app.services.viewer import session_viewer_for, session_viewer_for_guest, viewer_for, viewer_stats
-from app.services.viewer_session import guest_is_active, user_is_active
+from app.services.viewer_session import guest_is_active, resolve_guest, resolve_member
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -116,16 +116,26 @@ async def csrf(
 
 
 @router.get("/session", response_model=SessionEnvelope)
-async def session(data: SessionDataDep, response: Response, db: SessionDep) -> SessionEnvelope:
+async def session(
+    request: Request,
+    data: SessionDataDep,
+    response: Response,
+    db: SessionDep,
+    settings: SettingsDep,
+    store: SessionStoreDep,
+) -> SessionEnvelope:
     response.headers["Cache-Control"] = "no-store"
-    if data is not None and data.kind == "member" and data.user_id is not None:
-        user = await db.get(User, data.user_id)
-        if user_is_active(user):
-            return await _member_session(db, user)
-    if data is not None and data.kind == "guest" and data.guest_id is not None:
-        guest = await db.get(Guest, data.guest_id)
-        if guest_is_active(guest):
-            return _guest_session(guest)
+    user = await resolve_member(db, data)
+    if user is not None:
+        return await _member_session(db, user)
+    guest = await resolve_guest(db, data, settings, touch=False)
+    if guest is not None:
+        return _guest_session(guest)
+    if data is not None:
+        session_id = getattr(request.state, "session_id", None)
+        if session_id is not None:
+            await store.delete(session_id)
+        clear_auth_cookies(response, settings)
     return SessionEnvelope(mode="anonymous", viewer=None, stats=None, email=None)
 
 

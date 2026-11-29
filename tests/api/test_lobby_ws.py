@@ -108,6 +108,25 @@ def test_disabled_user_is_rejected_mid_socket(
     assert exc_info.value.code == 4401
 
 
+def test_duplicate_ready_gets_an_acknowledgement(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        websocket.receive_json()
+        websocket.send_json({"action": "ready"})
+        first = websocket.receive_json()["lobby"]
+        websocket.send_json({"action": "ready"})
+        second = websocket.receive_json()["lobby"]
+
+    assert first["version"] == second["version"]
+    assert second["viewer_ready"] is True
+
+
 def test_websocket_payload_actions_and_final_round_prefetch(
     ws_client: TestClient,
     movie_factory: Callable[..., int],

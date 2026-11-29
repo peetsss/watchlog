@@ -1141,6 +1141,8 @@ export interface components {
         /** LobbyStateEnvelope */
         LobbyStateEnvelope: {
             lobby: components["schemas"]["LobbyState"];
+            /** Previous Uuid */
+            previous_uuid?: string | null;
         };
         /** LobbySummary */
         LobbySummary: {
@@ -2678,7 +2680,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Choice */
+                    choice?: string | null;
+                    /** Movie Id */
+                    movie_id?: number | null;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

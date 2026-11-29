@@ -7,7 +7,7 @@ from app.domain.lobby import rules
 from app.domain.lobby.exceptions import InvalidChoiceError
 from app.models.guest import Guest
 from app.services.identity import Viewer
-from app.services.lobby_actions import perform_action, resolve_action, should_prefetch
+from app.services.lobby_actions import ActionEffect, effect_for, perform_action, resolve_action, should_prefetch
 
 
 def _viewer() -> Viewer:
@@ -21,6 +21,12 @@ def test_resolve_action_accepts_both_next_round_spellings() -> None:
 
 def test_resolve_action_returns_none_for_unknown_actions() -> None:
     assert resolve_action("dance") is None
+
+
+def test_action_effects_belong_to_the_descriptor() -> None:
+    assert effect_for("leave") is ActionEffect.LEAVE
+    assert effect_for("restart") is ActionEffect.RESTART
+    assert effect_for("ready") is ActionEffect.NONE
 
 
 async def test_vote_payload_rejects_a_boolean_movie_id() -> None:

@@ -13,7 +13,7 @@ from app.realtime.events import LobbyEvent, LobbyRestarted
 from app.schemas.lobby import LobbyState
 from app.services import lobby_actions, lobby_events, lobby_projection
 from app.services.identity import Viewer
-from app.services.viewer_session import resolve_viewer
+from app.services.viewer_session import refresh_session, resolve_viewer
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +51,10 @@ async def _authenticate(websocket: WebSocket) -> Viewer | None:
         return None
     if data is None:
         return None
+    try:
+        data = await refresh_session(websocket.app.state.session_store, session_id, data, settings)
+    except Exception:
+        logger.warning("Failed to refresh the websocket session", exc_info=True)
     async with websocket.app.state.sessionmaker() as session:
         return await resolve_viewer(session, data, settings)
 
@@ -220,43 +224,36 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await _send_error(websocket, "invalid_action", f"Unknown lobby action: {action!r}")
                 continue
 
-            if action_name == "leave":
+            effect = lobby_actions.effect_for(action_name)
+            if effect is lobby_actions.ActionEffect.LEAVE:
                 holder["closing"] = True
-                try:
-                    async with websocket.app.state.sessionmaker() as session:
-                        lobby_events.bind_publisher(session, hub.publish)
-                        await lobby_actions.perform_action(session, lobby_uuid, viewer, "leave", message)
-                except LobbyError as exc:
-                    holder["closing"] = False
-                    _, code = error_details(exc)
-                    await _send_error(websocket, code, str(exc))
-                    continue
-                except Exception:
-                    holder["closing"] = False
-                    logger.exception("Unexpected lobby websocket leave failure")
-                    await _send_error(websocket, "server_error", "The action could not be completed.")
-                    continue
-                await _safe_send(websocket, {"type": "lobby.left"})
-                await _safe_close(websocket, CLOSE_LEFT)
-                break
-
             try:
                 async with websocket.app.state.sessionmaker() as session:
                     lobby_events.bind_publisher(session, hub.publish)
-                    lobby = await lobby_actions.perform_action(session, lobby_uuid, viewer, action_name, message)
+                    result = await lobby_actions.perform_action(session, lobby_uuid, viewer, action_name, message)
             except LobbyError as exc:
+                if effect is lobby_actions.ActionEffect.LEAVE:
+                    holder["closing"] = False
                 _, code = error_details(exc)
                 await _send_error(websocket, code, str(exc))
                 continue
             except Exception:
+                if effect is lobby_actions.ActionEffect.LEAVE:
+                    holder["closing"] = False
                 logger.exception("Unexpected lobby websocket action failure")
                 await _send_error(websocket, "server_error", "The action could not be completed.")
                 continue
 
-            if lobby_actions.should_prefetch(lobby, action_name):
-                websocket.app.state.prefetch_finalists(lobby.id)
+            if lobby_actions.should_prefetch(result.lobby, action_name):
+                websocket.app.state.prefetch_finalists(result.lobby.id)
 
-            if action_name == "restart":
+            if result.effect is lobby_actions.ActionEffect.LEAVE:
+                holder["closing"] = True
+                await _safe_send(websocket, {"type": "lobby.left"})
+                await _safe_close(websocket, CLOSE_LEFT)
+                break
+
+            if result.effect is lobby_actions.ActionEffect.RESTART:
                 if not holder["restarted"]:
                     holder["closing"] = True
                     holder["restarted"] = True
@@ -265,7 +262,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                         {
                             "type": "lobby.restarted",
                             "previous_uuid": str(lobby_uuid),
-                            "new_lobby_uuid": str(lobby.id),
+                            "new_lobby_uuid": str(result.lobby.id),
                         },
                     )
                     await _safe_close(websocket, CLOSE_RESTARTED)
@@ -277,8 +274,8 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await _safe_send(websocket, {"type": "lobby.removed", "reason": reason or "not_member"})
                 await _safe_close(websocket, CLOSE_FORBIDDEN)
                 break
-            if current.version > int(holder["last_version"]):
-                holder["last_version"] = current.version
+            if not result.changed or current.version > int(holder["last_version"]):
+                holder["last_version"] = max(int(holder["last_version"]), current.version)
                 await _safe_send(websocket, _state_payload(current))
     finally:
         await hub.unregister(lobby_uuid, on_event)

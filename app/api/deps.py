@@ -17,7 +17,7 @@ from app.models.user import User
 from app.realtime.hub import LobbyHub
 from app.services.identity import Viewer
 from app.services.lobby_events import bind_publisher
-from app.services.viewer_session import resolve_viewer, user_is_active
+from app.services.viewer_session import resolve_member, resolve_viewer
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -79,16 +79,14 @@ async def get_current_user(
     db: SessionDep,
     store: SessionStoreDep,
 ) -> User:
-    if data is None or data.kind != "member" or data.user_id is None:
+    user = await resolve_member(db, data)
+    if user is None:
+        if data is not None and data.kind == "member":
+            request.state.session_revoked = True
+            session_id = getattr(request.state, "session_id", None)
+            if session_id is not None:
+                await store.delete(session_id)
         raise AppError("Authentication is required.", code="unauthorized", status_code=401)
-
-    user = await db.get(User, data.user_id)
-    if not user_is_active(user):
-        session_id = getattr(request.state, "session_id", None)
-        if session_id is not None:
-            await store.delete(session_id)
-        raise AppError("Authentication is required.", code="unauthorized", status_code=401)
-
     return user
 
 

@@ -103,6 +103,11 @@ class LobbyStateEnvelope(BaseModel):
     previous_uuid: UUID | None = None
 
 
+class LobbyActionRequest(BaseModel):
+    movie_id: int | None = None
+    choice: str | None = None
+
+
 class JoinPreview(BaseModel):
     uuid: UUID
     type: Literal["group", "open"]

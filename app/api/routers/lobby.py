@@ -19,6 +19,7 @@ from app.schemas.lobby import (
     ActiveEnvelope,
     CreateLobbyRequest,
     JoinPreviewEnvelope,
+    LobbyActionRequest,
     LobbyState,
     LobbyStateEnvelope,
 )
@@ -144,6 +145,12 @@ async def state(
     "/{lobby_uuid}/{action}/",
     response_model=LobbyStateEnvelope,
     dependencies=[Depends(rate_limit("lobby.action", 120, 60, scope="viewer"))],
+    openapi_extra={
+        "requestBody": {
+            "required": False,
+            "content": {"application/json": {"schema": LobbyActionRequest.model_json_schema()}},
+        }
+    },
 )
 async def action(
     lobby_uuid: UUID,
@@ -158,15 +165,17 @@ async def action(
     if action_name is None:
         raise InvalidActionError(f"Unknown lobby action: {action!r}")
     payload = await _json_body(request)
-    lobby = await lobby_actions.perform_action(db, lobby_uuid, viewer, action_name, payload)
-    if action_name == "leave":
+    result = await lobby_actions.perform_action(db, lobby_uuid, viewer, action_name, payload)
+    if result.effect is lobby_actions.ActionEffect.LEAVE:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
-    if lobby_actions.should_prefetch(lobby, action_name):
-        prefetch_finalists(lobby.id)
-    current = await lobby_projection.get_state(db, lobby.id, viewer, settings)
-    extra = {"previous_uuid": str(lobby_uuid)} if action_name == "restart" else {}
+    if lobby_actions.should_prefetch(result.lobby, action_name):
+        prefetch_finalists(result.lobby.id)
+    current = await lobby_projection.get_state(db, result.lobby.id, viewer, settings)
+    extra = {"previous_uuid": str(lobby_uuid)} if result.effect is lobby_actions.ActionEffect.RESTART else {}
     return _state_response(
         current,
-        status_code=status.HTTP_201_CREATED if action_name == "restart" else status.HTTP_200_OK,
+        status_code=status.HTTP_201_CREATED
+        if result.effect is lobby_actions.ActionEffect.RESTART
+        else status.HTTP_200_OK,
         **extra,
     )

@@ -3,11 +3,11 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.sessions import new_session
+from app.core.sessions import MemorySessionStore, new_session
 from app.models.guest import Guest
 from app.models.user import User
 from app.services.identity import Viewer
-from app.services.viewer_session import guest_is_active, resolve_viewer, viewer_region
+from app.services.viewer_session import guest_is_active, refresh_session, resolve_viewer, viewer_region
 
 
 def test_guest_is_active_checks_claim_and_expiry() -> None:
@@ -30,6 +30,31 @@ def test_viewer_region_uses_the_member_region(test_settings: Settings) -> None:
 
     assert viewer_region(Viewer.for_user(user), test_settings) == "GB"
     assert viewer_region(Viewer.for_guest(guest), test_settings) == test_settings.default_region
+
+
+async def test_refresh_session_bumps_last_seen_after_the_touch_interval(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    stale = new_session("member", user_id=1).model_copy(
+        update={"last_seen": datetime.now(UTC) - timedelta(seconds=test_settings.session_touch_interval_seconds + 1)}
+    )
+    session_id = await store.create(stale, ttl=60)
+
+    refreshed = await refresh_session(store, session_id, stale, test_settings)
+
+    assert refreshed.last_seen > stale.last_seen
+    stored = await store.get(session_id)
+    assert stored is not None
+    assert stored.last_seen == refreshed.last_seen
+
+
+async def test_refresh_session_keeps_a_recent_last_seen(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    recent = new_session("member", user_id=1)
+    session_id = await store.create(recent, ttl=60)
+
+    refreshed = await refresh_session(store, session_id, recent, test_settings)
+
+    assert refreshed.last_seen == recent.last_seen
 
 
 async def test_resolve_viewer_returns_a_member(db_session: AsyncSession, test_settings: Settings) -> None:

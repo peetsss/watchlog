@@ -4,7 +4,7 @@ import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import type { LobbyView, LobbyVote } from "../../lib/adapters";
 import { VOTE_TO_API } from "../../lib/adapters";
-import type { LobbyAction } from "../../lib/api-lobby";
+import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { cx } from "../../lib/cx";
 import "./reel.css";
 
@@ -38,7 +38,7 @@ export function PlayingRoom({
   onOpenFilm,
 }: {
   lobby: LobbyView;
-  send: (action: LobbyAction, payload?: Record<string, unknown>) => Promise<boolean>;
+  send: (action: LobbyAction, payload?: LobbyActionPayload) => Promise<boolean>;
   pendingAction: string | null;
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
 }) {

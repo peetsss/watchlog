@@ -32,14 +32,17 @@ architecture discussions.
 - **Lobby projector**: the module that builds `LobbyState`, `LobbySummary` and
   `JoinPreview` from lobby rows. It never writes.
 - **Action descriptor**: a `LobbyAction` entry owning an action's aliases,
-  payload parser and handler. REST and WebSocket both execute descriptors
-  through `perform_action`; prefetch is a caller-owned effect.
+  payload validator, handler and transport effect. `perform_action` returns an
+  `ActionResult` with the lobby, whether the version changed and the effect;
+  REST and WebSocket render their own status, body, reply or close from it.
+  Prefetch remains a caller-owned effect.
 - **Group watch status**: the rule that a film is watched once more than half of
   the current active members have scored it. One module owns the threshold,
   status rule and recompute; inactive accounts do not count or take seats.
 - **Viewer resolver**: the module that turns a session into a `Viewer`, owning
   active/claimed/expiry checks, guest touch, the identity key and the viewer's
-  watch region.
+  watch region. It also owns `refresh_session`, the shared session TTL and
+  `last_seen` slide used by HTTP middleware and WebSocket authentication.
 - **Unit of work**: `app/core/uow.py`. Multi-step request flows flush inside the
   block and commit once at the end, so a failure rolls back every step and
   discards queued lobby events.

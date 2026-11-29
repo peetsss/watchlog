@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type LobbyView, lobbyToView } from "./adapters";
 import {
   type LobbyAction,
+  type LobbyActionPayload,
   leaveLobby,
   lobbySocketUrl,
   performLobbyAction,
@@ -206,7 +207,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
   const send = useCallback(
     async (
       action: LobbyAction,
-      payload: Record<string, unknown> = {},
+      payload: LobbyActionPayload = {},
     ): Promise<boolean> => {
       if (!lobbyId) return false;
       setActionMessage(null);

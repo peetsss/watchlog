@@ -110,16 +110,19 @@ export async function joinLobby(lobbyId: string): Promise<LobbyView> {
   return lobbyToView(payload.lobby);
 }
 
+export type LobbyActionPayload = {
+  movie_id?: number | null;
+  choice?: string | null;
+};
+
 export async function performLobbyAction(
   lobbyId: string,
   action: string,
-  payload: Record<string, unknown> = {},
+  payload: LobbyActionPayload = {},
 ): Promise<LobbyView | null> {
   const result = await api.POST("/api/lobby/{lobby_uuid}/{action}/", {
     params: { path: { lobby_uuid: lobbyId, action } },
-    // The action router reads a raw JSON body, so the generated schema has no
-    // request body for this path.
-    body: payload as never,
+    body: payload,
   });
   const data = await unwrap<LobbyStateEnvelope | undefined>(Promise.resolve(result));
   return data ? lobbyToView(data.lobby) : null;
@@ -129,7 +132,7 @@ export async function leaveLobby(lobbyId: string): Promise<void> {
   await unwrap(
     api.POST("/api/lobby/{lobby_uuid}/{action}/", {
       params: { path: { lobby_uuid: lobbyId, action: "leave" } },
-      body: {} as never,
+      body: {},
     }),
   );
 }
