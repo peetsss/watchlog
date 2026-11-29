@@ -24,8 +24,7 @@ from app.schemas.groups import (
 from app.schemas.lobby import LobbyStateEnvelope
 from app.services import groups as group_service
 from app.services import invites as invite_service
-from app.services import lobby as lobby_service
-from app.services import lobby_projection
+from app.services import lobby_intents
 from app.services.identity import Viewer
 
 router = APIRouter(prefix="/api/groups", tags=["groups"])
@@ -66,8 +65,7 @@ async def create_group_lobby(
     context: GroupContextDep, db: LobbySessionDep, settings: SettingsDep
 ) -> LobbyStateEnvelope:
     viewer = Viewer.for_user(context.user)
-    lobby = await lobby_service.create_lobby(db, viewer, group=context.group)
-    state = await lobby_projection.get_state(db, lobby.id, viewer, settings)
+    state = await lobby_intents.create_lobby(db, viewer, settings, group=context.group)
     return LobbyStateEnvelope(lobby=state)
 
 

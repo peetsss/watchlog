@@ -7,8 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.services.lobby_events import (
     PENDING_EVENTS_KEY,
+    LobbyEventPolicy,
     bind_publisher,
+    commits_deferred,
+    defer_commits,
     discard_pending_events,
+    effective_policy,
     flush_pending_events,
     has_publisher,
     publish,
@@ -67,3 +71,14 @@ async def test_bind_publisher_marks_the_session_publishable(db_session: AsyncSes
     assert has_publisher(db_session) is True
     await publish(db_session, LobbyRestarted(uuid4(), uuid4()))
     assert len(published) == 1
+
+
+def test_deferred_commits_turn_publish_into_queue(db_session: AsyncSession) -> None:
+    assert commits_deferred(db_session) is False
+    assert effective_policy(db_session, LobbyEventPolicy.PUBLISH) is LobbyEventPolicy.PUBLISH
+
+    defer_commits(db_session)
+
+    assert commits_deferred(db_session) is True
+    assert effective_policy(db_session, LobbyEventPolicy.PUBLISH) is LobbyEventPolicy.QUEUE
+    assert effective_policy(db_session, LobbyEventPolicy.NONE) is LobbyEventPolicy.NONE

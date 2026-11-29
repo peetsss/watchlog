@@ -14,7 +14,7 @@ from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
-from app.services.lobby_events import LobbyEventPolicy, has_publisher, publish, queue_event
+from app.services.lobby_events import LobbyEventPolicy, effective_policy, has_publisher, publish, queue_event
 
 
 def now() -> datetime:
@@ -259,6 +259,7 @@ async def save_game(
     force: bool = False,
     policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
 ) -> Lobby:
+    policy = effective_policy(db, policy)
     if before == after and not force:
         return lobby
     if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):

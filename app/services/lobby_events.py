@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 PENDING_EVENTS_KEY = PENDING_LOBBY_EVENTS_KEY
 PUBLISHER_KEY = "lobby_publisher"
 LISTENER_KEY = "lobby_event_listener"
+DEFER_COMMIT_KEY = "lobby_defer_commit"
 
 Publisher = Callable[[LobbyEvent], Awaitable[None]]
 
@@ -30,6 +31,20 @@ def bind_publisher(db: AsyncSession, publisher: Publisher) -> None:
 
 def has_publisher(db: AsyncSession) -> bool:
     return db.info.get(PUBLISHER_KEY) is not None
+
+
+def defer_commits(db: AsyncSession) -> None:
+    db.info[DEFER_COMMIT_KEY] = True
+
+
+def commits_deferred(db: AsyncSession) -> bool:
+    return bool(db.info.get(DEFER_COMMIT_KEY))
+
+
+def effective_policy(db: AsyncSession, policy: LobbyEventPolicy) -> LobbyEventPolicy:
+    if policy is LobbyEventPolicy.PUBLISH and commits_deferred(db):
+        return LobbyEventPolicy.QUEUE
+    return policy
 
 
 def queue_event(db: AsyncSession, lobby_event: LobbyEvent) -> None:

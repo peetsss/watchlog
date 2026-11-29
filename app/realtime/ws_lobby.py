@@ -11,7 +11,7 @@ from app.domain.lobby.errors import error_details
 from app.domain.lobby.exceptions import LobbyError, LobbyNotFoundError, NotAMemberError
 from app.realtime.events import LobbyEvent, LobbyRestarted
 from app.schemas.lobby import LobbyState
-from app.services import lobby_actions, lobby_events, lobby_projection
+from app.services import lobby_actions, lobby_intents, lobby_projection
 from app.services.identity import Viewer
 from app.services.viewer_session import refresh_session, resolve_viewer
 
@@ -229,8 +229,15 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 holder["closing"] = True
             try:
                 async with websocket.app.state.sessionmaker() as session:
-                    lobby_events.bind_publisher(session, hub.publish)
-                    result = await lobby_actions.perform_action(session, lobby_uuid, viewer, action_name, message)
+                    intent = await lobby_intents.execute_action(
+                        session,
+                        hub.publish,
+                        lobby_uuid,
+                        viewer,
+                        action_name,
+                        message,
+                        settings,
+                    )
             except LobbyError as exc:
                 if effect is lobby_actions.ActionEffect.LEAVE:
                     holder["closing"] = False
@@ -244,6 +251,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await _send_error(websocket, "server_error", "The action could not be completed.")
                 continue
 
+            result = intent.result
             if lobby_actions.should_prefetch(result.lobby, action_name):
                 websocket.app.state.prefetch_finalists(result.lobby.id)
 
@@ -268,10 +276,10 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                     await _safe_close(websocket, CLOSE_RESTARTED)
                 break
 
-            current, reason = await _load_state(websocket, lobby_uuid, viewer)
+            current = intent.state
             if current is None:
                 holder["closing"] = True
-                await _safe_send(websocket, {"type": "lobby.removed", "reason": reason or "not_member"})
+                await _safe_send(websocket, {"type": "lobby.removed", "reason": "not_member"})
                 await _safe_close(websocket, CLOSE_FORBIDDEN)
                 break
             if not result.changed or current.version > int(holder["last_version"]):

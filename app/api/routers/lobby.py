@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from app.api.deps import (
+    LobbyHubDep,
     LobbySessionDep,
     LobbyViewer,
     OptionalLobbyViewer,
@@ -24,7 +25,7 @@ from app.schemas.lobby import (
     LobbyStateEnvelope,
 )
 from app.services import lobby as lobby_service
-from app.services import lobby_actions, lobby_projection
+from app.services import lobby_actions, lobby_intents, lobby_projection
 
 router = APIRouter(prefix="/api/lobby", tags=["lobby"])
 
@@ -94,9 +95,8 @@ async def create(
         group = await db.get(Group, group_uuid)
         if group is None:
             raise LobbyNotFoundError(f"Group {group_uuid} not found.")
-    lobby = await lobby_service.create_lobby(db, viewer, group=group)
-    state = await lobby_projection.get_state(db, lobby.id, viewer, settings)
-    return _state_response(state, status_code=status.HTTP_201_CREATED)
+    lobby = await lobby_intents.create_lobby(db, viewer, settings, group=group)
+    return _state_response(lobby, status_code=status.HTTP_201_CREATED)
 
 
 @router.get(
@@ -116,9 +116,14 @@ async def preview(lobby_uuid: UUID, viewer: OptionalLobbyViewer, db: SessionDep)
     response_model=LobbyStateEnvelope,
     dependencies=[Depends(rate_limit("lobby.join", 60, 3600, scope="viewer"))],
 )
-async def join(lobby_uuid: UUID, viewer: LobbyViewer, db: LobbySessionDep, settings: SettingsDep) -> Response:
-    await lobby_service.join_lobby(db, lobby_uuid, viewer)
-    state = await lobby_projection.get_state(db, lobby_uuid, viewer, settings)
+async def join(
+    lobby_uuid: UUID,
+    viewer: LobbyViewer,
+    db: LobbySessionDep,
+    settings: SettingsDep,
+    hub: LobbyHubDep,
+) -> Response:
+    state = await lobby_intents.join_lobby(db, hub.publish, lobby_uuid, viewer, settings)
     return _state_response(state)
 
 
@@ -160,20 +165,30 @@ async def action(
     db: LobbySessionDep,
     settings: SettingsDep,
     prefetch_finalists: PrefetchFinalistsDep,
+    hub: LobbyHubDep,
 ) -> Response:
     action_name = lobby_actions.resolve_action(action)
     if action_name is None:
         raise InvalidActionError(f"Unknown lobby action: {action!r}")
     payload = await _json_body(request)
-    result = await lobby_actions.perform_action(db, lobby_uuid, viewer, action_name, payload)
+    intent = await lobby_intents.execute_action(
+        db,
+        hub.publish,
+        lobby_uuid,
+        viewer,
+        action_name,
+        payload,
+        settings,
+    )
+    result = intent.result
     if result.effect is lobby_actions.ActionEffect.LEAVE:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     if lobby_actions.should_prefetch(result.lobby, action_name):
         prefetch_finalists(result.lobby.id)
-    current = await lobby_projection.get_state(db, result.lobby.id, viewer, settings)
+    assert intent.state is not None
     extra = {"previous_uuid": str(lobby_uuid)} if result.effect is lobby_actions.ActionEffect.RESTART else {}
     return _state_response(
-        current,
+        intent.state,
         status_code=status.HTTP_201_CREATED
         if result.effect is lobby_actions.ActionEffect.RESTART
         else status.HTTP_200_OK,

@@ -112,6 +112,31 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     assert published[0].new_lobby_id == new_lobby.id
 
 
+async def test_restart_publishes_after_the_successor_is_committed(db_session: AsyncSession) -> None:
+    host = User(username="host", password_hash="unused")
+    db_session.add(host)
+    await db_session.flush()
+    lobby = Lobby(type="open", status="finished", pool=[], finalists=[], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    await db_session.commit()
+    committed: list[bool] = []
+
+    async def publisher(event: object) -> None:
+        assert isinstance(event, LobbyRestarted)
+        committed.append(await db_session.get(Lobby, event.new_lobby_id) is not None)
+
+    db_session.info["lobby_publisher"] = publisher
+
+    await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+
+    assert committed == [True]
+
+
 async def test_restart_open_lobby_excludes_inactive_members(db_session: AsyncSession) -> None:
     host = User(username="host", password_hash="unused")
     inactive = User(username="inactive", password_hash="unused", is_active=False)

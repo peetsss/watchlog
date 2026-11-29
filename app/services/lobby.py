@@ -21,7 +21,13 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.schemas.lobby import LobbySummary
 from app.services.identity import Viewer
-from app.services.lobby_events import LobbyEventPolicy, has_publisher, publish
+from app.services.lobby_events import (
+    LobbyEventPolicy,
+    commits_deferred,
+    flush_pending_events,
+    has_publisher,
+    queue_event,
+)
 from app.services.lobby_pool import resolve_pool
 from app.services.lobby_projection import get_summary
 from app.services.lobby_store import (
@@ -65,6 +71,8 @@ async def create_lobby(
     host: Viewer,
     group: Group | None = None,
     participants_override: tuple[Viewer, ...] | None = None,
+    *,
+    commit: bool = True,
 ) -> Lobby:
     guest_ids = set()
     if host.guest_id is not None:
@@ -166,8 +174,9 @@ async def create_lobby(
     if host_participant_row is None:
         raise NotAMemberError("You are not a participant in this room.")
     lobby.host_participant_id = host_participant_row.id
-    await db.commit()
-    await db.refresh(lobby)
+    if commit:
+        await db.commit()
+        await db.refresh(lobby)
     return lobby
 
 
@@ -408,7 +417,7 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
         group = await db.get(Group, lobby.group_id)
         if group is None:
             raise LobbyNotFoundError("This room is no longer available.")
-        new_lobby = await create_lobby(db, viewer, group=group)
+        new_lobby = await create_lobby(db, viewer, group=group, commit=False)
     else:
         viewers: list[Viewer] = []
         for participant in current_participants:
@@ -420,8 +429,12 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
                 guest = await db.get(Guest, participant.guest_id)
                 if guest is not None and guest_is_active(guest):
                     viewers.append(Viewer.for_guest(guest))
-        new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers))
-    await publish(db, LobbyRestarted(lobby.id, new_lobby.id))
+        new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers), commit=False)
+    queue_event(db, LobbyRestarted(lobby.id, new_lobby.id))
+    if not commits_deferred(db):
+        await db.commit()
+        await db.refresh(new_lobby)
+        await flush_pending_events(db)
     return new_lobby
 
 
