@@ -269,11 +269,11 @@ availability is a Postgres snapshot, never a live request from a list render:
 - Cached data is fresh for 24 hours (`WATCHLOG_WATCH_PROVIDER_TTL_SECONDS`).
   Stale rows render immediately with `stale: true` and refresh in the background
   or on the next detail request.
-- A failed fetch records `last_error` and `last_attempt_at`; the same movie/region
-  is not retried for 15 minutes unless a refresh is forced. A failed row with no
-  previous snapshot makes the
-  detail sheet show temporarily unavailable rather than “nothing streaming”; the
-  compact lobby view omits the badge.
+- A failed fetch records `last_error` and `last_attempt_at`, unless a newer
+  snapshot landed while the attempt was in flight. The same movie/region is not
+  retried for 15 minutes unless a refresh is forced. A failed row with no
+  previous snapshot makes the detail sheet show temporarily unavailable rather
+  than “nothing streaming”; the compact lobby view omits the badge.
 - Snapshot writes take a row lock on `movie_watch_regions` before replacing
   providers, so API and Celery refreshes cannot interleave.
 - The film sheet refreshes on demand. Lobby finalists use cached rows only.
