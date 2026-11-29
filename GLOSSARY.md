@@ -29,6 +29,10 @@ architecture discussions.
 - **Lobby store**: the module that loads a `Game` from a lobby's rows, saves a
   transition, bumps the version and publishes the event. Game transitions,
   joins, leaves, guest claim and expiry cleanup save through it.
+- **Lobby intent**: `app/services/lobby_intents.py`, the use-case boundary for
+  HTTP and WebSocket lobby writes. It defers store commits, executes one
+  transition, commits once, projects state after commit and flushes queued
+  events. Create, join and action are separate entry points.
 - **Lobby projector**: the module that builds `LobbyState`, `LobbySummary` and
   `JoinPreview` from lobby rows. It never writes.
 - **Action descriptor**: a `LobbyAction` entry owning an action's aliases,
@@ -48,8 +52,17 @@ architecture discussions.
   discards queued lobby events.
 - **Event policy**: `LobbyEventPolicy` in `app/services/lobby_events.py`.
   `PUBLISH` commits and publishes, `QUEUE` leaves the event and the commit for
-  the caller, `NONE` writes without an event. Queued events are discarded on an
-  outer rollback; savepoint callers discard their own prefix.
+  the caller, `NONE` writes without an event. A deferred session
+  (`defer_commits`) downgrades `PUBLISH` to `QUEUE` so one lobby intent owns the
+  commit. Queued events are discarded on an outer rollback; savepoint callers
+  discard their own prefix.
+- **Event publisher**: `publish` (async, through the bound hub) and
+  `publish_events_sync` (worker adapter) in `app/realtime/hub.py`. Both use
+  `channel_for` and the one `serialize_event` codec.
+- **Email outbox**: `app/services/email_outbox.py`, the delivery lifecycle for
+  queued mail: claim, lease, attempt ceiling, retry clock, terminal state and
+  cleanup. Account flows queue rows through `queue_email`; the worker tasks are
+  thin adapters over the lifecycle.
 - **Group read model**: bulk loaders plus one projection builder for group
   details, watchlists and home log entries.
 - **Pool selector**: the seam that chooses a lobby pool. `RandomPoolSelector` is

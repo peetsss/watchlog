@@ -1,10 +1,12 @@
 import asyncio
 import json
 import logging
+from collections.abc import Iterable
 from contextlib import suppress
 from typing import Protocol
 from uuid import UUID
 
+from redis import Redis as SyncRedis
 from redis.asyncio import Redis
 
 from app.realtime.events import LobbyCallback, LobbyChanged, LobbyEvent, LobbyRestarted
@@ -99,6 +101,19 @@ def deserialize_event(raw: str) -> LobbyEvent | None:
     return None
 
 
+def channel_for(lobby_id: UUID, prefix: str = LOBBY_CHANNEL_PREFIX) -> str:
+    return f"{prefix}{lobby_id}"
+
+
+def publish_events_sync(
+    redis: SyncRedis,
+    events: Iterable[LobbyEvent],
+    prefix: str = LOBBY_CHANNEL_PREFIX,
+) -> None:
+    for event in events:
+        redis.publish(channel_for(event.lobby_id, prefix), serialize_event(event))
+
+
 class RedisLobbyHub:
     def __init__(self, redis: Redis, prefix: str = LOBBY_CHANNEL_PREFIX) -> None:
         self._redis = redis
@@ -110,7 +125,7 @@ class RedisLobbyHub:
         self._ready = asyncio.Event()
 
     def _channel(self, lobby_id: UUID) -> str:
-        return f"{self._prefix}{lobby_id}"
+        return channel_for(lobby_id, self._prefix)
 
     async def start(self) -> None:
         self._closed = False

@@ -13,7 +13,7 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged
-from app.realtime.hub import LOBBY_CHANNEL_PREFIX, serialize_event
+from app.realtime.hub import publish_events_sync
 from app.services import lobby_store
 from app.workers.runtime import get_worker_runtime
 
@@ -33,8 +33,7 @@ def _publish(events: list[LobbyChanged]) -> None:
             socket_connect_timeout=2.0,
         )
         try:
-            for event in events:
-                client.publish(f"{LOBBY_CHANNEL_PREFIX}{event.lobby_id}", serialize_event(event))
+            publish_events_sync(client, events)
         finally:
             client.close()
     except Exception:

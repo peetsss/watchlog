@@ -220,12 +220,21 @@ next membership change.
 Lobby writes take a row lock (`SELECT … FOR UPDATE`) and are serialised per
 room. Guest-seat writers lock the Guest row before the group and lobby rows
 (Guest → Group → Lobby); `lock_active_guest` is the entry point for that guard.
+HTTP and WebSocket writes enter through `app/services/lobby_intents.py`: the
+intent binds the publisher, defers the store's commits, runs the transition,
+commits once, projects the personalised state after commit and flushes queued
+events. Restart creates its successor and queues `LobbyRestarted` inside that
+same commit, so a successor cannot be committed without its event. Create, join
+and action are separate intent families; the store remains usable standalone for
+workers and direct service tests.
+
 Lobby events are queued on the session, discarded on an outer rollback and
 flushed after commit; a savepoint rollback leaves the queue to its caller, which
 discards the prefix it owns. A publish without a bound publisher is an error
-rather than a silent no-op. After commit, a `LobbyChanged` or `LobbyRestarted`
-event is published to Redis; clients receive the full personalised state, not a
-patch.
+rather than a silent no-op. A deferred session turns a `PUBLISH` policy into
+`QUEUE` until the intent commits. After commit, a `LobbyChanged` or
+`LobbyRestarted` event is published to Redis; clients receive the full
+personalised state, not a patch.
 
 ## 7. Realtime
 
@@ -246,8 +255,11 @@ may be answered by the broadcast event, an unchanged action is acknowledged with
 the current state, and the descriptor's effect decides whether the socket sends
 `lobby.left` and closes `4000`, or sends `lobby.restarted` and closes `4001`.
 The hub uses one Redis channel per lobby (`watchlog:lobby:<uuid>`) so multiple API
-processes see the same events. The SPA reconnects with backoff, ignores stale
-versions and falls back to `GET /api/lobby/<uuid>/` when the socket is unavailable.
+processes see the same events. The worker cleanup path publishes through the same
+`channel_for` and `serialize_event` codec via `publish_events_sync`, so the API
+and Celery cannot drift on channel name or payload. The SPA reconnects with
+backoff, ignores stale versions and falls back to `GET /api/lobby/<uuid>/` when
+the socket is unavailable.
 
 ## 8. Email and account flows
 
@@ -255,15 +267,19 @@ Email is transactional, not fire-and-forget:
 
 1. The service hashes the token, stores it in `email_tokens` and writes a row to
    `email_outbox` in the same database transaction.
-2. Beat enqueues `watchlog.email.dispatch_outbox` every 5 seconds. A claimed
-   row is marked `queued` with a 60-second lease; the next dispatch recovers a
-   queued row whose lease expired, covering a crash before the broker enqueue.
+2. `app/services/email_outbox.py` owns the delivery lifecycle: claim, leases,
+   attempt ceiling, retry clock, terminal state and cleanup. Beat enqueues
+   `watchlog.email.dispatch_outbox` every 5 seconds; a claimed row is marked
+   `queued` with a 60-second lease, and the next dispatch recovers a queued row
+   whose lease expired, covering a crash before the broker enqueue.
 3. A worker claims rows, sends through Resend (or logs in development), and
    records `sent`/`failed` with attempts and backoff (up to 8 attempts, capped at
-   one hour). Completion writes are fenced on the row's current status and
-   attempt number, so a slow attempt cannot overwrite a newer outcome. Pending
-   rows whose retry is not due yet are skipped, so duplicate broker messages
-   cannot bypass the backoff.
+   one hour). Both the dispatch claim and the send claim enforce the attempt
+   ceiling, so a crashed attempt recovered from the queue cannot become attempt
+   9; it is marked `failed` with `Retry limit reached`. Completion writes are
+   fenced on the row's current status and attempt number, so a slow attempt
+   cannot overwrite a newer outcome. Pending rows whose retry is not due yet are
+   skipped, so duplicate broker messages cannot bypass the backoff.
 
 Tokens are single-use, SHA-256 hashed at rest, and replacing a token invalidates
 the previous one for that purpose. TTLs: verification 24 h, password reset 1 h,
