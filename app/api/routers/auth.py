@@ -2,13 +2,16 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, LobbySessionDep, SessionDataDep, SessionStoreDep, SettingsDep
+from app.core.config import Settings
 from app.core.db import SessionDep
-from app.core.errors import AppError
+from app.core.errors import AppError, error_payload
 from app.core.rate_limit import rate_limit
 from app.core.sessions import (
+    SessionStore,
     clear_auth_cookies,
     new_session,
     set_auth_cookies,
@@ -53,6 +56,27 @@ def _guest_id_from_request(request: Request) -> UUID | None:
     if session is None or session.kind != "guest":
         return None
     return session.guest_id
+
+
+async def _revoke_after_password_change(
+    store: SessionStore,
+    settings: Settings,
+    user_id: int,
+) -> Response | None:
+    try:
+        await store.revoke_user_sessions(user_id)
+    except Exception:
+        logger.exception("Failed to revoke sessions for user %s", user_id)
+        failed = JSONResponse(
+            error_payload(
+                "session_revocation_failed",
+                "The password changed, but other sessions could not be revoked.",
+            ),
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+        clear_auth_cookies(failed, settings)
+        return failed
+    return None
 
 
 async def _member_session(db: AsyncSession, user: User) -> SessionEnvelope:
@@ -159,6 +183,7 @@ async def register(
     try:
         async with unit_of_work(db):
             user = await create_user(db, payload.username, str(payload.email), payload.password)
+            user_id = user.id
             await account_service.queue_verification_email(db, settings, user)
             if guest_id is not None:
                 try:
@@ -166,7 +191,7 @@ async def register(
                 except Exception as exc:
                     raise GuestClaimFailed from exc
     except GuestClaimFailed as exc:
-        logger.exception("Failed to claim guest during registration")
+        logger.exception("Failed to claim guest %s during registration for user %s", guest_id, user_id)
         raise AppError(
             "We couldn't move your guest seat into the new account. Try again.",
             code="guest_claim_failed",
@@ -196,16 +221,21 @@ async def login(
     if user is None:
         raise AppError("Invalid username or password.", code="invalid_credentials", status_code=401)
     if guest_id is not None:
+        user_id = user.id
         try:
-            await claim_guest(db, guest_id, user)
-        except Exception as exc:
-            await db.rollback()
-            logger.exception("Failed to claim guest during login")
+            async with unit_of_work(db):
+                try:
+                    await claim_guest(db, guest_id, user, commit=False)
+                except Exception as exc:
+                    raise GuestClaimFailed from exc
+        except GuestClaimFailed as exc:
+            logger.exception("Failed to claim guest %s during login for user %s", guest_id, user_id)
             raise AppError(
                 "We couldn't move your guest seat into this account. Try again.",
                 code="guest_claim_failed",
                 status_code=503,
             ) from exc
+        await lobby_events.flush_pending_events(db)
     session_id, data = await start_member_session(request, store, settings, user)
     set_auth_cookies(response, session_id, data, settings)
     return ViewerEnvelope(viewer=viewer_for(user))
@@ -275,7 +305,9 @@ async def reset_password(
     store: SessionStoreDep,
 ) -> Response:
     user = await account_service.reset_password(db, payload.token, payload.new_password)
-    await store.revoke_user_sessions(user.id)
+    failed = await _revoke_after_password_change(store, settings, user.id)
+    if failed is not None:
+        return failed
     clear_auth_cookies(response, settings)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
@@ -295,7 +327,9 @@ async def change_password(
     store: SessionStoreDep,
 ) -> Response:
     await account_service.change_password(db, user, payload.current_password, payload.new_password)
-    await store.revoke_user_sessions(user.id)
+    failed = await _revoke_after_password_change(store, settings, user.id)
+    if failed is not None:
+        return failed
     clear_auth_cookies(response, settings)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response

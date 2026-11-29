@@ -8,6 +8,7 @@ from app.core.config import Settings
 from app.core.sessions import (
     MemorySessionStore,
     SessionData,
+    clear_auth_cookies,
     hash_session_id,
     new_session,
     set_auth_cookies,
@@ -134,6 +135,36 @@ def test_auth_cookies_use_security_flags() -> None:
     assert "Path=/" in session_cookie
     assert "HttpOnly" not in csrf_cookie
     assert "Secure" in csrf_cookie
+
+
+def test_clear_auth_cookies_uses_production_names_and_flags() -> None:
+    settings = Settings(
+        _env_file=None,
+        env="prod",
+        secret_key="a" * 32,
+        public_url="https://watchlog.example",
+        database_url="postgresql+psycopg://user:secret@db.example:5432/watchlog",
+        allowed_hosts="watchlog.example",
+        trusted_origins="https://watchlog.example",
+        trusted_proxy_ips="172.18.0.0/16",
+        docs_enabled=False,
+        mail_backend="resend",
+        mail_from="watchlog <hello@watchlog.example>",
+        resend_api_key="re_test",
+    )
+    response = Response()
+
+    clear_auth_cookies(response, settings)
+
+    cookies = response.headers.getlist("set-cookie")
+    session_cookie = next(cookie for cookie in cookies if cookie.startswith("__Host-wl_session="))
+    csrf_cookie = next(cookie for cookie in cookies if cookie.startswith("wl_csrf="))
+    for cookie in (session_cookie, csrf_cookie):
+        assert "Max-Age=0" in cookie
+        assert "Path=/" in cookie
+        assert "Secure" in cookie
+    assert "HttpOnly" in session_cookie
+    assert "HttpOnly" not in csrf_cookie
 
 
 def test_ttl_for_uses_the_session_kind() -> None:

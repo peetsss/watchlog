@@ -41,10 +41,10 @@ async def touch_guest(db: AsyncSession, guest: Guest, ttl_seconds: int) -> None:
 
 
 async def claim_guest(db: AsyncSession, guest_id: UUID, user: User, *, commit: bool = True) -> Guest | None:
-    now = datetime.now(UTC)
     guest = await db.scalar(
         select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
     )
+    now = datetime.now(UTC)
     if guest is None or guest.claimed_by_user_id is not None:
         return None
     if guest.expires_at is not None and guest.expires_at <= now:

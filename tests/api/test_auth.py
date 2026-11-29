@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 
 from app.core.config import Settings
+from tests.api.helpers import new_client
 from tests.conftest import _database_url
 
 REGISTER = {"username": "alice", "email": "alice@example.com", "password": "correct horse"}
@@ -68,7 +69,9 @@ async def test_registration_rolls_back_when_guest_claim_fails(
     assert session.json()["mode"] == "guest"
     with psycopg.connect(_database_url(test_settings)) as connection:
         row = connection.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()
+        outbox = connection.execute("SELECT id FROM email_outbox WHERE template = 'verify_email'").fetchone()
     assert row is None
+    assert outbox is None
 
 
 async def test_login_keeps_guest_session_when_claim_fails(
@@ -451,6 +454,7 @@ async def test_resend_invalidates_the_previous_verification_token(
 
 async def test_password_reset_changes_the_password_and_revokes_sessions(
     client: AsyncClient,
+    app: FastAPI,
     test_settings: Settings,
 ) -> None:
     token = await csrf_token(client)
@@ -471,6 +475,8 @@ async def test_password_reset_changes_the_password_and_revokes_sessions(
     assert response.status_code == 202
     reset = latest_outbox(test_settings, "reset_password")
 
+    member_session = client.cookies.get("wl_session")
+    assert member_session
     reset_response = await client.post(
         "/api/auth/reset-password",
         json={"token": reset["token"], "new_password": "new correct horse"},
@@ -478,16 +484,105 @@ async def test_password_reset_changes_the_password_and_revokes_sessions(
     )
     assert reset_response.status_code == 204
     assert (await client.get("/api/me")).status_code == 401
+    assert (await client.get("/api/me", headers={"Cookie": f"wl_session={member_session}"})).status_code == 401
     assert client.cookies.get("wl_session") is None
     assert client.cookies.get("wl_csrf") is None
 
+    async with new_client(app) as stale_client:
+        stale_client.cookies.set("wl_session", member_session)
+        stale_client.cookies.set("wl_csrf", member_token)
+        stale = await stale_client.post(
+            "/api/auth/login",
+            json={"identifier": "alice@example.com", "password": "new correct horse"},
+            headers=csrf_headers(member_token),
+        )
+        assert stale.status_code == 403
+        assert stale.json()["error"]["code"] == "csrf_failed"
+
+        token = await csrf_token(stale_client)
+        login = await stale_client.post(
+            "/api/auth/login",
+            json={"identifier": "alice@example.com", "password": "new correct horse"},
+            headers=csrf_headers(token),
+        )
+        assert login.status_code == 200
+
+
+async def test_invalid_reset_token_keeps_the_session(client: AsyncClient) -> None:
     token = await csrf_token(client)
-    login = await client.post(
-        "/api/auth/login",
-        json={"identifier": "alice@example.com", "password": "new correct horse"},
-        headers=csrf_headers(token),
+    await register(client, token)
+    member_session = client.cookies.get("wl_session")
+    member_token = current_csrf(client)
+
+    response = await client.post(
+        "/api/auth/reset-password",
+        json={"token": "not-a-token", "new_password": "new correct horse"},
+        headers=csrf_headers(member_token),
     )
-    assert login.status_code == 200
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_token"
+    assert client.cookies.get("wl_session") == member_session
+    assert client.cookies.get("wl_csrf") == member_token
+    assert (await client.get("/api/me")).status_code == 200
+
+
+async def test_wrong_current_password_keeps_the_session(client: AsyncClient) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    member_session = client.cookies.get("wl_session")
+    member_token = current_csrf(client)
+
+    response = await client.post(
+        "/api/auth/change-password",
+        json={"current_password": "wrong password", "new_password": "new correct horse"},
+        headers=csrf_headers(member_token),
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_credentials"
+    assert client.cookies.get("wl_session") == member_session
+    assert client.cookies.get("wl_csrf") == member_token
+    assert (await client.get("/api/me")).status_code == 200
+
+
+async def test_session_revocation_failure_clears_cookies(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    verification = latest_outbox(test_settings, "verify_email")
+    await client.post(
+        "/api/auth/verify-email",
+        json={"token": verification["token"]},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    member_token = current_csrf(client)
+    forgot = await client.post(
+        "/api/auth/forgot-password",
+        json={"email": "alice@example.com"},
+        headers=csrf_headers(member_token),
+    )
+    assert forgot.status_code == 202
+    reset = latest_outbox(test_settings, "reset_password")
+
+    async def fail(_: int) -> None:
+        raise RuntimeError("redis unavailable")
+
+    monkeypatch.setattr(app.state.session_store, "revoke_user_sessions", fail)
+    response = await client.post(
+        "/api/auth/reset-password",
+        json={"token": reset["token"], "new_password": "new correct horse"},
+        headers=csrf_headers(member_token),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "session_revocation_failed"
+    assert client.cookies.get("wl_session") is None
+    assert client.cookies.get("wl_csrf") is None
 
 
 async def test_change_email_requires_confirmation_at_the_new_address(
@@ -531,6 +626,8 @@ async def test_change_password_revokes_sessions_and_requires_the_new_password(
     token = await csrf_token(client)
     await register(client, token)
     member_token = current_csrf(client)
+    member_session = client.cookies.get("wl_session")
+    assert member_session
 
     response = await client.post(
         "/api/auth/change-password",
@@ -540,10 +637,54 @@ async def test_change_password_revokes_sessions_and_requires_the_new_password(
 
     assert response.status_code == 204
     assert (await client.get("/api/me")).status_code == 401
+    assert (await client.get("/api/me", headers={"Cookie": f"wl_session={member_session}"})).status_code == 401
     assert client.cookies.get("wl_session") is None
     assert client.cookies.get("wl_csrf") is None
     assert latest_outbox(test_settings, "password_changed")["username"] == "alice"
 
+    token = await csrf_token(client)
+    assert (
+        await client.post(
+            "/api/auth/login",
+            json={"identifier": "alice", "password": "correct horse"},
+            headers=csrf_headers(token),
+        )
+    ).status_code == 401
+    token = await csrf_token(client)
+    assert (
+        await client.post(
+            "/api/auth/login",
+            json={"identifier": "alice", "password": "new correct horse"},
+            headers=csrf_headers(token),
+        )
+    ).status_code == 200
+
+
+async def test_change_password_revocation_failure_clears_cookies_and_keeps_the_new_password(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    member_token = current_csrf(client)
+
+    async def fail(_: int) -> None:
+        raise RuntimeError("redis unavailable")
+
+    monkeypatch.setattr(app.state.session_store, "revoke_user_sessions", fail)
+    response = await client.post(
+        "/api/auth/change-password",
+        json={"current_password": "correct horse", "new_password": "new correct horse"},
+        headers=csrf_headers(member_token),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "session_revocation_failed"
+    assert client.cookies.get("wl_session") is None
+    assert client.cookies.get("wl_csrf") is None
+
+    monkeypatch.undo()
     token = await csrf_token(client)
     assert (
         await client.post(
