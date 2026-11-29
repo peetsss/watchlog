@@ -572,17 +572,35 @@ async def test_session_revocation_failure_clears_cookies(
     async def fail(_: int) -> None:
         raise RuntimeError("redis unavailable")
 
-    monkeypatch.setattr(app.state.session_store, "revoke_user_sessions", fail)
-    response = await client.post(
-        "/api/auth/reset-password",
-        json={"token": reset["token"], "new_password": "new correct horse"},
-        headers=csrf_headers(member_token),
-    )
+    with monkeypatch.context() as patched:
+        patched.setattr(app.state.session_store, "revoke_user_sessions", fail)
+        response = await client.post(
+            "/api/auth/reset-password",
+            json={"token": reset["token"], "new_password": "new correct horse"},
+            headers=csrf_headers(member_token),
+        )
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "session_revocation_failed"
     assert client.cookies.get("wl_session") is None
     assert client.cookies.get("wl_csrf") is None
+
+    token = await csrf_token(client)
+    assert (
+        await client.post(
+            "/api/auth/login",
+            json={"identifier": "alice", "password": "correct horse"},
+            headers=csrf_headers(token),
+        )
+    ).status_code == 401
+    token = await csrf_token(client)
+    assert (
+        await client.post(
+            "/api/auth/login",
+            json={"identifier": "alice", "password": "new correct horse"},
+            headers=csrf_headers(token),
+        )
+    ).status_code == 200
 
 
 async def test_change_email_requires_confirmation_at_the_new_address(
@@ -672,19 +690,19 @@ async def test_change_password_revocation_failure_clears_cookies_and_keeps_the_n
     async def fail(_: int) -> None:
         raise RuntimeError("redis unavailable")
 
-    monkeypatch.setattr(app.state.session_store, "revoke_user_sessions", fail)
-    response = await client.post(
-        "/api/auth/change-password",
-        json={"current_password": "correct horse", "new_password": "new correct horse"},
-        headers=csrf_headers(member_token),
-    )
+    with monkeypatch.context() as patched:
+        patched.setattr(app.state.session_store, "revoke_user_sessions", fail)
+        response = await client.post(
+            "/api/auth/change-password",
+            json={"current_password": "correct horse", "new_password": "new correct horse"},
+            headers=csrf_headers(member_token),
+        )
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "session_revocation_failed"
     assert client.cookies.get("wl_session") is None
     assert client.cookies.get("wl_csrf") is None
 
-    monkeypatch.undo()
     token = await csrf_token(client)
     assert (
         await client.post(

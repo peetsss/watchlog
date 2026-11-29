@@ -36,10 +36,42 @@ try {
   await settle(alice);
   await alice.screenshot({ path: `${out}/01-home.png`, fullPage: true });
 
+  let releaseGroups;
+  const groupsGate = new Promise((resolve) => {
+    releaseGroups = resolve;
+  });
+  let groupsIntercepted = false;
+  await alice.route("**/api/groups*", async (route) => {
+    if (!groupsIntercepted) {
+      groupsIntercepted = true;
+      await groupsGate;
+    }
+    await route.continue();
+  });
+
   await alice.getByRole("button", { name: /Start a movie night/i }).click();
   const dialog = alice.getByRole("dialog");
   await dialog.waitFor();
   check("start dialog lists the seed group", (await dialog.locator(".choice-list .choice").count()) === 1);
+
+  for (let attempt = 0; attempt < 40 && !groupsIntercepted; attempt += 1) {
+    await alice.waitForTimeout(50);
+  }
+  await dialog.locator(".choice-open").click();
+  const groupsResponse = alice.waitForResponse(
+    (response) => response.url().includes("/api/groups") && response.request().method() === "GET",
+    { timeout: 10_000 },
+  );
+  releaseGroups();
+  await groupsResponse;
+  await alice.waitForTimeout(250);
+  check(
+    "open mode survives a group refetch",
+    (await dialog.locator(".choice-open").getAttribute("aria-pressed")) === "true",
+  );
+  await alice.unroute("**/api/groups*");
+
+  await dialog.locator(".choice-list .choice").first().click();
   await dialog.getByRole("button", { name: /Start the room/i }).click();
   await alice.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   const lobbyId = new URL(alice.url()).pathname.split("/").pop();

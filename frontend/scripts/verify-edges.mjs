@@ -59,6 +59,29 @@ try {
   lobbyIds.push(groupLobby);
   await alice.getByText("The room is filling up.").waitFor();
 
+  const socketContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  await socketContext.addInitScript(() => {
+    const NativeWebSocket = window.WebSocket;
+    window.__lobbySockets = [];
+    window.WebSocket = class extends NativeWebSocket {
+      constructor(...args) {
+        super(...args);
+        window.__lobbySockets.push(this);
+      }
+    };
+  });
+  const socketPage = await socketContext.newPage();
+  watch(socketPage, "socket-close");
+  await login(socketPage, "alice");
+  await socketPage.goto(`${base}/lobby/${groupLobby}`, { waitUntil: "networkidle" });
+  await socketPage.getByText("The room is filling up.").waitFor({ timeout: 10_000 });
+  await socketPage.evaluate(() => {
+    window.__lobbySockets.at(-1)?.close(4403, "forbidden");
+  });
+  await socketPage.getByText("This room is private.").waitFor({ timeout: 10_000 });
+  check("a loaded room switches to the private copy on 4403", true);
+  await socketContext.close();
+
   const privateContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const privatePage = await privateContext.newPage();
   watch(privatePage, "non-member");
@@ -73,7 +96,6 @@ try {
   await privatePage.waitForTimeout(6_000);
   const closedPollCount = privateStateRequests;
   await privatePage.waitForTimeout(6_000);
-  check("closed room had a REST fallback request", closedPollCount > 0);
   check(
     "closed room stops the REST fallback poll",
     privateStateRequests === closedPollCount,

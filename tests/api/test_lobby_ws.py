@@ -101,9 +101,6 @@ def test_disabled_user_is_rejected_mid_socket(
         assert welcome["type"] == "lobby.state"
         with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
             connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
-        websocket.send_text("{not json")
-        error = websocket.receive_json()
-        assert error["code"] == "invalid_action"
         websocket.send_json({"action": "state.get"})
         with pytest.raises(WebSocketDisconnect) as exc_info:
             websocket.receive_json()

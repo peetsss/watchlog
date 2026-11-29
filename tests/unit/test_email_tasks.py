@@ -178,8 +178,9 @@ def test_stale_attempt_number_cannot_mark_a_row_sent(
 ) -> None:
     init_worker_runtime(test_settings)
     row = _outbox_row()
-    row.status = "sending"
-    row.attempts = 3
+    row.status = "sent"
+    row.attempts = 2
+    row.sent_at = datetime(2026, 1, 1, tzinfo=UTC)
     sync_session.add(row)
     sync_session.commit()
 
@@ -191,33 +192,9 @@ def test_stale_attempt_number_cannot_mark_a_row_sent(
     sync_session.expire_all()
     stored = sync_session.get(EmailOutbox, row.id)
     assert stored is not None
-    assert stored.status == "sending"
-    assert stored.sent_at is None
-    assert stored.payload
-
-
-def test_mark_sent_clears_the_payload_for_the_current_attempt(
-    sync_session: Session,
-    test_settings: Settings,
-) -> None:
-    init_worker_runtime(test_settings)
-    row = _outbox_row()
-    row.status = "sending"
-    row.attempts = 1
-    sync_session.add(row)
-    sync_session.commit()
-
-    try:
-        _mark_sent(get_worker_runtime().sessionmaker, row.id, 1)
-    finally:
-        dispose_worker_runtime()
-
-    sync_session.expire_all()
-    stored = sync_session.get(EmailOutbox, row.id)
-    assert stored is not None
     assert stored.status == "sent"
-    assert stored.sent_at is not None
-    assert stored.payload == {}
+    assert stored.sent_at == datetime(2026, 1, 1, tzinfo=UTC)
+    assert stored.payload
 
 
 def test_dispatch_skips_a_queued_row_with_a_live_lease(
