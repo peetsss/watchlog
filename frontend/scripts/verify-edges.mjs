@@ -62,10 +62,23 @@ try {
   const privateContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const privatePage = await privateContext.newPage();
   watch(privatePage, "non-member");
+  let privateStateRequests = 0;
+  privatePage.on("request", (request) => {
+    if (request.url().includes(`/api/lobby/${groupLobby}/`)) privateStateRequests += 1;
+  });
   await register(privatePage, username);
   await privatePage.goto(`${base}/lobby/${groupLobby}`, { waitUntil: "networkidle" });
   await privatePage.getByText("This room is private.").waitFor({ timeout: 10_000 });
   check("non-members cannot open a group room", true);
+  await privatePage.waitForTimeout(6_000);
+  const closedPollCount = privateStateRequests;
+  await privatePage.waitForTimeout(6_000);
+  check("closed room had a REST fallback request", closedPollCount > 0);
+  check(
+    "closed room stops the REST fallback poll",
+    privateStateRequests === closedPollCount,
+    `${closedPollCount} -> ${privateStateRequests}`,
+  );
   await alice.locator(".room-exit").click();
   await alice.waitForURL(base + "/", { timeout: 10_000 });
 

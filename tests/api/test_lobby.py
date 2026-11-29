@@ -475,9 +475,7 @@ async def test_group_lobby_skips_inactive_members(
     client: AsyncClient,
     app: FastAPI,
     test_database: Settings,
-    movie_factory: Callable[..., int],
 ) -> None:
-    insert_movies(movie_factory, 2)
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
 
@@ -490,7 +488,64 @@ async def test_group_lobby_skips_inactive_members(
 
     lobby = await create_group_lobby(client, group["id"])
 
+    assert lobby["type"] == "group"
+    assert lobby["viewer_is_host"] is True
     assert lobby["player_count"] == 1
+    assert [player["name"] for player in lobby["players"]] == ["alice"]
+
+
+async def test_group_lobby_restart_skips_inactive_members(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_group(bob_client, group["id"])
+
+    lobby = await create_group_lobby(client, group["id"])
+    await lobby_action(client, lobby["uuid"], "end")
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'bob'")
+
+    response = await client.post(
+        f"/api/lobby/{lobby['uuid']}/restart/",
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 201
+    restarted = response.json()["lobby"]
+    assert restarted["player_count"] == 1
+    assert [player["name"] for player in restarted["players"]] == ["alice"]
+
+
+async def test_deactivated_member_keeps_an_existing_seat(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_group(bob_client, group["id"])
+
+    lobby = await create_group_lobby(client, group["id"])
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'bob'")
+
+    state = await lobby_state(client, lobby["uuid"])
+
+    assert state["player_count"] == 2
+    assert {player["name"] for player in state["players"]} == {"alice", "bob"}
 
 
 async def test_group_lobby_and_privacy(client: AsyncClient, app: FastAPI) -> None:

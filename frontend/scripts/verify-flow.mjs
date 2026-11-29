@@ -47,6 +47,19 @@ try {
   setLobbyPool(lobbyId, [1, 2]);
   await alice.getByText("The room is filling up.").waitFor();
 
+  const roomUrl = alice.url();
+  await alice.goto(base + "/", { waitUntil: "networkidle" });
+  await alice.getByRole("button", { name: /Start a movie night/i }).click();
+  const reopenDialog = alice.getByRole("dialog");
+  await reopenDialog.getByRole("button", { name: /Reopen the room/i }).waitFor({ timeout: 10_000 });
+  check(
+    "existing group room is offered as reopen",
+    await reopenDialog.getByRole("button", { name: /Reopen the room/i }).isVisible(),
+  );
+  await reopenDialog.getByRole("button", { name: /Reopen the room/i }).click();
+  await alice.waitForURL(roomUrl, { timeout: 10_000 });
+  await alice.getByText("The room is filling up.").waitFor();
+
   await login(bob, "bob");
   await bob.goto(`${base}/lobby/${lobbyId}`, { waitUntil: "networkidle" });
   await bob.getByText("The room is filling up.").waitFor();
@@ -71,7 +84,11 @@ try {
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.locator(".reel-choice", { hasText: "Seen it" }).click();
   await alice.locator('.reel-choice[aria-pressed="true"]', { hasText: "Seen it" }).waitFor();
-  check("vote can change before the reveal", true);
+  await alice.getByText(/You chose “Seen it”/).waitFor();
+  check(
+    "vote can change before the reveal",
+    await alice.getByText(/You chose “Seen it”/).isVisible(),
+  );
 
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.locator('.reel-choice[aria-pressed="true"]', { hasText: "I'm in" }).waitFor();
