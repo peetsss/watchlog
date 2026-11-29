@@ -7,6 +7,7 @@ from app.clients.resend import EmailMessage, MailError
 from app.core.config import Settings
 from app.models.email import EmailOutbox
 from app.tasks.email import (
+    MAX_SEND_ATTEMPTS,
     QUEUED_LEASE_SECONDS,
     _mark_failed_or_retry,
     _mark_sent,
@@ -224,6 +225,35 @@ def test_stale_attempt_number_cannot_mark_a_sending_row_sent(
     assert stored.payload == payload
 
 
+def test_send_fails_a_row_at_the_attempt_ceiling(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    mailer = FakeMailer()
+    monkeypatch.setattr("app.tasks.email.build_mailer", lambda _: mailer)
+    row = _outbox_row()
+    row.status = "queued"
+    row.attempts = MAX_SEND_ATTEMPTS
+    row.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        send_email.apply(args=[row.id])
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "failed"
+    assert stored.attempts == MAX_SEND_ATTEMPTS
+    assert stored.last_error == "Retry limit reached"
+    assert mailer.messages == []
+
+
 def test_dispatch_skips_a_queued_row_with_a_live_lease(
     sync_session: Session,
     test_settings: Settings,
@@ -386,3 +416,33 @@ def test_dispatch_recovers_an_abandoned_queued_row(
     assert stored.next_attempt_at >= datetime.now(UTC) + timedelta(seconds=QUEUED_LEASE_SECONDS - 1)
     assert stored.attempts == 0
     assert enqueued == [row.id]
+
+
+def test_dispatch_fails_a_recovered_row_at_the_attempt_ceiling(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.tasks.email.send_email.delay", lambda outbox_id: enqueued.append(outbox_id))
+    row = _outbox_row()
+    row.status = "queued"
+    row.attempts = MAX_SEND_ATTEMPTS
+    row.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        count = dispatch_email_outbox.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert count == 0
+    assert stored is not None
+    assert stored.status == "failed"
+    assert stored.attempts == MAX_SEND_ATTEMPTS
+    assert stored.last_error == "Retry limit reached"
+    assert enqueued == []
