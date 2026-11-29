@@ -317,6 +317,26 @@ def test_sync_failure_does_not_overwrite_a_newer_snapshot(sync_session: Session)
     assert row.fetched_at == newer
 
 
+async def test_pending_region_row_is_flushed_before_the_lock(db_session: AsyncSession) -> None:
+    movie = Movie(tmdb_id=84, title="Dune", media_type="movie")
+    db_session.add(movie)
+    await db_session.flush()
+    db_session.add(
+        MovieWatchRegion(
+            movie_id=movie.id,
+            region="PL",
+            fetched_at=datetime.now(UTC) - timedelta(days=2),
+        )
+    )
+
+    availability = await get_watch_availability(db_session, movie, "PL", 24 * 60 * 60, UnavailableTMDB())
+
+    assert availability is None
+    rows = list(await db_session.scalars(select(MovieWatchRegion).where(MovieWatchRegion.movie_id == movie.id)))
+    assert len(rows) == 1
+    assert rows[0].last_error == "TMDB unavailable"
+
+
 async def test_upsert_waits_for_an_existing_region_lock(db_session: AsyncSession) -> None:
     movie = Movie(tmdb_id=81, title="Dune", media_type="movie")
     db_session.add(movie)

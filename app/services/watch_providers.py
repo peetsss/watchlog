@@ -294,10 +294,10 @@ def mark_watch_region_failed_sync(
     movie_id: int,
     region: str,
     *,
-    attempt_started_at: datetime | None = None,
+    attempt_started_at: datetime,
 ) -> None:
     row = _lock_region_sync(session, movie_id, region)
-    if attempt_started_at is not None and row.fetched_at is not None and row.fetched_at >= attempt_started_at:
+    if row.fetched_at is not None and row.fetched_at >= attempt_started_at:
         return
     mark_region_failed(row)
 

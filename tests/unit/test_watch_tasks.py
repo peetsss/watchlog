@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.models.group import Group, GroupMovie
@@ -477,6 +477,53 @@ def test_refresh_records_a_failure_without_an_existing_snapshot(
 class FailingWatchClient(FakeWatchClient):
     def get_watch_providers(self, tmdb_id: int, media_type: str) -> None:
         return None
+
+
+def test_refresh_does_not_record_a_failure_over_a_newer_snapshot(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, tmdb_id=607)
+    sync_session.add(
+        MovieWatchRegion(
+            movie_id=movie.id,
+            region="PL",
+            tmdb_link="https://old.example",
+            fetched_at=datetime.now(UTC) - timedelta(days=2),
+        )
+    )
+    sync_session.commit()
+    newer = datetime.now(UTC) + timedelta(minutes=5)
+    session_factory = sessionmaker(sync_session.bind)
+
+    class RacingFailingClient(FakeWatchClient):
+        def get_watch_providers(self, tmdb_id: int, media_type: str) -> None:
+            with session_factory() as other:
+                row = other.get(MovieWatchRegion, (movie.id, "PL"))
+                assert row is not None
+                row.fetched_at = newer
+                other.commit()
+            return None
+
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.sync_watch_provider_client",
+        lambda _: RacingFailingClient(),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_movie_watch_providers.apply(args=[movie.id, "PL", True]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert result is False
+    assert row is not None
+    assert row.last_error is None
+    assert row.last_attempt_at is None
+    assert row.fetched_at == newer
 
 
 def test_refresh_marks_the_region_failed_when_tmdb_is_unavailable(
