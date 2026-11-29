@@ -71,8 +71,8 @@ middleware first, so a request passes through:
 A request-scoped `AsyncSession` comes from `app/core/db.py`
 (`expire_on_commit=False`, `autoflush=False`). Mutating modules flush and own
 their transaction; multi-step request flows wrap the sequence in
-`app/core/uow.py` so one failure rolls back every step (registration is the
-current example). Read endpoints do not write, except the on-demand
+`app/core/uow.py` so one failure rolls back every step (registration and guest
+login use it). Read endpoints do not write, except the on-demand
 watch-availability refresh in the movie detail module and the guest-session
 touch that extends an active guest’s expiry. Lobby mutations additionally
 receive a session whose `db.info` carries the pub/sub publisher, so state changes
@@ -103,24 +103,32 @@ Session IDs are random, stored server-side in Redis, and sent in an HttpOnly,
 `SameSite=Lax` cookie. Production adds `Secure` and the `__Host-` prefix and
 uses the `__Host-wl_session` name; the CSRF cookie stays readable by the SPA.
 Login, registration and guest claim rotate the session ID. Password reset and
-password change revoke every session for the user.
+password change revoke every session for the user. If the revocation store is
+unreachable, the password change is kept, cookies are cleared, and the response
+is 503 `session_revocation_failed`; some server-side sessions may survive until
+their TTL. Clients should treat the password as changed and sign in again.
 
 `Viewer` (`app/services/identity.py`) is exactly one of a member or a guest.
 Anonymous callers can read a join preview but cannot join, vote or hold a seat.
 `CurrentUser` requires a member session; `LobbyViewer` accepts either identity;
-`VerifiedUser` additionally enforces the soft email gate used by group creation
-and invite links.
+`VerifiedUser` additionally enforces the soft email gate used by group creation,
+invite links and joining a group.
 
-A guest is a row in `guests` with an expiry. Active play extends the expiry.
-When a guest registers or logs in, claim runs automatically:
+A guest is a row in `guests` with an expiry. Active play extends the expiry; an
+expired guest cannot be claimed. When a guest registers or logs in, claim runs
+automatically:
 
 - guest lobby participants are converted to member participants;
 - if the member was already in the room, ready flags merge and the guest’s
   votes and pick move to the existing participant, with duplicates dropped;
 - if the guest was host, the surviving participant becomes host;
-- the guest row is marked claimed and never reused.
+- the guest row is marked claimed, gets a non-null expiry at claim time and is
+  never reused. Keeping the expiry non-null prevents a later user-delete FK
+  `SET NULL` from making the claimed row look active again.
 
-This is the invariant behind “claim keeps your votes, picks and host seat”.
+This is the invariant behind “claim keeps your votes, picks and host seat”. If a
+claim fails, login/registration abort before rotating to a member session, so the
+guest seat stays available for a retry.
 
 ## 5. Data model
 
@@ -165,8 +173,9 @@ ready ──start──▶ playing ──last film / advance──▶ final_roun
 Rules:
 
 - A room is `group` (members only) or `open` (guests allowed).
-- Group rooms start with every current member in a seat. A member who leaves may
-  rejoin while the room is still `ready`; once it starts, seats are locked.
+- Group rooms start with every current active member in a seat. A member who
+  leaves may rejoin while the room is still `ready`; once it starts, seats are
+  locked.
 - The pool is 25 random non-adult films, excluding the group’s existing
   watchlist for group rooms.
 - Ready players are the players; unready members are removed on start. The host
@@ -257,9 +266,17 @@ availability is a Postgres snapshot, never a live request from a list render:
 - Cached data is fresh for 24 hours (`WATCHLOG_WATCH_PROVIDER_TTL_SECONDS`).
   Stale rows render immediately with `stale: true` and refresh in the background
   or on the next detail request.
+- A failed fetch records `last_error` and `last_attempt_at`; the same movie/region
+  is not retried for 15 minutes. A failed row with no previous snapshot makes the
+  detail sheet show temporarily unavailable rather than “nothing streaming”; the
+  compact lobby view omits the badge.
+- Snapshot writes take a row lock on `movie_watch_regions` before replacing
+  providers, so API and Celery refreshes cannot interleave.
 - The film sheet refreshes on demand. Lobby finalists use cached rows only.
 - Beat refreshes group-watchlist movies daily and prefetches active finalists
-  every two minutes. `just watch-providers` backfills on demand.
+  every two minutes. The daily query selects stale or missing default-region
+  rows only, skips recent failures and movies without a TMDB id, and applies the
+  refresh limit after that filter. `just watch-providers` backfills on demand.
 
 TMDB metadata and JustWatch availability require visible attribution; removing
 it can revoke API access. Availability is regional (`PL` by default) and can
@@ -298,7 +315,7 @@ an API key. Notable switches:
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `WATCHLOG_RATE_LIMIT_ENABLED` | `true` | Redis fixed-window limits per route |
-| `WATCHLOG_REQUIRE_VERIFIED_EMAIL` | `true` | Soft gate on group creation/invites |
+| `WATCHLOG_REQUIRE_VERIFIED_EMAIL` | `true` | Soft gate on group creation, invites and joining |
 | `WATCHLOG_LEGACY_GROUP_JOIN_ENABLED` | `false` | Keeps the old UUID join endpoint off |
 | `WATCHLOG_DOCS_ENABLED` | `true` | Serves `/api/docs` and `/api/openapi.json` |
 
