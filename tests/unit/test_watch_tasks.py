@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.models.group import Group, GroupMovie
-from app.models.lobby import Lobby
+from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
+from app.models.user import User
 from app.models.watch import MovieWatchProvider, MovieWatchRegion
 from app.tasks.watch_providers import (
     prefetch_finalist_watch_providers,
@@ -98,6 +99,36 @@ def test_prefetch_finalists_enqueues_each_movie(
 
     assert result == 1
     assert enqueued == [(movie.id, "PL", True)]
+
+
+def test_prefetch_warms_each_participant_region(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, tmdb_id=701)
+    user = User(username="alice", password_hash="unused", region="GB")
+    sync_session.add(user)
+    sync_session.flush()
+    lobby = Lobby(type="open", status="final_round", pool=[], finalists=[movie.id], version=0)
+    sync_session.add(lobby)
+    sync_session.flush()
+    sync_session.add(LobbyParticipant(lobby_id=lobby.id, user_id=user.id, display_name=user.username))
+    sync_session.commit()
+    enqueued: list[tuple[int, str]] = []
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.refresh_movie_watch_providers.delay",
+        lambda movie_id, region, force=False: enqueued.append((movie_id, region)),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = prefetch_finalist_watch_providers.apply(args=[str(lobby.id)]).get()
+    finally:
+        dispose_worker_runtime()
+
+    assert result == 2
+    assert set(enqueued) == {(movie.id, "PL"), (movie.id, "GB")}
 
 
 def test_stale_refresh_enqueues_watchlist_movies(

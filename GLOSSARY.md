@@ -17,7 +17,8 @@ architecture discussions.
   `app/clients/tmdb_payload.py`; do not add another local `_as_*` copy.
 - **Watch availability**: cached JustWatch offers per movie and region. Freshness
   is one rule, `is_fresh(fetched_at, ttl_seconds)`; stale rows render with
-  `stale: true`. Failed refreshes back off for 15 minutes via `last_error` and
+  `stale: true`. One refresh policy gates on freshness and a 15-minute failure
+  backoff, and owns the region-row lock and snapshot upsert. Failed refreshes back off for 15 minutes via `last_error` and
   `last_attempt_at`.
 - **Backfill**: an operator-driven run over a date range or movie scope, as
   opposed to the daily incremental job.

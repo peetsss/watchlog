@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session
 from app.models.movie import Movie
 from app.models.watch import MovieWatchProvider, MovieWatchRegion
 from app.services.watch_providers import (
+    RefreshOutcome,
     build_availability,
     failure_backoff_active,
     get_watch_availability,
     is_fresh,
     mark_watch_region_failed_sync,
     parse_watch_providers,
+    refresh_watch_availability_sync,
 )
 
 PAYLOAD = {
@@ -361,6 +363,65 @@ async def test_upsert_waits_for_an_existing_region_lock(db_session: AsyncSession
         with pytest.raises(OperationalError):
             await get_watch_availability(db_session, movie, "PL", 24 * 60 * 60, FakeTMDB())
         await other.rollback()
+
+
+class SyncUnavailableClient:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def get_watch_providers(self, tmdb_id: int, media_type: str) -> None:
+        self.calls += 1
+        return None
+
+
+def test_sync_refresh_records_failure_and_then_backs_off(sync_session: Session) -> None:
+    movie = Movie(tmdb_id=801, title="Dune", media_type="movie")
+    sync_session.add(movie)
+    sync_session.commit()
+    client = SyncUnavailableClient()
+
+    failed = refresh_watch_availability_sync(
+        sync_session,
+        movie,
+        "PL",
+        client,
+        ttl_seconds=3600,
+    )
+    sync_session.commit()
+    backed_off = refresh_watch_availability_sync(
+        sync_session,
+        movie,
+        "PL",
+        client,
+        ttl_seconds=3600,
+    )
+
+    row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert failed is RefreshOutcome.FAILED
+    assert backed_off is RefreshOutcome.BACKOFF
+    assert client.calls == 1
+    assert row is not None
+    assert row.last_error == "TMDB unavailable"
+
+
+def test_sync_refresh_skips_a_fresh_snapshot(sync_session: Session) -> None:
+    movie = Movie(tmdb_id=802, title="Dune", media_type="movie")
+    sync_session.add(movie)
+    sync_session.flush()
+    sync_session.add(MovieWatchRegion(movie_id=movie.id, region="PL", fetched_at=datetime.now(UTC)))
+    sync_session.commit()
+    client = SyncUnavailableClient()
+
+    outcome = refresh_watch_availability_sync(
+        sync_session,
+        movie,
+        "PL",
+        client,
+        ttl_seconds=3600,
+    )
+
+    assert outcome is RefreshOutcome.FRESH
+    assert client.calls == 0
 
 
 def test_failure_backoff_uses_a_fifteen_minute_window() -> None:

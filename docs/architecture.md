@@ -290,9 +290,12 @@ change.
 
 TMDB rate-limits requests to roughly 40 per second per IP. The sync clients
 pace themselves to `WATCHLOG_TMDB_RATE_LIMIT_PER_SECOND` (10 by default), honour
-`Retry-After` on 409/429 responses and back off on server errors. The backfill
-also honours a per-run request budget so a large import can be spread over
-several runs instead of one long marathon.
+`Retry-After` on 409/429 responses and back off on server errors. One refresh
+policy is shared by the film-detail GET, the daily worker, the stale sweep and
+the backfill CLI: freshness and a 15-minute failure backoff gate the fetch, and
+a region-row lock makes the first upsert race-safe. The backfill also honours a
+per-run request budget so a large import can be spread over several runs instead
+of one long marathon.
 
 ## 10. Background jobs
 
