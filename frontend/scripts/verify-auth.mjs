@@ -81,6 +81,28 @@ try {
   await page.screenshot({ path: `${out}/02-auth-mobile.png`, fullPage: true });
   check("mobile sign out works", true);
 
+  await context.addCookies([{ name: "wl_csrf", value: "stale", url: base }]);
+  await page.getByLabel(/^Username( or email)?$/).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill("testpass123");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByText("Your session expired. Try again.").waitFor({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL(base + "/", { timeout: 10_000 });
+  check("a stale csrf cookie recovers on retry", true);
+
+  await page.goto(base + "/account", { waitUntil: "networkidle" });
+  await page.locator("#account-current-password").fill("testpass123");
+  await page.locator("#account-new-password").fill("testpass456");
+  await page.locator("#account-confirm-password").fill("testpass456");
+  await page.getByRole("button", { name: "Change password", exact: true }).click();
+  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  check("a password change signs the member out", true);
+  await page.getByLabel(/^Username( or email)?$/).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill("testpass456");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL(base + "/", { timeout: 10_000 });
+  check("the new password signs the member in", true);
+
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
 } finally {
