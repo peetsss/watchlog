@@ -98,7 +98,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 async def get_verified_user(user: CurrentUser, settings: SettingsDep) -> User:
     if settings.require_verified_email and user.email_verified_at is None:
         raise AppError(
-            "Verify your email before creating or sharing a group.",
+            "Verify your email before creating, inviting or joining a group.",
             code="email_unverified",
             status_code=403,
         )

@@ -94,6 +94,17 @@ export async function apiGroups(context) {
   return (await response.json()).groups;
 }
 
+export async function createGroupFromApi(context, name) {
+  const response = await context.request.post(`${base}/api/groups`, {
+    headers: await csrfHeaders(context),
+    data: { name },
+  });
+  if (!response.ok()) {
+    throw new Error(`POST /api/groups: ${response.status()} ${await response.text()}`);
+  }
+  return response.json();
+}
+
 export async function addFilmFromApi(context, groupId, tmdbId) {
   const response = await context.request.post(`${base}/api/groups/${groupId}/films`, {
     headers: await csrfHeaders(context),
@@ -176,6 +187,14 @@ export function deleteLobbies(lobbyIds) {
   if (!ids.length) return;
   databaseSql(
     `DELETE FROM lobbies WHERE id IN (${ids.map((id) => `'${id}'`).join(",")})`,
+  );
+}
+
+export function deleteGroups(groupIds) {
+  const ids = groupIds.filter(Boolean);
+  if (!ids.length) return;
+  databaseSql(
+    `DELETE FROM groups WHERE id IN (${ids.map((id) => `'${id}'`).join(",")})`,
   );
 }
 

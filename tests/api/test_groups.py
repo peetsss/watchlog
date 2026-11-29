@@ -3,12 +3,14 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
+import psycopg
 import pytest
 import time_machine
 from fastapi import FastAPI
 from httpx import AsyncClient
 
 from app.api.deps import get_tmdb_client
+from app.core.config import Settings
 from tests.api.helpers import (
     add_film,
     create_group,
@@ -22,6 +24,7 @@ from tests.api.helpers import (
     score_film,
     set_film_status,
 )
+from tests.conftest import _database_url
 
 
 class FailingTMDB:
@@ -78,6 +81,38 @@ async def test_group_invite_token_preview_join_and_revoke(client: AsyncClient, a
 async def test_unverified_account_cannot_join_an_invite(
     client: AsyncClient,
     app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    invite = await client.get(f"/api/groups/{group['id']}/invite")
+    assert invite.status_code == 200
+    token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        monkeypatch.setattr(app.state.settings, "require_verified_email", True)
+
+        preview = await bob.get(f"/api/group-invites/{token}")
+        response = await bob.post(
+            f"/api/group-invites/{token}/join",
+            headers=csrf_headers(current_csrf(bob)),
+        )
+        detail = await bob.get(f"/api/groups/{group['id']}")
+
+    assert preview.status_code == 200
+    assert preview.json()["is_member"] is False
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "email_unverified"
+    assert detail.status_code == 403
+    assert detail.json()["error"]["code"] == "not_a_member"
+
+
+async def test_verified_account_can_join_an_invite(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
@@ -86,15 +121,46 @@ async def test_unverified_account_cannot_join_an_invite(
 
     async with new_client(app) as bob:
         await register_member(bob, "bob")
-        original = app.state.settings.require_verified_email
-        app.state.settings.require_verified_email = True
-        try:
-            response = await bob.post(
-                f"/api/group-invites/{token}/join",
-                headers=csrf_headers(current_csrf(bob)),
-            )
-        finally:
-            app.state.settings.require_verified_email = original
+        with psycopg.connect(_database_url(test_settings)) as connection:
+            row = connection.execute(
+                "SELECT payload FROM email_outbox "
+                "WHERE template = 'verify_email' AND recipient = 'bob@example.com' "
+                "ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        assert row is not None
+        verification = row[0]
+        verified = await bob.post(
+            "/api/auth/verify-email",
+            json={"token": verification["token"]},
+            headers=csrf_headers(current_csrf(bob)),
+        )
+        assert verified.status_code == 204
+
+        monkeypatch.setattr(app.state.settings, "require_verified_email", True)
+        joined = await bob.post(
+            f"/api/group-invites/{token}/join",
+            headers=csrf_headers(current_csrf(bob)),
+        )
+
+    assert joined.status_code == 200
+    assert joined.json()["member_count"] == 2
+
+
+async def test_unverified_account_cannot_join_via_the_legacy_endpoint(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        monkeypatch.setattr(app.state.settings, "require_verified_email", True)
+        response = await bob.post(
+            f"/api/groups/{group['id']}/members",
+            headers=csrf_headers(current_csrf(bob)),
+        )
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "email_unverified"
@@ -419,15 +485,19 @@ async def test_viewer_stats_count_distinct_titles(
     first = await create_group(client, "First Club")
     second = await create_group(client, "Second Club")
     movie_factory(tmdb_id=27205, title="Inception")
+    movie_factory(tmdb_id=157336, title="Interstellar")
 
     first_film = await add_film(client, first["id"], 27205)
     second_film = await add_film(client, second["id"], 27205)
+    other_film = await add_film(client, first["id"], 157336)
     await score_film(client, first["id"], first_film["id"], 8.0)
     await score_film(client, second["id"], second_film["id"], 6.0)
+    await score_film(client, first["id"], other_film["id"], 4.0)
 
     me = await client.get("/api/me")
 
-    assert me.json()["stats"]["titles_watched"] == 1
+    assert me.status_code == 200
+    assert me.json()["stats"] == {"titles_watched": 2, "average_score": 6.0}
 
 
 async def test_club_score_rounds_half_up(
