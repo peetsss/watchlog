@@ -33,11 +33,26 @@ def insert_movies(movie_factory: Callable[..., int], count: int) -> None:
 
 async def test_active_is_null(client: AsyncClient) -> None:
     await register_member(client)
-
     response = await client.get("/api/lobby/active/")
 
     assert response.status_code == 200
     assert response.json() == {"active": None}
+
+
+async def test_inactive_member_lobby_session_is_revoked(
+    client: AsyncClient,
+    test_database: Settings,
+) -> None:
+    await register_member(client)
+    await create_lobby(client)
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
+
+    response = await client.get("/api/lobby/active/")
+
+    assert response.status_code == 401
+    session = await client.get("/api/auth/session")
+    assert session.json()["mode"] == "anonymous"
 
 
 async def test_guest_can_host_play_and_claim_an_open_lobby(

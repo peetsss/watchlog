@@ -73,6 +73,22 @@ async def get_tmdb_client(settings: SettingsDep) -> AsyncIterator[TMDBClient]:
 TMDBDep = Annotated[TMDBClient, Depends(get_tmdb_client)]
 
 
+async def _revoke_invalid_session(
+    request: Request,
+    data: SessionData | None,
+    store: SessionStore,
+    *,
+    allow_guest: bool = False,
+) -> None:
+    allowed_kinds = {"member", "guest"} if allow_guest else {"member"}
+    if data is None or data.kind not in allowed_kinds:
+        return
+    request.state.session_revoked = True
+    session_id = getattr(request.state, "session_id", None)
+    if session_id is not None:
+        await store.delete(session_id)
+
+
 async def get_current_user(
     request: Request,
     data: SessionDataDep,
@@ -81,11 +97,7 @@ async def get_current_user(
 ) -> User:
     user = await resolve_member(db, data)
     if user is None:
-        if data is not None and data.kind == "member":
-            request.state.session_revoked = True
-            session_id = getattr(request.state, "session_id", None)
-            if session_id is not None:
-                await store.delete(session_id)
+        await _revoke_invalid_session(request, data, store)
         raise AppError("Authentication is required.", code="unauthorized", status_code=401)
     return user
 
@@ -106,9 +118,16 @@ async def get_verified_user(user: CurrentUser, settings: SettingsDep) -> User:
 VerifiedUser = Annotated[User, Depends(get_verified_user)]
 
 
-async def get_lobby_viewer(data: SessionDataDep, db: SessionDep, settings: SettingsDep) -> Viewer:
+async def get_lobby_viewer(
+    request: Request,
+    data: SessionDataDep,
+    db: SessionDep,
+    settings: SettingsDep,
+    store: SessionStoreDep,
+) -> Viewer:
     viewer = await resolve_viewer(db, data, settings)
     if viewer is None:
+        await _revoke_invalid_session(request, data, store, allow_guest=True)
         raise AppError("Authentication is required.", code="unauthorized", status_code=401)
     return viewer
 
@@ -117,11 +136,16 @@ LobbyViewer = Annotated[Viewer, Depends(get_lobby_viewer)]
 
 
 async def get_optional_lobby_viewer(
+    request: Request,
     data: SessionDataDep,
     db: SessionDep,
     settings: SettingsDep,
+    store: SessionStoreDep,
 ) -> Viewer | None:
-    return await resolve_viewer(db, data, settings)
+    viewer = await resolve_viewer(db, data, settings)
+    if viewer is None:
+        await _revoke_invalid_session(request, data, store, allow_guest=True)
+    return viewer
 
 
 OptionalLobbyViewer = Annotated[Viewer | None, Depends(get_optional_lobby_viewer)]
