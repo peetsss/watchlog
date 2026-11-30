@@ -198,6 +198,12 @@ export function seedWatchProviders(movieId, region = "PL") {
   );
 }
 
+export function deleteWatchProviders(movieId, region = "PL") {
+  if (!Number.isInteger(movieId)) throw new TypeError(`movieId must be an integer, got ${movieId}`);
+  databaseSql(`DELETE FROM movie_watch_providers WHERE movie_id=${movieId} AND region='${region}'`);
+  databaseSql(`DELETE FROM movie_watch_regions WHERE movie_id=${movieId} AND region='${region}'`);
+}
+
 export function deleteLobbies(lobbyIds) {
   const ids = lobbyIds.filter(Boolean);
   if (!ids.length) return;
@@ -223,5 +229,15 @@ export function deleteUsers(usernames) {
 }
 
 export function resetLobbies() {
-  databaseSql("DELETE FROM lobbies");
+  // Keep developer lobbies outside the demo fixtures.
+  databaseSql(`
+    DELETE FROM lobbies
+    WHERE group_id IN (SELECT id FROM groups WHERE name = 'Friday Film Club')
+       OR host_participant_id IN (
+         SELECT participants.id
+         FROM lobby_participants AS participants
+         JOIN users ON users.id = participants.user_id
+         WHERE users.username IN ('alice', 'bob', 'carol')
+       )
+  `);
 }
