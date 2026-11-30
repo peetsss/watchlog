@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <a href="https://www.watchlog.org"><strong>Check it out live at www.watchlog.org</strong></a>
+</p>
+
+<p align="center">
   <img alt="Python 3.14" src="https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white" />
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.163-009688?logo=fastapi&logoColor=white" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111" />
@@ -23,9 +27,6 @@
 watchlog turns the group chat, streaming-service hunt and spreadsheet into one
 room. A club keeps a shared watchlist and scores; a movie night runs film by
 film until every person has one pick and the room has a winner.
-
-**Stack:** FastAPI · PostgreSQL 18 + pgvector · Redis 8 · Celery · React 19 ·
-Vite · Docker
 
 - **Groups and watchlists** — invite by link, track films and keep the crew's
   history together.
