@@ -21,8 +21,8 @@ type SocketMessage = {
   new_lobby_uuid?: string;
 };
 
-export type LobbyConnection = "connecting" | "open" | "offline";
-export type LobbyCloseReason =
+type LobbyConnection = "connecting" | "open" | "offline";
+type LobbyCloseReason =
   | "unauthorized"
   | "removed"
   | "forbidden"

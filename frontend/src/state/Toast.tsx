@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { Link } from "react-router-dom";
 
-export type ToastAction = {
+type ToastAction = {
   label: string;
   href: string;
 };

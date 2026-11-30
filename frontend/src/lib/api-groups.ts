@@ -193,28 +193,6 @@ export function useSetFilmScore() {
   });
 }
 
-export function useSetFilmStatus() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: {
-      groupId: string;
-      filmId: number;
-      status: "up_next" | "watched";
-    }) =>
-      unwrap<components["schemas"]["GroupFilm"]>(
-        api.PATCH("/api/groups/{group_id}/films/{film_id}", {
-          params: { path: { group_id: input.groupId, film_id: input.filmId } },
-          body: { status: input.status },
-        }),
-      ),
-    onSuccess: (_film, input) => {
-      void queryClient.invalidateQueries({ queryKey: groupKeys.watchlist(input.groupId) });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.stats(input.groupId) });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
-    },
-  });
-}
-
 export function useJoinGroupInvite() {
   const queryClient = useQueryClient();
   return useMutation({

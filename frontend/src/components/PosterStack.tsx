@@ -2,7 +2,7 @@ import { Film } from "lucide-react";
 import { cx } from "../lib/cx";
 import { MoviePoster } from "./MoviePoster";
 
-export type PosterStackMovie = {
+type PosterStackMovie = {
   id: string | number;
   title: string;
   poster?: string | null;

@@ -32,7 +32,7 @@ function invalidateCsrf(): void {
   csrfReady = false;
 }
 
-export async function ensureCsrf(): Promise<void> {
+async function ensureCsrf(): Promise<void> {
   if (csrfReady && getCookie(CSRF_COOKIE)) return;
   if (!csrfRequest) {
     csrfRequest = api

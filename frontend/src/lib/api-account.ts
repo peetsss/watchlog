@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError, unwrap } from "./api";
 import type { components } from "./api-types";
 
-export const ACCOUNT_QUERY_KEY = ["account"] as const;
+const ACCOUNT_QUERY_KEY = ["account"] as const;
 
 type AccountEnvelope = components["schemas"]["AccountEnvelope"];
 

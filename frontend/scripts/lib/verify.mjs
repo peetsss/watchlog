@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 
 export const base = process.env.WATCHLOG_URL ?? "http://localhost:5173";
-export const outRoot = process.env.WATCHLOG_OUT ?? "/tmp/watchlog-verify";
-export const passwords = {
+const outRoot = process.env.WATCHLOG_OUT ?? "/tmp/watchlog-verify";
+const passwords = {
   alice: "correct horse",
   bob: "correct horse",
   carol: "correct horse",
@@ -82,7 +82,7 @@ export function markUserVerified(username) {
   databaseSql(`UPDATE users SET email_verified_at=now() WHERE username='${username}'`);
 }
 
-export async function csrfHeaders(context) {
+async function csrfHeaders(context) {
   const cookie = (await context.cookies(base)).find((entry) => entry.name === "wl_csrf");
   if (!cookie) throw new Error("No CSRF cookie in the browser context");
   return { "X-CSRF-Token": cookie.value, Origin: base };
