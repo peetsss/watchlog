@@ -99,8 +99,10 @@ cd frontend && npm run verify:all  # Playwright flows against the dev stack
 ```
 
 The Playwright suite needs the dev stack, a seeded demo club (`just seed`) and
-Vite running. It uses installed Chrome (`CHROME_PATH`) and mutates the local dev
-database; screenshots go to `/tmp/watchlog-verify` (`WATCHLOG_OUT`).
+Vite running. `just frontend-verify` checks Node 26 and the SPA URL first
+(`WATCHLOG_URL`, default `http://localhost:5173`). It uses installed Chrome
+(`CHROME_PATH`) and mutates the local dev database; screenshots go to
+`/tmp/watchlog-verify` (`WATCHLOG_OUT`).
 
 ## Documentation
 
