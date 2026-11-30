@@ -27,6 +27,7 @@ from app.services.lobby_store import (
     load_game_sync,
     merge_participant,
     remove_participants,
+    remove_user_from_lobbies_sync,
     save_game,
     save_game_sync,
 )
@@ -249,6 +250,55 @@ async def test_remove_participants_queues_and_flushes_an_event(db_session: Async
     assert len(published) == 1
     assert published[0].lobby_id == lobby.id
     assert published[0].reason == "leave"
+
+
+def test_remove_user_from_lobbies_sync_reassigns_the_host(sync_session: Session) -> None:
+    host = User(username="host", password_hash="unused")
+    member = User(username="member", password_hash="unused")
+    sync_session.add_all([host, member])
+    sync_session.flush()
+    lobby = Lobby(type="open", status="ready", pool=[], pool_index=0, finalists=[], version=0)
+    sync_session.add(lobby)
+    sync_session.flush()
+    host_participant = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    member_participant = LobbyParticipant(lobby_id=lobby.id, user_id=member.id, display_name=member.username)
+    sync_session.add_all([host_participant, member_participant])
+    sync_session.flush()
+    lobby.host_participant_id = host_participant.id
+    sync_session.flush()
+    lobby_id = lobby.id
+
+    events = remove_user_from_lobbies_sync(sync_session, host.id)
+    sync_session.commit()
+
+    assert [event.reason for event in events] == ["member_disabled"]
+    assert events[0].lobby_id == lobby_id
+    assert events[0].version == 1
+    assert sync_session.get(LobbyParticipant, host_participant.id) is None
+    assert lobby.host_participant_id == member_participant.id
+
+
+def test_remove_user_from_lobbies_sync_deletes_a_hostless_lobby(sync_session: Session) -> None:
+    host = User(username="host", password_hash="unused")
+    sync_session.add(host)
+    sync_session.flush()
+    lobby = Lobby(type="open", status="ready", pool=[], pool_index=0, finalists=[], version=0)
+    sync_session.add(lobby)
+    sync_session.flush()
+    host_participant = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    sync_session.add(host_participant)
+    sync_session.flush()
+    lobby.host_participant_id = host_participant.id
+    sync_session.flush()
+    lobby_id = lobby.id
+
+    events = remove_user_from_lobbies_sync(sync_session, host.id)
+    sync_session.commit()
+
+    assert [event.reason for event in events] == ["lobby_deleted"]
+    assert events[0].lobby_id == lobby_id
+    assert events[0].version == 1
+    assert sync_session.get(Lobby, lobby_id) is None
 
 
 def test_save_game_sync_records_a_group_winner(sync_session: Session) -> None:
