@@ -1,6 +1,5 @@
 import { CheckCircle2, Download, Loader2, MailWarning } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { LegalLinks } from "../components/LegalLinks";
@@ -22,7 +21,6 @@ export function AccountPage() {
   const accountQuery = useAccount();
   const { signOut } = useSession();
   const { showToast } = useToast();
-  const navigate = useNavigate();
 
   const [resendBusy, setResendBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
@@ -35,6 +33,10 @@ export function AccountPage() {
   const [passwordBusy, setPasswordBusy] = useState(false);
 
   const account = accountQuery.data;
+
+  const handleSignOut = () => {
+    void signOut().catch(() => undefined);
+  };
 
   if (accountQuery.isPending) {
     return (
@@ -113,13 +115,11 @@ export function AccountPage() {
     try {
       await changePassword(currentPassword, newPassword);
       showToast("Password changed. Sign in again.");
-      await signOut();
-      navigate("/auth", { replace: true });
+      handleSignOut();
     } catch (error) {
       if (error instanceof ApiError && error.code === "session_revocation_failed") {
         showToast(error.message);
-        await signOut().catch(() => undefined);
-        navigate("/auth", { replace: true });
+        handleSignOut();
         return;
       }
       showToast(error instanceof ApiError ? error.message : "Couldn't change the password.");
@@ -135,7 +135,7 @@ export function AccountPage() {
           <h1 className="display page-title">Account</h1>
           <p className="lede page-lede">The details behind your clubs, scores and invitations.</p>
         </div>
-        <Button variant="secondary" onClick={() => void signOut().then(() => navigate("/auth", { replace: true }))}>
+        <Button variant="secondary" onClick={handleSignOut}>
           Sign out
         </Button>
       </header>

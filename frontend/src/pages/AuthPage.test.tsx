@@ -27,6 +27,7 @@ function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
     emailVerified: false,
     person: null,
     error: null,
+    signingOut: false,
     signIn: vi.fn(),
     register: vi.fn(),
     signOut: vi.fn(),
@@ -46,6 +47,16 @@ function renderAuth(route = "/auth") {
 }
 
 describe("AuthPage", () => {
+  it("shows the signing-out state while logout is pending", () => {
+    useSessionMock.mockReturnValue(session({ signingOut: true }));
+
+    renderAuth();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Signing out");
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+  });
+
   it("moves the identifier between username and email when switching modes", async () => {
     useSessionMock.mockReturnValue(session());
     renderAuth();
