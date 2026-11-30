@@ -142,7 +142,7 @@ function databaseSql(sql) {
       `Refusing to mutate the database behind ${base}; set WATCHLOG_ALLOW_REMOTE_VERIFY=1 to override`,
     );
   }
-  execFileSync(
+  return execFileSync(
     "docker",
     [
       "compose",
@@ -153,10 +153,21 @@ function databaseSql(sql) {
       "database",
       "sh",
       "-c",
-      `psql -U "$POSTGRES_USER" -d watchlog_v2 -v ON_ERROR_STOP=1 -c "${sql}"`,
+      `psql -U "$POSTGRES_USER" -d watchlog_v2 -v ON_ERROR_STOP=1 -tA -c "${sql}"`,
     ],
-    { cwd: "..", stdio: "pipe" },
+    { cwd: "..", stdio: "pipe", encoding: "utf8" },
+  ).trim();
+}
+
+export function movieIdByTmdbId(tmdbId) {
+  if (!Number.isInteger(tmdbId)) throw new TypeError(`tmdbId must be an integer, got ${tmdbId}`);
+  const id = Number(
+    databaseSql(`SELECT id FROM movies WHERE tmdb_id=${tmdbId} AND media_type='movie'`),
   );
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error(`No movie for tmdb_id ${tmdbId}; run \`just seed\` first`);
+  }
+  return id;
 }
 
 export function setLobbyPool(lobbyId, movieIds) {
@@ -167,7 +178,12 @@ export function setLobbyPool(lobbyId, movieIds) {
 }
 
 export function seedWatchProviders(movieId, region = "PL") {
-  const tmdbLink = "https://www.themoviedb.org/movie/1/watch?locale=PL";
+  if (!Number.isInteger(movieId)) throw new TypeError(`movieId must be an integer, got ${movieId}`);
+  const tmdbId = Number(databaseSql(`SELECT tmdb_id FROM movies WHERE id=${movieId}`));
+  if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
+    throw new Error(`No TMDB id for movie ${movieId}`);
+  }
+  const tmdbLink = `https://www.themoviedb.org/movie/${tmdbId}/watch?locale=${region}`;
   databaseSql(
     `DELETE FROM movie_watch_providers WHERE movie_id=${movieId} AND region='${region}'`,
   );
@@ -180,6 +196,12 @@ export function seedWatchProviders(movieId, region = "PL") {
   databaseSql(
     `INSERT INTO movie_watch_providers (movie_id, region, offer_type, provider_id, provider_name, logo_path, display_priority) VALUES (${movieId}, '${region}', 'flatrate', 8, 'Netflix', '/netflix.jpg', 1)`,
   );
+}
+
+export function deleteWatchProviders(movieId, region = "PL") {
+  if (!Number.isInteger(movieId)) throw new TypeError(`movieId must be an integer, got ${movieId}`);
+  databaseSql(`DELETE FROM movie_watch_providers WHERE movie_id=${movieId} AND region='${region}'`);
+  databaseSql(`DELETE FROM movie_watch_regions WHERE movie_id=${movieId} AND region='${region}'`);
 }
 
 export function deleteLobbies(lobbyIds) {
@@ -207,5 +229,15 @@ export function deleteUsers(usernames) {
 }
 
 export function resetLobbies() {
-  databaseSql("DELETE FROM lobbies");
+  // Keep developer lobbies outside the demo fixtures.
+  databaseSql(`
+    DELETE FROM lobbies
+    WHERE group_id IN (SELECT id FROM groups WHERE name = 'Friday Film Club')
+       OR host_participant_id IN (
+         SELECT participants.id
+         FROM lobby_participants AS participants
+         JOIN users ON users.id = participants.user_id
+         WHERE users.username IN ('alice', 'bob', 'carol')
+       )
+  `);
 }
