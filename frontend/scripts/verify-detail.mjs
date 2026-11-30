@@ -2,6 +2,7 @@ import {
   base,
   createRecorder,
   deleteLobbies,
+  deleteWatchProviders,
   launchBrowser,
   login,
   movieIdByTmdbId,
@@ -18,6 +19,7 @@ const out = await outputDir("detail");
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const lobbyIds = [];
+const inceptionId = movieIdByTmdbId(27205);
 
 try {
   resetLobbies();
@@ -27,7 +29,6 @@ try {
   const filmParam = () => new URL(page.url()).searchParams.get("film");
 
   await login(page, "alice");
-  const inceptionId = movieIdByTmdbId(27205);
   const lobbyId = await startGroupNight(page);
   lobbyIds.push(lobbyId);
   setLobbyPool(lobbyId, [inceptionId]);
@@ -142,6 +143,7 @@ try {
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
 } finally {
   deleteLobbies(lobbyIds);
+  deleteWatchProviders(inceptionId);
   await browser.close();
 }
 

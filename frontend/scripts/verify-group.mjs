@@ -16,9 +16,11 @@ const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const created = [];
 const username = `verify_group_${Date.now()}`;
+let context;
+let completed = false;
 
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   watch(page, "group");
 
@@ -81,8 +83,24 @@ try {
 
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
+  completed = true;
 } finally {
-  deleteGroups(created.map((group) => group.id));
-  deleteUsers([username]);
-  await browser.close();
+  try {
+    deleteGroups(created.map((group) => group.id));
+    if (completed && context) {
+      const response = await context.request.get(`${base}/api/groups`);
+      const remaining = response.ok() ? (await response.json()).groups : null;
+      check(
+        "cleanup removes the throwaway groups",
+        Array.isArray(remaining) && remaining.length === 0,
+        JSON.stringify(remaining),
+      );
+    }
+  } finally {
+    deleteUsers([username]);
+    await browser.close();
+  }
 }
+
+console.log(JSON.stringify({ checks, errors, screenshots: out }, null, 2));
+if (unexpectedErrors(errors).length) process.exitCode = 1;
