@@ -78,11 +78,17 @@ async def resolve_guest(
     return guest
 
 
-async def resolve_viewer(db: AsyncSession, data: SessionData | None, settings: Settings) -> Viewer | None:
+async def resolve_viewer(
+    db: AsyncSession,
+    data: SessionData | None,
+    settings: Settings,
+    *,
+    touch: bool = True,
+) -> Viewer | None:
     user = await resolve_member(db, data)
     if user is not None:
         return Viewer.for_user(user)
-    guest = await resolve_guest(db, data, settings, touch=True)
+    guest = await resolve_guest(db, data, settings, touch=touch)
     if guest is not None:
         return Viewer.for_guest(guest)
     return None

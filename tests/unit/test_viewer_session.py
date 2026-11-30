@@ -95,7 +95,26 @@ async def test_resolve_viewer_rejects_an_inactive_member(db_session: AsyncSessio
     assert await resolve_viewer(db_session, new_session("member", user_id=user.id), test_settings) is None
 
 
-async def test_resolve_viewer_extends_an_expiring_guest(db_session: AsyncSession, test_settings: Settings) -> None:
+async def test_resolve_viewer_can_skip_guest_touch(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    expires_at = datetime.now(UTC) + timedelta(seconds=10)
+    guest = Guest(display_name="Riley", expires_at=expires_at)
+    db_session.add(guest)
+    await db_session.commit()
+
+    viewer = await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings, touch=False)
+    await db_session.refresh(guest)
+
+    assert viewer is not None
+    assert guest.expires_at == expires_at
+
+
+async def test_resolve_viewer_extends_an_expiring_guest(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
     guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(seconds=10))
     db_session.add(guest)
     await db_session.commit()

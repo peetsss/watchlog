@@ -24,6 +24,7 @@ CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_LEFT = 4000
 CLOSE_RESTARTED = 4001
+CLOSE_INTERNAL_ERROR = 1011
 
 
 def _cookie_value(websocket: WebSocket, name: str) -> str | None:
@@ -39,24 +40,26 @@ def _cookie_value(websocket: WebSocket, name: str) -> str | None:
     return morsel.value if morsel is not None else None
 
 
-async def _authenticate(websocket: WebSocket) -> Viewer | None:
+async def _authenticate(
+    websocket: WebSocket,
+    *,
+    refresh: bool = True,
+    touch: bool = True,
+) -> Viewer | None:
     settings: Settings = websocket.app.state.settings
     session_id = _cookie_value(websocket, settings.session_cookie_name)
     if session_id is None:
         return None
-    try:
-        data = await websocket.app.state.session_store.get(session_id)
-    except Exception:
-        logger.exception("Failed to load the websocket session")
-        return None
+    data = await websocket.app.state.session_store.get(session_id)
     if data is None:
         return None
-    try:
-        data = await refresh_session(websocket.app.state.session_store, session_id, data, settings)
-    except Exception:
-        logger.warning("Failed to refresh the websocket session", exc_info=True)
+    if refresh:
+        try:
+            data = await refresh_session(websocket.app.state.session_store, session_id, data, settings)
+        except Exception:
+            logger.warning("Failed to refresh the websocket session", exc_info=True)
     async with websocket.app.state.sessionmaker() as session:
-        return await resolve_viewer(session, data, settings)
+        return await resolve_viewer(session, data, settings, touch=touch)
 
 
 async def _load_state(
@@ -124,7 +127,12 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
         await _safe_close(websocket, CLOSE_FORBIDDEN)
         return
 
-    viewer = await _authenticate(websocket)
+    try:
+        viewer = await _authenticate(websocket)
+    except Exception:
+        logger.exception("Failed to authenticate the websocket")
+        await _safe_close(websocket, CLOSE_INTERNAL_ERROR)
+        return
     if viewer is None:
         await _safe_close(websocket, CLOSE_UNAUTHORIZED)
         return
@@ -142,9 +150,24 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
     async def on_event(event: LobbyEvent) -> None:
         if holder["closing"]:
             return
-        if isinstance(event, LobbyRestarted):
+        restarted = isinstance(event, LobbyRestarted)
+        if restarted:
             if event.lobby_id != lobby_uuid:
                 return
+        elif event.version <= int(holder["last_version"]):
+            return
+        try:
+            current_viewer = await _authenticate(websocket, refresh=False, touch=False)
+        except Exception:
+            logger.exception("Failed to revalidate the websocket viewer")
+            holder["closing"] = True
+            await _safe_close(websocket, CLOSE_INTERNAL_ERROR)
+            return
+        if current_viewer is None:
+            holder["closing"] = True
+            await _safe_close(websocket, CLOSE_UNAUTHORIZED)
+            return
+        if restarted:
             holder["closing"] = True
             holder["restarted"] = True
             await _safe_send(
@@ -157,10 +180,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
             )
             await _safe_close(websocket, CLOSE_RESTARTED)
             return
-        last_version = int(holder["last_version"])
-        if event.version <= last_version:
-            return
-        current, reason = await _load_state(websocket, lobby_uuid, viewer)
+        current, reason = await _load_state(websocket, lobby_uuid, current_viewer)
         if current is None:
             holder["closing"] = True
             await _safe_send(websocket, {"type": "lobby.removed", "reason": reason or "not_member"})
@@ -188,7 +208,12 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await _send_error(websocket, "invalid_action", "Message must be valid JSON")
                 continue
 
-            refreshed = await _authenticate(websocket)
+            try:
+                refreshed = await _authenticate(websocket)
+            except Exception:
+                logger.exception("Failed to revalidate the websocket viewer")
+                await _safe_close(websocket, CLOSE_INTERNAL_ERROR)
+                break
             if refreshed is None:
                 await _safe_close(websocket, CLOSE_UNAUTHORIZED)
                 break

@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable
+from threading import Event
 from uuid import UUID, uuid4
 
 import psycopg
@@ -10,6 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import Settings
 from app.core.sessions import new_session
+from app.realtime.events import LobbyChanged
 from tests.conftest import _database_url
 
 
@@ -108,6 +110,106 @@ def test_disabled_user_is_rejected_mid_socket(
     assert exc_info.value.code == 4401
 
 
+def test_disabled_user_socket_is_closed_on_broadcast(
+    ws_client: TestClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    alice_session = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], alice_session) as alice_socket:
+        assert alice_socket.receive_json()["type"] == "lobby.state"
+        with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+            row = connection.execute(
+                "INSERT INTO users (username, password_hash) VALUES ('bob', 'unused') RETURNING id"
+            ).fetchone()
+        assert row is not None
+        bob_session = member_session(app, int(row[0]))
+        add_participant(test_database, lobby["uuid"], int(row[0]), "bob")
+
+        with websocket_for(ws_client, lobby["uuid"], bob_session) as bob_socket:
+            assert bob_socket.receive_json()["type"] == "lobby.state"
+            with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+                connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
+            bob_socket.send_json({"action": "ready"})
+            with pytest.raises(WebSocketDisconnect) as exc_info:
+                alice_socket.receive_json()
+
+    assert exc_info.value.code == 4401
+
+
+def test_validator_failure_does_not_report_unauthorized(
+    ws_client: TestClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    async def failing_get(_session_id: str) -> None:
+        raise RuntimeError("session store unavailable")
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+        monkeypatch.setattr(app.state.session_store, "get", failing_get)
+        websocket.send_json({"action": "state.get"})
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1011
+
+
+def test_validator_failure_on_broadcast_closes_internal(
+    ws_client: TestClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    async def failing_get(_session_id: str) -> None:
+        raise RuntimeError("session store unavailable")
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        welcome = websocket.receive_json()
+        monkeypatch.setattr(app.state.session_store, "get", failing_get)
+        event = LobbyChanged(UUID(lobby["uuid"]), welcome["lobby"]["version"] + 1, "test")
+        asyncio.run(app.state.hub.publish(event))
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1011
+
+
+def test_initial_validator_failure_closes_internal(
+    ws_client: TestClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    async def failing_get(_session_id: str) -> None:
+        raise RuntimeError("session store unavailable")
+
+    monkeypatch.setattr(app.state.session_store, "get", failing_get)
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1011
+
+
 def test_duplicate_ready_gets_an_acknowledgement(
     ws_client: TestClient,
     movie_factory: Callable[..., int],
@@ -135,7 +237,13 @@ def test_websocket_payload_actions_and_final_round_prefetch(
     session_id = register(ws_client, "alice")
     lobby = create_lobby(ws_client)
     prefetched: list[UUID] = []
-    ws_client.app.state.prefetch_finalists = prefetched.append
+    prefetch_done = Event()
+
+    def record_prefetch(lobby_id: UUID) -> None:
+        prefetched.append(lobby_id)
+        prefetch_done.set()
+
+    ws_client.app.state.prefetch_finalists = record_prefetch
 
     with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
         websocket.receive_json()
@@ -151,6 +259,7 @@ def test_websocket_payload_actions_and_final_round_prefetch(
         final = websocket.receive_json()["lobby"]
 
     assert final["status"] == "final_round"
+    assert prefetch_done.wait(10)
     assert prefetched == [UUID(lobby["uuid"])]
 
 
