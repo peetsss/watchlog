@@ -1,0 +1,68 @@
+# Data-flow diagrams
+
+Self-contained HTML diagrams of how data moves through watchlog. Open any file
+directly in a browser; each one embeds its own CSS and SVG and uses the dark
+editorial skin from Diagram Design. Fonts load from Google Fonts with system
+fallbacks, so the diagrams still open offline.
+
+These describe the current working tree, not an aspirational design. The source
+paths listed below are the authority if a diagram and the code disagree.
+
+## Set
+
+| File | What it shows |
+| --- | --- |
+| [`architecture-runtime-dark.html`](architecture-runtime-dark.html) | Runtime topology: browser → proxy → FastAPI, PostgreSQL, Redis, Celery and the external TMDB/Resend edge. |
+| [`dataflow-request-dark.html`](dataflow-request-dark.html) | The synchronous request path: middleware, session/CSRF, dependency-resolved viewer, router → service, the service transaction, commit, and the after-commit publish to Redis. |
+| [`identity-sessions-dark.html`](identity-sessions-dark.html) | Anonymous, guest and member session states; login, guest start, claim, logout, expiry and password revocation. |
+| [`data-model-dark.html`](data-model-dark.html) | The table clusters and the foreign-key edges that carry identity, group, lobby, mail and watch data. |
+| [`lobby-state-dark.html`](lobby-state-dark.html) | The `ready → playing → final_round → finished` machine, its exits, and who may call each action. |
+| [`dataflow-lobby-dark.html`](dataflow-lobby-dark.html) | The lobby write and fan-out sequence: action → row lock → pure `Game` transition → saved version → Redis pub/sub → personalised `lobby.state` to every connected client. |
+| [`dataflow-group-dark.html`](dataflow-group-dark.html) | The group watchlist path: add a movie via TMDB, score in `reviews`, derive `watched` from the member threshold, and project watchlists/stats/home back to the SPA. |
+| [`email-outbox-dark.html`](email-outbox-dark.html) | The outbox state machine: same-transaction enqueue, dispatch and send leases, attempt ceiling, backoff and fenced completion. |
+| [`watch-availability-dark.html`](watch-availability-dark.html) | The watch snapshot lifecycle: missing, fresh, stale, failed and backed off, and what each state renders. |
+| [`dataflow-catalog-dark.html`](dataflow-catalog-dark.html) | The two background catalogue pipelines: `CatalogSync` into `movies`, and TMDB/JustWatch offers into the watch snapshot tables. |
+| [`dataflow-async-dark.html`](dataflow-async-dark.html) | The transactional email outbox and the guest-cleanup publisher: same-transaction enqueue, Celery dispatch/retry through Resend, and `LobbyChanged` fan-out after expired-guest cleanup. |
+| [`release-pipeline-dark.html`](release-pipeline-dark.html) | The dev → release PR → tag → image → promote → main → VPS pipeline, with its two manual gates. |
+
+## Reading the diagrams
+
+- Arrows are orthogonal. Blue means HTTP/WebSocket, an auth transition or an
+  external call; coral marks the focal change boundary, a manual gate or a
+  headline result; dashed strokes are after-commit, async, return, schedule or
+  expiry edges.
+- Sequence time runs top to bottom. Solid arrows are calls; dashed arrows are
+  returns; dashed arrows with an open head are async events.
+- State diagrams read left to right or top to bottom; the label on an edge is the
+  action that causes the transition.
+- `stale` in the catalogue and watch diagrams means the snapshot is older than
+  `WATCHLOG_WATCH_PROVIDER_TTL_SECONDS`; it still renders, with `stale: true`.
+
+## Sources
+
+- Runtime and request path: `app/main.py`, `app/core/session_middleware.py`,
+  `app/core/csrf.py`, `app/core/uow.py`, `app/api/deps.py`,
+  `app/services/viewer_session.py`, `app/services/lobby_store.py`.
+- Identity and sessions: `app/core/sessions.py`, `app/core/session_middleware.py`,
+  `app/api/routers/auth.py`, `app/services/auth.py`, `app/services/guest.py`,
+  `app/services/viewer_session.py`.
+- Data model: `app/models/`, `alembic/versions/`.
+- Lobby: `app/realtime/ws_lobby.py`, `app/realtime/hub.py`,
+  `app/domain/lobby/engine.py`, `app/services/lobby.py`,
+  `app/services/lobby_store.py`, `app/services/lobby_projection.py`.
+- Group watchlist: `app/api/routers/groups.py`, `app/services/groups.py`,
+  `app/services/group_status.py`, `app/services/group_reads.py`,
+  `app/services/movies.py`, `app/services/home.py`.
+- Email: `app/services/email_tokens.py`, `app/services/email_outbox.py`,
+  `app/services/account.py`, `app/services/mail.py`, `app/tasks/email.py`.
+- Watch availability: `app/services/watch_providers.py`,
+  `app/services/movie_detail.py`, `app/tasks/watch_providers.py`,
+  `scripts/backfill_watch_providers.py`.
+- Catalogue: `app/celery_app.py`, `app/tasks/catalog.py`,
+  `app/services/catalog.py`, `scripts/sync_catalog.py`.
+- Async jobs: `app/celery_app.py`, `app/services/account.py`,
+  `app/services/mail.py`, `app/tasks/email.py`, `app/tasks/guests.py`,
+  `app/realtime/hub.py`.
+- Release pipeline: `.github/workflows/ci.yml`, `.github/workflows/release.yml`,
+  `.github/workflows/release-image.yml`, `.github/workflows/promote.yml`,
+  `release-please-config.json`, `.release-please-manifest.json`.
