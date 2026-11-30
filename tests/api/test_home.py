@@ -85,6 +85,28 @@ async def test_home_derives_the_featured_group_and_log(client: AsyncClient, movi
     assert entry["score_count"] == 1
 
 
+async def test_home_carries_media_type_for_movies_and_series(
+    client: AsyncClient,
+    movie_factory,
+) -> None:
+    movie_factory(tmdb_id=424242, title="Shared Movie", media_type="movie")
+    movie_factory(tmdb_id=424242, title="Shared Series", media_type="series")
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    watched = await add_film(client, group["id"], 424242, media_type="series")
+    await add_film(client, group["id"], 424242, media_type="movie")
+    await score_film(client, group["id"], watched["id"], 8.0)
+
+    response = await client.get("/api/home")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["log"][0]["movie"]["media_type"] == "series"
+    assert payload["featured_group"]["last_watched"]["movie"]["media_type"] == "series"
+    assert payload["featured_group"]["up_next"][0]["media_type"] == "movie"
+
+
 async def test_home_ignores_inactive_review_timestamps(
     client: AsyncClient,
     test_database: Settings,

@@ -381,6 +381,35 @@ async def test_vote_reveal_and_next_round(client: AsyncClient, movie_factory: Ca
     assert advanced["status"] == "playing"
 
 
+async def test_lobby_movie_refs_carry_media_type(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    movie_factory(tmdb_id=424242, title="Shared Series", media_type="series")
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await lobby_action(client, lobby["uuid"], "ready")
+    started = await lobby_action(client, lobby["uuid"], "start")
+
+    assert started["current_movie"]["media_type"] == "series"
+
+    current = started["current_movie"]["id"]
+    await lobby_action(
+        client,
+        lobby["uuid"],
+        "vote",
+        {"movie_id": current, "choice": "interested"},
+    )
+    final = await lobby_action(client, lobby["uuid"], "next-round")
+    assert final["finalists"][0]["movie"]["media_type"] == "series"
+
+    target = final["finalists"][0]["movie"]["id"]
+    await lobby_action(client, lobby["uuid"], "pick", {"movie_id": target})
+    finished = await lobby_action(client, lobby["uuid"], "finalize")
+
+    assert finished["winner"]["media_type"] == "series"
+
+
 async def test_final_round_and_finalize(client: AsyncClient, movie_factory: Callable[..., int]) -> None:
     await register_member(client)
     insert_movies(movie_factory, 10)
