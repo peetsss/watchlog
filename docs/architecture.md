@@ -61,12 +61,15 @@ middleware first, so a request passes through:
 2. `SecurityHeadersMiddleware` — CSP, `X-Frame-Options`, `Referrer-Policy`,
    Permissions-Policy; HSTS in production.
 3. `TrustedHostMiddleware` — `WATCHLOG_ALLOWED_HOSTS`; skipped in tests.
-4. `SessionMiddleware` — reads the session cookie from Redis, refreshes its TTL,
+4. `RequestBodyLimitMiddleware` — rejects oversized declared or streamed bodies
+   with `413 request_too_large`; allowed HTTP bodies are buffered up to the
+   configured limit before parsing.
+5. `SessionMiddleware` — reads the session cookie from Redis, refreshes its TTL,
    and exposes `SessionData` on `request.state`.
-5. `CSRFMiddleware` — for unsafe methods, checks the `X-CSRF-Token` header equals
+6. `CSRFMiddleware` — for unsafe methods, checks the `X-CSRF-Token` header equals
    both the CSRF cookie and the session’s CSRF value, then validates `Origin`
    (falling back to `Referer`).
-6. Router → dependencies → service → SQLAlchemy session.
+7. Router → dependencies → service → SQLAlchemy session.
 
 A request-scoped `AsyncSession` comes from `app/core/db.py`
 (`expire_on_commit=False`, `autoflush=False`). Mutating modules flush and own
@@ -215,7 +218,7 @@ current active members have scored it. Inactive accounts keep their membership
 row but do not count toward the threshold, seating or group reads. Recomputing
 after a membership change can promote or demote a movie to match the current
 membership; scoring only promotes. A manual status override is replaced by the
-next membership change.
+next membership change. Home-log timestamps use only active members’ reviews.
 
 Lobby writes take a row lock (`SELECT … FOR UPDATE`) and are serialised per
 room. Guest-seat writers lock the Guest row before the group and lobby rows
@@ -248,12 +251,15 @@ personalised state, not a patch.
 | `4404` | Lobby not found |
 | `4000` | The viewer left |
 | `4001` | A restart moved the room |
+| `1011` | Session revalidation failed transiently; the client reconnects |
 
 On connect and after every change the server sends `lobby.state` with the full
 personalised state. An accepted action always produces a reply: a changed action
 may be answered by the broadcast event, an unchanged action is acknowledged with
 the current state, and the descriptor's effect decides whether the socket sends
 `lobby.left` and closes `4000`, or sends `lobby.restarted` and closes `4001`.
+Every broadcast revalidates the viewer before sending state; passive broadcasts
+do not extend the session TTL or touch a guest expiry.
 The hub uses one Redis channel per lobby (`watchlog:lobby:<uuid>`) so multiple API
 processes see the same events. The worker cleanup path publishes through the same
 `channel_for` and `serialize_event` codec via `publish_events_sync`, so the API
@@ -347,15 +353,16 @@ engine per process. Results are ignored; state lives in Postgres.
 
 `Settings` is a Pydantic settings object with the `WATCHLOG_` prefix and
 standard `POSTGRES_*` aliases. Production validation refuses the development
-secret, requires a public URL and, when Resend is enabled, both `MAIL_FROM` and
-an API key. Notable switches:
+secret and secrets shorter than 32 characters, requires a public URL, non-empty
+allowed hosts and trusted origins that include the public URL’s origin, and,
+when Resend is enabled, both `MAIL_FROM` and an API key. Notable switches:
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `WATCHLOG_RATE_LIMIT_ENABLED` | `true` | Redis fixed-window limits per route |
 | `WATCHLOG_REQUIRE_VERIFIED_EMAIL` | `true` | Soft gate on group creation, invites and joining |
 | `WATCHLOG_LEGACY_GROUP_JOIN_ENABLED` | `false` | Keeps the old UUID join endpoint off |
-| `WATCHLOG_DOCS_ENABLED` | `true` | Serves `/api/docs` and `/api/openapi.json` |
+| `WATCHLOG_DOCS_ENABLED` | `false` | Serves `/api/docs` and `/api/openapi.json` |
 
 Security controls: Argon2 password hashing, constant-time CSRF comparison,
 session rotation on privilege changes, hashed invite and email tokens, rate
