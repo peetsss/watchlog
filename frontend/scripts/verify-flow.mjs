@@ -5,6 +5,7 @@ import {
   deleteLobbies,
   launchBrowser,
   login,
+  movieIdByTmdbId,
   outputDir,
   resetLobbies,
   setLobbyPool,
@@ -84,7 +85,7 @@ try {
   await alice.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   const lobbyId = new URL(alice.url()).pathname.split("/").pop();
   lobbyIds.push(lobbyId);
-  setLobbyPool(lobbyId, [1, 2]);
+  setLobbyPool(lobbyId, [movieIdByTmdbId(27205), movieIdByTmdbId(157336)]);
   await alice.getByText("The room is filling up.").waitFor();
 
   const roomUrl = alice.url();
@@ -140,6 +141,9 @@ try {
 
   await alice.getByRole("button", { name: /Next movie/ }).click();
   await bob.locator(".room-stage").getByText("Movie 2 of 2", { exact: true }).waitFor({ timeout: 10_000 });
+  const secondFilm = bob.locator(".reel-copy").getByRole("heading", { name: "Interstellar", exact: true });
+  await secondFilm.waitFor({ timeout: 10_000 });
+  check("second reel film is Interstellar", await secondFilm.isVisible());
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });

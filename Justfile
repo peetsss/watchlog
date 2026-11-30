@@ -58,7 +58,7 @@ migrate:
 revision message:
     uv run alembic revision --autogenerate -m "{{message}}"
 
-# seed the demo users and Friday Film Club
+# seed the demo users, films and Friday Film Club
 seed:
     uv run python scripts/seed_dev_data.py
 

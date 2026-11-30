@@ -4,9 +4,10 @@ import {
   createGroupFromApi,
   createRecorder,
   deleteGroups,
+  deleteUsers,
   launchBrowser,
-  login,
   outputDir,
+  register,
   unexpectedErrors,
 } from "./lib/verify.mjs";
 
@@ -14,13 +15,14 @@ const out = await outputDir("group");
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const created = [];
+const username = `verify_group_${Date.now()}`;
 
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   watch(page, "group");
 
-  await login(page, "alice");
+  await register(page, username);
   await page.waitForLoadState("networkidle");
 
   const suffix = Date.now();
@@ -52,7 +54,10 @@ try {
   await page.getByRole("button", { name: /About Interstellar/ }).click();
   const secondDialog = page.getByRole("dialog");
   await secondDialog.getByText("Only in this group so far.").waitFor({ timeout: 10_000 });
-  check("solo film shows the single-group empty state", true);
+  check(
+    "solo film shows the single-group empty state",
+    (await secondDialog.locator(".detail-group-link").count()) === 0,
+  );
 
   const inviteResponse = await context.request.get(`${base}/api/groups/${first.id}/invite`);
   check("group invite link is available", inviteResponse.ok(), `${inviteResponse.status()}`);
@@ -64,7 +69,11 @@ try {
   await page.getByRole("button", { name: /Continue/ }).click();
   await page.waitForURL(/\/join\/group\//, { timeout: 10_000 });
   await page.getByRole("heading", { name: `A seat in ${first.name}.` }).waitFor({ timeout: 10_000 });
-  check("group invite token opens the group join page", true);
+  check(
+    "group invite token opens the group join page",
+    new URL(page.url()).pathname.startsWith("/join/group/"),
+    page.url(),
+  );
 
   await page.goto(`${base}/search?group=${second.id}`, { waitUntil: "networkidle" });
   const selectedGroup = await page.getByLabel("Choose a group to add movies to").inputValue();
@@ -74,5 +83,6 @@ try {
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
 } finally {
   deleteGroups(created.map((group) => group.id));
+  deleteUsers([username]);
   await browser.close();
 }
