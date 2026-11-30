@@ -32,7 +32,9 @@ function movieRatingSources(movie: MovieDetailView): RatingSource[] {
     {
       label: "TMDB",
       value: movie.tmdbScore?.toFixed(1) ?? null,
-      url: movie.tmdbId ? `https://www.themoviedb.org/movie/${movie.tmdbId}` : null,
+      url: movie.tmdbId
+        ? `https://www.themoviedb.org/${movie.mediaType === "series" ? "tv" : "movie"}/${movie.tmdbId}`
+        : null,
     },
     { label: "IMDb", value: movie.imdbScore?.toFixed(1) ?? null, url: imdbUrl },
     {
