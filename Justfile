@@ -119,6 +119,7 @@ frontend-check:
 
 # run the API-backed Playwright flows
 frontend-verify:
+    cd frontend && npm run check:node && npm run check:server
     cd frontend && npm run verify:all
 
 # build the production image locally and start it on :8000
