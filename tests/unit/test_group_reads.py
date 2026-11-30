@@ -10,23 +10,21 @@ from app.services.groups import list_groups
 
 async def test_list_groups_bulk_loads_summaries(db_session: AsyncSession) -> None:
     user = User(username="alice", password_hash="unused")
-    db_session.add(user)
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
+    db_session.add_all([user, inactive])
     await db_session.flush()
     for index in range(3):
         group = Group(name=f"Club {index}")
         db_session.add(group)
         await db_session.flush()
         db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+        if index == 0:
+            db_session.add(GroupMembership(group_id=group.id, user_id=inactive.id))
         movie = Movie(tmdb_id=100 + index, title=f"Film {index}", media_type="movie")
         db_session.add(movie)
         await db_session.flush()
         db_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
     await db_session.flush()
-    if index == 0:
-        inactive = User(username="inactive", password_hash="unused", is_active=False)
-        db_session.add(inactive)
-        await db_session.flush()
-        db_session.add(GroupMembership(group_id=group.id, user_id=inactive.id))
     first_group = await db_session.scalar(select(Group).where(Group.name == "Club 0"))
     assert first_group is not None
     lobby = Lobby(type="group", group_id=first_group.id, status="ready", pool=[], finalists=[], version=0)

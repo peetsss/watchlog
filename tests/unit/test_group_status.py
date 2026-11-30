@@ -1,4 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.movie import Movie
@@ -8,6 +9,7 @@ from app.services.group_status import (
     member_count,
     promote,
     recompute_watched_statuses,
+    recompute_watched_statuses_sync,
     status_for,
     watched_threshold,
 )
@@ -43,7 +45,7 @@ async def test_recompute_ignores_inactive_members(db_session: AsyncSession) -> N
     movie = Movie(tmdb_id=2, title="Dune", media_type="movie")
     db_session.add(movie)
     await db_session.flush()
-    group_movie = GroupMovie(group_id=group.id, movie_id=movie.id)
+    group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
     db_session.add(group_movie)
     await db_session.flush()
     db_session.add_all(
@@ -59,6 +61,37 @@ async def test_recompute_ignores_inactive_members(db_session: AsyncSession) -> N
     await recompute_watched_statuses(db_session, group.id)
     await db_session.flush()
     await db_session.refresh(group_movie)
+
+    assert group_movie.status == "up_next"
+
+
+def test_recompute_sync_ignores_inactive_members(sync_session: Session) -> None:
+    group = Group(name="Friday Film Club")
+    sync_session.add(group)
+    sync_session.flush()
+    active = [User(username=f"active{index}", password_hash="unused") for index in range(2)]
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
+    sync_session.add_all([*active, inactive])
+    sync_session.flush()
+    for user in [*active, inactive]:
+        sync_session.add(GroupMembership(group_id=group.id, user_id=user.id))
+    movie = Movie(tmdb_id=2, title="Dune", media_type="movie")
+    sync_session.add(movie)
+    sync_session.flush()
+    group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
+    sync_session.add(group_movie)
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            Review(group_movie_id=group_movie.id, user_id=active[0].id, score=8),
+            Review(group_movie_id=group_movie.id, user_id=inactive.id, score=9),
+        ]
+    )
+    sync_session.flush()
+
+    recompute_watched_statuses_sync(sync_session, group.id)
+    sync_session.flush()
+    sync_session.refresh(group_movie)
 
     assert group_movie.status == "up_next"
 

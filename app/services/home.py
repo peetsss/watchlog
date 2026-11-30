@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.group import Group, GroupMovie, Review
+from app.models.group import Group, GroupMovie
 from app.models.movie import Movie
 from app.models.user import User
 from app.schemas.groups import MovieSummary
@@ -11,6 +11,7 @@ from app.schemas.home import HomeCrews, HomeFeaturedGroup, HomeLogEntry, HomeRes
 from app.services import groups as group_service
 from app.services import lobby as lobby_service
 from app.services.group_reads import review_stats
+from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.scores import round_score
 from app.services.viewer import viewer_for
@@ -26,12 +27,13 @@ async def _log_entries(
     if not group_ids:
         return []
 
-    last_review = func.max(Review.updated_at)
+    active_reviews = active_review_rows(group_ids=group_ids).subquery()
+    last_review = func.max(active_reviews.c.updated_at)
     statement = (
         select(GroupMovie, Group.name, Movie, last_review.label("last_review"))
         .join(Group, Group.id == GroupMovie.group_id)
         .join(Movie, Movie.id == GroupMovie.movie_id)
-        .outerjoin(Review, Review.group_movie_id == GroupMovie.id)
+        .outerjoin(active_reviews, active_reviews.c.group_movie_id == GroupMovie.id)
         .where(GroupMovie.status == "watched")
         .where(GroupMovie.group_id.in_(group_ids))
         .group_by(GroupMovie.id, Group.name, Movie.id)

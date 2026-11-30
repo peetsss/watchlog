@@ -1,8 +1,10 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
+import psycopg
 from fastapi import FastAPI
 from httpx import AsyncClient
 
+from app.core.config import Settings
 from tests.api.helpers import (
     add_film,
     create_group,
@@ -11,6 +13,7 @@ from tests.api.helpers import (
     register_member,
     score_film,
 )
+from tests.conftest import _database_url
 
 
 async def test_home_is_empty_without_groups(client: AsyncClient) -> None:
@@ -80,6 +83,51 @@ async def test_home_derives_the_featured_group_and_log(client: AsyncClient, movi
     assert entry["movie"]["title"] == "Inception"
     assert entry["club_score"] == 8.0
     assert entry["score_count"] == 1
+
+
+async def test_home_ignores_inactive_review_timestamps(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory,
+) -> None:
+    movie_factory(tmdb_id=27205, title="Inception", media_type="movie")
+    movie_factory(tmdb_id=157336, title="Interstellar", media_type="movie")
+    viewer = await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    older = await add_film(client, group["id"], 27205)
+    newer = await add_film(client, group["id"], 157336)
+    await score_film(client, group["id"], older["id"], 8.0)
+    await score_film(client, group["id"], newer["id"], 8.0)
+
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            "UPDATE reviews SET updated_at = %s WHERE group_movie_id = %s AND user_id = %s",
+            (datetime(2026, 1, 1, tzinfo=UTC), older["id"], viewer["id"]),
+        )
+        connection.execute(
+            "UPDATE reviews SET updated_at = %s WHERE group_movie_id = %s AND user_id = %s",
+            (datetime(2026, 1, 2, tzinfo=UTC), newer["id"], viewer["id"]),
+        )
+        inactive_id = connection.execute(
+            "INSERT INTO users (username, password_hash, is_active) VALUES ('inactive', 'unused', false) RETURNING id"
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO group_memberships (group_id, user_id) VALUES (%s, %s)",
+            (group["id"], inactive_id),
+        )
+        connection.execute(
+            "INSERT INTO reviews (group_movie_id, user_id, score, updated_at) VALUES (%s, %s, %s, %s)",
+            (older["id"], inactive_id, 10, datetime(2026, 2, 1, tzinfo=UTC)),
+        )
+
+    response = await client.get("/api/home")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert [entry["film_id"] for entry in payload["log"]] == [newer["id"], older["id"]]
+    assert payload["log"][0]["score_count"] == 1
+    assert payload["log"][0]["club_score"] == 8.0
+    assert payload["featured_group"]["last_watched"]["film_id"] == newer["id"]
 
 
 async def test_home_does_not_leak_other_groups(client: AsyncClient, app: FastAPI) -> None:

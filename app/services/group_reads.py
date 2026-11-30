@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
@@ -9,6 +9,7 @@ from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.user import User
 from app.schemas.groups import GroupDetail, GroupFilm, GroupMember, GroupRef, MovieSummary
+from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.lobby_projection import get_join_previews
 from app.services.scores import round_score
@@ -104,18 +105,13 @@ async def build_group_detail(db: AsyncSession, group: Group, user: User) -> Grou
 async def review_stats(db: AsyncSession, group_movie_ids: list[int]) -> dict[int, tuple[float | None, int]]:
     if not group_movie_ids:
         return {}
+    active_reviews = active_review_rows(group_movie_ids=group_movie_ids).subquery()
     rows = await db.execute(
-        select(Review.group_movie_id, func.avg(Review.score), func.count(Review.id))
-        .join(GroupMovie, GroupMovie.id == Review.group_movie_id)
-        .join(
-            GroupMembership,
-            and_(
-                GroupMembership.user_id == Review.user_id,
-                GroupMembership.group_id == GroupMovie.group_id,
-            ),
-        )
-        .where(Review.group_movie_id.in_(group_movie_ids))
-        .group_by(Review.group_movie_id)
+        select(
+            active_reviews.c.group_movie_id,
+            func.avg(active_reviews.c.score),
+            func.count(active_reviews.c.id),
+        ).group_by(active_reviews.c.group_movie_id)
     )
     return {int(movie_id): (average, int(count)) for movie_id, average, count in rows}
 

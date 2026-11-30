@@ -22,8 +22,8 @@ from app.schemas.groups import (
 )
 from app.services import lobby as lobby_service
 from app.services.group_reads import build_films, build_group_detail, build_group_details
+from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
 from app.services.group_status import member_count as group_member_count
-from app.services.group_status import promote, recompute_watched_statuses
 from app.services.lobby_events import flush_pending_events, publish
 from app.services.movies import get_or_create_movie
 from app.services.scores import round_score, score_decimal
@@ -79,18 +79,9 @@ async def _groups_with_movie(
     return grouped
 
 
-async def _member_score_count(db: AsyncSession, group_id: UUID, group_movie_id: int) -> int:
-    return int(
-        await db.scalar(
-            select(func.count(Review.id))
-            .join(
-                GroupMembership,
-                and_(GroupMembership.user_id == Review.user_id, GroupMembership.group_id == group_id),
-            )
-            .where(Review.group_movie_id == group_movie_id)
-        )
-        or 0
-    )
+async def _member_score_count(db: AsyncSession, group_movie_id: int) -> int:
+    active_reviews = active_review_rows(group_movie_ids=[group_movie_id]).subquery()
+    return int(await db.scalar(select(func.count()).select_from(active_reviews)) or 0)
 
 
 async def list_groups(db: AsyncSession, user: User) -> GroupList:
@@ -279,7 +270,7 @@ async def set_score(db: AsyncSession, group: Group, user: User, film_id: int, sc
 
     await db.flush()
     member_count = await group_member_count(db, group.id)
-    score_count = await _member_score_count(db, group.id, group_movie.id)
+    score_count = await _member_score_count(db, group_movie.id)
     group_movie.status = promote(group_movie.status, score_count, member_count)
     groups_by_movie = await _groups_with_movie(db, user.id, [group_movie.movie_id])
     film = await _build_film(
@@ -309,28 +300,21 @@ async def set_film_status(db: AsyncSession, group: Group, user: User, film_id: i
 
 async def get_film_scores(db: AsyncSession, group: Group, film_id: int) -> GroupFilmScores:
     group_movie = await _get_group_movie(db, group.id, film_id)
+    active_reviews = active_review_rows(group_movie_ids=[group_movie.id]).subquery()
     rows = await db.execute(
-        select(Review, User)
-        .join(User, User.id == Review.user_id)
-        .join(
-            GroupMembership,
-            and_(
-                GroupMembership.user_id == Review.user_id,
-                GroupMembership.group_id == group.id,
-            ),
-        )
-        .where(Review.group_movie_id == group_movie.id)
+        select(active_reviews.c.user_id, active_reviews.c.score, User.username)
+        .join(User, User.id == active_reviews.c.user_id)
         .order_by(User.username)
     )
     scores = [
         MemberScore(
-            user_id=user.id,
-            username=user.username,
-            initials=initials_for(user.username),
-            color=color_for(user.id),
-            score=float(review.score),
+            user_id=user_id,
+            username=username,
+            initials=initials_for(username),
+            color=color_for(user_id),
+            score=float(score),
         )
-        for review, user in rows
+        for user_id, score, username in rows
     ]
     return GroupFilmScores(film_id=group_movie.id, scores=scores)
 
@@ -346,30 +330,11 @@ async def get_group_stats(db: AsyncSession, group: Group) -> GroupStats:
         or 0
     )
     member_count = await group_member_count(db, group.id)
-    average = await db.scalar(
-        select(func.avg(Review.score))
-        .join(GroupMovie, Review.group_movie_id == GroupMovie.id)
-        .join(
-            GroupMembership,
-            and_(
-                GroupMembership.user_id == Review.user_id,
-                GroupMembership.group_id == group.id,
-            ),
-        )
-        .where(GroupMovie.group_id == group.id)
-    )
+    active_reviews = active_review_rows(group_id=group.id).subquery()
+    average = await db.scalar(select(func.avg(active_reviews.c.score)))
     rows = await db.execute(
-        select(User.id, User.username, func.count(Review.id), func.avg(Review.score))
-        .join(Review, Review.user_id == User.id)
-        .join(GroupMovie, Review.group_movie_id == GroupMovie.id)
-        .join(
-            GroupMembership,
-            and_(
-                GroupMembership.user_id == User.id,
-                GroupMembership.group_id == group.id,
-            ),
-        )
-        .where(GroupMovie.group_id == group.id)
+        select(User.id, User.username, func.count(active_reviews.c.id), func.avg(active_reviews.c.score))
+        .join(active_reviews, active_reviews.c.user_id == User.id)
         .group_by(User.id, User.username)
         .order_by(User.username)
     )
