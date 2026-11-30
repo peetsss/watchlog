@@ -1,4 +1,4 @@
-import type { Person } from "../data";
+import type { Person } from "./person";
 import type { components } from "./api-types";
 
 type ApiGroupMember = components["schemas"]["GroupMember"];
@@ -72,6 +72,7 @@ export type WatchAvailabilityView = {
 };
 
 export type MovieDetailView = MovieSummaryView & {
+  mediaType: "movie" | "series";
   tagline: string | null;
   writers: string[];
   cast: string[];
@@ -286,7 +287,7 @@ function statusToStage(status: LobbyStatus): LobbyStage {
   return "winner";
 }
 
-export function splitList(value: string | null | undefined): string[] {
+function splitList(value: string | null | undefined): string[] {
   if (!value) return [];
   return value
     .split(",")
@@ -310,7 +311,7 @@ export function formatDate(value: string): string {
   }).format(date);
 }
 
-export function memberToPerson(member: ApiGroupMember): GroupMemberView {
+function memberToPerson(member: ApiGroupMember): GroupMemberView {
   return {
     id: String(member.id),
     name: member.username,
@@ -381,12 +382,12 @@ function movieFieldsToView(movie: MovieFields): MovieSummaryView {
   };
 }
 
-export function movieSummaryToView(movie: ApiMovieSummary): MovieSummaryView {
+function movieSummaryToView(movie: ApiMovieSummary): MovieSummaryView {
   return movieFieldsToView(movie);
 }
 
 
-export function watchToView(watch: ApiWatchAvailability | null | undefined): WatchAvailabilityView | null {
+function watchToView(watch: ApiWatchAvailability | null | undefined): WatchAvailabilityView | null {
   if (!watch) return null;
   const offers = {} as Record<WatchOfferType, WatchProviderView[]>;
   for (const type of ["flatrate", "free", "ads", "rent", "buy"] as const) {
@@ -409,6 +410,7 @@ export function watchToView(watch: ApiWatchAvailability | null | undefined): Wat
 export function movieDetailToView(movie: ApiMovieDetail): MovieDetailView {
   return {
     ...movieSummaryToView(movie),
+    mediaType: movie.media_type,
     tagline: movie.tagline,
     writers: splitList(movie.writers),
     cast: splitList(movie.actors),
@@ -471,7 +473,7 @@ export function movieSearchToView(movie: ApiMovieSearchResult): MovieSearchView 
   };
 }
 
-export function homeLogToView(entry: ApiHomeLogEntry): HomeLogEntryView {
+function homeLogToView(entry: ApiHomeLogEntry): HomeLogEntryView {
   return {
     filmId: entry.film_id,
     groupId: entry.group_id,
@@ -514,7 +516,7 @@ export function homeToView(home: ApiHomeResponse): HomeView {
   };
 }
 
-export function movieRefToView(movie: ApiMovieRef): MovieSummaryView {
+function movieRefToView(movie: ApiMovieRef): MovieSummaryView {
   return movieFieldsToView(movie);
 }
 

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { ArrowRight, Check, Copy, Info, Link2, Loader2, Users } from "lucide-react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
-import { movies } from "../../data";
+import { stills } from "../../lib/stills";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
 import { useToast } from "../../state/Toast";
@@ -45,7 +45,7 @@ export function WaitingRoom({
 }) {
   const { showToast } = useToast();
   const collage = useMemo(
-    () => [movies["past-lives"], movies["grand-budapest"], movies["paddington-2"]],
+    () => [stills.pastLives, stills.grandBudapest, stills.paddington2],
     [],
   );
 

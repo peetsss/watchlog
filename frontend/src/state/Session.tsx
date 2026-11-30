@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { Person } from "../data";
+import type { Person } from "../lib/person";
 import { api, unwrap } from "../lib/api";
 import type { components } from "../lib/api-types";
 
@@ -17,7 +17,7 @@ type SessionEnvelope = components["schemas"]["SessionEnvelope"];
 
 export const SESSION_QUERY_KEY = ["session", "me"] as const;
 
-export type SessionStatus = "loading" | "member" | "guest" | "anonymous" | "error";
+type SessionStatus = "loading" | "member" | "guest" | "anonymous" | "error";
 
 const ANONYMOUS_SESSION: SessionEnvelope = {
   mode: "anonymous",

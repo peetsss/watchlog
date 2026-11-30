@@ -5,7 +5,7 @@ import { Button } from "../components/Button";
 import { LegalLinks } from "../components/LegalLinks";
 import { SessionError, SessionLoading } from "../components/RequireMember";
 import { Wordmark } from "../components/Wordmark";
-import { movies } from "../data";
+import { stills } from "../lib/stills";
 import { ApiError } from "../lib/api";
 import { cx } from "../lib/cx";
 import { usePageTitle } from "../lib/usePageTitle";
@@ -340,7 +340,7 @@ export function AuthPage() {
         <aside className="auth-visual" aria-hidden="true">
           <div
             className="auth-visual-image"
-            style={{ backgroundImage: `url(${movies["past-lives"].backdrop})` }}
+            style={{ backgroundImage: `url(${stills.pastLives.backdrop})` }}
           />
           <div className="auth-visual-scrim" />
           <div className="auth-visual-copy">
@@ -357,7 +357,7 @@ export function AuthPage() {
             </span>
           </div>
           <div className="auth-visual-poster">
-            <img src={movies["past-lives"].poster} alt="" />
+            <img src={stills.pastLives.poster} alt="" />
             <span className="auth-visual-poster-caption">Past Lives · 2023</span>
           </div>
         </aside>
