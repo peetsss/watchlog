@@ -98,11 +98,11 @@ admin *args:
 test *args:
     uv run pytest {{args}}
 
-# lint, format-check, migration-drift check and tests
+# lint, format-check, migration-drift check and tests (migration check uses a disposable database)
 check:
     uv run ruff check app tests alembic scripts
     uv run ruff format --check app tests alembic scripts
-    uv run alembic check
+    uv run python scripts/check_migrations.py
     uv run pytest
 
 # start the Vite dev server
