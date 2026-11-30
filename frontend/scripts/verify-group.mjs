@@ -54,6 +54,22 @@ try {
   await secondDialog.getByText("Only in this group so far.").waitFor({ timeout: 10_000 });
   check("solo film shows the single-group empty state", true);
 
+  const inviteResponse = await context.request.get(`${base}/api/groups/${first.id}/invite`);
+  check("group invite link is available", inviteResponse.ok(), `${inviteResponse.status()}`);
+  const inviteLink = (await inviteResponse.json()).invite_link;
+
+  await page.goto(base + "/", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Join with a link" }).click();
+  await page.getByLabel("Invite link or room UUID").fill(inviteLink);
+  await page.getByRole("button", { name: /Continue/ }).click();
+  await page.waitForURL(/\/join\/group\//, { timeout: 10_000 });
+  await page.getByRole("heading", { name: `A seat in ${first.name}.` }).waitFor({ timeout: 10_000 });
+  check("group invite token opens the group join page", true);
+
+  await page.goto(`${base}/search?group=${second.id}`, { waitUntil: "networkidle" });
+  const selectedGroup = await page.getByLabel("Choose a group to add movies to").inputValue();
+  check("search preselects the requested group", selectedGroup === second.id, selectedGroup);
+
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
 } finally {
