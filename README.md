@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.watchlog.org"><strong>Check it out live at www.watchlog.org</strong></a>
+  <a href="https://watchlog.org/"><strong>Check it out live at watchlog.org</strong></a>
 </p>
 
 <p align="center">
