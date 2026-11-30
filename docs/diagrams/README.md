@@ -1,9 +1,10 @@
 # Data-flow diagrams
 
-Self-contained HTML diagrams of how data moves through watchlog. Open any file
-directly in a browser; each one embeds its own CSS and SVG and uses the dark
-editorial skin from Diagram Design. Fonts load from Google Fonts with system
-fallbacks, so the diagrams still open offline.
+Self-contained HTML diagrams of how data moves through watchlog. Open any HTML
+file directly in a browser; each one embeds its own CSS and SVG and uses the
+dark editorial skin from Diagram Design. Fonts load from Google Fonts with
+system fallbacks, so the diagrams still open offline. The Markdown pages embed
+the SVG versions; the HTML files add the page shell and fonts.
 
 These describe the current working tree, not an aspirational design. The source
 paths listed below are the authority if a diagram and the code disagree.
@@ -12,18 +13,18 @@ paths listed below are the authority if a diagram and the code disagree.
 
 | File | What it shows |
 | --- | --- |
-| [`architecture-runtime-dark.html`](architecture-runtime-dark.html) | Runtime topology: browser → proxy → FastAPI, PostgreSQL, Redis, Celery and the external TMDB/Resend edge. |
-| [`dataflow-request-dark.html`](dataflow-request-dark.html) | The synchronous request path: middleware, session/CSRF, dependency-resolved viewer, router → service, the service transaction, commit, and the after-commit publish to Redis. |
-| [`identity-sessions-dark.html`](identity-sessions-dark.html) | Anonymous, guest and member session states; login, guest start, claim, logout, expiry and password revocation. |
-| [`data-model-dark.html`](data-model-dark.html) | The table clusters and the foreign-key edges that carry identity, group, lobby, mail and watch data. |
-| [`lobby-state-dark.html`](lobby-state-dark.html) | The `ready → playing → final_round → finished` machine, its exits, and who may call each action. |
-| [`dataflow-lobby-dark.html`](dataflow-lobby-dark.html) | The lobby write and fan-out sequence: action → row lock → pure `Game` transition → saved version → Redis pub/sub → personalised `lobby.state` to every connected client. |
-| [`dataflow-group-dark.html`](dataflow-group-dark.html) | The group watchlist path: add a movie via TMDB, score in `reviews`, derive `watched` from the member threshold, and project watchlists/stats/home back to the SPA. |
-| [`email-outbox-dark.html`](email-outbox-dark.html) | The outbox state machine: same-transaction enqueue, dispatch and send leases, attempt ceiling, backoff and fenced completion. |
-| [`watch-availability-dark.html`](watch-availability-dark.html) | The watch snapshot lifecycle: missing, fresh, stale, failed and backed off, and what each state renders. |
-| [`dataflow-catalog-dark.html`](dataflow-catalog-dark.html) | The two background catalogue pipelines: `CatalogSync` into `movies`, and TMDB/JustWatch offers into the watch snapshot tables. |
-| [`dataflow-async-dark.html`](dataflow-async-dark.html) | The transactional email outbox and the guest-cleanup publisher: same-transaction enqueue, Celery dispatch/retry through Resend, and `LobbyChanged` fan-out after expired-guest cleanup. |
-| [`release-pipeline-dark.html`](release-pipeline-dark.html) | The dev → release PR → tag → image → promote → main → VPS pipeline, with its two manual gates. |
+| [`architecture-runtime-dark.svg`](architecture-runtime-dark.svg) · [HTML](architecture-runtime-dark.html) | Runtime topology: browser → proxy → FastAPI, PostgreSQL, Redis, Celery and the external TMDB/Resend edge. |
+| [`dataflow-request-dark.svg`](dataflow-request-dark.svg) · [HTML](dataflow-request-dark.html) | The synchronous request path: middleware, session/CSRF, dependency-resolved viewer, router → service, the service transaction, commit, and the after-commit publish to Redis. |
+| [`identity-sessions-dark.svg`](identity-sessions-dark.svg) · [HTML](identity-sessions-dark.html) | Anonymous, guest and member session states; login, guest start, claim, logout, expiry and password revocation. |
+| [`data-model-dark.svg`](data-model-dark.svg) · [HTML](data-model-dark.html) | The table clusters and the foreign-key edges that carry identity, group, lobby, mail and watch data. |
+| [`lobby-state-dark.svg`](lobby-state-dark.svg) · [HTML](lobby-state-dark.html) | The `ready → playing → final_round → finished` machine, its exits, and who may call each action. |
+| [`dataflow-lobby-dark.svg`](dataflow-lobby-dark.svg) · [HTML](dataflow-lobby-dark.html) | The lobby write and fan-out sequence: action → row lock → pure `Game` transition → saved version → Redis pub/sub → personalised `lobby.state` to every connected client. |
+| [`dataflow-group-dark.svg`](dataflow-group-dark.svg) · [HTML](dataflow-group-dark.html) | The group watchlist path: add a movie via TMDB, score in `reviews`, derive `watched` from the member threshold, and project watchlists/stats/home back to the SPA. |
+| [`email-outbox-dark.svg`](email-outbox-dark.svg) · [HTML](email-outbox-dark.html) | The outbox state machine: same-transaction enqueue, dispatch and send leases, attempt ceiling, backoff and fenced completion. |
+| [`watch-availability-dark.svg`](watch-availability-dark.svg) · [HTML](watch-availability-dark.html) | The watch snapshot lifecycle: missing, fresh, stale, failed and backed off, and what each state renders. |
+| [`dataflow-catalog-dark.svg`](dataflow-catalog-dark.svg) · [HTML](dataflow-catalog-dark.html) | The two background catalogue pipelines: `CatalogSync` into `movies`, and TMDB/JustWatch offers into the watch snapshot tables. |
+| [`dataflow-async-dark.svg`](dataflow-async-dark.svg) · [HTML](dataflow-async-dark.html) | The transactional email outbox and the guest-cleanup publisher: same-transaction enqueue, Celery dispatch/retry through Resend, and `LobbyChanged` fan-out after expired-guest cleanup. |
+| [`release-pipeline-dark.svg`](release-pipeline-dark.svg) · [HTML](release-pipeline-dark.html) | The dev → release PR → tag → image → promote → main → VPS pipeline, with its two manual gates. |
 
 ## Reading the diagrams
 

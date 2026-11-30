@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="700" viewBox="0 0 960 700" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="release-pipeline-dark-title release-pipeline-dark-desc">
+        <title id="release-pipeline-dark-title">watchlog release and deploy pipeline</title>
+        <desc id="release-pipeline-dark-desc">A pull request to dev runs CI, merges, and a manual Release workflow opens the release pull request. Merging that PR tags the release, which builds and pushes the image. A manual Promote workflow opens a promotion PR to main; merging it runs CI and the deploy job, which verifies the image and asks the VPS to pull it and wait for readiness.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#2d3142"/>
+
+        <!-- Branch bands -->
+        <rect x="34" y="72" width="892" height="124" rx="6" fill="rgba(115,159,223,0.04)" stroke="rgba(115,159,223,0.16)" stroke-width="0.8"/>
+        <text x="48" y="90" fill="#739fdf" font-size="7" font-family="'Geist Mono', monospace" letter-spacing="0.14em">DEV</text>
+        <rect x="34" y="420" width="892" height="124" rx="6" fill="rgba(240,138,89,0.04)" stroke="rgba(240,138,89,0.18)" stroke-width="0.8"/>
+        <text x="48" y="438" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace" letter-spacing="0.14em">MAIN + PRODUCTION</text>
+
+        <!-- Arrows: top row -->
+        <path d="M 190,130 H 240" fill="none" stroke="#739fdf" stroke-width="1.3" marker-end="url(#arrow-link)"/>
+        <path d="M 390,130 H 440" fill="none" stroke="#739fdf" stroke-width="1.3" marker-end="url(#arrow-link)"/>
+        <path d="M 590,130 H 640" fill="none" stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <path d="M 715,160 V 210" fill="none" stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <path d="M 715,280 V 330" fill="none" stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <path d="M 640,365 H 600" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 450,365 H 410" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 260,365 H 220" fill="none" stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <path d="M 145,400 V 450" fill="none" stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <path d="M 190,490 H 240" fill="none" stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <path d="M 390,490 H 440" fill="none" stroke="#739fdf" stroke-width="1.3" marker-end="url(#arrow-link)"/>
+        <path d="M 590,490 H 640" fill="none" stroke="#739fdf" stroke-width="1.3" marker-end="url(#arrow-link)"/>
+
+        <!-- Arrow labels -->
+        <rect x="196" y="116" width="34" height="14" rx="2" fill="#2d3142"/>
+        <text x="213" y="126" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">PR</text>
+
+        <rect x="396" y="116" width="46" height="14" rx="2" fill="#2d3142"/>
+        <text x="419" y="126" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">merge</text>
+
+        <rect x="592" y="116" width="44" height="14" rx="2" fill="#2d3142"/>
+        <text x="614" y="126" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">dispatch</text>
+
+        <rect x="724" y="182" width="70" height="14" rx="2" fill="#2d3142"/>
+        <text x="759" y="192" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">release PR</text>
+
+        <rect x="724" y="300" width="70" height="14" rx="2" fill="#2d3142"/>
+        <text x="759" y="310" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">merge</text>
+
+        <rect x="602" y="348" width="36" height="14" rx="2" fill="#2d3142"/>
+        <text x="620" y="358" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">tag</text>
+
+        <rect x="414" y="348" width="42" height="14" rx="2" fill="#2d3142"/>
+        <text x="435" y="358" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">push</text>
+
+        <rect x="218" y="348" width="44" height="14" rx="2" fill="#2d3142"/>
+        <text x="240" y="358" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">dispatch</text>
+
+        <rect x="150" y="428" width="70" height="14" rx="2" fill="#2d3142"/>
+        <text x="185" y="438" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">promote PR</text>
+
+        <rect x="196" y="476" width="46" height="14" rx="2" fill="#2d3142"/>
+        <text x="219" y="486" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">merge</text>
+
+        <rect x="396" y="476" width="42" height="14" rx="2" fill="#2d3142"/>
+        <text x="417" y="486" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">pull</text>
+
+        <rect x="590" y="476" width="50" height="14" rx="2" fill="#2d3142"/>
+        <text x="615" y="486" fill="#739fdf" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">readiness</text>
+
+        <!-- Node: PR to dev -->
+        <rect x="40" y="100" width="150" height="60" rx="6" fill="#2d3142"/>
+        <rect x="40" y="100" width="150" height="60" rx="6" fill="rgba(115,159,223,0.10)" stroke="#739fdf" stroke-width="1"/>
+        <text x="115" y="126" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Pull request</text>
+        <text x="115" y="144" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">targets dev</text>
+
+        <!-- Node: CI -->
+        <rect x="240" y="100" width="150" height="60" rx="6" fill="#2d3142"/>
+        <rect x="240" y="100" width="150" height="60" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="315" y="126" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">CI checks</text>
+        <text x="315" y="144" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">backend · frontend</text>
+
+        <!-- Node: merge dev -->
+        <rect x="440" y="100" width="150" height="60" rx="6" fill="#2d3142"/>
+        <rect x="440" y="100" width="150" height="60" rx="6" fill="rgba(115,159,223,0.10)" stroke="#739fdf" stroke-width="1"/>
+        <text x="515" y="126" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Merge to dev</text>
+        <text x="515" y="144" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">release commits collect</text>
+
+        <!-- Node: Release workflow -->
+        <rect x="640" y="100" width="150" height="60" rx="6" fill="#2d3142"/>
+        <rect x="640" y="100" width="150" height="60" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="715" y="126" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Release workflow</text>
+        <text x="715" y="144" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">manual · version input</text>
+
+        <!-- Node: release PR -->
+        <rect x="640" y="210" width="150" height="70" rx="6" fill="#2d3142"/>
+        <rect x="640" y="210" width="150" height="70" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="715" y="238" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Release PR</text>
+        <text x="715" y="256" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">version + changelog</text>
+        <text x="715" y="270" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">openapi + package.json</text>
+
+        <!-- Node: merge release -->
+        <rect x="640" y="330" width="150" height="70" rx="6" fill="#2d3142"/>
+        <rect x="640" y="330" width="150" height="70" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="715" y="358" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Merge release PR</text>
+        <text x="715" y="376" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">on dev</text>
+
+        <!-- Node: tag -->
+        <rect x="450" y="330" width="150" height="70" rx="6" fill="#2d3142"/>
+        <rect x="450" y="330" width="150" height="70" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="525" y="358" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Tag vX.Y.Z</text>
+        <text x="525" y="376" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">release-please</text>
+
+        <!-- Node: image -->
+        <rect x="260" y="330" width="150" height="70" rx="6" fill="#2d3142"/>
+        <rect x="260" y="330" width="150" height="70" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="335" y="358" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Build image</text>
+        <text x="335" y="376" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">ghcr.io · linux/amd64</text>
+
+        <!-- Node: Promote -->
+        <rect x="40" y="330" width="180" height="70" rx="6" fill="#2d3142"/>
+        <rect x="40" y="330" width="180" height="70" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="130" y="358" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Promote release</text>
+        <text x="130" y="376" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">manual · same version</text>
+
+        <!-- Node: promotion PR -->
+        <rect x="40" y="450" width="150" height="70" rx="6" fill="#2d3142"/>
+        <rect x="40" y="450" width="150" height="70" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="115" y="478" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Promotion PR</text>
+        <text x="115" y="496" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">chore(release): vX.Y.Z</text>
+
+        <!-- Node: deploy -->
+        <rect x="240" y="450" width="150" height="70" rx="6" fill="#2d3142"/>
+        <rect x="240" y="450" width="150" height="70" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="315" y="478" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Deploy job</text>
+        <text x="315" y="496" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">verify image · SSH</text>
+
+        <!-- Node: VPS -->
+        <rect x="440" y="450" width="150" height="70" rx="6" fill="#2d3142"/>
+        <rect x="440" y="450" width="150" height="70" rx="6" fill="rgba(115,159,223,0.10)" stroke="#739fdf" stroke-width="1"/>
+        <text x="515" y="478" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">VPS pulls image</text>
+        <text x="515" y="496" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">compose up · migrate</text>
+
+        <!-- Node: ready -->
+        <rect x="640" y="450" width="150" height="70" rx="6" fill="#2d3142"/>
+        <rect x="640" y="450" width="150" height="70" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="715" y="478" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">/ready</text>
+        <text x="715" y="496" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">retry up to 120 s</text>
+
+        <!-- Notes -->
+        <rect x="40" y="568" width="880" height="62" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.16)" stroke-width="0.8"/>
+        <text x="60" y="590" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">GATES</text>
+        <text x="60" y="610" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Nothing releases or promotes on a normal push. The Release and Promote workflows are manual; only the deploy job runs from a merge to main.</text>
+        <text x="60" y="624" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">The deploy job reads the version from pyproject.toml and requires the promotion commit body to contain chore(release): vX.Y.Z.</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="650" x2="920" y2="650" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <text x="40" y="668" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="130" y="660" width="14" height="10" rx="2" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="150" y="668" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Manual gate</text>
+        <rect x="280" y="660" width="14" height="10" rx="2" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="300" y="668" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Automated build / deploy step</text>
+        <rect x="520" y="660" width="14" height="10" rx="2" fill="rgba(115,159,223,0.10)" stroke="#739fdf" stroke-width="1"/>
+        <text x="540" y="668" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Release / deploy boundary</text>
+      </svg>

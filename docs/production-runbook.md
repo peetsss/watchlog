@@ -69,8 +69,9 @@ curl -fsS http://127.0.0.1:8000/ready
 
 Confirm `migrate` exited 0 and the worker and beat containers are running.
 Release and promotion are manual workflow dispatches; the VPS only pulls images.
-See the [release pipeline](diagrams/release-pipeline-dark.html) for the full
-flow.
+The [deployment guide](deployment.md) has the full sequence.
+
+![Release pipeline](diagrams/release-pipeline-dark.svg)
 
 ## Rollback
 

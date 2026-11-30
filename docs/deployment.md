@@ -4,7 +4,7 @@ First-time server setup and the release pipeline for the single-VPS Docker
 Compose deployment. Day-two operations live in the
 [production runbook](production-runbook.md).
 
-[Release pipeline](diagrams/release-pipeline-dark.html)
+![Release pipeline](diagrams/release-pipeline-dark.svg)
 
 TLS is terminated by a reverse proxy on the host; everything else runs in
 Compose. The VPS only pulls images. It never builds.
