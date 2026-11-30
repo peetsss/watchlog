@@ -19,7 +19,7 @@ type Mode = "signin" | "register";
 
 export function AuthPage() {
   usePageTitle("Sign in");
-  const { status, signIn, register } = useSession();
+  const { status, signIn, register, signingOut } = useSession();
   const { showToast } = useToast();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -36,6 +36,7 @@ export function AuthPage() {
 
   if (status === "loading") return <SessionLoading />;
   if (status === "error") return <SessionError />;
+  if (signingOut) return <SessionLoading label="Signing out…" />;
   if (status === "member") return <Navigate to={next} replace />;
 
   const switchMode = (nextMode: Mode) => {

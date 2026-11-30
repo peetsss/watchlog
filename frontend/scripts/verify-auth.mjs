@@ -65,14 +65,15 @@ try {
   const afterLogout = await context.cookies(base);
   check("sign out clears the session", !afterLogout.some((cookie) => cookie.name === "wl_session"));
 
-  await page.goto(base + "/groups", { waitUntil: "networkidle" });
+  await page.goto(`${base}/groups?probe=1`, { waitUntil: "networkidle" });
   await page.waitForURL(/\/auth\?next=/, { timeout: 10_000 });
-  check("deep link keeps the return path", new URL(page.url()).searchParams.get("next") === "/groups");
+  const deepLinkNext = new URL(page.url()).searchParams.get("next");
+  check("deep link keeps the return path", deepLinkNext === "/groups?probe=1", deepLinkNext ?? "");
   await page.getByLabel(/^Username( or email)?$/).fill(username);
   await page.getByLabel("Password", { exact: true }).fill("testpass123");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(base + "/groups", { timeout: 10_000 });
-  check("sign in restores the return path", true);
+  await page.waitForURL(`${base}/groups?probe=1`, { timeout: 10_000 });
+  check("sign in restores the return path", new URL(page.url()).search === "?probe=1", page.url());
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator(".mobile-icon-button").click();
@@ -80,7 +81,11 @@ try {
   await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 10_000 });
   await settle(page);
   await page.screenshot({ path: `${out}/02-auth-mobile.png`, fullPage: true });
-  check("mobile sign out works", true);
+  check(
+    "mobile sign out works",
+    new URL(page.url()).pathname === "/auth" && new URL(page.url()).search === "",
+    page.url(),
+  );
 
   await context.addCookies([{ name: "wl_csrf", value: "stale", url: base }]);
   await page.getByLabel(/^Username( or email)?$/).fill(username);
@@ -97,12 +102,32 @@ try {
   await page.locator("#account-confirm-password").fill("testpass456");
   await page.getByRole("button", { name: "Change password", exact: true }).click();
   await page.waitForURL(base + "/auth", { timeout: 10_000 });
-  check("a password change signs the member out", true);
+  check("a password change signs the member out", new URL(page.url()).pathname === "/auth", page.url());
   await page.getByLabel(/^Username( or email)?$/).fill(username);
   await page.getByLabel("Password", { exact: true }).fill("testpass456");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(base + "/", { timeout: 10_000 });
   check("the new password signs the member in", true);
+
+  await page.goto(base + "/account", { waitUntil: "networkidle" });
+  await page.route("**/api/auth/logout", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await route.continue();
+  });
+  await page.locator(".account-page").getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByText("Signing out…").waitFor({ timeout: 5_000 });
+  check("the auth form is gated while signing out", (await page.getByLabel("Password").count()) === 0);
+  await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 15_000 });
+  await page.unroute("**/api/auth/logout");
+  check(
+    "the account sign-out button returns to auth",
+    new URL(page.url()).pathname === "/auth" && new URL(page.url()).search === "",
+    page.url(),
+  );
+  await page.getByLabel(/^Username( or email)?$/).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill("testpass456");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL(base + "/", { timeout: 10_000 });
 
   const revocationMessage = "Password changed, but sessions could not be revoked.";
   await page.goto(base + "/account", { waitUntil: "networkidle" });
@@ -121,7 +146,11 @@ try {
   await page.getByRole("button", { name: "Change password", exact: true }).click();
   await page.getByText(revocationMessage).waitFor({ timeout: 10_000 });
   await page.waitForURL(base + "/auth", { timeout: 10_000 });
-  check("a revocation failure still signs the member out", true);
+  check(
+    "a revocation failure still signs the member out",
+    new URL(page.url()).pathname === "/auth",
+    page.url(),
+  );
   await page.unroute("**/api/auth/change-password");
 
   await page.getByLabel(/^Username( or email)?$/).fill(username);

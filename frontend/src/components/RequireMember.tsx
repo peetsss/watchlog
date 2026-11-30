@@ -6,7 +6,7 @@ import { EmptyState } from "./EmptyState";
 import { Wordmark } from "./Wordmark";
 import { useSession } from "../state/Session";
 
-export function SessionLoading() {
+export function SessionLoading({ label = "Finding your seat…" }: { label?: string }) {
   return (
     <main className="closed-room">
       <div className="closed-room-top">
@@ -14,7 +14,7 @@ export function SessionLoading() {
       </div>
       <p className="session-loading" role="status">
         <Loader2 className="spin" size={17} aria-hidden="true" />
-        <span>Finding your seat…</span>
+        <span>{label}</span>
       </p>
     </main>
   );
@@ -50,7 +50,7 @@ export function SessionError() {
 }
 
 export function RequireMember({ children }: { children: ReactNode }) {
-  const { status } = useSession();
+  const { status, signingOut } = useSession();
   const location = useLocation();
 
   if (status === "loading") return <SessionLoading />;
@@ -58,7 +58,7 @@ export function RequireMember({ children }: { children: ReactNode }) {
   if (status === "guest") return <Navigate to="/start" replace />;
   if (status === "anonymous") {
     const next =
-      location.pathname === "/"
+      location.pathname === "/" || signingOut
         ? ""
         : `?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
     return <Navigate to={`/auth${next}`} replace />;
@@ -68,12 +68,13 @@ export function RequireMember({ children }: { children: ReactNode }) {
 }
 
 export function RequirePlayer({ children }: { children: ReactNode }) {
-  const { status } = useSession();
+  const { status, signingOut } = useSession();
   const location = useLocation();
 
   if (status === "loading") return <SessionLoading />;
   if (status === "error") return <SessionError />;
   if (status === "anonymous") {
+    if (signingOut) return <Navigate to="/auth" replace />;
     return <Navigate to={`/auth?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`} replace />;
   }
 
