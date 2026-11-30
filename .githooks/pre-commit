@@ -11,8 +11,23 @@ cd "$(git rev-parse --show-toplevel)"
 echo "pre-commit: backend lint, migration drift and tests"
 just check
 
-echo "pre-commit: frontend typecheck and build"
+echo "pre-commit: frontend typecheck, tests and build"
 (
   cd frontend
+
+  if [[ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]]; then
+    # Load nvm so IDE or non-interactive shells use the version in .nvmrc.
+    . "${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+    nvm use --silent "$(cat ../.nvmrc)"
+  fi
+
+  node_major="$(node -p 'process.versions.node.split(".")[0]')"
+  if (( node_major < 26 )); then
+    echo "pre-commit: Node 26+ is required (found $(node -v)); run 'nvm use' first." >&2
+    exit 1
+  fi
+
+  npm run typecheck
+  npm test
   npm run build
 )
