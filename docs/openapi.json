@@ -2084,6 +2084,14 @@
             "title": "Id",
             "type": "integer"
           },
+          "media_type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
           "poster_path": {
             "anyOf": [
               {
@@ -2138,6 +2146,7 @@
           "id",
           "tmdb_id",
           "title",
+          "media_type",
           "release_date",
           "poster_path",
           "backdrop_path",
@@ -2299,6 +2308,14 @@
             "title": "Id",
             "type": "integer"
           },
+          "media_type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
           "poster_path": {
             "anyOf": [
               {
@@ -2353,6 +2370,7 @@
           "id",
           "tmdb_id",
           "title",
+          "media_type",
           "release_date",
           "runtime",
           "genres",

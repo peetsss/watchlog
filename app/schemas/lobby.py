@@ -13,6 +13,7 @@ class MovieRef(BaseModel):
     id: int
     tmdb_id: int | None
     title: str
+    media_type: Literal["movie", "series"]
     release_date: date | None
     poster_path: str | None
     backdrop_path: str | None

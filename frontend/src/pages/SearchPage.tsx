@@ -65,7 +65,12 @@ export function SearchPage() {
 
   const isAdded = (movie: MovieSearchView) => {
     if (addedKeys.has(`${targetGroupId}:${movie.key}`)) return true;
-    return watchlist.data?.some((film) => film.movie.tmdbId === movie.tmdbId) ?? false;
+    return (
+      watchlist.data?.some(
+        (film) =>
+          film.movie.tmdbId === movie.tmdbId && film.movie.mediaType === movie.mediaType,
+      ) ?? false
+    );
   };
 
   const handleAdd = async (movie: MovieSearchView): Promise<boolean> => {

@@ -1317,6 +1317,11 @@ export interface components {
             genres: string | null;
             /** Id */
             id: number;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "movie" | "series";
             /** Poster Path */
             poster_path: string | null;
             /** Release Date */
@@ -1367,6 +1372,11 @@ export interface components {
             genres: string | null;
             /** Id */
             id: number;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "movie" | "series";
             /** Poster Path */
             poster_path: string | null;
             /** Release Date */

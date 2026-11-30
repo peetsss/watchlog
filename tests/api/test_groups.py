@@ -570,6 +570,28 @@ async def test_watchlist_shows_every_group_with_the_movie(
     assert film["also_in_groups"][0]["name"] == "First Club"
 
 
+async def test_watchlist_carries_media_type_for_movies_and_series(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_factory(tmdb_id=424242, title="Shared Movie", media_type="movie")
+    movie_factory(tmdb_id=424242, title="Shared Series", media_type="series")
+
+    await add_film(client, group["id"], 424242, media_type="movie")
+    await add_film(client, group["id"], 424242, media_type="series")
+
+    watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+
+    assert watchlist.status_code == 200
+    media_types = {film["movie"]["title"]: film["movie"]["media_type"] for film in watchlist.json()["films"]}
+    assert media_types == {
+        "Shared Movie": "movie",
+        "Shared Series": "series",
+    }
+
+
 async def test_leave_recomputes_the_watched_rule(
     client: AsyncClient,
     app: FastAPI,

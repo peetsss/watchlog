@@ -46,6 +46,7 @@ export type MovieSummaryView = {
   id: number;
   tmdbId: number | null;
   title: string;
+  mediaType: "movie" | "series";
   year: number | null;
   releaseDate: string | null;
   runtime: number | null;
@@ -72,7 +73,6 @@ export type WatchAvailabilityView = {
 };
 
 export type MovieDetailView = MovieSummaryView & {
-  mediaType: "movie" | "series";
   tagline: string | null;
   writers: string[];
   cast: string[];
@@ -357,6 +357,7 @@ type MovieFields = {
   id: number;
   tmdb_id: number | null;
   title: string;
+  media_type: "movie" | "series";
   release_date: string | null;
   runtime: number | null;
   genres: string | null;
@@ -371,6 +372,7 @@ function movieFieldsToView(movie: MovieFields): MovieSummaryView {
     id: movie.id,
     tmdbId: movie.tmdb_id,
     title: movie.title,
+    mediaType: movie.media_type,
     year: yearFromDate(movie.release_date),
     releaseDate: movie.release_date,
     runtime: movie.runtime,
@@ -410,7 +412,6 @@ function watchToView(watch: ApiWatchAvailability | null | undefined): WatchAvail
 export function movieDetailToView(movie: ApiMovieDetail): MovieDetailView {
   return {
     ...movieSummaryToView(movie),
-    mediaType: movie.media_type,
     tagline: movie.tagline,
     writers: splitList(movie.writers),
     cast: splitList(movie.actors),
