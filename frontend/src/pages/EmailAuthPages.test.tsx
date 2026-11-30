@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/api-auth", () => ({
@@ -44,6 +45,20 @@ describe("email auth pages", () => {
 
     expect(await screen.findByText("Email confirmed")).toBeInTheDocument();
     expect(verifyEmailMock).toHaveBeenCalledWith("valid-token");
+  });
+
+  it("verifies a token only once under StrictMode", async () => {
+    verifyEmailMock.mockResolvedValue();
+
+    renderWithProviders(
+      <StrictMode>
+        <VerifyEmailPage />
+      </StrictMode>,
+      { route: "/verify-email?token=valid-token" },
+    );
+
+    expect(await screen.findByText("Email confirmed")).toBeInTheDocument();
+    expect(verifyEmailMock).toHaveBeenCalledOnce();
   });
 
   it("reports a missing or failed email token", async () => {
