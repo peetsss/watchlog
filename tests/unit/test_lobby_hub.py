@@ -1,5 +1,7 @@
 from uuid import uuid4
 
+import pytest
+
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.realtime.hub import (
     MemoryLobbyHub,
@@ -28,6 +30,26 @@ async def test_memory_hub_dispatches_and_unregisters() -> None:
     await hub.publish(LobbyChanged(lobby_id, 4, "vote"))
 
     assert len(received) == 1
+
+
+async def test_memory_hub_isolates_a_failing_callback(caplog: pytest.LogCaptureFixture) -> None:
+    hub = MemoryLobbyHub()
+    lobby_id = uuid4()
+    received = []
+
+    async def failing(event: object) -> None:
+        raise RuntimeError("callback failed")
+
+    async def callback(event: object) -> None:
+        received.append(event)
+
+    event = LobbyChanged(lobby_id, 5, "vote")
+    await hub.register(lobby_id, failing)
+    await hub.register(lobby_id, callback)
+    await hub.publish(event)
+
+    assert received == [event]
+    assert "Lobby callback failed" in caplog.text
 
 
 def test_events_round_trip() -> None:
