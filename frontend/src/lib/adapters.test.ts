@@ -231,6 +231,47 @@ describe("homeToView", () => {
   });
 });
 
+describe("movie summary media type", () => {
+  it("preserves a series through group and home summaries", () => {
+    const series = movieSummary({ media_type: "series", title: "Shared Series" });
+    const film = groupFilmToView(groupFilm({ movie: series }));
+    const home = homeToView(
+      homeResponse({
+        featured_group: {
+          id: "00000000-0000-4000-8000-000000000002",
+          name: "Friday Film Club",
+          description: null,
+          member_count: 1,
+          film_count: 1,
+          members: [],
+          active_lobby: null,
+          up_next_count: 1,
+          up_next: [series],
+          last_watched: null,
+        },
+      }),
+    );
+
+    expect(film.movie.mediaType).toBe("series");
+    expect(home.featuredGroup?.upNext[0]?.mediaType).toBe("series");
+  });
+
+  it("preserves a series through lobby movie refs", () => {
+    const series = movieRef({ media_type: "series", title: "Shared Series" });
+    const view = lobbyToView(
+      lobbyState({
+        current_movie: series,
+        finalists: [finalistRef({ movie: series })],
+        winner: series,
+      }),
+    );
+
+    expect(view.currentMovie?.mediaType).toBe("series");
+    expect(view.finalists[0]?.movie.mediaType).toBe("series");
+    expect(view.winner?.mediaType).toBe("series");
+  });
+});
+
 describe("groupFilmToView", () => {
   it("defaults also_in_groups to an empty list", () => {
     expect(groupFilmToView(groupFilm()).alsoInGroups).toEqual([]);

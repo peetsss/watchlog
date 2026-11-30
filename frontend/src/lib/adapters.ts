@@ -388,7 +388,6 @@ function movieSummaryToView(movie: ApiMovieSummary): MovieSummaryView {
   return movieFieldsToView(movie);
 }
 
-
 function watchToView(watch: ApiWatchAvailability | null | undefined): WatchAvailabilityView | null {
   if (!watch) return null;
   const offers = {} as Record<WatchOfferType, WatchProviderView[]>;
