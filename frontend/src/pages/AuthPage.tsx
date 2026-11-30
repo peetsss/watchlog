@@ -8,17 +8,13 @@ import { Wordmark } from "../components/Wordmark";
 import { stills } from "../lib/stills";
 import { ApiError } from "../lib/api";
 import { cx } from "../lib/cx";
+import { readNext } from "../lib/redirect";
 import { usePageTitle } from "../lib/usePageTitle";
 import { useSession } from "../state/Session";
 import { useToast } from "../state/Toast";
 import "./auth.css";
 
 type Mode = "signin" | "register";
-
-function readNext(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/";
-  return raw;
-}
 
 function authMessage(error: unknown): string {
   if (error instanceof ApiError) {

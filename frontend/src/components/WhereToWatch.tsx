@@ -1,5 +1,6 @@
 import { ExternalLink, Tv } from "lucide-react";
 import type { WatchAvailabilityView, WatchProviderView } from "../lib/adapters";
+import { safeExternalUrl } from "../lib/url";
 
 const JUSTWATCH_PATHS: Record<string, string> = {
   GB: "uk",
@@ -25,16 +26,6 @@ function regionName(region: string): string {
   if (region === "US") return "the US";
   if (region === "GB") return "the UK";
   return region;
-}
-
-function safeExternalUrl(value: string | null): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
-  } catch {
-    return null;
-  }
 }
 
 function ProviderChip({ provider }: { provider: WatchProviderView }) {
