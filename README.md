@@ -61,7 +61,7 @@ cp .env.template .env        # add TMDB_ACCESS_TOKEN for live film search
 uv sync
 just hooks                   # backend checks + frontend tests/build before each commit
 just dev                     # API, Postgres, Redis, Celery
-just seed                    # alice / bob / carol, password: correct horse
+just seed                    # demo users and films; password: correct horse
 just frontend                # Vite on http://localhost:5173
 ```
 
@@ -98,9 +98,9 @@ just check                         # lint, formatting, Alembic drift, pytest
 cd frontend && npm run verify:all  # Playwright flows against the dev stack
 ```
 
-The Playwright suite needs the dev stack and Vite running. It uses installed
-Chrome (`CHROME_PATH`) and mutates the local dev database; screenshots go to
-`/tmp/watchlog-verify` (`WATCHLOG_OUT`).
+The Playwright suite needs the dev stack, a seeded demo club (`just seed`) and
+Vite running. It uses installed Chrome (`CHROME_PATH`) and mutates the local dev
+database; screenshots go to `/tmp/watchlog-verify` (`WATCHLOG_OUT`).
 
 ## Documentation
 

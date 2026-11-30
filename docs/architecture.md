@@ -420,7 +420,7 @@ just seed                             # development only
   the environment for a different Ollama endpoint.
 - `backfill_watch_providers.py` warms availability snapshots; the daily task
   keeps them fresh afterwards.
-- `seed_dev_data.py` creates demo users and a club. Never run it in production.
+- `seed_dev_data.py` creates demo users, films and a club. Never run it in production.
 
 Backups, restore and provider backfill procedures live in
 `docs/production-runbook.md`.
