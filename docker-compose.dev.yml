@@ -1,6 +1,6 @@
 x-dev-environment: &dev-environment
   WATCHLOG_ENV: dev
-  WATCHLOG_PUBLIC_URL: http://localhost:8001
+  WATCHLOG_PUBLIC_URL: http://localhost:5173
   WATCHLOG_DB: watchlog_v2
   POSTGRES_HOST: database
   POSTGRES_PORT: "5432"
