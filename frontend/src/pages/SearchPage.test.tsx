@@ -75,6 +75,17 @@ vi.mock("../lib/api-movies", () => ({
         overview: "",
         tmdbScore: null,
       },
+      {
+        key: "movie:99999",
+        tmdbId: 99999,
+        movieId: 3,
+        title: "Other Movie",
+        year: "2022",
+        poster: null,
+        mediaType: "movie",
+        overview: "",
+        tmdbScore: null,
+      },
     ],
     isPending: false,
     isError: false,
@@ -117,16 +128,19 @@ describe("SearchPage", () => {
     expect(
       screen.getByRole("button", { name: "Add Inception Series to Friday Film Club" }),
     ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Add Other Movie to Friday Film Club" }),
+    ).toBeEnabled();
   });
 
   it("filters results by media type", async () => {
     renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
     await search();
 
-    await userEvent.click(screen.getByRole("button", { name: /Movies/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Series\s*1$/ }));
 
-    expect(screen.getByText("Inception")).toBeInTheDocument();
-    expect(screen.queryByText("Inception Series")).not.toBeInTheDocument();
+    expect(screen.getByText("Inception Series")).toBeInTheDocument();
+    expect(screen.queryByText("Inception")).not.toBeInTheDocument();
     expect(screen.getByText("1 result")).toBeInTheDocument();
   });
 
