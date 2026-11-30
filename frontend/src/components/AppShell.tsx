@@ -1,5 +1,5 @@
 import { Home, LogOut, Search, Settings, UserRound, Users } from "lucide-react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { useGroupList } from "../lib/api-groups";
 import { useActiveLobby } from "../lib/api-lobby";
 import { cx } from "../lib/cx";
@@ -30,12 +30,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const groups = useGroupList().data ?? [];
   const activeLobby = useActiveLobby().data ?? null;
   const { person, signOut } = useSession();
-  const navigate = useNavigate();
 
   const handleSignOut = () => {
-    void signOut().finally(() => {
-      navigate("/auth", { replace: true });
-    });
+    void signOut().catch(() => undefined);
   };
 
   return (

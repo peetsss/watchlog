@@ -229,6 +229,213 @@ describe("SessionProvider", () => {
 
     expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
     expect(queryClient.getQueryData(["groups", "list"])).toBeUndefined();
+    expect(result.current.signingOut).toBe(false);
+  });
+
+  it("clears the session before the logout request settles", async () => {
+    get.mockResolvedValue(response(member) as never);
+    let resolveLogout: (value: unknown) => void = () => {};
+    post.mockReturnValue(
+      new Promise((resolve) => {
+        resolveLogout = resolve;
+      }) as never,
+    );
+
+    const { result, queryClient } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("member"));
+    queryClient.setQueryData(["groups", "list"], { groups: [] });
+
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.signOut();
+    });
+
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
+    expect(queryClient.getQueryData(["groups", "list"])).toBeUndefined();
+    expect(result.current.signingOut).toBe(true);
+
+    await act(async () => {
+      resolveLogout(response(null));
+      await pending;
+    });
+
+    expect(result.current.signingOut).toBe(false);
+  });
+
+  it("ignores a session refetch that resolves while sign out is pending", async () => {
+    get.mockResolvedValueOnce(response(member) as never);
+    const { result, queryClient } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("member"));
+
+    let resolveRefetch: (value: unknown) => void = () => {};
+    get.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRefetch = resolve;
+      }) as never,
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+    });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+
+    let resolveLogout: (value: unknown) => void = () => {};
+    post.mockReturnValue(
+      new Promise((resolve) => {
+        resolveLogout = resolve;
+      }) as never,
+    );
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.signOut();
+    });
+    await waitFor(() => expect(result.current.status).toBe("anonymous"));
+
+    await act(async () => {
+      resolveRefetch(response(member));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
+    expect(result.current.status).toBe("anonymous");
+    expect(result.current.viewer).toBeNull();
+    expect(result.current.signingOut).toBe(true);
+
+    await act(async () => {
+      resolveLogout(response(null));
+      await pending;
+    });
+
+    expect(result.current.status).toBe("anonymous");
+    expect(result.current.signingOut).toBe(false);
+  });
+
+  it("does not start a second logout while one is pending", async () => {
+    get.mockResolvedValue(response(member) as never);
+    let resolveLogout: (value: unknown) => void = () => {};
+    post.mockReturnValue(
+      new Promise((resolve) => {
+        resolveLogout = resolve;
+      }) as never,
+    );
+
+    const { result } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("member"));
+
+    let first: Promise<void> = Promise.resolve();
+    let second: Promise<void> = Promise.resolve();
+    act(() => {
+      first = result.current.signOut();
+      second = result.current.signOut();
+    });
+
+    expect(post).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveLogout(response(null));
+      await Promise.all([first, second]);
+    });
+
+    expect(result.current.signingOut).toBe(false);
+  });
+
+  it("ends the signing-out state when the logout request aborts", async () => {
+    get.mockResolvedValue(response(member) as never);
+    const controller = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    post.mockImplementation(
+      ((_path: string, options: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options.signal.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        })) as never,
+    );
+
+    try {
+      const { result, queryClient } = renderSession();
+      await waitFor(() => expect(result.current.status).toBe("member"));
+
+      let pending: Promise<void> = Promise.resolve();
+      act(() => {
+        pending = result.current.signOut();
+      });
+      await waitFor(() => expect(result.current.signingOut).toBe(true));
+      expect(post).toHaveBeenCalledWith(
+        "/api/auth/logout",
+        expect.objectContaining({ signal: controller.signal, keepalive: true }),
+      );
+
+      controller.abort();
+      await act(async () => {
+        await expect(pending).rejects.toThrow();
+      });
+
+      expect(result.current.signingOut).toBe(false);
+      expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("releases the sign-out lock after success and failure", async () => {
+    get.mockResolvedValue(response(member) as never);
+    post
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(response(null) as never);
+
+    const { result } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("member"));
+
+    await act(async () => {
+      await expect(result.current.signOut()).rejects.toThrow("offline");
+    });
+    await act(async () => {
+      await result.current.signOut();
+    });
+
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(result.current.signingOut).toBe(false);
+  });
+
+  it("ignores a session refetch that starts while sign out is pending", async () => {
+    get.mockResolvedValueOnce(response(member) as never);
+    const { result, queryClient } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("member"));
+
+    let resolveLogout: (value: unknown) => void = () => {};
+    post.mockReturnValue(
+      new Promise((resolve) => {
+        resolveLogout = resolve;
+      }) as never,
+    );
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.signOut();
+    });
+    await waitFor(() => expect(result.current.signingOut).toBe(true));
+
+    let resolveRefetch: (value: unknown) => void = () => {};
+    get.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRefetch = resolve;
+      }) as never,
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+    });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      resolveLogout(response(null));
+      await pending;
+    });
+    await act(async () => {
+      resolveRefetch(response(member));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
+    expect(result.current.status).toBe("anonymous");
   });
 
   it("clearSessionCache resets the session and invalidates", async () => {

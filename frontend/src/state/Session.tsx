@@ -3,6 +3,8 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
+  useState,
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -25,6 +27,7 @@ const ANONYMOUS_SESSION: SessionEnvelope = {
   stats: null,
   email: null,
 };
+const LOGOUT_TIMEOUT_MS = 10_000;
 
 export function clearSessionCache(queryClient: QueryClient) {
   queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
@@ -42,6 +45,7 @@ type SessionContextValue = {
   /** Viewer shaped for the existing Avatar and member components. */
   person: Person | null;
   error: Error | null;
+  signingOut: boolean;
   signIn: (identifier: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -83,6 +87,8 @@ function memberSession(viewer: Viewer, email: string | null): SessionEnvelope {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutInFlight = useRef<Promise<void> | null>(null);
   const session = useQuery({
     queryKey: SESSION_QUERY_KEY,
     queryFn: loadSession,
@@ -112,15 +118,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
-  const signOut = useCallback(async () => {
-    try {
-      await unwrap(api.POST("/api/auth/logout"));
-    } finally {
+  const signOut = useCallback(() => {
+    if (signOutInFlight.current) return signOutInFlight.current;
+    const operation = (async () => {
+      setSigningOut(true);
+      void queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== "session",
       });
       queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
-    }
+      try {
+        await unwrap(
+          api.POST("/api/auth/logout", {
+            signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+            keepalive: true,
+          }),
+        );
+      } finally {
+        await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
+        queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
+        setSigningOut(false);
+      }
+    })();
+    signOutInFlight.current = operation.finally(() => {
+      signOutInFlight.current = null;
+    });
+    return signOutInFlight.current;
   }, [queryClient]);
 
   const retry = useCallback(() => {
@@ -141,12 +164,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       emailVerified: session.data?.viewer?.email_verified ?? false,
       person: toPerson(session.data?.viewer ?? null),
       error: session.error instanceof Error ? session.error : null,
+      signingOut,
       signIn,
       register,
       signOut,
       retry,
     };
-  }, [session.isPending, session.isError, session.data, session.error, signIn, register, signOut, retry]);
+  }, [
+    session.isPending,
+    session.isError,
+    session.data,
+    session.error,
+    signingOut,
+    signIn,
+    register,
+    signOut,
+    retry,
+  ]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

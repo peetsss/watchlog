@@ -90,6 +90,25 @@ describe("CSRF middleware", () => {
     expect(csrfCalls()).toBe(1);
   });
 
+  it("stops waiting for the CSRF bootstrap when the request signal aborts", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.url.endsWith("/api/auth/csrf")) {
+        return new Promise<Response>(() => {});
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+    const api = await loadApi(fetchMock as never);
+    const controller = new AbortController();
+
+    const pending = api.api.POST("/api/auth/logout", { signal: controller.signal });
+    await Promise.resolve();
+    controller.abort();
+
+    await expect(pending).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects with csrf_failed and retries on the next request", async () => {
     const { fetchMock, csrfCalls } = createFetch([500, 204]);
     const api = await loadApi(fetchMock);

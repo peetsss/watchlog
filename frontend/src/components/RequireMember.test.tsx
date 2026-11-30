@@ -21,6 +21,7 @@ function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
     emailVerified: false,
     person: null,
     error: null,
+    signingOut: false,
     signIn: vi.fn(),
     register: vi.fn(),
     signOut: vi.fn(),
@@ -135,6 +136,14 @@ describe("route guards", () => {
     expect(screen.getByText("/auth")).toBeInTheDocument();
   });
 
+  it("drops the return path during an explicit sign-out", () => {
+    useSessionMock.mockReturnValue(session({ status: "anonymous", signingOut: true }));
+
+    renderGuard("member", "/groups?tab=watched");
+
+    expect(screen.getByText("/auth")).toBeInTheDocument();
+  });
+
   it("allows a guest into a lobby", () => {
     useSessionMock.mockReturnValue(session({ status: "guest" }));
 
@@ -149,5 +158,13 @@ describe("route guards", () => {
     renderGuard("player", "/lobby?film=7");
 
     expect(screen.getByText("/auth?next=%2Flobby%3Ffilm%3D7")).toBeInTheDocument();
+  });
+
+  it("drops the return path for a player during an explicit sign-out", () => {
+    useSessionMock.mockReturnValue(session({ status: "anonymous", signingOut: true }));
+
+    renderGuard("player", "/lobby?film=7");
+
+    expect(screen.getByText("/auth")).toBeInTheDocument();
   });
 });

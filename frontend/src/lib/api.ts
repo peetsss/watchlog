@@ -5,6 +5,7 @@ import { getCookie } from "./cookies";
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const CSRF_COOKIE = "wl_csrf";
 const CSRF_HEADER = "X-CSRF-Token";
+const CSRF_BOOTSTRAP_TIMEOUT_MS = 10_000;
 
 export class ApiError extends Error {
   readonly code: string;
@@ -32,11 +33,17 @@ function invalidateCsrf(): void {
   csrfReady = false;
 }
 
-async function ensureCsrf(): Promise<void> {
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException("Aborted", "AbortError");
+}
+
+async function ensureCsrf(signal?: AbortSignal): Promise<void> {
   if (csrfReady && getCookie(CSRF_COOKIE)) return;
   if (!csrfRequest) {
     csrfRequest = api
-      .GET("/api/auth/csrf")
+      .GET("/api/auth/csrf", { signal: AbortSignal.timeout(CSRF_BOOTSTRAP_TIMEOUT_MS) })
       .then((result) => {
         if (!result.response.ok) {
           throw new ApiError("Could not start a session.", "csrf_failed", result.response.status);
@@ -47,13 +54,32 @@ async function ensureCsrf(): Promise<void> {
         csrfRequest = null;
       });
   }
-  await csrfRequest;
+  const pending = csrfRequest;
+  if (!signal) {
+    await pending;
+    return;
+  }
+  if (signal.aborted) throw abortError(signal);
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(abortError(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    pending.then(
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 api.use({
   async onRequest({ request }) {
     if (!UNSAFE_METHODS.has(request.method)) return;
-    await ensureCsrf();
+    await ensureCsrf(request.signal);
     const token = getCookie(CSRF_COOKIE);
     if (!token) return;
     const headers = new Headers(request.headers);

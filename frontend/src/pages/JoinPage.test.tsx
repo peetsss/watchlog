@@ -58,6 +58,7 @@ function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
     emailVerified: false,
     person: null,
     error: null,
+    signingOut: false,
     signIn: vi.fn(),
     register: vi.fn(),
     signOut: vi.fn(),
