@@ -1,7 +1,7 @@
 import warnings
 from functools import lru_cache
 from typing import Annotated, Literal
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -13,6 +13,18 @@ DEFAULT_TRUSTED_ORIGINS = [
     "http://localhost:8000",
     "http://localhost:8001",
 ]
+
+
+def _origin(value: str) -> str:
+    parsed = urlparse(value)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if not scheme or not host:
+        return value.rstrip("/")
+    port = parsed.port
+    if port is not None and not ((scheme == "https" and port == 443) or (scheme == "http" and port == 80)):
+        host = f"{host}:{port}"
+    return f"{scheme}://{host}"
 
 
 class Settings(BaseSettings):
@@ -118,8 +130,11 @@ class Settings(BaseSettings):
             raise ValueError("WATCHLOG_DEFAULT_REGION must be in WATCHLOG_SUPPORTED_REGIONS")
         if self.env != "prod":
             return self
-        if self.secret_key.get_secret_value() == DEFAULT_SECRET:
+        secret = self.secret_key.get_secret_value()
+        if secret == DEFAULT_SECRET:
             raise ValueError("WATCHLOG_SECRET_KEY must be set in production")
+        if len(secret) < 32:
+            raise ValueError("WATCHLOG_SECRET_KEY must be at least 32 characters in production")
         if self.database_url is None and not self.postgres_password.get_secret_value():
             raise ValueError("WATCHLOG_DATABASE_URL or POSTGRES_PASSWORD must be set in production")
         if not self.public_url:
@@ -128,10 +143,17 @@ class Settings(BaseSettings):
             raise ValueError("WATCHLOG_PUBLIC_URL must use https in production")
         if self.docs_enabled:
             raise ValueError("WATCHLOG_DOCS_ENABLED must be false in production")
+        if not self.allowed_hosts:
+            raise ValueError("WATCHLOG_ALLOWED_HOSTS must not be empty in production")
         if self.allowed_hosts == DEFAULT_ALLOWED_HOSTS:
             raise ValueError("WATCHLOG_ALLOWED_HOSTS must be set for the production host")
+        if not self.trusted_origins:
+            raise ValueError("WATCHLOG_TRUSTED_ORIGINS must not be empty in production")
         if self.trusted_origins == DEFAULT_TRUSTED_ORIGINS:
             raise ValueError("WATCHLOG_TRUSTED_ORIGINS must be set for the production origin")
+        public_origin = _origin(self.public_url)
+        if public_origin not in {_origin(origin) for origin in self.trusted_origins}:
+            raise ValueError("WATCHLOG_TRUSTED_ORIGINS must include WATCHLOG_PUBLIC_URL's origin")
         if not self.trusted_proxy_ips:
             warnings.warn(
                 "WATCHLOG_TRUSTED_PROXY_IPS is empty; X-Forwarded-For is ignored",

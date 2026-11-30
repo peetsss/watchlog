@@ -88,9 +88,32 @@ def test_production_requires_a_real_secret() -> None:
         production_settings(secret_key=DEFAULT_SECRET)
 
 
-def test_production_rejects_the_default_secret_even_with_a_database() -> None:
-    with pytest.raises(ValidationError, match="WATCHLOG_SECRET_KEY"):
-        production_settings(secret_key=DEFAULT_SECRET)
+def test_production_rejects_a_short_or_empty_secret() -> None:
+    with pytest.raises(ValidationError, match="at least 32"):
+        production_settings(secret_key="short")
+    with pytest.raises(ValidationError, match="at least 32"):
+        production_settings(secret_key="")
+
+
+def test_production_rejects_empty_hosts_and_origins() -> None:
+    with pytest.raises(ValidationError, match="WATCHLOG_ALLOWED_HOSTS"):
+        production_settings(allowed_hosts="")
+    with pytest.raises(ValidationError, match="WATCHLOG_TRUSTED_ORIGINS"):
+        production_settings(trusted_origins="")
+
+
+def test_production_requires_the_public_origin_in_trusted_origins() -> None:
+    with pytest.raises(ValidationError, match="include WATCHLOG_PUBLIC_URL"):
+        production_settings(trusted_origins="https://other.example")
+
+
+def test_production_normalizes_origin_case_and_default_ports() -> None:
+    settings = production_settings(
+        public_url="https://Watchlog.example/",
+        trusted_origins="https://watchlog.example:443,http://localhost:5173/",
+    )
+
+    assert settings.public_url == "https://Watchlog.example"
 
 
 def test_production_requires_a_public_url() -> None:
