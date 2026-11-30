@@ -48,6 +48,7 @@ class MovieSummary(BaseModel):
     id: int
     tmdb_id: int | None
     title: str
+    media_type: Literal["movie", "series"]
     release_date: date | None
     runtime: int | None
     genres: str | None

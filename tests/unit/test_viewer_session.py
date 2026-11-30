@@ -1,0 +1,126 @@
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.core.sessions import MemorySessionStore, new_session
+from app.models.guest import Guest
+from app.models.user import User
+from app.services.identity import Viewer
+from app.services.viewer_session import guest_is_active, refresh_session, resolve_viewer, viewer_region
+
+
+def test_guest_is_active_checks_claim_and_expiry() -> None:
+    now = datetime.now(UTC)
+    active = Guest(display_name="Riley", expires_at=now + timedelta(hours=1))
+    expired = Guest(display_name="Riley", expires_at=now - timedelta(minutes=1))
+    claimed = Guest(display_name="Riley", claimed_by_user_id=1, expires_at=now + timedelta(hours=1))
+    no_expiry = Guest(display_name="Riley")
+
+    assert guest_is_active(None) is False
+    assert guest_is_active(active) is True
+    assert guest_is_active(expired) is False
+    assert guest_is_active(claimed) is False
+    assert guest_is_active(no_expiry) is True
+
+
+def test_viewer_region_uses_the_member_region(test_settings: Settings) -> None:
+    user = User(username="alice", password_hash="unused", region="GB")
+    guest = Guest(display_name="Riley")
+
+    assert viewer_region(Viewer.for_user(user), test_settings) == "GB"
+    assert viewer_region(Viewer.for_guest(guest), test_settings) == test_settings.default_region
+
+
+async def test_refresh_session_bumps_last_seen_after_the_touch_interval(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    stale = new_session("member", user_id=1).model_copy(
+        update={"last_seen": datetime.now(UTC) - timedelta(seconds=test_settings.session_touch_interval_seconds + 1)}
+    )
+    session_id = await store.create(stale, ttl=60)
+
+    refreshed = await refresh_session(store, session_id, stale, test_settings)
+
+    assert refreshed.last_seen > stale.last_seen
+    stored = await store.get(session_id)
+    assert stored is not None
+    assert stored.last_seen == refreshed.last_seen
+
+
+async def test_refresh_session_keeps_a_recent_last_seen(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    recent = new_session("member", user_id=1)
+    session_id = await store.create(recent, ttl=60)
+
+    refreshed = await refresh_session(store, session_id, recent, test_settings)
+
+    assert refreshed.last_seen == recent.last_seen
+
+
+async def test_resolve_viewer_returns_a_member(db_session: AsyncSession, test_settings: Settings) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    db_session.add(user)
+    await db_session.commit()
+
+    viewer = await resolve_viewer(db_session, new_session("member", user_id=user.id), test_settings)
+
+    assert viewer is not None
+    assert viewer.user_id == user.id
+
+
+async def test_resolve_viewer_returns_an_active_guest(db_session: AsyncSession, test_settings: Settings) -> None:
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(hours=1))
+    db_session.add(guest)
+    await db_session.commit()
+
+    viewer = await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings)
+
+    assert viewer is not None
+    assert viewer.guest_id == guest.id
+
+
+async def test_resolve_viewer_rejects_an_expired_guest(db_session: AsyncSession, test_settings: Settings) -> None:
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    db_session.add(guest)
+    await db_session.commit()
+
+    assert await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings) is None
+
+
+async def test_resolve_viewer_rejects_an_inactive_member(db_session: AsyncSession, test_settings: Settings) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused", is_active=False)
+    db_session.add(user)
+    await db_session.commit()
+
+    assert await resolve_viewer(db_session, new_session("member", user_id=user.id), test_settings) is None
+
+
+async def test_resolve_viewer_can_skip_guest_touch(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    expires_at = datetime.now(UTC) + timedelta(seconds=10)
+    guest = Guest(display_name="Riley", expires_at=expires_at)
+    db_session.add(guest)
+    await db_session.commit()
+
+    viewer = await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings, touch=False)
+    await db_session.refresh(guest)
+
+    assert viewer is not None
+    assert guest.expires_at == expires_at
+
+
+async def test_resolve_viewer_extends_an_expiring_guest(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(seconds=10))
+    db_session.add(guest)
+    await db_session.commit()
+
+    await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings)
+    await db_session.refresh(guest)
+
+    assert guest.expires_at is not None
+    assert guest.expires_at > datetime.now(UTC) + timedelta(seconds=test_settings.guest_session_ttl_seconds // 2)

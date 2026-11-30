@@ -1,37 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Info } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { parseInvite } from "../lib/invites";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-type Invite =
-  | { kind: "group"; id: string }
-  | { kind: "lobby"; id: string };
-
-function parseInvite(value: string): Invite | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (UUID.test(trimmed)) return { kind: "lobby", id: trimmed };
-
-  try {
-    const url = new URL(trimmed, window.location.origin);
-    const parts = url.pathname.split("/").filter(Boolean);
-    if (parts[0] === "join" && parts[1] === "group" && UUID.test(parts[2] ?? "")) {
-      return { kind: "group", id: parts[2] };
-    }
-    if (parts[0] === "lobby" && UUID.test(parts[1] ?? "")) {
-      return { kind: "lobby", id: parts[1] };
-    }
-    if (parts[0] === "join" && UUID.test(parts[1] ?? "")) {
-      return { kind: "lobby", id: parts[1] };
-    }
-  } catch {
-    // Not a URL; fall through to the error.
-  }
-  return null;
-}
 
 export function JoinDialog({
   open,
@@ -64,7 +36,7 @@ export function JoinDialog({
     setValue("");
     onOpenChange(false);
     navigate(
-      invite.kind === "group" ? `/join/group/${invite.id}` : `/join/${invite.id}`,
+      invite.kind === "group" ? `/join/group/${invite.token}` : `/join/${invite.id}`,
     );
   };
 
@@ -112,7 +84,7 @@ export function JoinDialog({
         ) : (
           <p className="field-help" id="invite-help">
             Room links look like <span className="mono">/join/&lt;room-uuid&gt;</span>. Group
-            links use <span className="mono">/join/group/&lt;group-uuid&gt;</span>.
+            links use <span className="mono">/join/group/&lt;invite-token&gt;</span>.
           </p>
         )}
       </form>

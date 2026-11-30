@@ -116,6 +116,12 @@ export function AccountPage() {
       await signOut();
       navigate("/auth", { replace: true });
     } catch (error) {
+      if (error instanceof ApiError && error.code === "session_revocation_failed") {
+        showToast(error.message);
+        await signOut().catch(() => undefined);
+        navigate("/auth", { replace: true });
+        return;
+      }
       showToast(error instanceof ApiError ? error.message : "Couldn't change the password.");
       setPasswordBusy(false);
     }

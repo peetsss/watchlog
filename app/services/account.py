@@ -10,6 +10,7 @@ from app.services.auth import set_password
 from app.services.email_tokens import consume_email_token, issue_email_token
 from app.services.mail import queue_email
 from app.services.passwords import verify_password
+from app.services.viewer_session import user_is_active
 
 
 def _public_url(settings: Settings) -> str:
@@ -34,12 +35,12 @@ async def queue_verification_email(db: AsyncSession, settings: Settings, user: U
     if user.email is None:
         raise AppError("Add an email address before requesting verification.", code="email_missing", status_code=400)
     await _queue_verification(db, settings, user, user.email)
-    await db.commit()
+    await db.flush()
 
 
 async def resend_verification(db: AsyncSession, settings: Settings, email: str) -> None:
     user = await db.scalar(select(User).where(func.lower(User.email) == email.lower()))
-    if user is None or not user.is_active or user.email_verified_at is not None or user.email is None:
+    if user is None or not user_is_active(user) or user.email_verified_at is not None or user.email is None:
         return
     await _queue_verification(db, settings, user, user.email)
     await db.commit()
@@ -47,7 +48,7 @@ async def resend_verification(db: AsyncSession, settings: Settings, email: str) 
 
 async def request_password_reset(db: AsyncSession, settings: Settings, email: str) -> None:
     user = await db.scalar(select(User).where(func.lower(User.email) == email.lower()))
-    if user is None or not user.is_active or user.email is None or user.email_verified_at is None:
+    if user is None or not user_is_active(user) or user.email is None or user.email_verified_at is None:
         return
     token = await issue_email_token(db, user, "reset_password")
     queue_email(
@@ -66,7 +67,7 @@ async def request_password_reset(db: AsyncSession, settings: Settings, email: st
 async def verify_email(db: AsyncSession, raw_token: str) -> User:
     token = await consume_email_token(db, raw_token, ("verify_email", "change_email"))
     user = await db.get(User, token.user_id)
-    if user is None or not user.is_active:
+    if user is None or not user_is_active(user):
         raise AppError("This link is invalid or has expired.", code="invalid_token", status_code=400)
 
     now = datetime.now(UTC)
@@ -105,7 +106,7 @@ async def verify_email(db: AsyncSession, raw_token: str) -> User:
 async def reset_password(db: AsyncSession, raw_token: str, new_password: str) -> User:
     token = await consume_email_token(db, raw_token, "reset_password")
     user = await db.get(User, token.user_id)
-    if user is None or not user.is_active:
+    if user is None or not user_is_active(user):
         raise AppError("This link is invalid or has expired.", code="invalid_token", status_code=400)
     await set_password(db, user, new_password)
     if user.email is not None:

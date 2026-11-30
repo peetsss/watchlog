@@ -41,6 +41,7 @@ export function GroupFilmSheet({
     (a, b) => b.score - a.score || a.person.name.localeCompare(b.person.name),
   );
   const watched = film.status === "watched";
+  const otherGroups = film.alsoInGroups.filter((entry) => entry.id !== group.id);
   const viewerId = viewer ? String(viewer.id) : null;
   const credits = [
     { label: "Director", value: movie.director },
@@ -206,9 +207,9 @@ export function GroupFilmSheet({
 
             <section className="detail-section">
               <h3>In your groups</h3>
-              {film.alsoInGroups.length ? (
+              {otherGroups.length ? (
                 <ul className="detail-groups">
-                  {film.alsoInGroups.map((entry) => (
+                  {otherGroups.map((entry) => (
                     <li key={entry.id}>
                       <Link
                         to={`/groups/${entry.id}`}

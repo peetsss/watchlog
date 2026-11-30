@@ -88,6 +88,13 @@ export function LobbyPage() {
   }, [navigate, room.closed]);
 
   useEffect(() => {
+    if (room.closed === "unauthorized") {
+      const next = id ? `/lobby/${id}` : "/";
+      navigate(`/auth?next=${encodeURIComponent(next)}`, { replace: true });
+    }
+  }, [id, navigate, room.closed]);
+
+  useEffect(() => {
     if (room.actionMessage) showToast(room.actionMessage);
   }, [room.actionMessage, showToast]);
 
@@ -147,11 +154,21 @@ export function LobbyPage() {
       );
     }
 
-    if (room.closed === "removed" || room.closed === "forbidden") {
+    if (room.closed === "removed") {
       return (
         <ClosedRoom
           title="You're out of the room."
           body="Everyone who wasn't ready was removed when the host started. The next one is still yours."
+          action={<Button onClick={() => navigate("/")}>Back home</Button>}
+        />
+      );
+    }
+
+    if (room.closed === "forbidden") {
+      return (
+        <ClosedRoom
+          title="This room is private."
+          body="Group rooms are only open to their members. Ask the host for a group invite."
           action={<Button onClick={() => navigate("/")}>Back home</Button>}
         />
       );
@@ -190,11 +207,21 @@ export function LobbyPage() {
     );
   }
 
-  if (room.closed === "removed" || room.closed === "forbidden") {
+  if (room.closed === "removed") {
     return (
       <ClosedRoom
         title="You're out of the room."
         body="Everyone who wasn't ready was removed when the host started. The next one is still yours."
+        action={<Button onClick={() => navigate("/")}>Back home</Button>}
+      />
+    );
+  }
+
+  if (room.closed === "forbidden") {
+    return (
+      <ClosedRoom
+        title="This room is private."
+        body="Group rooms are only open to their members. Ask the host for a group invite."
         action={<Button onClick={() => navigate("/")}>Back home</Button>}
       />
     );

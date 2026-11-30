@@ -1,4 +1,4 @@
-import type { Person } from "../data";
+import type { Person } from "../lib/person";
 import { cx } from "../lib/cx";
 
 export function Avatar({

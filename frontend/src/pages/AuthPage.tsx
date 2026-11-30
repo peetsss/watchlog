@@ -5,44 +5,17 @@ import { Button } from "../components/Button";
 import { LegalLinks } from "../components/LegalLinks";
 import { SessionError, SessionLoading } from "../components/RequireMember";
 import { Wordmark } from "../components/Wordmark";
-import { movies } from "../data";
-import { ApiError } from "../lib/api";
+import { stills } from "../lib/stills";
+import { authMessage } from "../lib/auth-messages";
+import { validateAuth } from "../lib/auth-validation";
 import { cx } from "../lib/cx";
+import { readNext } from "../lib/redirect";
 import { usePageTitle } from "../lib/usePageTitle";
 import { useSession } from "../state/Session";
 import { useToast } from "../state/Toast";
 import "./auth.css";
 
 type Mode = "signin" | "register";
-
-function readNext(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/";
-  return raw;
-}
-
-function authMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    switch (error.code) {
-      case "invalid_credentials":
-        return "That login and password don't match.";
-      case "username_taken":
-        return "That username is taken. Try another.";
-      case "username_not_allowed":
-        return "That username isn't allowed. Pick another one.";
-      case "email_taken":
-        return "That email is already in use.";
-      case "email_unverified":
-        return "Verify your email before creating a group.";
-      case "invalid_request":
-        return "Check the details and try again.";
-      case "csrf_failed":
-        return "Your session expired. Reload the page and try again.";
-      default:
-        return error.message;
-    }
-  }
-  return "Something went wrong. Try again.";
-}
 
 export function AuthPage() {
   usePageTitle("Sign in");
@@ -84,36 +57,11 @@ export function AuthPage() {
     setShowPassword(false);
   };
 
-  const validate = (): string | null => {
-    const cleanUsername = username.trim();
-    const cleanEmail = email.trim();
-    if (!cleanUsername) return mode === "register" ? "Add your username." : "Add your username or email.";
-    if (!password) return "Add your password.";
-
-    if (mode === "register") {
-      if (cleanUsername.length < 3) return "Use at least 3 characters for your username.";
-      if (!/^[A-Za-z0-9_.-]+$/.test(cleanUsername)) {
-        return "Usernames can use letters, numbers, dots, dashes and underscores.";
-      }
-      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-        return "Add a valid email address.";
-      }
-      if (password.length < 8) return "Use at least 8 characters for your password.";
-      if (password.toLowerCase() === cleanUsername.toLowerCase()) {
-        return "Your password can't match your username.";
-      }
-      if (/^\d+$/.test(password)) return "Your password can't be only numbers.";
-      if (password !== confirm) return "The passwords don't match yet.";
-    }
-
-    return null;
-  };
-
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
 
-    const problem = validate();
+    const problem = validateAuth({ mode, username, email, password, confirm });
     if (problem) {
       setError(problem);
       return;
@@ -340,7 +288,7 @@ export function AuthPage() {
         <aside className="auth-visual" aria-hidden="true">
           <div
             className="auth-visual-image"
-            style={{ backgroundImage: `url(${movies["past-lives"].backdrop})` }}
+            style={{ backgroundImage: `url(${stills.pastLives.backdrop})` }}
           />
           <div className="auth-visual-scrim" />
           <div className="auth-visual-copy">
@@ -357,7 +305,7 @@ export function AuthPage() {
             </span>
           </div>
           <div className="auth-visual-poster">
-            <img src={movies["past-lives"].poster} alt="" />
+            <img src={stills.pastLives.poster} alt="" />
             <span className="auth-visual-poster-caption">Past Lives · 2023</span>
           </div>
         </aside>

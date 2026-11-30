@@ -8,9 +8,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.clients.tmdb import SyncTMDBClient
+from app.clients.tmdb import CatalogueClient
+from app.clients.tmdb_payload import as_float, as_int, as_list, as_str
 from app.models.movie import Movie
-from app.services.movies import _as_float, _as_int, _as_list, _as_str, create_movie_from_details
+from app.services.movies import create_movie_from_details
 
 logger = logging.getLogger(__name__)
 
@@ -54,12 +55,19 @@ class CatalogueImportStats:
         }
 
 
+@dataclass(frozen=True)
+class SyncConfig:
+    max_pages: int = DEFAULT_MAX_DISCOVER_PAGES
+    refresh_existing: bool = True
+    min_votes: int = 0
+
+
 def should_import(details: dict[str, object], media_type: MediaType) -> bool:
     if details.get("adult") is True:
         return False
-    if not _as_str(details.get("overview")):
+    if not as_str(details.get("overview")):
         return False
-    status = _as_str(details.get("status"))
+    status = as_str(details.get("status"))
     if media_type == "movie":
         return status == "Released"
     return status not in SKIP_SERIES_STATUSES
@@ -67,15 +75,15 @@ def should_import(details: dict[str, object], media_type: MediaType) -> bool:
 
 def refresh_movie_from_discover(movie: Movie, item: dict[str, object]) -> bool:
     changed = False
-    score = _as_float(item.get("vote_average"))
+    score = as_float(item.get("vote_average"))
     if score is not None and score != movie.tmdb_score:
         movie.tmdb_score = score
         changed = True
-    votes = _as_int(item.get("vote_count"))
+    votes = as_int(item.get("vote_count"))
     if votes is not None and votes != movie.vote_count:
         movie.vote_count = votes
         changed = True
-    popularity = _as_float(item.get("popularity"))
+    popularity = as_float(item.get("popularity"))
     if popularity is not None and popularity != movie.popularity:
         movie.popularity = popularity
         changed = True
@@ -83,7 +91,7 @@ def refresh_movie_from_discover(movie: Movie, item: dict[str, object]) -> bool:
 
 
 def discover_window(
-    client: SyncTMDBClient,
+    client: CatalogueClient,
     media_type: MediaType,
     start: date,
     end: date,
@@ -93,7 +101,7 @@ def discover_window(
     first = client.discover(media_type, start, end, page=1, min_votes=min_votes)
     if first is None:
         return None
-    total_pages = _as_int(first.get("total_pages")) or 0
+    total_pages = as_int(first.get("total_pages")) or 0
     results: list[dict[str, object]] = []
     seen: set[int] = set()
     fetched_pages = 0
@@ -102,10 +110,10 @@ def discover_window(
         if payload is None:
             break
         fetched_pages += 1
-        for item in _as_list(payload.get("results")):
+        for item in as_list(payload.get("results")):
             if not isinstance(item, dict):
                 continue
-            tmdb_id = _as_int(item.get("id"))
+            tmdb_id = as_int(item.get("id"))
             if tmdb_id is None or tmdb_id in seen:
                 continue
             seen.add(tmdb_id)
@@ -122,7 +130,7 @@ def existing_movies_by_tmdb_id(session: Session, media_type: MediaType, tmdb_ids
 
 def import_catalogue_items(
     session: Session,
-    client: SyncTMDBClient,
+    client: CatalogueClient,
     media_type: MediaType,
     items: list[dict[str, object]],
     refresh_existing: bool,
@@ -131,11 +139,11 @@ def import_catalogue_items(
     updated = 0
     skipped = 0
     failed = 0
-    tmdb_ids = [tmdb_id for item in items if (tmdb_id := _as_int(item.get("id"))) is not None]
+    tmdb_ids = [tmdb_id for item in items if (tmdb_id := as_int(item.get("id"))) is not None]
     discovered = len(tmdb_ids)
     known = existing_movies_by_tmdb_id(session, media_type, tmdb_ids)
     for item in items:
-        tmdb_id = _as_int(item.get("id"))
+        tmdb_id = as_int(item.get("id"))
         if tmdb_id is None:
             continue
         movie = known.get(tmdb_id)
@@ -178,35 +186,47 @@ def split_window(start: date, end: date) -> tuple[tuple[date, date], tuple[date,
     return (start, middle), (middle + timedelta(days=1), end)
 
 
-def sync_catalogue_range(
-    session: Session,
-    client: SyncTMDBClient,
-    media_type: MediaType,
-    start: date,
-    end: date,
-    max_pages: int = DEFAULT_MAX_DISCOVER_PAGES,
-    refresh_existing: bool = True,
-    min_votes: int = 0,
-) -> CatalogueImportStats:
-    if start > end:
-        raise ValueError(f"Start date {start} must not be after end date {end}")
-    window = discover_window(client, media_type, start, end, max_pages, min_votes)
-    if window is None:
-        return CatalogueImportStats()
-    if not window.complete and start != end:
-        left, right = split_window(start, end)
-        left_stats = sync_catalogue_range(session, client, media_type, *left, max_pages, refresh_existing, min_votes)
-        right_stats = sync_catalogue_range(session, client, media_type, *right, max_pages, refresh_existing, min_votes)
-        return left_stats + right_stats
-    if not window.complete:
-        logger.warning(
-            "TMDB discover window %s..%s for %s exceeds %s pages; importing the partial result",
+class CatalogSync:
+    def __init__(self, client: CatalogueClient, config: SyncConfig | None = None) -> None:
+        self._client = client
+        self._config = config or SyncConfig()
+
+    def discover(self, media_type: MediaType, start: date, end: date) -> DiscoverWindowResult | None:
+        return discover_window(
+            self._client,
+            media_type,
             start,
             end,
-            media_type,
-            max_pages,
+            self._config.max_pages,
+            self._config.min_votes,
         )
-    return import_catalogue_items(session, client, media_type, window.results, refresh_existing)
+
+    def run(self, session: Session, media_type: MediaType, start: date, end: date) -> CatalogueImportStats:
+        if start > end:
+            raise ValueError(f"Start date {start} must not be after end date {end}")
+        window = self.discover(media_type, start, end)
+        if window is None:
+            return CatalogueImportStats()
+        if not window.complete and start != end:
+            left, right = split_window(start, end)
+            left_stats = self.run(session, media_type, *left)
+            right_stats = self.run(session, media_type, *right)
+            return left_stats + right_stats
+        if not window.complete:
+            logger.warning(
+                "TMDB discover window %s..%s for %s exceeds %s pages; importing the partial result",
+                start,
+                end,
+                media_type,
+                self._config.max_pages,
+            )
+        return import_catalogue_items(
+            session,
+            self._client,
+            media_type,
+            window.results,
+            self._config.refresh_existing,
+        )
 
 
 def _month_end(month_start: date) -> date:

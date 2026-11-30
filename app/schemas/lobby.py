@@ -13,6 +13,7 @@ class MovieRef(BaseModel):
     id: int
     tmdb_id: int | None
     title: str
+    media_type: Literal["movie", "series"]
     release_date: date | None
     poster_path: str | None
     backdrop_path: str | None
@@ -100,6 +101,12 @@ class LobbyState(BaseModel):
 
 class LobbyStateEnvelope(BaseModel):
     lobby: LobbyState
+    previous_uuid: UUID | None = None
+
+
+class LobbyActionRequest(BaseModel):
+    movie_id: int | None = None
+    choice: str | None = None
 
 
 class JoinPreview(BaseModel):

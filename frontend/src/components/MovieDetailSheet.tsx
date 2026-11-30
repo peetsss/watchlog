@@ -138,7 +138,7 @@ export function MovieDetailSheet({
                     {isCurrent && !lobby.revealed ? (
                       <span className="detail-muted">
                         {lobby.viewerVote
-                          ? `Your vote: ${VOTE_LABEL[lobby.viewerVote]}. Waiting for the room.`
+                          ? `Your vote: ${VOTE_LABEL[lobby.viewerVote]}. You can change it before the reveal.`
                           : "You haven't voted on this one yet."}
                       </span>
                     ) : isCurrent && lobby.revealed && lobby.voteTally ? (

@@ -1,5 +1,6 @@
 import { ArrowRight, CheckCircle2, Loader2, MailWarning } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { LegalLinks } from "../components/LegalLinks";
@@ -7,6 +8,7 @@ import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { forgotPassword, resetPassword, verifyEmail } from "../lib/api-auth";
 import { usePageTitle } from "../lib/usePageTitle";
+import { clearSessionCache } from "../state/Session";
 import "./auth.css";
 
 function UtilityLayout({ title, eyebrow, children }: { title: string; eyebrow: string; children: ReactNode }) {
@@ -185,12 +187,14 @@ export function ForgotPasswordPage() {
 
 export function ResetPasswordPage() {
   usePageTitle("Choose a new password");
+  const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const token = params.get("token");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent) => {
@@ -208,8 +212,15 @@ export function ResetPasswordPage() {
     setBusy(true);
     try {
       await resetPassword(token, password);
+      clearSessionCache(queryClient);
       setDone(true);
     } catch (submitError) {
+      if (submitError instanceof ApiError && submitError.code === "session_revocation_failed") {
+        clearSessionCache(queryClient);
+        setWarning(submitError.message);
+        setDone(true);
+        return;
+      }
       setError(submitError instanceof ApiError ? submitError.message : "Couldn't reset the password.");
     } finally {
       setBusy(false);
@@ -237,9 +248,12 @@ export function ResetPasswordPage() {
     <UtilityLayout eyebrow="Your account" title="Choose a new password.">
       {done ? (
         <UtilityMessage
-          tone="success"
-          title="Password changed"
-          body="Your other sessions have been signed out. Use the new password to sign in."
+          tone={warning ? "error" : "success"}
+          title={warning ? "Password changed, with a warning" : "Password changed"}
+          body={
+            warning ??
+            "Your other sessions have been signed out. Use the new password to sign in."
+          }
           action={
             <Link to="/auth" className="btn btn-primary btn-md">
               Sign in <ArrowRight size={16} />

@@ -23,7 +23,6 @@ class EmailMessage:
     subject: str
     html: str
     text: str
-    reply_to: str | None = None
 
 
 class Mailer(Protocol):

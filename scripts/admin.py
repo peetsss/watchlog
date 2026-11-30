@@ -11,11 +11,32 @@ from sqlalchemy import create_engine, select, update  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.config import Settings  # noqa: E402
-from app.core.sessions import USER_SESSIONS_PREFIX  # noqa: E402
+from app.core.sessions import SESSION_PREFIX, USER_SESSIONS_PREFIX  # noqa: E402
+from app.domain.lobby import rules  # noqa: E402
 from app.models.email import EmailOutbox  # noqa: E402
-from app.models.group import Group  # noqa: E402
+from app.models.group import Group, GroupMembership  # noqa: E402
 from app.models.invite import GroupInvite  # noqa: E402
+from app.models.lobby import Lobby  # noqa: E402
 from app.models.user import User  # noqa: E402
+from app.realtime.events import LobbyChanged  # noqa: E402
+from app.realtime.hub import publish_events_sync  # noqa: E402
+from app.services import lobby_store  # noqa: E402
+from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
+
+
+def _publish(events: list[LobbyChanged]) -> None:
+    if not events:
+        return
+    client: Redis | None = None
+    try:
+        settings = Settings()
+        client = Redis.from_url(settings.redis_url, socket_timeout=2.0, socket_connect_timeout=2.0)
+        publish_events_sync(client, events)
+    except Exception:
+        print("warning: lobby events could not be published")
+    finally:
+        if client is not None:
+            client.close()
 
 
 def _user(session: Session, username: str) -> User:
@@ -40,10 +61,20 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
     user = _user(session, args.username)
     if args.action == "disable":
         user.is_active = False
+        session.flush()
+        group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
+        for group_id in group_ids:
+            recompute_watched_statuses_sync(session, group_id)
+        events = lobby_store.remove_user_from_lobbies_sync(session, user.id)
         session.commit()
+        _publish(events)
         print(f"disabled {user.username}")
     elif args.action == "enable":
         user.is_active = True
+        session.flush()
+        group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
+        for group_id in group_ids:
+            recompute_watched_statuses_sync(session, group_id)
         session.commit()
         print(f"enabled {user.username}")
     elif args.action == "revoke-sessions":
@@ -52,7 +83,7 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
         key = f"{USER_SESSIONS_PREFIX}{user.id}"
         session_hashes = redis.smembers(key)
         if session_hashes:
-            redis.delete(*[f"watchlog:sess:{session_hash}" for session_hash in session_hashes])
+            redis.delete(*[f"{SESSION_PREFIX}{session_hash}" for session_hash in session_hashes])
         redis.delete(key)
         redis.close()
         print(f"revoked {len(session_hashes)} session(s) for {user.username}")
@@ -61,8 +92,18 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
 def cmd_group(session: Session, args: argparse.Namespace) -> None:
     group = _group(session, args.group_id)
     if args.action == "delete":
+        active_lobbies = list(
+            session.scalars(
+                select(Lobby).where(
+                    Lobby.group_id == group.id,
+                    Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
+                )
+            )
+        )
+        events = [LobbyChanged(lobby.id, lobby.version + 1, "lobby_deleted") for lobby in active_lobbies]
         session.delete(group)
         session.commit()
+        _publish(events)
         print(f"deleted group {group.id}")
     elif args.action == "revoke-invites":
         result = session.execute(

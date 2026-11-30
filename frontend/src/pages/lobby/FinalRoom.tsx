@@ -5,7 +5,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { RoomBackdrop } from "../../components/RoomBackdrop";
 import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView } from "../../lib/adapters";
-import type { LobbyAction } from "../../lib/api-lobby";
+import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { cx } from "../../lib/cx";
 import "./premiere.css";
 
@@ -17,7 +17,7 @@ export function FinalRoom({
   onLeave,
 }: {
   lobby: LobbyView;
-  send: (action: LobbyAction, payload?: Record<string, unknown>) => Promise<boolean>;
+  send: (action: LobbyAction, payload?: LobbyActionPayload) => Promise<boolean>;
   pendingAction: string | null;
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
   onLeave: () => void;

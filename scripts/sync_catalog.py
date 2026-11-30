@@ -8,14 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.clients.tmdb import SyncTMDBClient  # noqa: E402
-from app.core.config import Settings  # noqa: E402
+from app.clients.tmdb import CatalogueClient, sync_tmdb_client  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
 from app.services.catalog import (  # noqa: E402
+    CatalogSync,
     CatalogueImportStats,
-    discover_window,
+    SyncConfig,
     iter_month_windows,
     latest_catalogue_date,
-    sync_catalogue_range,
 )
 
 DEFAULT_MAX_PAGES = 500
@@ -23,18 +23,25 @@ DEFAULT_MAX_REQUESTS = 10_000
 
 
 class BudgetClient:
-    def __init__(self, client: SyncTMDBClient, budget: int) -> None:
+    def __init__(self, client: CatalogueClient, budget: int) -> None:
         self._client = client
         self._budget = budget
         self.used = 0
         self.exhausted = False
 
-    def discover(self, media_type: str, start: date, end: date, page: int = 1) -> dict[str, object] | None:
+    def discover(
+        self,
+        media_type: str,
+        start: date,
+        end: date,
+        page: int = 1,
+        min_votes: int = 0,
+    ) -> dict[str, object] | None:
         if self.exhausted:
             return None
         self.used += 1
         self.exhausted = self.used >= self._budget
-        return self._client.discover(media_type, start, end, page)
+        return self._client.discover(media_type, start, end, page, min_votes)
 
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
         if self.exhausted:
@@ -89,15 +96,12 @@ def _print_month_stats(start: date, end: date, stats: CatalogueImportStats) -> N
 def main() -> None:
     args = build_parser().parse_args()
 
-    settings = Settings()
+    settings = get_settings()
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
-    with SyncTMDBClient(
-        api_key=settings.tmdb_api_key.get_secret_value(),
-        access_token=settings.tmdb_access_token.get_secret_value(),
-        language=settings.tmdb_language,
-        requests_per_second=settings.tmdb_rate_limit_per_second,
-    ) as client:
+    config = SyncConfig(max_pages=args.max_pages, refresh_existing=False, min_votes=args.min_votes)
+    with sync_tmdb_client(settings) as client:
         budgeted = BudgetClient(client, args.max_requests)
+        syncer = CatalogSync(budgeted, config)
 
         with Session(engine) as session:
             window = _resolve_window(session, args.media_type, args)
@@ -110,7 +114,7 @@ def main() -> None:
                 for start, end in iter_month_windows(since, until):
                     if budgeted.exhausted:
                         break
-                    discovered = discover_window(budgeted, args.media_type, start, end, args.max_pages, args.min_votes)
+                    discovered = syncer.discover(args.media_type, start, end)
                     if discovered is None:
                         print(f"{start}..{end}: discovery unavailable")
                         continue
@@ -123,16 +127,7 @@ def main() -> None:
             for start, end in iter_month_windows(since, until):
                 if budgeted.exhausted:
                     break
-                stats = sync_catalogue_range(
-                    session,
-                    budgeted,
-                    args.media_type,
-                    start,
-                    end,
-                    max_pages=args.max_pages,
-                    refresh_existing=False,
-                    min_votes=args.min_votes,
-                )
+                stats = syncer.run(session, args.media_type, start, end)
                 _print_month_stats(start, end, stats)
                 if budgeted.exhausted:
                     print(f"requests budget exhausted after {budgeted.used} requests; run again to continue")

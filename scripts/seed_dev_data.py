@@ -6,13 +6,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pwdlib import PasswordHash  # noqa: E402
-from sqlalchemy import create_engine, func, select  # noqa: E402
+from sqlalchemy import create_engine, select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.config import Settings  # noqa: E402
 from app.models.group import Group, GroupMembership, GroupMovie, Review  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.models.user import User  # noqa: E402
+from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
 
 PASSWORD = "correct horse"
 GROUP_NAME = "Friday Film Club"
@@ -102,23 +103,7 @@ def _upsert_review(session: Session, group_movie: GroupMovie, user: User, score:
 
 
 def _refresh_statuses(session: Session, group: Group) -> None:
-    member_count = session.scalar(
-        select(func.count()).select_from(GroupMembership).where(GroupMembership.group_id == group.id)
-    )
-    if not member_count:
-        return
-    group_movies = list(session.scalars(select(GroupMovie).where(GroupMovie.group_id == group.id)))
-    for group_movie in group_movies:
-        score_count = session.scalar(
-            select(func.count(Review.id))
-            .join(
-                GroupMembership,
-                (GroupMembership.user_id == Review.user_id) & (GroupMembership.group_id == group.id),
-            )
-            .where(Review.group_movie_id == group_movie.id)
-        )
-        watched_threshold = int(member_count) // 2 + 1
-        group_movie.status = "watched" if (score_count or 0) >= watched_threshold else "up_next"
+    recompute_watched_statuses_sync(session, group.id)
 
 
 def main() -> None:

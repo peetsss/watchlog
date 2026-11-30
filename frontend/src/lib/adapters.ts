@@ -1,4 +1,4 @@
-import type { Person } from "../data";
+import type { Person } from "./person";
 import type { components } from "./api-types";
 
 type ApiGroupMember = components["schemas"]["GroupMember"];
@@ -46,6 +46,7 @@ export type MovieSummaryView = {
   id: number;
   tmdbId: number | null;
   title: string;
+  mediaType: "movie" | "series";
   year: number | null;
   releaseDate: string | null;
   runtime: number | null;
@@ -286,7 +287,7 @@ function statusToStage(status: LobbyStatus): LobbyStage {
   return "winner";
 }
 
-export function splitList(value: string | null | undefined): string[] {
+function splitList(value: string | null | undefined): string[] {
   if (!value) return [];
   return value
     .split(",")
@@ -310,7 +311,7 @@ export function formatDate(value: string): string {
   }).format(date);
 }
 
-export function memberToPerson(member: ApiGroupMember): GroupMemberView {
+function memberToPerson(member: ApiGroupMember): GroupMemberView {
   return {
     id: String(member.id),
     name: member.username,
@@ -356,6 +357,7 @@ type MovieFields = {
   id: number;
   tmdb_id: number | null;
   title: string;
+  media_type: "movie" | "series";
   release_date: string | null;
   runtime: number | null;
   genres: string | null;
@@ -370,6 +372,7 @@ function movieFieldsToView(movie: MovieFields): MovieSummaryView {
     id: movie.id,
     tmdbId: movie.tmdb_id,
     title: movie.title,
+    mediaType: movie.media_type,
     year: yearFromDate(movie.release_date),
     releaseDate: movie.release_date,
     runtime: movie.runtime,
@@ -381,12 +384,11 @@ function movieFieldsToView(movie: MovieFields): MovieSummaryView {
   };
 }
 
-export function movieSummaryToView(movie: ApiMovieSummary): MovieSummaryView {
+function movieSummaryToView(movie: ApiMovieSummary): MovieSummaryView {
   return movieFieldsToView(movie);
 }
 
-
-export function watchToView(watch: ApiWatchAvailability | null | undefined): WatchAvailabilityView | null {
+function watchToView(watch: ApiWatchAvailability | null | undefined): WatchAvailabilityView | null {
   if (!watch) return null;
   const offers = {} as Record<WatchOfferType, WatchProviderView[]>;
   for (const type of ["flatrate", "free", "ads", "rent", "buy"] as const) {
@@ -471,7 +473,7 @@ export function movieSearchToView(movie: ApiMovieSearchResult): MovieSearchView 
   };
 }
 
-export function homeLogToView(entry: ApiHomeLogEntry): HomeLogEntryView {
+function homeLogToView(entry: ApiHomeLogEntry): HomeLogEntryView {
   return {
     filmId: entry.film_id,
     groupId: entry.group_id,
@@ -514,7 +516,7 @@ export function homeToView(home: ApiHomeResponse): HomeView {
   };
 }
 
-export function movieRefToView(movie: ApiMovieRef): MovieSummaryView {
+function movieRefToView(movie: ApiMovieRef): MovieSummaryView {
   return movieFieldsToView(movie);
 }
 

@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from app.core.errors import ErrorBody, ErrorEnvelope
 from app.schemas.auth import (
     CSRFResponse,
@@ -91,10 +94,21 @@ def _fields(model: type) -> set[str]:
     return set(model.model_fields)
 
 
+ROOT = Path(__file__).resolve().parents[2]
+
+
 def test_documented_paths_are_frozen() -> None:
     from app.main import app
 
     assert set(app.openapi()["paths"]) == EXPECTED_PATHS
+
+
+def test_openapi_snapshot_matches_the_app() -> None:
+    from app.main import app
+
+    snapshot = json.loads((ROOT / "docs/openapi.json").read_text(encoding="utf-8"))
+
+    assert snapshot == app.openapi()
 
 
 def test_auth_contract_fields() -> None:
@@ -133,6 +147,7 @@ def test_group_contract_fields() -> None:
         "id",
         "tmdb_id",
         "title",
+        "media_type",
         "release_date",
         "runtime",
         "genres",
@@ -208,6 +223,7 @@ def test_lobby_contract_fields() -> None:
         "id",
         "tmdb_id",
         "title",
+        "media_type",
         "release_date",
         "poster_path",
         "backdrop_path",
@@ -263,7 +279,7 @@ def test_lobby_contract_fields() -> None:
         "winner_watch",
         "capabilities",
     }
-    assert _fields(LobbyStateEnvelope) == {"lobby"}
+    assert _fields(LobbyStateEnvelope) == {"lobby", "previous_uuid"}
     assert _fields(JoinPreview) == {
         "uuid",
         "type",

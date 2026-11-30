@@ -31,6 +31,7 @@ async def issue_email_token(
     purpose: EmailPurpose,
     target_email: str | None = None,
 ) -> str:
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
     await db.execute(
         delete(EmailToken).where(
             EmailToken.user_id == user.id,
@@ -58,12 +59,16 @@ async def consume_email_token(
 ) -> EmailToken:
     purposes = [purpose] if isinstance(purpose, str) else list(purpose)
     token = await db.scalar(
-        select(EmailToken)
-        .where(
+        select(EmailToken).where(
             EmailToken.token_hash == hash_email_token(raw_token),
             EmailToken.purpose.in_(purposes),
         )
-        .with_for_update()
+    )
+    if token is None:
+        raise AppError("This link is invalid or has expired.", code="invalid_token", status_code=400)
+    await db.execute(select(User.id).where(User.id == token.user_id).with_for_update())
+    token = await db.scalar(
+        select(EmailToken).where(EmailToken.id == token.id).with_for_update().execution_options(populate_existing=True)
     )
     now = datetime.now(UTC)
     if token is None or token.consumed_at is not None or token.expires_at <= now:

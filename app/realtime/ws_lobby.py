@@ -1,19 +1,19 @@
+import json
 import logging
 from http.cookies import CookieError, SimpleCookie
 from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.api.deps import _resolve_lobby_viewer
 from app.core.config import Settings
 from app.core.rate_limit import rate_limit_key
 from app.domain.lobby.errors import error_details
 from app.domain.lobby.exceptions import LobbyError, LobbyNotFoundError, NotAMemberError
 from app.realtime.events import LobbyEvent, LobbyRestarted
 from app.schemas.lobby import LobbyState
-from app.services import lobby as lobby_service
-from app.services import lobby_actions
+from app.services import lobby_actions, lobby_intents, lobby_projection
 from app.services.identity import Viewer
+from app.services.viewer_session import refresh_session, resolve_viewer
 
 logger = logging.getLogger(__name__)
 
@@ -24,21 +24,7 @@ CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_LEFT = 4000
 CLOSE_RESTARTED = 4001
-
-_ACTION_ALIASES = {
-    "ready": "ready",
-    "unready": "unready",
-    "start": "start",
-    "vote": "vote",
-    "pick": "pick",
-    "advance": "advance",
-    "next-round": "next_round",
-    "next_round": "next_round",
-    "finalize": "finalize",
-    "leave": "leave",
-    "end": "end",
-    "restart": "restart",
-}
+CLOSE_INTERNAL_ERROR = 1011
 
 
 def _cookie_value(websocket: WebSocket, name: str) -> str | None:
@@ -54,20 +40,26 @@ def _cookie_value(websocket: WebSocket, name: str) -> str | None:
     return morsel.value if morsel is not None else None
 
 
-async def _authenticate(websocket: WebSocket) -> Viewer | None:
+async def _authenticate(
+    websocket: WebSocket,
+    *,
+    refresh: bool = True,
+    touch: bool = True,
+) -> Viewer | None:
     settings: Settings = websocket.app.state.settings
     session_id = _cookie_value(websocket, settings.session_cookie_name)
     if session_id is None:
         return None
-    try:
-        data = await websocket.app.state.session_store.get(session_id)
-    except Exception:
-        logger.exception("Failed to load the websocket session")
-        return None
+    data = await websocket.app.state.session_store.get(session_id)
     if data is None:
         return None
+    if refresh:
+        try:
+            data = await refresh_session(websocket.app.state.session_store, session_id, data, settings)
+        except Exception:
+            logger.warning("Failed to refresh the websocket session", exc_info=True)
     async with websocket.app.state.sessionmaker() as session:
-        return await _resolve_lobby_viewer(data, session, settings)
+        return await resolve_viewer(session, data, settings, touch=touch)
 
 
 async def _load_state(
@@ -77,7 +69,7 @@ async def _load_state(
 ) -> tuple[LobbyState | None, str | None]:
     async with websocket.app.state.sessionmaker() as session:
         try:
-            return await lobby_service.get_state(session, lobby_id, viewer), None
+            return await lobby_projection.get_state(session, lobby_id, viewer, websocket.app.state.settings), None
         except LobbyNotFoundError:
             return None, "not_found"
         except NotAMemberError:
@@ -113,9 +105,7 @@ def _state_payload(state: LobbyState, reason: str | None = None) -> dict[str, ob
 
 
 def _viewer_identity(viewer: Viewer) -> str:
-    if viewer.user_id is not None:
-        return f"user:{viewer.user_id}"
-    return f"guest:{viewer.guest_id}"
+    return viewer.identity_key
 
 
 async def _action_allowed(websocket: WebSocket, viewer: Viewer) -> bool:
@@ -137,7 +127,12 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
         await _safe_close(websocket, CLOSE_FORBIDDEN)
         return
 
-    viewer = await _authenticate(websocket)
+    try:
+        viewer = await _authenticate(websocket)
+    except Exception:
+        logger.exception("Failed to authenticate the websocket")
+        await _safe_close(websocket, CLOSE_INTERNAL_ERROR)
+        return
     if viewer is None:
         await _safe_close(websocket, CLOSE_UNAUTHORIZED)
         return
@@ -155,9 +150,24 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
     async def on_event(event: LobbyEvent) -> None:
         if holder["closing"]:
             return
-        if isinstance(event, LobbyRestarted):
+        restarted = isinstance(event, LobbyRestarted)
+        if restarted:
             if event.lobby_id != lobby_uuid:
                 return
+        elif event.version <= int(holder["last_version"]):
+            return
+        try:
+            current_viewer = await _authenticate(websocket, refresh=False, touch=False)
+        except Exception:
+            logger.exception("Failed to revalidate the websocket viewer")
+            holder["closing"] = True
+            await _safe_close(websocket, CLOSE_INTERNAL_ERROR)
+            return
+        if current_viewer is None:
+            holder["closing"] = True
+            await _safe_close(websocket, CLOSE_UNAUTHORIZED)
+            return
+        if restarted:
             holder["closing"] = True
             holder["restarted"] = True
             await _safe_send(
@@ -170,10 +180,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
             )
             await _safe_close(websocket, CLOSE_RESTARTED)
             return
-        last_version = int(holder["last_version"])
-        if event.version <= last_version:
-            return
-        current, reason = await _load_state(websocket, lobby_uuid, viewer)
+        current, reason = await _load_state(websocket, lobby_uuid, current_viewer)
         if current is None:
             holder["closing"] = True
             await _safe_send(websocket, {"type": "lobby.removed", "reason": reason or "not_member"})
@@ -186,9 +193,31 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
     try:
         while True:
             try:
-                message = await websocket.receive_json()
+                frame = await websocket.receive()
             except WebSocketDisconnect:
                 break
+            if frame["type"] == "websocket.disconnect":
+                break
+            text = frame.get("text")
+            if text is None:
+                await _send_error(websocket, "invalid_action", "Message must be valid JSON")
+                continue
+            try:
+                message = json.loads(text)
+            except json.JSONDecodeError:
+                await _send_error(websocket, "invalid_action", "Message must be valid JSON")
+                continue
+
+            try:
+                refreshed = await _authenticate(websocket)
+            except Exception:
+                logger.exception("Failed to revalidate the websocket viewer")
+                await _safe_close(websocket, CLOSE_INTERNAL_ERROR)
+                break
+            if refreshed is None:
+                await _safe_close(websocket, CLOSE_UNAUTHORIZED)
+                break
+            viewer = refreshed
 
             if not isinstance(message, dict):
                 await _send_error(websocket, "invalid_action", "Message must be a JSON object")
@@ -198,7 +227,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await _send_error(websocket, "invalid_action", "action must be a string")
                 continue
 
-            action_name = _ACTION_ALIASES.get(action)
+            action_name = lobby_actions.resolve_action(action)
             if action != "leave" and not await _action_allowed(websocket, viewer):
                 await _send_error(
                     websocket,
@@ -220,40 +249,44 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await _send_error(websocket, "invalid_action", f"Unknown lobby action: {action!r}")
                 continue
 
-            if action_name == "leave":
+            effect = lobby_actions.effect_for(action_name)
+            if effect is lobby_actions.ActionEffect.LEAVE:
                 holder["closing"] = True
-                try:
-                    async with websocket.app.state.sessionmaker() as session:
-                        session.info["lobby_publisher"] = hub.publish
-                        await lobby_actions.perform_action(session, lobby_uuid, viewer, "leave", message)
-                except LobbyError as exc:
-                    holder["closing"] = False
-                    _, code = error_details(exc)
-                    await _send_error(websocket, code, str(exc))
-                    continue
-                except Exception:
-                    holder["closing"] = False
-                    logger.exception("Unexpected lobby websocket leave failure")
-                    await _send_error(websocket, "server_error", "The action could not be completed.")
-                    continue
-                await _safe_send(websocket, {"type": "lobby.left"})
-                await _safe_close(websocket, CLOSE_LEFT)
-                break
-
             try:
                 async with websocket.app.state.sessionmaker() as session:
-                    session.info["lobby_publisher"] = hub.publish
-                    lobby = await lobby_actions.perform_action(session, lobby_uuid, viewer, action_name, message)
+                    intent = await lobby_intents.execute_action(
+                        session,
+                        hub.publish,
+                        lobby_uuid,
+                        viewer,
+                        action_name,
+                        message,
+                        settings,
+                    )
             except LobbyError as exc:
+                if effect is lobby_actions.ActionEffect.LEAVE:
+                    holder["closing"] = False
                 _, code = error_details(exc)
                 await _send_error(websocket, code, str(exc))
                 continue
             except Exception:
+                if effect is lobby_actions.ActionEffect.LEAVE:
+                    holder["closing"] = False
                 logger.exception("Unexpected lobby websocket action failure")
                 await _send_error(websocket, "server_error", "The action could not be completed.")
                 continue
 
-            if action_name == "restart":
+            result = intent.result
+            if lobby_actions.should_prefetch(result.lobby, action_name):
+                websocket.app.state.prefetch_finalists(result.lobby.id)
+
+            if result.effect is lobby_actions.ActionEffect.LEAVE:
+                holder["closing"] = True
+                await _safe_send(websocket, {"type": "lobby.left"})
+                await _safe_close(websocket, CLOSE_LEFT)
+                break
+
+            if result.effect is lobby_actions.ActionEffect.RESTART:
                 if not holder["restarted"]:
                     holder["closing"] = True
                     holder["restarted"] = True
@@ -262,20 +295,20 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                         {
                             "type": "lobby.restarted",
                             "previous_uuid": str(lobby_uuid),
-                            "new_lobby_uuid": str(lobby.id),
+                            "new_lobby_uuid": str(result.lobby.id),
                         },
                     )
                     await _safe_close(websocket, CLOSE_RESTARTED)
                 break
 
-            current, reason = await _load_state(websocket, lobby_uuid, viewer)
+            current = intent.state
             if current is None:
                 holder["closing"] = True
-                await _safe_send(websocket, {"type": "lobby.removed", "reason": reason or "not_member"})
+                await _safe_send(websocket, {"type": "lobby.removed", "reason": "not_member"})
                 await _safe_close(websocket, CLOSE_FORBIDDEN)
                 break
-            if current.version > int(holder["last_version"]):
-                holder["last_version"] = current.version
+            if not result.changed or current.version > int(holder["last_version"]):
+                holder["last_version"] = max(int(holder["last_version"]), current.version)
                 await _safe_send(websocket, _state_payload(current))
     finally:
         await hub.unregister(lobby_uuid, on_event)

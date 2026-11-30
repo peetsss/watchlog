@@ -61,17 +61,25 @@ middleware first, so a request passes through:
 2. `SecurityHeadersMiddleware` — CSP, `X-Frame-Options`, `Referrer-Policy`,
    Permissions-Policy; HSTS in production.
 3. `TrustedHostMiddleware` — `WATCHLOG_ALLOWED_HOSTS`; skipped in tests.
-4. `SessionMiddleware` — reads the session cookie from Redis, refreshes its TTL,
+4. `RequestBodyLimitMiddleware` — rejects oversized declared or streamed bodies
+   with `413 request_too_large`; allowed HTTP bodies are buffered up to the
+   configured limit before parsing.
+5. `SessionMiddleware` — reads the session cookie from Redis, refreshes its TTL,
    and exposes `SessionData` on `request.state`.
-5. `CSRFMiddleware` — for unsafe methods, checks the `X-CSRF-Token` header equals
+6. `CSRFMiddleware` — for unsafe methods, checks the `X-CSRF-Token` header equals
    both the CSRF cookie and the session’s CSRF value, then validates `Origin`
    (falling back to `Referer`).
-6. Router → dependencies → service → SQLAlchemy session.
+7. Router → dependencies → service → SQLAlchemy session.
 
 A request-scoped `AsyncSession` comes from `app/core/db.py`
-(`expire_on_commit=False`, `autoflush=False`). Services own commits; routers do
-not. Lobby mutations additionally receive a session whose `db.info` carries the
-pub/sub publisher, so state changes can be broadcast after the transaction.
+(`expire_on_commit=False`, `autoflush=False`). Mutating modules flush and own
+their transaction; multi-step request flows wrap the sequence in
+`app/core/uow.py` so one failure rolls back every step (registration and guest
+login use it). Read endpoints do not write, except the on-demand
+watch-availability refresh in the movie detail module and the guest-session
+touch that extends an active guest’s expiry. Lobby mutations additionally
+receive a session whose `db.info` carries the pub/sub publisher, so state changes
+can be broadcast after the transaction.
 
 All errors use one envelope:
 
@@ -98,24 +106,43 @@ Session IDs are random, stored server-side in Redis, and sent in an HttpOnly,
 `SameSite=Lax` cookie. Production adds `Secure` and the `__Host-` prefix and
 uses the `__Host-wl_session` name; the CSRF cookie stays readable by the SPA.
 Login, registration and guest claim rotate the session ID. Password reset and
-password change revoke every session for the user.
+password change revoke every session for the user. If the revocation store is
+unreachable, the password change is kept, cookies are cleared, and the response
+is 503 `session_revocation_failed`; some server-side sessions may survive until
+their TTL. Clients should treat the password as changed and sign in again.
 
 `Viewer` (`app/services/identity.py`) is exactly one of a member or a guest.
 Anonymous callers can read a join preview but cannot join, vote or hold a seat.
 `CurrentUser` requires a member session; `LobbyViewer` accepts either identity;
-`VerifiedUser` additionally enforces the soft email gate used by group creation
-and invite links.
+`VerifiedUser` additionally enforces the soft email gate used by group creation,
+invite links and joining a group.
 
-A guest is a row in `guests` with an expiry. Active play extends the expiry.
-When a guest registers or logs in, claim runs automatically:
+Every entry point resolves principals through `app/services/viewer_session.py`:
+`resolve_member` and `resolve_guest` apply the active, claimed and expiry rules,
+`resolve_viewer` touches a guest and builds the `Viewer`, and `refresh_session`
+slides the Redis TTL and `last_seen` on the same schedule for HTTP middleware and
+WebSocket authentication. The session cookie is refreshed on every authenticated
+response so its browser lifetime follows the server-side TTL. When a member
+session is found inactive, the dependency revokes the Redis row and the session
+middleware clears both auth cookies on that response, so `/me`, `/auth/session`
+and the WebSocket agree on what "revoked" means.
+
+A guest is a row in `guests` with an expiry. Active play extends the expiry; an
+expired guest cannot be claimed. When a guest registers or logs in, claim runs
+automatically:
 
 - guest lobby participants are converted to member participants;
 - if the member was already in the room, ready flags merge and the guest’s
   votes and pick move to the existing participant, with duplicates dropped;
 - if the guest was host, the surviving participant becomes host;
-- the guest row is marked claimed and never reused.
+- the guest row is marked claimed, gets a non-null expiry at claim time and is
+  never reused. Keeping the expiry non-null prevents a later user-delete FK
+  `SET NULL` from making the claimed row look active again.
 
-This is the invariant behind “claim keeps your votes, picks and host seat”.
+This is the invariant behind “claim keeps your votes, picks and host seat”. If the
+claim raises, login/registration abort before rotating to a member session, so the
+guest seat stays available for a retry. If the guest has expired or was already
+claimed, the claim returns no guest and auth continues without the seat.
 
 ## 5. Data model
 
@@ -160,10 +187,11 @@ ready ──start──▶ playing ──last film / advance──▶ final_roun
 Rules:
 
 - A room is `group` (members only) or `open` (guests allowed).
-- Group rooms start with every current member in a seat. A member who leaves may
-  rejoin while the room is still `ready`; once it starts, seats are locked.
+- Group rooms start with every current active member in a seat. A member who
+  leaves may rejoin while the room is still `ready`; once it starts, seats are
+  locked.
 - The pool is 25 random non-adult films, excluding the group’s existing
-  watchlist for group rooms, or an explicit pool for tests.
+  watchlist for group rooms.
 - Ready players are the players; unready members are removed on start. The host
   cannot leave.
 - Each playing film receives one vote per player: `interested`, `watched` or
@@ -177,20 +205,39 @@ Rules:
 - `finalize` awards the winner to the most-picked finalist; ties break
   deterministically by the lower movie id. For group rooms the winner is written
   to the group watchlist.
-- `start`, `advance`, `next-round`, `end` and `restart` are host-only.
-  `finalize` is host-only until every pick is in, then any player may trigger it.
+- `start`, `advance`, `end` and `restart` are host-only; `next-round` is open to
+  any player after the reveal. `finalize` is host-only until every pick is in,
+  then any player may trigger it.
 - `restart` creates a new lobby and emits a restart event; the old room stays
   finished.
 - Every mutation increments `version`. REST state responses expose an `ETag` of
   `"v<version>"` and support `If-None-Match`.
 
 Group watch status: a movie moves to `watched` once more than half of the
-current members have scored it. Recomputing after a member leaves can therefore
-promote a movie; scoring never moves a movie back.
+current active members have scored it. Inactive accounts keep their membership
+row but do not count toward the threshold, seating or group reads. Recomputing
+after a membership change can promote or demote a movie to match the current
+membership; scoring only promotes. A manual status override is replaced by the
+next membership change. Home-log timestamps use only active members’ reviews.
 
 Lobby writes take a row lock (`SELECT … FOR UPDATE`) and are serialised per
-room. After commit, a `LobbyChanged` or `LobbyRestarted` event is published to
-Redis; clients receive the full personalised state, not a patch.
+room. Guest-seat writers lock the Guest row before the group and lobby rows
+(Guest → Group → Lobby); `lock_active_guest` is the entry point for that guard.
+HTTP and WebSocket writes enter through `app/services/lobby_intents.py`: the
+intent binds the publisher, defers the store's commits, runs the transition,
+commits once, projects the personalised state after commit and flushes queued
+events. Restart creates its successor and queues `LobbyRestarted` inside that
+same commit, so a successor cannot be committed without its event. Create, join
+and action are separate intent families; the store remains usable standalone for
+workers and direct service tests.
+
+Lobby events are queued on the session, discarded on an outer rollback and
+flushed after commit; a savepoint rollback leaves the queue to its caller, which
+discards the prefix it owns. A publish without a bound publisher is an error
+rather than a silent no-op. A deferred session turns a `PUBLISH` policy into
+`QUEUE` until the intent commits. After commit, a `LobbyChanged` or
+`LobbyRestarted` event is published to Redis; clients receive the full
+personalised state, not a patch.
 
 ## 7. Realtime
 
@@ -204,12 +251,21 @@ Redis; clients receive the full personalised state, not a patch.
 | `4404` | Lobby not found |
 | `4000` | The viewer left |
 | `4001` | A restart moved the room |
+| `1011` | Session revalidation failed transiently; the client reconnects |
 
 On connect and after every change the server sends `lobby.state` with the full
-personalised state. The hub uses one Redis channel per lobby
-(`watchlog:lobby:<uuid>`) so multiple API processes see the same events. The SPA
-reconnects with backoff, ignores stale versions and falls back to
-`GET /api/lobby/<uuid>/` when the socket is unavailable.
+personalised state. An accepted action always produces a reply: a changed action
+may be answered by the broadcast event, an unchanged action is acknowledged with
+the current state, and the descriptor's effect decides whether the socket sends
+`lobby.left` and closes `4000`, or sends `lobby.restarted` and closes `4001`.
+Every broadcast revalidates the viewer before sending state; passive broadcasts
+do not extend the session TTL or touch a guest expiry.
+The hub uses one Redis channel per lobby (`watchlog:lobby:<uuid>`) so multiple API
+processes see the same events. The worker cleanup path publishes through the same
+`channel_for` and `serialize_event` codec via `publish_events_sync`, so the API
+and Celery cannot drift on channel name or payload. The SPA reconnects with
+backoff, ignores stale versions and falls back to `GET /api/lobby/<uuid>/` when
+the socket is unavailable.
 
 ## 8. Email and account flows
 
@@ -217,10 +273,19 @@ Email is transactional, not fire-and-forget:
 
 1. The service hashes the token, stores it in `email_tokens` and writes a row to
    `email_outbox` in the same database transaction.
-2. Beat enqueues `watchlog.email.dispatch_outbox` every 5 seconds.
+2. `app/services/email_outbox.py` owns the delivery lifecycle: claim, leases,
+   attempt ceiling, retry clock, terminal state and cleanup. Beat enqueues
+   `watchlog.email.dispatch_outbox` every 5 seconds; a claimed row is marked
+   `queued` with a 60-second lease, and the next dispatch recovers a queued row
+   whose lease expired, covering a crash before the broker enqueue.
 3. A worker claims rows, sends through Resend (or logs in development), and
    records `sent`/`failed` with attempts and backoff (up to 8 attempts, capped at
-   one hour).
+   one hour). Both the dispatch claim and the send claim enforce the attempt
+   ceiling, so a crashed attempt recovered from the queue cannot become attempt
+   9; it is marked `failed` with `Retry limit reached`. Completion writes are
+   fenced on the row's current status and attempt number, so a slow attempt
+   cannot overwrite a newer outcome. Pending rows whose retry is not due yet are
+   skipped, so duplicate broker messages cannot bypass the backoff.
 
 Tokens are single-use, SHA-256 hashed at rest, and replacing a token invalidates
 the previous one for that purpose. TTLs: verification 24 h, password reset 1 h,
@@ -241,9 +306,18 @@ availability is a Postgres snapshot, never a live request from a list render:
 - Cached data is fresh for 24 hours (`WATCHLOG_WATCH_PROVIDER_TTL_SECONDS`).
   Stale rows render immediately with `stale: true` and refresh in the background
   or on the next detail request.
+- A failed fetch records `last_error` and `last_attempt_at`, unless a newer
+  snapshot landed while the attempt was in flight. The same movie/region is not
+  retried for 15 minutes unless a refresh is forced. A failed row with no
+  previous snapshot makes the detail sheet show temporarily unavailable rather
+  than “nothing streaming”; the compact lobby view omits the badge.
+- Snapshot writes take a row lock on `movie_watch_regions` before replacing
+  providers, so API and Celery refreshes cannot interleave.
 - The film sheet refreshes on demand. Lobby finalists use cached rows only.
 - Beat refreshes group-watchlist movies daily and prefetches active finalists
-  every two minutes. `just watch-providers` backfills on demand.
+  every two minutes. The daily query selects stale or missing default-region
+  rows only, skips recent failures and movies without a TMDB id, and applies the
+  refresh limit after that filter. `just watch-providers` backfills on demand.
 
 TMDB metadata and JustWatch availability require visible attribution; removing
 it can revoke API access. Availability is regional (`PL` by default) and can
@@ -251,9 +325,12 @@ change.
 
 TMDB rate-limits requests to roughly 40 per second per IP. The sync clients
 pace themselves to `WATCHLOG_TMDB_RATE_LIMIT_PER_SECOND` (10 by default), honour
-`Retry-After` on 409/429 responses and back off on server errors. The backfill
-also honours a per-run request budget so a large import can be spread over
-several runs instead of one long marathon.
+`Retry-After` on 409/429 responses and back off on server errors. One refresh
+policy is shared by the film-detail GET, the daily worker, the stale sweep and
+the backfill CLI: freshness and a 15-minute failure backoff gate the fetch, and
+a region-row lock makes the first upsert race-safe. The backfill also honours a
+per-run request budget so a large import can be spread over several runs instead
+of one long marathon.
 
 ## 10. Background jobs
 
@@ -276,15 +353,16 @@ engine per process. Results are ignored; state lives in Postgres.
 
 `Settings` is a Pydantic settings object with the `WATCHLOG_` prefix and
 standard `POSTGRES_*` aliases. Production validation refuses the development
-secret, requires a public URL and, when Resend is enabled, both `MAIL_FROM` and
-an API key. Notable switches:
+secret and secrets shorter than 32 characters, requires a public URL, non-empty
+allowed hosts and trusted origins that include the public URL’s origin, and,
+when Resend is enabled, both `MAIL_FROM` and an API key. Notable switches:
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `WATCHLOG_RATE_LIMIT_ENABLED` | `true` | Redis fixed-window limits per route |
-| `WATCHLOG_REQUIRE_VERIFIED_EMAIL` | `true` | Soft gate on group creation/invites |
+| `WATCHLOG_REQUIRE_VERIFIED_EMAIL` | `true` | Soft gate on group creation, invites and joining |
 | `WATCHLOG_LEGACY_GROUP_JOIN_ENABLED` | `false` | Keeps the old UUID join endpoint off |
-| `WATCHLOG_DOCS_ENABLED` | `true` | Serves `/api/docs` and `/api/openapi.json` |
+| `WATCHLOG_DOCS_ENABLED` | `false` | Serves `/api/docs` and `/api/openapi.json` |
 
 Security controls: Argon2 password hashing, constant-time CSRF comparison,
 session rotation on privilege changes, hashed invite and email tokens, rate
@@ -308,10 +386,12 @@ valid for seven days; creating one revokes the group’s previous live link.
 
 ## 13. Data operations
 
-The app reads films from the local `movies` table, not live from TMDB. Search
-and film detail stay fast, a TMDB outage does not empty the catalogue, and the
-lobby pool is a plain ordered query. The cost is an explicit import step after a
-fresh deploy.
+Lists, lobby pools and film detail rows read films from the local `movies`
+table. Title search is a live TMDB call that attaches local movie ids to the
+results, and a detail request refreshes stale watch availability on demand. A
+TMDB outage therefore degrades search and fresh availability, but does not
+empty the catalogue, lists or lobby pools. The cost is an explicit import step
+after a fresh deploy.
 
 ```bash
 just ingest --dry-run                 # parse the TMDB CSV without writing
@@ -398,8 +478,9 @@ Redis lobby channel.
 - Account deletion is support-assisted; self-serve export is available.
 - Any group member can revoke the group’s invite link. Admin-only revocation is
   an open product decision.
-- The frontend has end-to-end flows but no unit-test layer; pure client helpers
-  are covered indirectly.
+- The frontend has Playwright end-to-end flows and a Vitest unit/component
+  layer; page layouts and gestures are still covered mainly by the end-to-end
+  scripts.
 - TMDB metadata is `en-US`, the catalogue is English, and the default watch
   region is `PL`.
 - Rate limiting is fixed-window; there is no token bucket or global concurrency

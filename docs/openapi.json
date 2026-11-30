@@ -79,7 +79,7 @@
             "type": "string"
           },
           "tmdb_id": {
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Tmdb Id",
             "type": "integer"
           }
@@ -1345,6 +1345,18 @@
         "properties": {
           "lobby": {
             "$ref": "#/components/schemas/LobbyState"
+          },
+          "previous_uuid": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Uuid"
           }
         },
         "required": [
@@ -2072,6 +2084,14 @@
             "title": "Id",
             "type": "integer"
           },
+          "media_type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
           "poster_path": {
             "anyOf": [
               {
@@ -2126,6 +2146,7 @@
           "id",
           "tmdb_id",
           "title",
+          "media_type",
           "release_date",
           "poster_path",
           "backdrop_path",
@@ -2287,6 +2308,14 @@
             "title": "Id",
             "type": "integer"
           },
+          "media_type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
           "poster_path": {
             "anyOf": [
               {
@@ -2341,6 +2370,7 @@
           "id",
           "tmdb_id",
           "title",
+          "media_type",
           "release_date",
           "runtime",
           "genres",
@@ -2449,8 +2479,8 @@
       "ScoreRequest": {
         "properties": {
           "score": {
-            "maximum": 10,
-            "minimum": 1,
+            "maximum": 10.0,
+            "minimum": 1.0,
             "title": "Score",
             "type": "number"
           }
@@ -4329,6 +4359,41 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "choice": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Choice"
+                  },
+                  "movie_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Movie Id"
+                  }
+                },
+                "title": "LobbyActionRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {

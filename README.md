@@ -53,13 +53,13 @@ Vite · Docker
 Work on `dev`; feature PRs target `dev`. `main` only receives release
 promotions.
 
-Docker + Docker Compose, [uv](https://docs.astral.sh/uv/), Node 22+ and npm, and
+Docker + Docker Compose, [uv](https://docs.astral.sh/uv/), Node 26 (`.nvmrc`) and npm, and
 [just](https://github.com/casey/just).
 
 ```bash
 cp .env.template .env        # add TMDB_ACCESS_TOKEN for live film search
 uv sync
-just hooks                   # tests + frontend build before each commit
+just hooks                   # backend checks + frontend tests/build before each commit
 just dev                     # API, Postgres, Redis, Celery
 just seed                    # alice / bob / carol, password: correct horse
 just frontend                # Vite on http://localhost:5173

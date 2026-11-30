@@ -1,10 +1,14 @@
 import asyncio
 from collections.abc import Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import psycopg
+import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
+from app.api.deps import get_prefetch_finalists
+from app.core.config import Settings
 from tests.api.helpers import (
     create_group,
     create_group_lobby,
@@ -19,6 +23,7 @@ from tests.api.helpers import (
     new_client,
     register_member,
 )
+from tests.conftest import _database_url
 
 
 def insert_movies(movie_factory: Callable[..., int], count: int) -> None:
@@ -28,16 +33,33 @@ def insert_movies(movie_factory: Callable[..., int], count: int) -> None:
 
 async def test_active_is_null(client: AsyncClient) -> None:
     await register_member(client)
-
     response = await client.get("/api/lobby/active/")
 
     assert response.status_code == 200
     assert response.json() == {"active": None}
 
 
+async def test_inactive_member_lobby_session_is_revoked(
+    client: AsyncClient,
+    test_database: Settings,
+) -> None:
+    await register_member(client)
+    await create_lobby(client)
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
+
+    response = await client.get("/api/lobby/active/")
+
+    assert response.status_code == 401
+    session = await client.get("/api/auth/session")
+    assert session.json()["mode"] == "anonymous"
+
+
 async def test_guest_can_host_play_and_claim_an_open_lobby(
     client: AsyncClient,
+    app: FastAPI,
     movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     insert_movies(movie_factory, 3)
     guest = await create_guest(client, "Riley")
@@ -52,7 +74,12 @@ async def test_guest_can_host_play_and_claim_an_open_lobby(
     assert ready["status"] == "ready"
     playing = await lobby_action(client, lobby["uuid"], "start")
     assert playing["status"] == "playing"
+    published: list[object] = []
 
+    async def fake_publish(event: object) -> None:
+        published.append(event)
+
+    monkeypatch.setattr(app.state.hub, "publish", fake_publish)
     await register_member(client)
     claimed = await lobby_state(client, lobby["uuid"])
 
@@ -60,6 +87,52 @@ async def test_guest_can_host_play_and_claim_an_open_lobby(
     assert claimed["players"][0]["name"] == "alice"
     assert claimed["players"][0]["is_guest"] is False
     assert claimed["players"][0]["is_host"] is True
+    assert any(getattr(event, "reason", None) == "guest_claim" for event in published)
+
+
+async def test_guest_claim_merges_into_an_existing_member_seat(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    insert_movies(movie_factory, 2)
+    await create_guest(client, "Riley")
+    lobby = await create_lobby(client)
+
+    async with new_client(app) as alice:
+        await register_member(alice, "alice")
+        await join_open_lobby(alice, lobby["uuid"])
+        await lobby_action(alice, lobby["uuid"], "ready")
+
+        await lobby_action(client, lobby["uuid"], "ready")
+        lobby = await lobby_action(client, lobby["uuid"], "start")
+        current = lobby["current_movie"]["id"]
+        await lobby_action(client, lobby["uuid"], "vote", {"movie_id": current, "choice": "interested"})
+        before = await lobby_state(alice, lobby["uuid"])
+        assert before["player_count"] == 2
+        published = []
+
+        async def fake_publish(event: object) -> None:
+            published.append(event)
+
+        monkeypatch.setattr(app.state.hub, "publish", fake_publish)
+        response = await client.post(
+            "/api/auth/login",
+            json={"identifier": "alice", "password": "correct horse"},
+            headers=csrf_headers(current_csrf(client)),
+        )
+        assert response.status_code == 200
+
+        merged = await lobby_state(alice, lobby["uuid"])
+        after = await lobby_state(client, lobby["uuid"])
+
+    assert merged["player_count"] == 1
+    assert merged["viewer_is_host"] is True
+    assert merged["revealed"] is True
+    assert merged["vote_tally"]["interested"] == 1
+    assert after["version"] > before["version"]
+    assert any(getattr(event, "reason", None) == "guest_claim" for event in published)
 
 
 async def test_guest_claim_preserves_votes_and_picks(
@@ -308,6 +381,35 @@ async def test_vote_reveal_and_next_round(client: AsyncClient, movie_factory: Ca
     assert advanced["status"] == "playing"
 
 
+async def test_lobby_movie_refs_carry_media_type(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    movie_factory(tmdb_id=424242, title="Shared Series", media_type="series")
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await lobby_action(client, lobby["uuid"], "ready")
+    started = await lobby_action(client, lobby["uuid"], "start")
+
+    assert started["current_movie"]["media_type"] == "series"
+
+    current = started["current_movie"]["id"]
+    await lobby_action(
+        client,
+        lobby["uuid"],
+        "vote",
+        {"movie_id": current, "choice": "interested"},
+    )
+    final = await lobby_action(client, lobby["uuid"], "next-round")
+    assert final["finalists"][0]["movie"]["media_type"] == "series"
+
+    target = final["finalists"][0]["movie"]["id"]
+    await lobby_action(client, lobby["uuid"], "pick", {"movie_id": target})
+    finished = await lobby_action(client, lobby["uuid"], "finalize")
+
+    assert finished["winner"]["media_type"] == "series"
+
+
 async def test_final_round_and_finalize(client: AsyncClient, movie_factory: Callable[..., int]) -> None:
     await register_member(client)
     insert_movies(movie_factory, 10)
@@ -340,6 +442,29 @@ async def test_final_round_and_finalize(client: AsyncClient, movie_factory: Call
     assert finished["status"] == "finished"
     assert finished["winner"]["id"] == target
     assert finished["capabilities"]["can_restart"] is True
+
+
+async def test_final_round_transition_calls_the_injected_prefetch(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    insert_movies(movie_factory, 1)
+    lobby = await create_lobby(client)
+    await lobby_action(client, lobby["uuid"], "ready")
+    started = await lobby_action(client, lobby["uuid"], "start")
+    calls: list[UUID] = []
+    app.dependency_overrides[get_prefetch_finalists] = lambda: calls.append
+    try:
+        current = started["current_movie"]["id"]
+        await lobby_action(client, lobby["uuid"], "vote", {"movie_id": current, "choice": "interested"})
+        final = await lobby_action(client, lobby["uuid"], "next-round")
+    finally:
+        app.dependency_overrides.pop(get_prefetch_finalists, None)
+
+    assert final["status"] == "final_round"
+    assert calls == [UUID(lobby["uuid"])]
 
 
 async def test_leave_and_host_leave(client: AsyncClient, app: FastAPI, movie_factory: Callable[..., int]) -> None:
@@ -388,6 +513,83 @@ async def test_end_and_restart(client: AsyncClient, movie_factory: Callable[...,
 
     active = await client.get("/api/lobby/active/")
     assert active.json()["active"]["uuid"] == body["lobby"]["uuid"]
+
+
+async def test_group_lobby_skips_inactive_members(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_group(bob_client, group["id"])
+
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'bob'")
+
+    lobby = await create_group_lobby(client, group["id"])
+
+    assert lobby["type"] == "group"
+    assert lobby["viewer_is_host"] is True
+    assert lobby["player_count"] == 1
+    assert [player["name"] for player in lobby["players"]] == ["alice"]
+
+
+async def test_group_lobby_restart_skips_inactive_members(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_group(bob_client, group["id"])
+
+    lobby = await create_group_lobby(client, group["id"])
+    await lobby_action(client, lobby["uuid"], "end")
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'bob'")
+
+    response = await client.post(
+        f"/api/lobby/{lobby['uuid']}/restart/",
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 201
+    restarted = response.json()["lobby"]
+    assert restarted["player_count"] == 1
+    assert [player["name"] for player in restarted["players"]] == ["alice"]
+
+
+async def test_deactivated_member_keeps_an_existing_seat(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_group(bob_client, group["id"])
+
+    lobby = await create_group_lobby(client, group["id"])
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'bob'")
+
+    state = await lobby_state(client, lobby["uuid"])
+
+    assert state["player_count"] == 2
+    assert {player["name"] for player in state["players"]} == {"alice", "bob"}
 
 
 async def test_group_lobby_and_privacy(client: AsyncClient, app: FastAPI) -> None:
@@ -504,6 +706,36 @@ async def test_group_lobby_winner_is_added_to_the_watchlist(
     films = watchlist.json()["films"]
     assert len(films) == 1
     assert films[0]["movie"]["id"] == target
+
+
+async def test_group_lobby_restart_copies_current_members(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_factory(tmdb_id=27205, title="Inception")
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        await join_group(bob, group["id"])
+        lobby = await create_group_lobby(client, group["id"])
+        await lobby_action(client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "start")
+        await lobby_action(client, lobby["uuid"], "end")
+        response = await client.post(
+            f"/api/lobby/{lobby['uuid']}/restart/",
+            json={},
+            headers=csrf_headers(current_csrf(client)),
+        )
+        assert response.status_code == 201
+        restarted = response.json()["lobby"]
+        state = await lobby_state(client, restarted["uuid"])
+
+    assert state["type"] == "group"
+    assert state["group_uuid"] == group["id"]
+    assert state["status"] == "ready"
+    assert state["player_count"] == 2
 
 
 async def test_invalid_action_and_malformed_json(client: AsyncClient, movie_factory: Callable[..., int]) -> None:

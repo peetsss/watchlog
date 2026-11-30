@@ -1,0 +1,160 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../lib/api-lobby", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api-lobby")>();
+  return {
+    ...actual,
+    useLobbyPreview: vi.fn(),
+    joinLobby: vi.fn(),
+  };
+});
+
+vi.mock("../lib/api-session", () => ({
+  createGuest: vi.fn(),
+}));
+
+vi.mock("../state/Session", () => ({
+  SESSION_QUERY_KEY: ["session", "me"],
+  useSession: vi.fn(),
+}));
+
+import { ApiError } from "../lib/api";
+import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
+import { createGuest } from "../lib/api-session";
+import { useSession } from "../state/Session";
+import { renderWithProviders } from "../test/render";
+import { JoinPage } from "./JoinPage";
+
+const useLobbyPreviewMock = vi.mocked(useLobbyPreview);
+const joinLobbyMock = vi.mocked(joinLobby);
+const createGuestMock = vi.mocked(createGuest);
+const useSessionMock = vi.mocked(useSession);
+
+function preview(overrides: Record<string, unknown> = {}) {
+  return {
+    uuid: "lobby-1",
+    type: "open",
+    status: "ready",
+    groupId: null,
+    groupName: null,
+    hostUsername: "alice",
+    playerCount: 2,
+    canJoin: true,
+    isParticipant: false,
+    isGroupMember: false,
+    ...overrides,
+  };
+}
+
+function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
+  return {
+    status: "anonymous" as const,
+    viewer: null,
+    stats: null,
+    email: null,
+    emailVerified: false,
+    person: null,
+    error: null,
+    signIn: vi.fn(),
+    register: vi.fn(),
+    signOut: vi.fn(),
+    retry: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderJoin() {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/join/:lobbyId" element={<JoinPage />} />
+      <Route path="/lobby/:id" element={<div>lobby room</div>} />
+      <Route path="/" element={<div>home page</div>} />
+    </Routes>,
+    { route: "/join/lobby-1" },
+  );
+}
+
+function respondWithPreview(value: ReturnType<typeof preview>) {
+  useLobbyPreviewMock.mockReturnValue({
+    data: value,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as never);
+}
+
+function respondWithError(error: ApiError) {
+  useLobbyPreviewMock.mockReturnValue({
+    data: null,
+    isPending: false,
+    isError: true,
+    error,
+    refetch: vi.fn(),
+  } as never);
+}
+
+describe("JoinPage", () => {
+  beforeEach(() => {
+    useLobbyPreviewMock.mockReset();
+    joinLobbyMock.mockReset();
+    createGuestMock.mockReset();
+    useSessionMock.mockReturnValue(session());
+  });
+
+  it("shows the private-room message for a 403", async () => {
+    respondWithError(new ApiError("private", "forbidden", 403));
+
+    renderJoin();
+
+    expect(await screen.findByText("This room is private.")).toBeInTheDocument();
+  });
+
+  it("shows the expired message for a 404", async () => {
+    respondWithError(new ApiError("missing", "not_found", 404));
+
+    renderJoin();
+
+    expect(await screen.findByText("This invite has expired.")).toBeInTheDocument();
+  });
+
+  it("requires a display name for anonymous guests", async () => {
+    respondWithPreview(preview());
+
+    renderJoin();
+    await userEvent.click(screen.getByRole("button", { name: /Join as guest/ }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Add a display name of at least 2 characters.",
+    );
+    expect(createGuestMock).not.toHaveBeenCalled();
+  });
+
+  it("creates a guest, joins and opens the room", async () => {
+    createGuestMock.mockResolvedValue({} as never);
+    joinLobbyMock.mockResolvedValue({} as never);
+    respondWithPreview(preview());
+
+    renderJoin();
+    await userEvent.type(screen.getByLabelText("Your display name"), "Riley");
+    await userEvent.click(screen.getByRole("button", { name: /Join as guest/ }));
+
+    expect(await screen.findByText("lobby room")).toBeInTheDocument();
+    expect(createGuestMock).toHaveBeenCalledWith("Riley");
+    expect(joinLobbyMock).toHaveBeenCalledWith("lobby-1");
+  });
+
+  it("rejoins without calling join again when already a participant", async () => {
+    useSessionMock.mockReturnValue(session({ status: "member" }));
+    respondWithPreview(preview({ isParticipant: true, canJoin: false }));
+
+    renderJoin();
+    await userEvent.click(screen.getByRole("button", { name: /Rejoin the room/ }));
+
+    expect(await screen.findByText("lobby room")).toBeInTheDocument();
+    expect(joinLobbyMock).not.toHaveBeenCalled();
+  });
+});

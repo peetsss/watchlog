@@ -24,6 +24,7 @@ from app.core.session_middleware import SessionMiddleware
 from app.core.sessions import RedisSessionStore, SessionStore
 from app.realtime.hub import LobbyHub, RedisLobbyHub
 from app.realtime.ws_lobby import router as lobby_ws_router
+from app.services.prefetch import prefetch_finalists_for
 
 
 def create_app(
@@ -46,6 +47,7 @@ def create_app(
             MemoryRateLimiter() if resolved_settings.env == "test" else RedisRateLimiter(app.state.redis)
         )
         app.state.hub = hub or RedisLobbyHub(app.state.redis)
+        app.state.prefetch_finalists = prefetch_finalists_for(resolved_settings)
         await app.state.hub.start()
         try:
             yield

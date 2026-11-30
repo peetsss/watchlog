@@ -36,15 +36,68 @@ try {
   await settle(alice);
   await alice.screenshot({ path: `${out}/01-home.png`, fullPage: true });
 
+  let releaseGroups;
+  const groupsGate = new Promise((resolve) => {
+    releaseGroups = resolve;
+  });
+  let groupsIntercepted = false;
+  await alice.route("**/api/groups*", async (route) => {
+    if (!groupsIntercepted) {
+      groupsIntercepted = true;
+      await groupsGate;
+      const response = await route.fetch();
+      const body = await response.json();
+      if (Array.isArray(body.groups) && body.groups.length) {
+        body.groups[0].name = `${body.groups[0].name} (refetched)`;
+      }
+      await route.fulfill({ response, json: body });
+      return;
+    }
+    await route.continue();
+  });
+
   await alice.getByRole("button", { name: /Start a movie night/i }).click();
   const dialog = alice.getByRole("dialog");
   await dialog.waitFor();
   check("start dialog lists the seed group", (await dialog.locator(".choice-list .choice").count()) === 1);
+
+  for (let attempt = 0; attempt < 40 && !groupsIntercepted; attempt += 1) {
+    await alice.waitForTimeout(50);
+  }
+  check("start dialog refetch was intercepted", groupsIntercepted);
+  await dialog.locator(".choice-open").click();
+  const groupsResponse = alice.waitForResponse(
+    (response) => response.url().includes("/api/groups") && response.request().method() === "GET",
+    { timeout: 10_000 },
+  );
+  releaseGroups();
+  await groupsResponse;
+  await dialog.getByText(/\(refetched\)/).waitFor({ timeout: 10_000 });
+  check(
+    "open mode survives a group refetch",
+    (await dialog.locator(".choice-open").getAttribute("aria-pressed")) === "true",
+  );
+  await alice.unroute("**/api/groups*");
+
+  await dialog.locator(".choice-list .choice").first().click();
   await dialog.getByRole("button", { name: /Start the room/i }).click();
   await alice.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   const lobbyId = new URL(alice.url()).pathname.split("/").pop();
   lobbyIds.push(lobbyId);
   setLobbyPool(lobbyId, [1, 2]);
+  await alice.getByText("The room is filling up.").waitFor();
+
+  const roomUrl = alice.url();
+  await alice.goto(base + "/", { waitUntil: "networkidle" });
+  await alice.getByRole("button", { name: /Start a movie night/i }).click();
+  const reopenDialog = alice.getByRole("dialog");
+  await reopenDialog.getByRole("button", { name: /Reopen the room/i }).waitFor({ timeout: 10_000 });
+  check(
+    "existing group room is offered as reopen",
+    await reopenDialog.getByRole("button", { name: /Reopen the room/i }).isVisible(),
+  );
+  await reopenDialog.getByRole("button", { name: /Reopen the room/i }).click();
+  await alice.waitForURL(roomUrl, { timeout: 10_000 });
   await alice.getByText("The room is filling up.").waitFor();
 
   await login(bob, "bob");
@@ -65,6 +118,20 @@ try {
   check("start keeps only ready players", (await bob.locator(".reel-head").innerText()).toLowerCase().includes("2 in the room"));
 
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.getByText(/You chose/).waitFor({ timeout: 10_000 });
+  check("vote choices remain available after voting", (await alice.locator(".reel-choice").count()) === 3);
+
+  await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.locator(".reel-choice", { hasText: "Seen it" }).click();
+  await alice.locator('.reel-choice[aria-pressed="true"]', { hasText: "Seen it" }).waitFor();
+  await alice.getByText(/You chose “Seen it”/).waitFor();
+  check(
+    "vote can change before the reveal",
+    await alice.getByText(/You chose “Seen it”/).isVisible(),
+  );
+
+  await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.locator('.reel-choice[aria-pressed="true"]', { hasText: "I'm in" }).waitFor();
   await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
   await bob.getByText("Everyone was in.").waitFor({ timeout: 10_000 });

@@ -1141,6 +1141,8 @@ export interface components {
         /** LobbyStateEnvelope */
         LobbyStateEnvelope: {
             lobby: components["schemas"]["LobbyState"];
+            /** Previous Uuid */
+            previous_uuid?: string | null;
         };
         /** LobbySummary */
         LobbySummary: {
@@ -1315,6 +1317,11 @@ export interface components {
             genres: string | null;
             /** Id */
             id: number;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "movie" | "series";
             /** Poster Path */
             poster_path: string | null;
             /** Release Date */
@@ -1365,6 +1372,11 @@ export interface components {
             genres: string | null;
             /** Id */
             id: number;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "movie" | "series";
             /** Poster Path */
             poster_path: string | null;
             /** Release Date */
@@ -2678,7 +2690,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Choice */
+                    choice?: string | null;
+                    /** Movie Id */
+                    movie_id?: number | null;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

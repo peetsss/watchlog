@@ -1,15 +1,17 @@
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMovie
 from app.models.movie import Movie
 from app.models.user import User
 from app.schemas.groups import MovieSummary
 from app.schemas.home import HomeCrews, HomeFeaturedGroup, HomeLogEntry, HomeResponse
 from app.services import groups as group_service
 from app.services import lobby as lobby_service
+from app.services.group_reads import review_stats
+from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.scores import round_score
 from app.services.viewer import viewer_for
@@ -25,12 +27,13 @@ async def _log_entries(
     if not group_ids:
         return []
 
-    last_review = func.max(Review.updated_at)
+    active_reviews = active_review_rows(group_ids=group_ids).subquery()
+    last_review = func.max(active_reviews.c.updated_at)
     statement = (
         select(GroupMovie, Group.name, Movie, last_review.label("last_review"))
         .join(Group, Group.id == GroupMovie.group_id)
         .join(Movie, Movie.id == GroupMovie.movie_id)
-        .outerjoin(Review, Review.group_movie_id == GroupMovie.id)
+        .outerjoin(active_reviews, active_reviews.c.group_movie_id == GroupMovie.id)
         .where(GroupMovie.status == "watched")
         .where(GroupMovie.group_id.in_(group_ids))
         .group_by(GroupMovie.id, Group.name, Movie.id)
@@ -41,20 +44,10 @@ async def _log_entries(
         statement = statement.where(GroupMovie.group_id == group_id)
 
     rows = (await db.execute(statement)).all()
+    stats = await review_stats(db, [group_movie.id for group_movie, _, _, _ in rows])
     entries: list[HomeLogEntry] = []
     for group_movie, group_name, movie, last_review_at in rows:
-        stats = await db.execute(
-            select(func.avg(Review.score), func.count(Review.id))
-            .join(
-                GroupMembership,
-                and_(
-                    GroupMembership.user_id == Review.user_id,
-                    GroupMembership.group_id == group_movie.group_id,
-                ),
-            )
-            .where(Review.group_movie_id == group_movie.id)
-        )
-        average, count = stats.one()
+        average, count = stats.get(group_movie.id, (None, 0))
         entries.append(
             HomeLogEntry(
                 film_id=group_movie.id,
@@ -63,7 +56,7 @@ async def _log_entries(
                 movie=MovieSummary.model_validate(movie),
                 watched_at=last_review_at or group_movie.added_at,
                 club_score=round_score(average),
-                score_count=int(count),
+                score_count=count,
             )
         )
     return entries

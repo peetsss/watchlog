@@ -1,0 +1,181 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.domain.lobby.exceptions import NotJoinableError
+from app.models.guest import Guest
+from app.models.lobby import Lobby, LobbyParticipant
+from app.models.user import User
+from app.realtime.events import LobbyRestarted
+from app.services import lobby as lobby_service
+from app.services.guest import claim_guest
+from app.services.identity import Viewer
+from app.services.lobby import restart_lobby
+from app.services.viewer_session import lock_active_guest
+
+
+def _guest(name: str, *, expires_in: timedelta = timedelta(hours=1)) -> Guest:
+    return Guest(display_name=name, expires_at=datetime.now(UTC) + expires_in)
+
+
+async def test_create_lobby_accepts_an_active_guest_host(db_session: AsyncSession) -> None:
+    guest = _guest("Riley")
+    db_session.add(guest)
+    await db_session.commit()
+
+    lobby = await lobby_service.create_lobby(db_session, Viewer.for_guest(guest))
+
+    assert lobby.type == "open"
+    seats = list(await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == lobby.id)))
+    assert len(seats) == 1
+    assert seats[0].guest_id == guest.id
+
+
+async def test_create_lobby_rejects_a_claimed_guest_host(db_session: AsyncSession) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    guest = _guest("Riley")
+    db_session.add_all([user, guest])
+    await db_session.flush()
+    guest.claimed_by_user_id = user.id
+    await db_session.commit()
+
+    with pytest.raises(NotJoinableError):
+        await lobby_service.create_lobby(db_session, Viewer.for_guest(guest))
+
+
+async def test_create_lobby_rejects_an_expired_guest_host(db_session: AsyncSession) -> None:
+    guest = _guest("Riley", expires_in=timedelta(minutes=-1))
+    db_session.add(guest)
+    await db_session.commit()
+
+    with pytest.raises(NotJoinableError):
+        await lobby_service.create_lobby(db_session, Viewer.for_guest(guest))
+
+
+async def test_create_lobby_rejects_an_inactive_guest_override(db_session: AsyncSession) -> None:
+    host = User(username="alice", email="alice@example.com", password_hash="unused")
+    guest = _guest("Riley")
+    db_session.add_all([host, guest])
+    await db_session.flush()
+    guest.claimed_by_user_id = host.id
+    await db_session.commit()
+    lobbies_before = await db_session.scalar(select(func.count()).select_from(Lobby))
+
+    with pytest.raises(NotJoinableError):
+        await lobby_service.create_lobby(
+            db_session,
+            Viewer.for_user(host),
+            participants_override=(Viewer.for_guest(guest),),
+        )
+
+    assert await db_session.scalar(select(func.count()).select_from(Lobby)) == lobbies_before
+
+
+async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSession) -> None:
+    host = _guest("Host")
+    active = _guest("Active")
+    expired = _guest("Expired", expires_in=timedelta(minutes=-1))
+    db_session.add_all([host, active, expired])
+    await db_session.flush()
+    lobby = Lobby(type="open", status="finished", pool=[], finalists=[], version=2)
+    db_session.add(lobby)
+    await db_session.flush()
+    seats = [
+        LobbyParticipant(lobby_id=lobby.id, guest_id=guest.id, display_name=guest.display_name)
+        for guest in (host, active, expired)
+    ]
+    db_session.add_all(seats)
+    await db_session.flush()
+    lobby.host_participant_id = seats[0].id
+    await db_session.commit()
+    published: list[object] = []
+
+    async def publisher(event: object) -> None:
+        published.append(event)
+
+    db_session.info["lobby_publisher"] = publisher
+
+    new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host))
+
+    new_seats = list(
+        await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == new_lobby.id))
+    )
+    assert new_lobby.type == "open"
+    assert {seat.display_name for seat in new_seats} == {"Host", "Active"}
+    host_seat = next(seat for seat in new_seats if seat.display_name == "Host")
+    assert new_lobby.host_participant_id == host_seat.id
+    assert len(published) == 1
+    assert isinstance(published[0], LobbyRestarted)
+    assert published[0].lobby_id == lobby.id
+    assert published[0].new_lobby_id == new_lobby.id
+
+
+async def test_restart_publishes_after_the_successor_is_committed(db_session: AsyncSession) -> None:
+    host = User(username="host", password_hash="unused")
+    db_session.add(host)
+    await db_session.flush()
+    lobby = Lobby(type="open", status="finished", pool=[], finalists=[], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    await db_session.commit()
+    committed: list[bool] = []
+
+    async def publisher(event: object) -> None:
+        assert isinstance(event, LobbyRestarted)
+        committed.append(await db_session.get(Lobby, event.new_lobby_id) is not None)
+
+    db_session.info["lobby_publisher"] = publisher
+
+    await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+
+    assert committed == [True]
+
+
+async def test_restart_open_lobby_excludes_inactive_members(db_session: AsyncSession) -> None:
+    host = User(username="host", password_hash="unused")
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
+    db_session.add_all([host, inactive])
+    await db_session.flush()
+    lobby = Lobby(type="open", status="finished", pool=[], finalists=[], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    seats = [
+        LobbyParticipant(lobby_id=lobby.id, user_id=user.id, display_name=user.username) for user in (host, inactive)
+    ]
+    db_session.add_all(seats)
+    await db_session.flush()
+    lobby.host_participant_id = seats[0].id
+    await db_session.commit()
+
+    async def publisher(event: object) -> None:
+        return None
+
+    db_session.info["lobby_publisher"] = publisher
+    new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+
+    new_seats = list(
+        await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == new_lobby.id))
+    )
+    assert [seat.user_id for seat in new_seats] == [host.id]
+
+
+async def test_lock_active_guest_refreshes_a_stale_identity_map(db_session: AsyncSession) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    guest = _guest("Riley")
+    db_session.add_all([user, guest])
+    await db_session.commit()
+    loaded = await db_session.get(Guest, guest.id)
+    assert loaded is not None
+    assert loaded.claimed_by_user_id is None
+
+    sessionmaker = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    async with sessionmaker() as other:
+        await claim_guest(other, guest.id, user)
+
+    assert await lock_active_guest(db_session, guest.id) is None

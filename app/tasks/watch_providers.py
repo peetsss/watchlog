@@ -1,24 +1,25 @@
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
 
 from app.celery_app import celery_app
-from app.clients.tmdb import SyncTMDBWatchProviderClient
+from app.clients.tmdb import sync_watch_provider_client
 from app.core.config import get_settings
-from app.models.group import GroupMovie
-from app.models.lobby import Lobby
+from app.domain.lobby import rules
+from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
-from app.models.watch import MovieWatchRegion
-from app.services.watch_providers import parse_watch_providers, upsert_watch_region_sync
+from app.models.user import User
+from app.services.watch_providers import (
+    RefreshOutcome,
+    mark_watch_region_failed_sync,
+    refresh_watch_availability_sync,
+    stale_watch_movie_ids,
+)
 from app.workers.runtime import get_worker_runtime
 
 logger = logging.getLogger(__name__)
-
-
-def _is_fresh(fetched_at: datetime | None, ttl_seconds: int) -> bool:
-    return fetched_at is not None and fetched_at >= datetime.now(UTC) - timedelta(seconds=ttl_seconds)
 
 
 @celery_app.task(name="watchlog.watch.refresh_movie")
@@ -27,35 +28,33 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
     sessionmaker = get_worker_runtime().sessionmaker
     with sessionmaker() as session:
         movie = session.get(Movie, movie_id)
-        if movie is None or movie.tmdb_id is None:
+        if movie is None:
             return False
-        row = session.get(MovieWatchRegion, (movie_id, region))
-        if not force and row is not None and _is_fresh(row.fetched_at, settings.watch_provider_ttl_seconds):
-            return False
-
+        attempt_started_at = datetime.now(UTC)
         try:
-            with SyncTMDBWatchProviderClient(
-                api_key=settings.tmdb_api_key.get_secret_value(),
-                access_token=settings.tmdb_access_token.get_secret_value(),
-                language=settings.tmdb_language,
-                requests_per_second=settings.tmdb_rate_limit_per_second,
-            ) as client:
-                payload = client.get_watch_providers(movie.tmdb_id, movie.media_type)
+            with sync_watch_provider_client(settings) as client:
+                outcome = refresh_watch_availability_sync(
+                    session,
+                    movie,
+                    region,
+                    client,
+                    ttl_seconds=settings.watch_provider_ttl_seconds,
+                    force=force,
+                    now=attempt_started_at,
+                )
         except Exception:
-            logger.warning("TMDB watch-provider fetch failed for movie %s", movie_id)
-            payload = None
+            logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region)
+            mark_watch_region_failed_sync(
+                session,
+                movie_id,
+                region,
+                attempt_started_at=attempt_started_at,
+            )
+            outcome = RefreshOutcome.FAILED
 
-        parsed = parse_watch_providers(payload, region) if payload is not None else None
-        if parsed is None:
-            if row is not None:
-                row.last_attempt_at = datetime.now(UTC)
-                row.last_error = "TMDB unavailable"
-                session.commit()
-            return False
-
-        upsert_watch_region_sync(session, movie_id, region, parsed)
-        session.commit()
-        return True
+        if outcome in {RefreshOutcome.UPDATED, RefreshOutcome.FAILED}:
+            session.commit()
+        return outcome is RefreshOutcome.UPDATED
 
 
 @celery_app.task(name="watchlog.watch.refresh_stale")
@@ -64,19 +63,21 @@ def refresh_stale_watch_providers() -> int:
     sessionmaker = get_worker_runtime().sessionmaker
     region = settings.default_region
     with sessionmaker() as session:
-        movie_ids = list(session.scalars(select(GroupMovie.movie_id).distinct()))
-    queued = 0
-    for movie_id in movie_ids[: settings.provider_refresh_limit]:
+        movie_ids = stale_watch_movie_ids(
+            session,
+            region=region,
+            ttl_seconds=settings.watch_provider_ttl_seconds,
+            limit=settings.provider_refresh_limit,
+        )
+    for movie_id in movie_ids:
         refresh_movie_watch_providers.delay(movie_id, region)
-        queued += 1
-    return queued
+    return len(movie_ids)
 
 
 @celery_app.task(name="watchlog.watch.prefetch_finalists")
 def prefetch_finalist_watch_providers(lobby_id: str, force: bool = False) -> int:
     settings = get_settings()
     sessionmaker = get_worker_runtime().sessionmaker
-    queued = 0
     with sessionmaker() as session:
         lobby = session.get(Lobby, UUID(lobby_id))
         if lobby is None:
@@ -84,9 +85,24 @@ def prefetch_finalist_watch_providers(lobby_id: str, force: bool = False) -> int
         movie_ids = {int(movie_id) for movie_id in (lobby.finalists or [])}
         if lobby.winner_movie_id is not None:
             movie_ids.add(lobby.winner_movie_id)
-    for movie_id in movie_ids:
-        refresh_movie_watch_providers.delay(movie_id, settings.default_region, force)
-        queued += 1
+        user_ids = {
+            int(participant.user_id)
+            for participant in session.scalars(
+                select(LobbyParticipant).where(
+                    LobbyParticipant.lobby_id == lobby.id,
+                    LobbyParticipant.user_id.is_not(None),
+                )
+            )
+            if participant.user_id is not None
+        }
+        regions = {settings.default_region}
+        if user_ids:
+            regions.update(session.scalars(select(User.region).where(User.id.in_(user_ids))))
+    queued = 0
+    for region in sorted(regions):
+        for movie_id in movie_ids:
+            refresh_movie_watch_providers.delay(movie_id, region, force)
+            queued += 1
     return queued
 
 
@@ -94,7 +110,7 @@ def prefetch_finalist_watch_providers(lobby_id: str, force: bool = False) -> int
 def prefetch_active_finalists() -> int:
     sessionmaker = get_worker_runtime().sessionmaker
     with sessionmaker() as session:
-        lobby_ids = list(session.scalars(select(Lobby.id).where(Lobby.status == "final_round")))
+        lobby_ids = list(session.scalars(select(Lobby.id).where(Lobby.status == rules.FINAL_ROUND)))
     for lobby_id in lobby_ids:
         prefetch_finalist_watch_providers.delay(str(lobby_id))
     return len(lobby_ids)

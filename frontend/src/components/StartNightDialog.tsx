@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Info, Link2, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,18 +26,40 @@ export function StartNightDialog({
   const [groupId, setGroupId] = useState(initialGroupId ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const seededRef = useRef(false);
+  const modeTouchedRef = useRef(false);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      seededRef.current = false;
+      modeTouchedRef.current = false;
+      return;
+    }
+    if (!seededRef.current) {
+      seededRef.current = true;
+      setError(null);
+      setBusy(false);
+      setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
+    }
+    setGroupId((current) => {
+      if (current && groups.some((group) => group.id === current)) return current;
+      return initialGroupId && groups.some((group) => group.id === initialGroupId)
+        ? initialGroupId
+        : (groups[0]?.id ?? "");
+    });
+  }, [groups, initialGroupId, open]);
+
+  useEffect(() => {
+    if (!open || modeTouchedRef.current) return;
+    setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
+  }, [groups, initialGroupId, open]);
 
   useEffect(() => {
     if (!open) return;
-    setError(null);
-    setBusy(false);
-    setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
-    setGroupId(
-      initialGroupId && groups.some((group) => group.id === initialGroupId)
-        ? initialGroupId
-        : (groups[0]?.id ?? ""),
-    );
-  }, [groups, initialGroupId, open]);
+    void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
+    void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
+  }, [open, queryClient]);
 
   const selectedGroup = groups.find((group) => group.id === groupId) ?? null;
   const activeLobby = mode === "group" ? selectedGroup?.activeLobby ?? null : null;
@@ -51,13 +73,23 @@ export function StartNightDialog({
         : "Night in progress"
     : "Start the room";
 
+  useEffect(() => {
+    if (activeLobby && error?.startsWith("That group already has an active room.")) setError(null);
+  }, [activeLobby, error]);
+
+  const chooseMode = (nextMode: "group" | "open") => {
+    modeTouchedRef.current = true;
+    setMode(nextMode);
+  };
+
   const openLobby = (uuid: string) => {
     onOpenChange(false);
     navigate(`/lobby/${uuid}`);
   };
 
   const handleStart = async () => {
-    if (!canStart) return;
+    if (!canStart || submittingRef.current) return;
+    submittingRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -82,7 +114,8 @@ export function StartNightDialog({
       openLobby(lobby.uuid);
     } catch (startError) {
       if (startError instanceof ApiError && startError.code === "already_active") {
-        setError("That group already has an active room. Rejoin it from the group page.");
+        setError("That group already has an active room. Refreshing the room…");
+        void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
       } else if (startError instanceof ApiError && startError.code === "rate_limited") {
         const minutes = startError.retryAfter ? Math.max(1, Math.ceil(startError.retryAfter / 60)) : null;
         setError(
@@ -98,6 +131,7 @@ export function StartNightDialog({
         );
       }
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -140,7 +174,7 @@ export function StartNightDialog({
               className={cx("choice", selected && "is-selected")}
               aria-pressed={selected}
               onClick={() => {
-                setMode("group");
+                chooseMode("group");
                 setGroupId(group.id);
               }}
             >
@@ -173,7 +207,7 @@ export function StartNightDialog({
         type="button"
         className={cx("choice choice-open", mode === "open" && "is-selected")}
         aria-pressed={mode === "open"}
-        onClick={() => setMode("open")}
+        onClick={() => chooseMode("open")}
       >
         <span className="choice-icon" aria-hidden="true">
           <Link2 size={19} />

@@ -6,13 +6,14 @@ from sqlalchemy.orm import Session
 
 from app.models.movie import Movie
 from app.services.catalog import (
+    CatalogSync,
+    SyncConfig,
     discover_window,
     import_catalogue_items,
     iter_month_windows,
     latest_catalogue_date,
     should_import,
     split_window,
-    sync_catalogue_range,
 )
 
 MOVIE_DETAILS = {
@@ -103,14 +104,11 @@ def test_sync_catalogue_range_splits_incomplete_windows(sync_session: Session) -
     }
     client.details = {(1, "movie"): {**MOVIE_DETAILS, "id": 1}, (2, "movie"): {**MOVIE_DETAILS, "id": 2}}
 
-    stats = sync_catalogue_range(
+    stats = CatalogSync(client, SyncConfig(max_pages=1, refresh_existing=False)).run(
         sync_session,
-        client,
         "movie",
         date(2026, 1, 1),
         date(2026, 1, 2),
-        max_pages=1,
-        refresh_existing=False,
     )
 
     assert stats.discovered == 2

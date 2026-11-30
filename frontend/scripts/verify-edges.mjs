@@ -59,13 +59,58 @@ try {
   lobbyIds.push(groupLobby);
   await alice.getByText("The room is filling up.").waitFor();
 
+  const socketContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  await socketContext.addInitScript(() => {
+    const NativeWebSocket = window.WebSocket;
+    window.__lobbySockets = [];
+    window.WebSocket = class extends NativeWebSocket {
+      constructor(...args) {
+        super(...args);
+        window.__lobbySockets.push(this);
+      }
+    };
+  });
+  const socketPage = await socketContext.newPage();
+  watch(socketPage, "socket-close");
+  await login(socketPage, "alice");
+  await socketPage.goto(`${base}/lobby/${groupLobby}`, { waitUntil: "networkidle" });
+  await socketPage.getByText("The room is filling up.").waitFor({ timeout: 10_000 });
+  await socketPage.waitForFunction(() =>
+    window.__lobbySockets?.some(
+      (socket) => socket.url.includes("/ws/lobby/") && socket.readyState === 1,
+    ),
+  );
+  await socketPage.evaluate(() => {
+    const socket = window.__lobbySockets.find(
+      (candidate) => candidate.url.includes("/ws/lobby/") && candidate.readyState === 1,
+    );
+    socket?.close(4403, "forbidden");
+  });
+  await socketPage.getByText("This room is private.").waitFor({ timeout: 10_000 });
+  check("a loaded room switches to the private copy on 4403", true);
+  await socketContext.close();
+
   const privateContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const privatePage = await privateContext.newPage();
   watch(privatePage, "non-member");
+  let privateStateRequests = 0;
+  privatePage.on("request", (request) => {
+    if (request.method() === "GET" && request.url().includes(`/api/lobby/${groupLobby}/`)) {
+      privateStateRequests += 1;
+    }
+  });
   await register(privatePage, username);
   await privatePage.goto(`${base}/lobby/${groupLobby}`, { waitUntil: "networkidle" });
   await privatePage.getByText("This room is private.").waitFor({ timeout: 10_000 });
   check("non-members cannot open a group room", true);
+  await privatePage.waitForTimeout(6_000);
+  const closedPollCount = privateStateRequests;
+  await privatePage.waitForTimeout(6_000);
+  check(
+    "closed room stops retrying its state",
+    privateStateRequests === closedPollCount,
+    `${closedPollCount} -> ${privateStateRequests}`,
+  );
   await alice.locator(".room-exit").click();
   await alice.waitForURL(base + "/", { timeout: 10_000 });
 

@@ -1,8 +1,14 @@
 import re
 import zlib
 
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.group import GroupMovie, Review
+from app.models.guest import Guest
 from app.models.user import User
-from app.schemas.auth import Viewer
+from app.schemas.auth import SessionViewer, Viewer, ViewerStats
+from app.services.scores import round_score
 
 VIEWER_TONES = ("#d09a83", "#9bb39a", "#8fa6bf", "#e7b45a", "#b79ac9")
 
@@ -32,4 +38,45 @@ def viewer_for(user: User) -> Viewer:
         initials=initials_for(user.username),
         color=color_for(user.id),
         email_verified=user.email_verified_at is not None,
+    )
+
+
+def session_viewer_for(user: User) -> SessionViewer:
+    return SessionViewer(
+        mode="member",
+        id=str(user.id),
+        name=user.username,
+        initials=initials_for(user.username),
+        color=color_for(user.id),
+        is_guest=False,
+        email_verified=user.email_verified_at is not None,
+    )
+
+
+def session_viewer_for_guest(guest: Guest) -> SessionViewer:
+    return SessionViewer(
+        mode="guest",
+        id=str(guest.id),
+        name=guest.display_name,
+        initials=initials_for(guest.display_name),
+        color=color_for(str(guest.id)),
+        is_guest=True,
+        email_verified=False,
+    )
+
+
+async def viewer_stats(db: AsyncSession, user_id: int) -> ViewerStats:
+    count, average = (
+        await db.execute(
+            select(
+                func.count(func.distinct(GroupMovie.movie_id)),
+                func.avg(Review.score),
+            )
+            .join(GroupMovie, GroupMovie.id == Review.group_movie_id)
+            .where(Review.user_id == user_id)
+        )
+    ).one()
+    return ViewerStats(
+        titles_watched=int(count or 0),
+        average_score=round_score(average),
     )

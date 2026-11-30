@@ -16,6 +16,7 @@ import { type MovieSearchView } from "../lib/adapters";
 import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
 import { useMovieSearch } from "../lib/api-movies";
 import { ApiError } from "../lib/api";
+import { resolveTargetGroupId } from "../lib/group-selection";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { cx } from "../lib/cx";
 import { usePageTitle } from "../lib/usePageTitle";
@@ -31,7 +32,7 @@ export function SearchPage() {
   const requestedGroup = params.get("group");
   const [query, setQuery] = useState("");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
-  const [targetGroupId, setTargetGroupId] = useState("");
+  const [manualGroupId, setManualGroupId] = useState("");
   const [addedKeys, setAddedKeys] = useState<Set<string>>(new Set());
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
@@ -43,16 +44,14 @@ export function SearchPage() {
   const addFilm = useAddFilm();
 
   useEffect(() => {
-    if (requestedGroup && groups.some((group) => group.id === requestedGroup)) {
-      setTargetGroupId(requestedGroup);
-    }
-  }, [groups, requestedGroup]);
+    setManualGroupId("");
+  }, [requestedGroup]);
 
-  useEffect(() => {
-    if (!groups.some((group) => group.id === targetGroupId)) {
-      setTargetGroupId(groups[0]?.id ?? "");
-    }
-  }, [groups, targetGroupId]);
+  const targetGroupId = resolveTargetGroupId({
+    manualGroupId,
+    requestedGroupId: requestedGroup,
+    groupIds: groups.map((group) => group.id),
+  });
 
   const targetGroup = groups.find((group) => group.id === targetGroupId);
   const watchlist = useGroupWatchlist(targetGroup?.id);
@@ -67,7 +66,12 @@ export function SearchPage() {
 
   const isAdded = (movie: MovieSearchView) => {
     if (addedKeys.has(`${targetGroupId}:${movie.key}`)) return true;
-    return watchlist.data?.some((film) => film.movie.tmdbId === movie.tmdbId) ?? false;
+    return (
+      watchlist.data?.some(
+        (film) =>
+          film.movie.tmdbId === movie.tmdbId && film.movie.mediaType === movie.mediaType,
+      ) ?? false
+    );
   };
 
   const handleAdd = async (movie: MovieSearchView): Promise<boolean> => {
@@ -138,7 +142,7 @@ export function SearchPage() {
           <span className="select-wrap">
             <select
               value={targetGroupId}
-              onChange={(event) => setTargetGroupId(event.target.value)}
+              onChange={(event) => setManualGroupId(event.target.value)}
               aria-label="Choose a group to add movies to"
               disabled={!groups.length}
             >

@@ -5,7 +5,7 @@ import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { LegalLinks } from "../components/LegalLinks";
 import { Wordmark } from "../components/Wordmark";
-import { movies } from "../data";
+import { stills } from "../lib/stills";
 import { useGroupInvitePreview, useJoinGroupInvite } from "../lib/api-groups";
 import { ApiError } from "../lib/api";
 import { usePageTitle } from "../lib/usePageTitle";
@@ -161,7 +161,7 @@ export function GroupJoinPage() {
         <aside className="join-visual" aria-hidden="true">
           <div
             className="join-visual-image"
-            style={{ backgroundImage: `url(${movies["past-lives"].backdrop})` }}
+            style={{ backgroundImage: `url(${stills.pastLives.backdrop})` }}
           />
           <div className="join-visual-scrim" />
           <div className="join-visual-copy">
@@ -172,7 +172,7 @@ export function GroupJoinPage() {
             </span>
           </div>
           <div className="join-visual-poster">
-            <img src={movies["past-lives"].poster} alt="" />
+            <img src={stills.pastLives.poster} alt="" />
           </div>
         </aside>
       </div>

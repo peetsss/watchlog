@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 
 export const base = process.env.WATCHLOG_URL ?? "http://localhost:5173";
-export const outRoot = process.env.WATCHLOG_OUT ?? "/tmp/watchlog-verify";
-export const passwords = {
+const outRoot = process.env.WATCHLOG_OUT ?? "/tmp/watchlog-verify";
+const passwords = {
   alice: "correct horse",
   bob: "correct horse",
   carol: "correct horse",
@@ -82,7 +82,7 @@ export function markUserVerified(username) {
   databaseSql(`UPDATE users SET email_verified_at=now() WHERE username='${username}'`);
 }
 
-export async function csrfHeaders(context) {
+async function csrfHeaders(context) {
   const cookie = (await context.cookies(base)).find((entry) => entry.name === "wl_csrf");
   if (!cookie) throw new Error("No CSRF cookie in the browser context");
   return { "X-CSRF-Token": cookie.value, Origin: base };
@@ -92,6 +92,17 @@ export async function apiGroups(context) {
   const response = await context.request.get(`${base}/api/groups`);
   if (!response.ok()) throw new Error(`GET /api/groups: ${response.status()}`);
   return (await response.json()).groups;
+}
+
+export async function createGroupFromApi(context, name) {
+  const response = await context.request.post(`${base}/api/groups`, {
+    headers: await csrfHeaders(context),
+    data: { name },
+  });
+  if (!response.ok()) {
+    throw new Error(`POST /api/groups: ${response.status()} ${await response.text()}`);
+  }
+  return response.json();
 }
 
 export async function addFilmFromApi(context, groupId, tmdbId) {
@@ -176,6 +187,14 @@ export function deleteLobbies(lobbyIds) {
   if (!ids.length) return;
   databaseSql(
     `DELETE FROM lobbies WHERE id IN (${ids.map((id) => `'${id}'`).join(",")})`,
+  );
+}
+
+export function deleteGroups(groupIds) {
+  const ids = groupIds.filter(Boolean);
+  if (!ids.length) return;
+  databaseSql(
+    `DELETE FROM groups WHERE id IN (${ids.map((id) => `'${id}'`).join(",")})`,
   );
 }
 
