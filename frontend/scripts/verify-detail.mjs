@@ -4,6 +4,7 @@ import {
   deleteLobbies,
   launchBrowser,
   login,
+  movieIdByTmdbId,
   outputDir,
   resetLobbies,
   seedWatchProviders,
@@ -23,16 +24,18 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   watch(page, "detail");
+  const filmParam = () => new URL(page.url()).searchParams.get("film");
 
   await login(page, "alice");
+  const inceptionId = movieIdByTmdbId(27205);
   const lobbyId = await startGroupNight(page);
   lobbyIds.push(lobbyId);
-  setLobbyPool(lobbyId, [1]);
+  setLobbyPool(lobbyId, [inceptionId]);
   await page.getByText("The room is filling up.").waitFor();
   await page.locator(".room-actions .text-button", { hasText: "I'm in" }).click();
   await page.getByRole("button", { name: /Start with 1 ready/i }).click();
   await page.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
-  seedWatchProviders(1);
+  seedWatchProviders(inceptionId);
 
   const trigger = page.locator(".reel-info");
   await trigger.click();
@@ -43,32 +46,45 @@ try {
   check("detail shows the current movie", await dialog.getByRole("heading", { name: "Inception" }).isVisible());
   check("detail shows the story", await dialog.getByRole("heading", { name: "The story" }).isVisible());
   check("detail shows credits", await dialog.getByRole("heading", { name: "The credits" }).isVisible());
+  const directorRow = dialog.locator(".detail-credits div").filter({ hasText: "Director" });
+  await directorRow.waitFor({ timeout: 10_000 });
+  check("detail shows the director", (await directorRow.innerText()).includes("Christopher Nolan"));
   check(
     "detail shows where to watch",
     await dialog.getByRole("heading", { name: "Where to watch" }).isVisible(),
   );
+  const justWatchLink = dialog.getByRole("link", { name: /Watch options by JustWatch/i });
+  await justWatchLink.waitFor({ timeout: 10_000 });
+  check("detail carries JustWatch attribution", await justWatchLink.isVisible());
+  const tmdbLink = dialog.getByRole("link", { name: /See all on TMDB/i });
+  await tmdbLink.waitFor({ timeout: 10_000 });
+  const tmdbHref = await tmdbLink.getAttribute("href");
+  const tmdbUrl = tmdbHref ? new URL(tmdbHref) : null;
   check(
-    "detail carries JustWatch attribution",
-    await dialog.getByRole("link", { name: /Watch options by JustWatch/i }).isVisible(),
+    "detail carries the TMDB link for the movie",
+    tmdbUrl?.hostname === "www.themoviedb.org" &&
+      tmdbUrl.pathname === "/movie/27205/watch" &&
+      tmdbUrl.searchParams.get("locale") === "PL",
+    tmdbHref ?? "",
   );
   check("detail shows the room context", await dialog.getByText("You haven't voted on this one yet.").isVisible());
-  check("detail URL carries the catalog id", page.url().includes("film=1"), page.url());
+  check("detail URL carries the catalog id", filmParam() === String(inceptionId), page.url());
   await page.screenshot({ path: `${out}/01-detail-desktop.png`, fullPage: true });
 
   await page.keyboard.press("1");
   await page.waitForTimeout(350);
-  check("room keyboard shortcuts are blocked by the sheet", page.url().includes("film=1"));
+  check("room keyboard shortcuts are blocked by the sheet", filmParam() === String(inceptionId));
 
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  check("escape removes the movie parameter", !page.url().includes("film="), page.url());
+  check("escape removes the movie parameter", filmParam() === null, page.url());
   const focused = await page.evaluate(() => ({
     tag: document.activeElement?.tagName,
     label: document.activeElement?.getAttribute("aria-label"),
   }));
   check("focus returns to the trigger", focused.tag === "BUTTON" && focused.label === "About Inception", JSON.stringify(focused));
 
-  await page.goto(`${base}/lobby/${lobbyId}?film=1`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/lobby/${lobbyId}?film=${inceptionId}`, { waitUntil: "networkidle" });
   await page.getByRole("dialog").waitFor();
   check("deep link opens the sheet", await page.getByRole("dialog").isVisible());
   await page.reload({ waitUntil: "networkidle" });
