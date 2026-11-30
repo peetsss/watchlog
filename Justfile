@@ -115,7 +115,7 @@ frontend-build:
 
 # typecheck and build the SPA
 frontend-check:
-    cd frontend && npm run typecheck && npm run build
+    cd frontend && npm run typecheck && npm test && npm run build
 
 # run the API-backed Playwright flows
 frontend-verify:
