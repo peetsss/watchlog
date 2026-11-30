@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <a href="https://watchlog.org/"><strong>Check it out live at watchlog.org</strong></a>
+</p>
+
+<p align="center">
   <img alt="Python 3.14" src="https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white" />
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.163-009688?logo=fastapi&logoColor=white" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111" />
@@ -23,9 +27,6 @@
 watchlog turns the group chat, streaming-service hunt and spreadsheet into one
 room. A club keeps a shared watchlist and scores; a movie night runs film by
 film until every person has one pick and the room has a winner.
-
-**Stack:** FastAPI · PostgreSQL 18 + pgvector · Redis 8 · Celery · React 19 ·
-Vite · Docker
 
 - **Groups and watchlists** — invite by link, track films and keep the crew's
   history together.
@@ -77,10 +78,9 @@ and the Resend values for real email.
 
 ## Production
 
-Development happens on `dev`. Releases and `main` promotions are manual
-workflow dispatches; image builds, GitHub releases and deploys are automatic
-after that. The first production release is tagged manually as `v0.1.0`. The VPS
-only pulls images.
+Development happens on `dev`; `main` is production. Releases and promotions are
+manual workflow dispatches, and the VPS only pulls images. The first production
+release was tagged manually; later releases go through the Release workflow.
 
 Local production build:
 
@@ -88,8 +88,9 @@ Local production build:
 just prod
 ```
 
-First-time server setup, required GitHub secrets, promotion and rollback live in
-the [production runbook](docs/production-runbook.md#cicd).
+First-time server setup and the release pipeline live in the
+[deployment guide](docs/deployment.md). Day-two operations live in the
+[production runbook](docs/production-runbook.md).
 
 ## Tests
 
@@ -106,8 +107,12 @@ Vite running. `just frontend-verify` checks Node 26 and the SPA URL first
 
 ## Documentation
 
-- [Backend architecture](docs/architecture.md) — lifecycle, identity, data model,
-  lobby state machine, realtime, email, watch data and design trade-offs.
+- [Backend architecture](docs/architecture.md) — the runtime, request path,
+  identity, data model, lobby state machine and background jobs, with diagrams.
+- [Data-flow diagrams](docs/diagrams/README.md) — the visual source of truth for
+  every flow in the architecture.
+- [Deployment guide](docs/deployment.md) — first-time server setup, GitHub
+  settings and the release pipeline.
 - [Production runbook](docs/production-runbook.md) — deploy, rollback, restore,
   admin CLI and incident checks.
 - [OpenAPI contract](docs/openapi.json) — regenerate with `just openapi` and
