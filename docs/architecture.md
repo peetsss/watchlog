@@ -478,8 +478,9 @@ Redis lobby channel.
 - Account deletion is support-assisted; self-serve export is available.
 - Any group member can revoke the group’s invite link. Admin-only revocation is
   an open product decision.
-- The frontend has end-to-end flows but no unit-test layer; pure client helpers
-  are covered indirectly.
+- The frontend has Playwright end-to-end flows and a Vitest unit/component
+  layer; page layouts and gestures are still covered mainly by the end-to-end
+  scripts.
 - TMDB metadata is `en-US`, the catalogue is English, and the default watch
   region is `PL`.
 - Rate limiting is fixed-window; there is no token bucket or global concurrency
