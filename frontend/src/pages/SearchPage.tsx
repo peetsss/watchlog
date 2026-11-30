@@ -16,6 +16,7 @@ import { type MovieSearchView } from "../lib/adapters";
 import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
 import { useMovieSearch } from "../lib/api-movies";
 import { ApiError } from "../lib/api";
+import { resolveTargetGroupId } from "../lib/group-selection";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { cx } from "../lib/cx";
 import { usePageTitle } from "../lib/usePageTitle";
@@ -46,11 +47,11 @@ export function SearchPage() {
     setManualGroupId("");
   }, [requestedGroup]);
 
-  const targetGroupId = groups.some((group) => group.id === manualGroupId)
-    ? manualGroupId
-    : requestedGroup && groups.some((group) => group.id === requestedGroup)
-      ? requestedGroup
-      : (groups[0]?.id ?? "");
+  const targetGroupId = resolveTargetGroupId({
+    manualGroupId,
+    requestedGroupId: requestedGroup,
+    groupIds: groups.map((group) => group.id),
+  });
 
   const targetGroup = groups.find((group) => group.id === targetGroupId);
   const watchlist = useGroupWatchlist(targetGroup?.id);
