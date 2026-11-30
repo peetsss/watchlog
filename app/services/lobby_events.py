@@ -89,11 +89,3 @@ def _install_listener(db: AsyncSession) -> None:
 
     event.listen(session, "after_soft_rollback", clear_after_rollback)
     session.info[LISTENER_KEY] = True
-
-
-def _truncate(session: Session, count: int) -> None:
-    events = session.info.get(PENDING_EVENTS_KEY, [])
-    if count > 0:
-        session.info[PENDING_EVENTS_KEY] = events[:count]
-    else:
-        session.info.pop(PENDING_EVENTS_KEY, None)
