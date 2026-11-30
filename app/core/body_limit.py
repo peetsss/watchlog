@@ -29,41 +29,46 @@ class RequestBodyLimitMiddleware:
             except ValueError:
                 declared = None
             if declared is not None and declared > self.max_bytes:
+                logger.warning("Request body exceeded the %s byte limit", self.max_bytes)
                 await self._reject(send)
                 return
 
+        messages: list[Message] = []
         total = 0
-        capped = False
-        response_started = False
-
-        async def limited_receive() -> Message:
-            nonlocal total, capped
+        while True:
             message = await receive()
+            if message["type"] == "http.disconnect":
+                return
             if message["type"] != "http.request":
-                return message
+                messages.append(message)
+                break
             total += len(message.get("body", b""))
             if total > self.max_bytes:
-                if not capped:
-                    logger.warning("Request body exceeded the %s byte limit", self.max_bytes)
-                    capped = True
-                if response_started:
-                    return message
-                return {"type": "http.disconnect"}
-            return message
+                logger.warning("Request body exceeded the %s byte limit", self.max_bytes)
+                await self._reject(send)
+                return
+            messages.append(message)
+            if not message.get("more_body", False):
+                break
 
-        async def limited_send(message: Message) -> None:
-            nonlocal response_started
-            if message["type"] == "http.response.start":
-                response_started = True
-            await send(message)
+        index = 0
 
-        await self.app(scope, limited_receive, limited_send)
+        async def replay_receive() -> Message:
+            nonlocal index
+            if index < len(messages):
+                message = messages[index]
+                index += 1
+                return message
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
 
     async def _reject(self, send: Send) -> None:
         headers = [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(_ERROR_BODY)).encode("ascii")),
             (b"cache-control", b"no-store"),
+            (b"connection", b"close"),
         ]
         await send({"type": "http.response.start", "status": 413, "headers": headers})
         await send({"type": "http.response.body", "body": _ERROR_BODY})
