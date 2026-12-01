@@ -99,11 +99,14 @@
 }
 
 .landing-room-panel {
-  min-height: 300px;
+  display: flex;
+  flex-direction: column;
+  min-height: 368px;
   padding: 18px 14px 16px;
 }
 
 .landing-stage {
+  flex: 1;
   animation: landingStageIn 220ms var(--ease-out) both;
 }
 
@@ -227,7 +230,9 @@
 /* Vote stage */
 
 .landing-stage-vote {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   gap: 14px;
 }
 
@@ -357,7 +362,9 @@
 /* Pick stage */
 
 .landing-stage-pick {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   gap: 14px;
 }
 
@@ -379,15 +386,15 @@
 .landing-finalists {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
 }
 
 .landing-finalist {
   display: flex;
-  flex-direction: column;
-  gap: 7px;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
-  padding: 5px;
+  padding: 7px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: rgba(15, 16, 18, 0.36);
@@ -421,6 +428,8 @@
 .landing-finalist-poster {
   position: relative;
   display: block;
+  width: 44px;
+  flex-shrink: 0;
   overflow: hidden;
   border-radius: 5px;
   background: var(--surface-2);
@@ -442,12 +451,11 @@
 }
 
 .landing-finalist-check {
-  position: absolute;
-  top: 5px;
-  right: 5px;
   display: none;
   width: 19px;
   height: 19px;
+  flex-shrink: 0;
+  margin-left: auto;
   place-items: center;
   border-radius: 50%;
   background: var(--amber);
@@ -460,18 +468,21 @@
 
 .landing-finalist-copy {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
 }
 
 .landing-finalist-copy strong {
+  display: -webkit-box;
   overflow: hidden;
   color: var(--text-soft);
   font-size: 9.5px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .landing-finalist-copy span {
@@ -534,6 +545,7 @@
   grid-template-columns: 90px minmax(0, 1fr);
   gap: 15px;
   align-items: center;
+  margin: auto 0;
   padding: 8px 0;
 }
 

@@ -199,13 +199,13 @@ function PickStage({
           >
             <span className="landing-finalist-poster">
               <MoviePoster src={film.poster} title={film.title} />
-              <span className="landing-finalist-check" aria-hidden="true">
-                <Check size={11} strokeWidth={3} />
-              </span>
             </span>
             <span className="landing-finalist-copy">
               <strong>{film.title}</strong>
               <span>{film.year}</span>
+            </span>
+            <span className="landing-finalist-check" aria-hidden="true">
+              <Check size={11} strokeWidth={3} />
             </span>
           </button>
         ))}

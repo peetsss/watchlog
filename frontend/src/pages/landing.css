@@ -753,7 +753,24 @@
   }
 
   .landing-room-panel {
-    min-height: 0;
+    min-height: 426px;
+  }
+
+  .landing-finalists {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-finalist {
+    gap: 8px;
+    padding: 6px;
+  }
+
+  .landing-finalist-poster {
+    width: 36px;
+  }
+
+  .landing-finalist-copy strong {
+    font-size: 10px;
   }
 
   .landing-room-top {
@@ -887,6 +904,10 @@
 
   .landing-vote-row {
     grid-template-columns: 1fr;
+  }
+
+  .landing-room-panel {
+    min-height: 442px;
   }
 }
 
