@@ -41,42 +41,25 @@ function renderGuard(guard: "member" | "player", initialPath: string) {
       <Routes>
         <Route path="/auth" element={<LocationProbe />} />
         <Route path="/start" element={<div>guest start</div>} />
-        <Route
-          path="/"
-          element={
-            guard === "member" ? (
+        {guard === "member" ? (
+          <Route
+            path="/groups"
+            element={
               <RequireMember>
                 <div>member content</div>
               </RequireMember>
-            ) : (
+            }
+          />
+        ) : (
+          <Route
+            path="/lobby"
+            element={
               <RequirePlayer>
                 <div>player content</div>
               </RequirePlayer>
-            )
-          }
-        />
-        <Route
-          path="/groups"
-          element={
-            guard === "member" ? (
-              <RequireMember>
-                <div>member content</div>
-              </RequireMember>
-            ) : (
-              <RequirePlayer>
-                <div>player content</div>
-              </RequirePlayer>
-            )
-          }
-        />
-        <Route
-          path="/lobby"
-          element={
-            <RequirePlayer>
-              <div>player content</div>
-            </RequirePlayer>
-          }
-        />
+            }
+          />
+        )}
       </Routes>
     </MemoryRouter>,
   );
@@ -126,14 +109,6 @@ describe("route guards", () => {
     renderGuard("member", "/groups?tab=watched");
 
     expect(screen.getByText("/auth?next=%2Fgroups%3Ftab%3Dwatched")).toBeInTheDocument();
-  });
-
-  it("does not add a return path for the home page", () => {
-    useSessionMock.mockReturnValue(session({ status: "anonymous" }));
-
-    renderGuard("member", "/");
-
-    expect(screen.getByText("/auth")).toBeInTheDocument();
   });
 
   it("drops the return path during an explicit sign-out", () => {

@@ -4,6 +4,7 @@ import { Loader2, WifiOff } from "lucide-react";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 import { Wordmark } from "./Wordmark";
+import { authPath } from "../lib/redirect";
 import { useSession } from "../state/Session";
 
 export function SessionLoading({ label = "Finding your seat…" }: { label?: string }) {
@@ -57,11 +58,12 @@ export function RequireMember({ children }: { children: ReactNode }) {
   if (status === "error") return <SessionError />;
   if (status === "guest") return <Navigate to="/start" replace />;
   if (status === "anonymous") {
-    const next =
-      location.pathname === "/" || signingOut
-        ? ""
-        : `?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
-    return <Navigate to={`/auth${next}`} replace />;
+    return (
+      <Navigate
+        to={authPath(location.pathname, location.search, signingOut)}
+        replace
+      />
+    );
   }
 
   return <>{children}</>;
@@ -74,8 +76,12 @@ export function RequirePlayer({ children }: { children: ReactNode }) {
   if (status === "loading") return <SessionLoading />;
   if (status === "error") return <SessionError />;
   if (status === "anonymous") {
-    if (signingOut) return <Navigate to="/auth" replace />;
-    return <Navigate to={`/auth?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`} replace />;
+    return (
+      <Navigate
+        to={authPath(location.pathname, location.search, signingOut)}
+        replace
+      />
+    );
   }
 
   return <>{children}</>;

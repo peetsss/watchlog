@@ -20,9 +20,267 @@ try {
   const page = await context.newPage();
   watch(page, "auth");
 
+  const anchorPage = await context.newPage();
+  watch(anchorPage, "landing anchor");
+  await anchorPage.goto(base + "/#the-log", { waitUntil: "networkidle" });
+  await anchorPage.getByRole("heading", { name: /The night ends/i }).waitFor({
+    timeout: 10_000,
+  });
+  await anchorPage.waitForTimeout(500);
+  const deepLinkAnchor = await anchorPage.evaluate(() => ({
+    hash: window.location.hash,
+    sectionTop: Math.round(document.querySelector("#the-log").getBoundingClientRect().top),
+    headerHeight: Math.round(
+      document.querySelector(".landing-top").getBoundingClientRect().height,
+    ),
+  }));
+  check(
+    "deep link lands on the log section",
+    deepLinkAnchor.hash === "#the-log" &&
+      deepLinkAnchor.sectionTop >= deepLinkAnchor.headerHeight - 1,
+    JSON.stringify(deepLinkAnchor),
+  );
+
+  await anchorPage.goto(base + "/", { waitUntil: "networkidle" });
+  await anchorPage.getByRole("link", { name: "The log", exact: true }).click();
+  await anchorPage.waitForFunction(() => window.location.hash === "#the-log");
+  await anchorPage.waitForTimeout(300);
+  const clickedAnchor = await anchorPage.evaluate(() => ({
+    sectionTop: Math.round(document.querySelector("#the-log").getBoundingClientRect().top),
+    headerHeight: Math.round(
+      document.querySelector(".landing-top").getBoundingClientRect().height,
+    ),
+  }));
+  check(
+    "section anchor clears the sticky header",
+    clickedAnchor.sectionTop >= clickedAnchor.headerHeight - 1,
+    JSON.stringify(clickedAnchor),
+  );
+  await anchorPage.close();
+
+  const assertNoOverflow = async (label) => {
+    const result = await page.evaluate(() => {
+      const selectors = [
+        ".landing-top-inner",
+        ".landing-top-actions",
+        ".landing-nav",
+        ".landing-hero",
+        ".landing-title",
+        ".landing-actions",
+        ".landing-room",
+        ".landing-room-panel",
+        ".landing-vote",
+        ".landing-vote-row",
+        ".landing-vote-button",
+        ".landing-film",
+        ".landing-finalists",
+        ".landing-finalist",
+        ".landing-pick-foot",
+        ".landing-pick-lock",
+        ".landing-pick-winner",
+        ".landing-winner-copy",
+        ".landing-winner-poster",
+        ".landing-proof",
+        ".landing-proof-grid",
+        ".landing-after",
+        ".landing-after-grid",
+        ".landing-log",
+        ".landing-cta",
+        ".landing-cta-inner",
+        ".landing-foot",
+      ];
+      const width = document.documentElement.clientWidth;
+      const clipped = [];
+      for (const selector of selectors) {
+        for (const element of document.querySelectorAll(selector)) {
+          const rect = element.getBoundingClientRect();
+          if (rect.left < -1 || rect.right > width + 1) {
+            clipped.push({
+              selector,
+              kind: "viewport",
+              left: Math.round(rect.left),
+              right: Math.round(rect.right),
+            });
+          }
+          if (element.scrollWidth > element.clientWidth + 1) {
+            clipped.push({
+              selector,
+              kind: "content",
+              clientWidth: element.clientWidth,
+              scrollWidth: element.scrollWidth,
+            });
+          }
+        }
+      }
+      return {
+        documentOverflow: document.documentElement.scrollWidth > width,
+        clipped,
+      };
+    });
+    check(label, !result.documentOverflow && result.clipped.length === 0, JSON.stringify(result));
+  };
+
+  const assertTapTargets = async (label, selectors) => {
+    const targets = await page.evaluate((selectors) => {
+      return selectors.flatMap((selector) => {
+        const elements = Array.from(document.querySelectorAll(selector));
+        if (!elements.length) return [{ selector, missing: true }];
+        return elements.map((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            selector,
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          };
+        });
+      });
+    }, selectors);
+    check(
+      label,
+      targets.every(
+        (target) =>
+          !target.missing && Number(target.width) >= 44 && Number(target.height) >= 44,
+      ),
+      JSON.stringify(targets),
+    );
+  };
+
   await page.goto(base + "/", { waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
+  check("anonymous home shows the landing page", new URL(page.url()).pathname === "/");
+  const startLinks = page.getByRole("link", { name: /Start a movie night/i });
+  check("landing page offers both start CTAs", (await startLinks.count()) === 2);
+  check(
+    "landing start CTAs use the guest flow",
+    (await startLinks.first().getAttribute("href")) === "/start",
+  );
+  await settle(page);
+  await page.screenshot({ path: `${out}/01-landing-desktop.png`, fullPage: true });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const reducedAnimations = await page.evaluate(() =>
+    [".landing-copy", ".landing-room-wrap", ".landing-stage"].map((selector) => ({
+      selector,
+      animationName: getComputedStyle(document.querySelector(selector)).animationName,
+    })),
+  );
+  check(
+    "landing honors reduced motion",
+    reducedAnimations.every((entry) => entry.animationName === "none"),
+    JSON.stringify(reducedAnimations),
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  for (const viewport of [
+    { name: "desktop", width: 1440, height: 1000 },
+    { name: "landscape-tablet", width: 1024, height: 768 },
+    { name: "tablet", width: 834, height: 1000 },
+    { name: "mobile", width: 390, height: 844 },
+    { name: "narrow", width: 320, height: 800 },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
+
+    await assertNoOverflow(`landing initial layout stays in the viewport at ${viewport.name}`);
+
+    await page.evaluate(() => window.scrollTo(0, 900));
+    const stickyTop = await page
+      .locator(".landing-top")
+      .evaluate((element) => Math.round(element.getBoundingClientRect().top));
+    check(`landing header stays sticky at ${viewport.name}`, stickyTop === 0, String(stickyTop));
+    await page.evaluate(() => window.scrollTo(0, 1500));
+    await page.locator(".landing-top .wordmark").click();
+    await page.waitForTimeout(250);
+    const wordmarkScroll = await page.evaluate(() => window.scrollY);
+    check(
+      `landing wordmark returns to the top at ${viewport.name}`,
+      wordmarkScroll === 0,
+      String(wordmarkScroll),
+    );
+
+    if (viewport.name === "mobile" || viewport.name === "narrow") {
+      if (viewport.name === "mobile") {
+        await settle(page);
+        await page.screenshot({ path: `${out}/01-landing-mobile.png`, fullPage: true });
+      } else {
+        await page.screenshot({ path: `${out}/01-landing-320.png`, fullPage: true });
+      }
+    }
+
+    if (viewport.name !== "desktop") {
+      await assertTapTargets(`landing ready-stage tap targets at ${viewport.name}`, [
+        ".landing-top .wordmark",
+        ".landing-signin",
+        ".landing-top-actions .btn",
+        ".landing-actions .btn",
+        ".landing-room-tab",
+        ".landing-room-primary",
+        ".landing-after-link .text-link",
+        ".landing-cta-actions .btn",
+        ".landing-foot-legal .legal-links-nav > a",
+      ]);
+    }
+
+    if (viewport.name === "landscape-tablet") {
+      await assertTapTargets("landing nav tap targets at landscape tablet", [
+        ".landing-nav a",
+      ]);
+    }
+
+    await page.getByRole("button", { name: "Vote", exact: true }).click();
+    await assertNoOverflow(`landing vote stage stays in the viewport at ${viewport.name}`);
+    if (viewport.name !== "desktop") {
+      await assertTapTargets(`landing vote-stage tap targets at ${viewport.name}`, [
+        ".landing-vote-button",
+      ]);
+    }
+
+    if (viewport.name === "narrow") {
+      const voteLayout = await page.evaluate(() => {
+        const row = document.querySelector(".landing-vote-row");
+        const buttons = [...document.querySelectorAll(".landing-vote-button")];
+        return {
+          columns: getComputedStyle(row).gridTemplateColumns.split(" ").filter(Boolean).length,
+          tops: buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
+        };
+      });
+      check(
+        "narrow vote options stack in one column",
+        voteLayout.columns === 1 || new Set(voteLayout.tops).size === 3,
+        JSON.stringify(voteLayout),
+      );
+    }
+
+    await page.getByRole("button", { name: "The pick", exact: true }).click();
+    await page.getByRole("button", { name: "Select The Grand Budapest Hotel" }).click();
+    await assertNoOverflow(`landing pick stage stays in the viewport at ${viewport.name}`);
+
+    if (viewport.name !== "desktop") {
+      await assertTapTargets(`landing pick-stage tap targets at ${viewport.name}`, [
+        ".landing-finalist",
+        ".landing-pick-lock",
+      ]);
+    }
+
+    await page.getByRole("button", { name: "Lock in The Grand Budapest Hotel" }).click();
+    await page.getByRole("button", { name: "Roll the pick" }).click();
+    await page.getByRole("button", { name: "Start another night" }).waitFor();
+    await assertNoOverflow(`landing winner stage stays in the viewport at ${viewport.name}`);
+    if (viewport.name !== "desktop") {
+      await assertTapTargets(`landing winner-stage tap targets at ${viewport.name}`, [
+        ".landing-winner-reset",
+      ]);
+    }
+  }
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
+
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await page.waitForURL(base + "/auth", { timeout: 10_000 });
-  check("anonymous home redirects to auth", new URL(page.url()).pathname === "/auth");
+  await page.getByText(/members' entrance/i).waitFor({ timeout: 10_000 });
   check("auth page has the members entrance", await page.getByText(/members' entrance/i).isVisible());
   await settle(page);
   await page.screenshot({ path: `${out}/01-auth-desktop.png`, fullPage: true });
@@ -49,7 +307,8 @@ try {
   await page.waitForURL(base + "/", { timeout: 10_000 });
   markUserVerified(username);
   await page.locator(".side-user strong").getByText(username, { exact: true }).waitFor({ timeout: 10_000 });
-  check("registration signs the member in", true);
+  await page.getByRole("heading", { name: /What are we watching/i }).waitFor({ timeout: 10_000 });
+  check("registration signs the member in to the hub", true);
   check("member UI has no guest copy", (await page.getByText(/guest/i).count()) === 0);
 
   await page.reload({ waitUntil: "networkidle" });
@@ -59,10 +318,27 @@ try {
   check("session cookie is present", cookies.some((cookie) => cookie.name === "wl_session"));
   check("csrf cookie is present", cookies.some((cookie) => cookie.name === "wl_csrf"));
 
+  await page.route("**/api/auth/logout", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  });
+  const logoutResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/auth/logout") &&
+      response.request().method() === "POST",
+    { timeout: 15_000 },
+  );
   await page.locator(".side-signout").click();
-  await page.waitForURL(base + "/auth", { timeout: 10_000 });
-  await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 10_000 });
+  await page.getByText("Signing out…").waitFor({ timeout: 3_000 });
+  check(
+    "landing is gated while sign-out is in flight",
+    (await page.getByRole("heading", { name: /The lobby is open/i }).count()) === 0,
+  );
+  await logoutResponse;
+  await page.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
+  await page.unroute("**/api/auth/logout");
   const afterLogout = await context.cookies(base);
+  check("sign out returns to the landing page", new URL(page.url()).pathname === "/");
   check("sign out clears the session", !afterLogout.some((cookie) => cookie.name === "wl_session"));
 
   await page.goto(`${base}/groups?probe=1`, { waitUntil: "networkidle" });

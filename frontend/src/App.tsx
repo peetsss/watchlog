@@ -1,16 +1,7 @@
 import { useEffect } from "react";
 import { Film } from "lucide-react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import {
-  BrowserRouter,
-  Link,
-  Navigate,
-  Outlet,
-  Route,
-  Routes,
-  useLocation,
-} from "react-router-dom";
-import { AppShell } from "./components/AppShell";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { EmptyState } from "./components/EmptyState";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { PullToRefresh } from "./components/PullToRefresh";
@@ -18,6 +9,7 @@ import { RequireMember, RequirePlayer } from "./components/RequireMember";
 import { Wordmark } from "./components/Wordmark";
 import { buttonClass } from "./components/Button";
 import { AccountPage } from "./pages/AccountPage";
+import { AppEntry } from "./pages/AppEntry";
 import { AuthPage } from "./pages/AuthPage";
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./pages/EmailAuthPages";
 import { GroupPage } from "./pages/group/GroupPage";
@@ -35,19 +27,12 @@ import { ToastProvider } from "./state/Toast";
 import "./mobile.css";
 
 function ScrollToTop() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useEffect(() => {
+    if (hash) return;
     window.scrollTo(0, 0);
-  }, [pathname]);
+  }, [pathname, hash]);
   return null;
-}
-
-function ShellLayout() {
-  return (
-    <AppShell>
-      <Outlet />
-    </AppShell>
-  );
 }
 
 function NotFoundPage() {
@@ -89,13 +74,7 @@ export function App() {
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/start" element={<GuestStartPage />} />
-              <Route
-                element={
-                  <RequireMember>
-                    <ShellLayout />
-                  </RequireMember>
-                }
-              >
+              <Route element={<AppEntry />}>
                 <Route path="/" element={<HubPage />} />
                 <Route path="/groups" element={<GroupsPage />} />
                 <Route path="/groups/:id" element={<GroupPage />} />
