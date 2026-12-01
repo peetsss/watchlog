@@ -26,6 +26,7 @@
   --font-display: "Baloo 2 Variable", "Baloo 2", "Trebuchet MS", sans-serif;
   --font-display-weight: 700;
   --font-ui: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
   --sidebar: 248px;
 }
