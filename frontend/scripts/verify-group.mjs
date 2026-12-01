@@ -65,12 +65,14 @@ try {
   check("group invite link is available", inviteResponse.ok(), `${inviteResponse.status()}`);
   const inviteLink = (await inviteResponse.json()).invite_link;
 
-  await page.goto(base + "/", { waitUntil: "networkidle" });
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Join with a link" }).click();
   await page.getByLabel("Invite link or room UUID").fill(inviteLink);
   await page.getByRole("button", { name: /Continue/ }).click();
   await page.waitForURL(/\/join\/group\//, { timeout: 10_000 });
-  await page.getByRole("heading", { name: `A seat in ${first.name}.` }).waitFor({ timeout: 10_000 });
+  await page
+    .getByRole("heading", { name: `A seat in ${first.name}.` })
+    .waitFor({ timeout: 10_000 });
   check(
     "group invite token opens the group join page",
     new URL(page.url()).pathname.startsWith("/join/group/"),

@@ -103,14 +103,11 @@ vi.mock("../state/Toast", () => ({
 }));
 
 import { ApiError } from "../lib/api";
-import { SearchPage } from "./SearchPage";
 import { renderWithProviders } from "../test/render";
+import { SearchPage } from "./SearchPage";
 
 async function search() {
-  await userEvent.type(
-    screen.getByLabelText("Search movies and series by title"),
-    "inception",
-  );
+  await userEvent.type(screen.getByLabelText("Search movies and series by title"), "inception");
 }
 
 describe("SearchPage", () => {
@@ -153,9 +150,11 @@ describe("SearchPage", () => {
       screen.getByRole("button", { name: "Add Inception Series to Friday Film Club" }),
     );
 
-    expect(await screen.findByRole("button", {
-      name: "Inception Series added to Friday Film Club",
-    })).toBeDisabled();
+    expect(
+      await screen.findByRole("button", {
+        name: "Inception Series added to Friday Film Club",
+      }),
+    ).toBeDisabled();
     expect(addFilmMock).toHaveBeenCalledWith({
       groupId: "group-1",
       tmdbId: 27205,

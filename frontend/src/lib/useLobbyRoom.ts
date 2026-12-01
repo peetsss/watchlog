@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type LobbyView, lobbyToView } from "./adapters";
+import { ApiError } from "./api";
 import {
   type LobbyAction,
   type LobbyActionPayload,
@@ -9,7 +10,6 @@ import {
   performLobbyAction,
   useLobbyState,
 } from "./api-lobby";
-import { ApiError } from "./api";
 import type { components } from "./api-types";
 import { groupKeys, homeKeys, lobbyKeys } from "./query-keys";
 
@@ -22,13 +22,7 @@ type SocketMessage = {
 };
 
 type LobbyConnection = "connecting" | "open" | "offline";
-type LobbyCloseReason =
-  | "unauthorized"
-  | "removed"
-  | "forbidden"
-  | "not_found"
-  | "left"
-  | null;
+type LobbyCloseReason = "unauthorized" | "removed" | "forbidden" | "not_found" | "left" | null;
 
 const REST_FALLBACK_INTERVAL_MS = 5_000;
 
@@ -205,10 +199,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
   }, [connection, stateQuery.error]);
 
   const send = useCallback(
-    async (
-      action: LobbyAction,
-      payload: LobbyActionPayload = {},
-    ): Promise<boolean> => {
+    async (action: LobbyAction, payload: LobbyActionPayload = {}): Promise<boolean> => {
       if (!lobbyId) return false;
       setActionMessage(null);
       setPendingAction(action);
@@ -290,7 +281,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
     } finally {
       setPendingAction(null);
     }
-  }, [applyState, lobbyId]);
+  }, [lobbyId, queryClient]);
 
   return {
     lobby: stateQuery.data ?? null,

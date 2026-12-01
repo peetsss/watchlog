@@ -9,6 +9,10 @@
   "scripts": {
     "check:node": "node scripts/check-node.mjs",
     "check:server": "node scripts/check-server.mjs",
+    "prelint": "npm run check:node",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
     "predev": "npm run check:node",
     "dev": "vite",
     "prebuild": "npm run check:node",
@@ -42,6 +46,7 @@
     "sonner": "2.0.8"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",

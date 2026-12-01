@@ -1,16 +1,16 @@
-import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Film, Loader2, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { EmptyState } from "../../components/EmptyState";
 import { Button } from "../../components/Button";
+import { EmptyState } from "../../components/EmptyState";
 import { MovieDetailSheet } from "../../components/MovieDetailSheet";
 import { Wordmark } from "../../components/Wordmark";
 import type { LobbyView } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
+import { cx } from "../../lib/cx";
 import { useLobbyRoom } from "../../lib/useLobbyRoom";
 import { usePageTitle } from "../../lib/usePageTitle";
-import { cx } from "../../lib/cx";
 import { useSession } from "../../state/Session";
 import { useToast } from "../../state/Toast";
 import { FinalRoom } from "./FinalRoom";
@@ -71,6 +71,7 @@ export function LobbyPage() {
         : "Room closed",
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the top whenever the night advances
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [lobby?.stage]);
@@ -145,11 +146,7 @@ export function LobbyPage() {
               ? "Group rooms are only open to their members. Ask the host for a group invite."
               : "The link may have expired, or the night already ended. The next one is never far away."
           }
-          action={
-            <Button onClick={() => navigate("/")}>
-              Back home
-            </Button>
-          }
+          action={<Button onClick={() => navigate("/")}>Back home</Button>}
         />
       );
     }
@@ -243,7 +240,8 @@ export function LobbyPage() {
         <Wordmark />
         <div className="room-meta">
           <span className="room-name">
-            {lobby.groupName ?? `Hosted by ${lobby.players.find((player) => player.isHost)?.name ?? "a member"}`}
+            {lobby.groupName ??
+              `Hosted by ${lobby.players.find((player) => player.isHost)?.name ?? "a member"}`}
           </span>
           {room.connection === "offline" ? <span className="tag">Reconnecting</span> : null}
           <span className="room-stage">{stageLabel(lobby)}</span>
@@ -266,9 +264,7 @@ export function LobbyPage() {
           ) : (
             <X size={16} />
           )}
-          <span>
-            {lobby.status === "finished" ? "Home" : lobby.viewerIsHost ? "End" : "Leave"}
-          </span>
+          <span>{lobby.status === "finished" ? "Home" : lobby.viewerIsHost ? "End" : "Leave"}</span>
         </button>
       </header>
 

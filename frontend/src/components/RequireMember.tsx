@@ -1,11 +1,11 @@
+import { Loader2, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Loader2, WifiOff } from "lucide-react";
+import { authPath } from "../lib/redirect";
+import { useSession } from "../state/Session";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 import { Wordmark } from "./Wordmark";
-import { authPath } from "../lib/redirect";
-import { useSession } from "../state/Session";
 
 export function SessionLoading({ label = "Finding your seat…" }: { label?: string }) {
   return (
@@ -33,10 +33,7 @@ export function SessionError() {
       <EmptyState
         icon={<WifiOff size={24} />}
         title="watchlog is out of reach."
-        body={
-          error?.message ??
-          "The API did not answer. Check that it is running, then try again."
-        }
+        body={error?.message ?? "The API did not answer. Check that it is running, then try again."}
         action={
           <div className="empty-actions">
             <Button onClick={retry}>Try again</Button>
@@ -58,12 +55,7 @@ export function RequireMember({ children }: { children: ReactNode }) {
   if (status === "error") return <SessionError />;
   if (status === "guest") return <Navigate to="/start" replace />;
   if (status === "anonymous") {
-    return (
-      <Navigate
-        to={authPath(location.pathname, location.search, signingOut)}
-        replace
-      />
-    );
+    return <Navigate to={authPath(location.pathname, location.search, signingOut)} replace />;
   }
 
   return <>{children}</>;
@@ -76,12 +68,7 @@ export function RequirePlayer({ children }: { children: ReactNode }) {
   if (status === "loading") return <SessionLoading />;
   if (status === "error") return <SessionError />;
   if (status === "anonymous") {
-    return (
-      <Navigate
-        to={authPath(location.pathname, location.search, signingOut)}
-        replace
-      />
-    );
+    return <Navigate to={authPath(location.pathname, location.search, signingOut)} replace />;
   }
 
   return <>{children}</>;

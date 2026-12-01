@@ -7,12 +7,7 @@ it("renders its content in a dialog", () => {
   const onOpenChange = vi.fn();
 
   render(
-    <Modal
-      open
-      onOpenChange={onOpenChange}
-      title="Test dialog"
-      description="Dialog description"
-    >
+    <Modal open onOpenChange={onOpenChange} title="Test dialog" description="Dialog description">
       <p>Dialog body</p>
     </Modal>,
   );

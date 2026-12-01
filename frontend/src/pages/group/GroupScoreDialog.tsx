@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { Info, Loader2, Star } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
 import { MoviePoster } from "../../components/MoviePoster";
@@ -115,8 +115,8 @@ export function GroupScoreDialog({
       <div className="dialog-note">
         <Info size={15} aria-hidden="true" />
         <span>
-          Scores are shared with {groupName}. A movie moves to Watched when more than half of
-          the group has scored it.
+          Scores are shared with {groupName}. A movie moves to Watched when more than half of the
+          group has scored it.
         </span>
       </div>
     </Modal>

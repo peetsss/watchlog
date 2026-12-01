@@ -26,10 +26,7 @@ describe("movieRatingSources", () => {
   });
 
   it("falls back from an unsafe IMDb URL to the IMDb id", () => {
-    const imdb = source(
-      view({ imdb_id: "tt1375666", imdb_url: "javascript:alert(1)" }),
-      "IMDb",
-    );
+    const imdb = source(view({ imdb_id: "tt1375666", imdb_url: "javascript:alert(1)" }), "IMDb");
 
     expect(imdb?.url).toBe("https://www.imdb.com/title/tt1375666");
   });
@@ -54,9 +51,7 @@ describe("movieRatingSources", () => {
       filmweb_url: "data:text/html,hi",
     });
 
-    expect(source(movie, "RT")?.url).toBe(
-      "https://www.rottentomatoes.com/search?search=A%20Film",
-    );
+    expect(source(movie, "RT")?.url).toBe("https://www.rottentomatoes.com/search?search=A%20Film");
     expect(source(movie, "Filmweb")?.url).toBe("https://www.filmweb.pl/search?q=A%20Film");
   });
 
@@ -67,8 +62,6 @@ describe("movieRatingSources", () => {
     });
 
     expect(source(movie, "RT")?.url).toBe("https://www.rottentomatoes.com/m/inception");
-    expect(source(movie, "Filmweb")?.url).toBe(
-      "https://www.filmweb.pl/film/Inception-2010-123",
-    );
+    expect(source(movie, "Filmweb")?.url).toBe("https://www.filmweb.pl/film/Inception-2010-123");
   });
 });

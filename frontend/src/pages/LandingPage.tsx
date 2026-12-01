@@ -1,13 +1,5 @@
+import { ArrowRight, Check, Clapperboard, Eye, Link2, Star, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-  ArrowRight,
-  Check,
-  Clapperboard,
-  Eye,
-  Link2,
-  Star,
-  X,
-} from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { Avatar } from "../components/Avatar";
 import { Button, buttonClass } from "../components/Button";
@@ -15,8 +7,8 @@ import { JoinDialog } from "../components/JoinDialog";
 import { LegalLinks } from "../components/LegalLinks";
 import { MoviePoster } from "../components/MoviePoster";
 import { Wordmark } from "../components/Wordmark";
-import { usePageTitle } from "../lib/usePageTitle";
 import { cx } from "../lib/cx";
+import { usePageTitle } from "../lib/usePageTitle";
 import { FILMS, PEOPLE } from "./landing/demo";
 import { RoomPreview } from "./landing/RoomPreview";
 import "./landing/room.css";
@@ -91,8 +83,8 @@ export function LandingPage() {
                 The lobby is <em>open</em>.
               </h1>
               <p className="lede landing-lede">
-                Open a room, send one link, and let the room settle tonight's movie.
-                Everyone readies up, votes movie by movie, and lands on one pick.
+                Open a room, send one link, and let the room settle tonight's movie. Everyone
+                readies up, votes movie by movie, and lands on one pick.
               </p>
               <div className="landing-actions">
                 <Link to="/start" className={buttonClass("primary", "lg")}>
@@ -124,8 +116,8 @@ export function LandingPage() {
                 </h2>
               </div>
               <p className="landing-section-copy">
-                Every stage is visible to everyone. No refreshing, no recap, no
-                “what are we watching?” twenty messages later.
+                Every stage is visible to everyone. No refreshing, no recap, no “what are we
+                watching?” twenty messages later.
               </p>
             </div>
 
@@ -204,9 +196,8 @@ export function LandingPage() {
                   The night ends. The log stays.
                 </h2>
                 <p className="landing-section-copy">
-                  Keep the crew, the watchlist and the scores in one place. Next time,
-                  the room already knows what you watched — and what everyone thought
-                  of it.
+                  Keep the crew, the watchlist and the scores in one place. Next time, the room
+                  already knows what you watched — and what everyone thought of it.
                 </p>
                 <p className="landing-after-link">
                   <Link to="/auth" className="text-link">

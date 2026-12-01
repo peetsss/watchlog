@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type HomeView, homeToView } from "./adapters";
-import { api, ApiError, unwrap } from "./api";
+import { ApiError, api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { homeKeys } from "./query-keys";
 

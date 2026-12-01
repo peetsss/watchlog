@@ -65,9 +65,7 @@ describe("CSRF middleware", () => {
     await login(api);
 
     expect(csrfCalls()).toBe(1);
-    expect(calls.find((call) => call.url.endsWith("/api/auth/login"))?.csrf).toBe(
-      "test-token",
-    );
+    expect(calls.find((call) => call.url.endsWith("/api/auth/login"))?.csrf).toBe("test-token");
   });
 
   it("fetches a fresh token when the cookie disappears", async () => {
@@ -133,29 +131,26 @@ describe("CSRF middleware", () => {
     expect(calls[0]?.csrf).toBeNull();
   });
 
-  it.each(["PUT", "PATCH", "DELETE"] as const)(
-    "sends CSRF on %s",
-    async (method) => {
-      const { fetchMock, calls } = createFetch();
-      const api = await loadApi(fetchMock);
+  it.each(["PUT", "PATCH", "DELETE"] as const)("sends CSRF on %s", async (method) => {
+    const { fetchMock, calls } = createFetch();
+    const api = await loadApi(fetchMock);
 
-      if (method === "PUT") {
-        await api.api.PUT("/api/groups/{group_id}/films/{film_id}/score", {
-          params: { path: { group_id: "group-1", film_id: 1 } },
-          body: { score: 8 },
-        });
-      } else if (method === "PATCH") {
-        await api.api.PATCH("/api/groups/{group_id}/films/{film_id}", {
-          params: { path: { group_id: "group-1", film_id: 1 } },
-          body: { status: "watched" },
-        });
-      } else {
-        await api.api.DELETE("/api/groups/{group_id}/members/me", {
-          params: { path: { group_id: "group-1" } },
-        });
-      }
+    if (method === "PUT") {
+      await api.api.PUT("/api/groups/{group_id}/films/{film_id}/score", {
+        params: { path: { group_id: "group-1", film_id: 1 } },
+        body: { score: 8 },
+      });
+    } else if (method === "PATCH") {
+      await api.api.PATCH("/api/groups/{group_id}/films/{film_id}", {
+        params: { path: { group_id: "group-1", film_id: 1 } },
+        body: { status: "watched" },
+      });
+    } else {
+      await api.api.DELETE("/api/groups/{group_id}/members/me", {
+        params: { path: { group_id: "group-1" } },
+      });
+    }
 
-      expect(calls.find((call) => call.method === method)?.csrf).toBe("test-token");
-    },
-  );
+    expect(calls.find((call) => call.method === method)?.csrf).toBe("test-token");
+  });
 });

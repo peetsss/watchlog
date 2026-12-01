@@ -1,4 +1,3 @@
-import { useMemo, useState } from "react";
 import {
   ArrowRight,
   ChevronRight,
@@ -10,6 +9,7 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Avatar, AvatarStack } from "../../components/Avatar";
 import { Button, buttonClass } from "../../components/Button";
@@ -17,6 +17,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { MoviePoster } from "../../components/MoviePoster";
 import { StartNightDialog } from "../../components/StartNightDialog";
 import { formatDate, type GroupFilmView } from "../../lib/adapters";
+import { ApiError } from "../../lib/api";
 import {
   getGroupInviteLink,
   useGroup,
@@ -24,7 +25,6 @@ import {
   useGroupWatchlist,
   useSetFilmScore,
 } from "../../lib/api-groups";
-import { ApiError } from "../../lib/api";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
 import { usePageTitle } from "../../lib/usePageTitle";
@@ -137,7 +137,9 @@ export function GroupPage() {
           action={
             <div className="empty-actions">
               {!denied ? (
-                <Button onClick={() => void Promise.all([groupQuery.refetch(), watchlistQuery.refetch()])}>
+                <Button
+                  onClick={() => void Promise.all([groupQuery.refetch(), watchlistQuery.refetch()])}
+                >
                   Try again
                 </Button>
               ) : null}
@@ -160,9 +162,7 @@ export function GroupPage() {
       const copied = await copyText(link);
       showToast(copied ? "Invite link copied." : "Couldn't copy the link — try again.");
     } catch (error) {
-      showToast(
-        error instanceof ApiError ? error.message : "Couldn't create an invite link.",
-      );
+      showToast(error instanceof ApiError ? error.message : "Couldn't create an invite link.");
     } finally {
       setInviting(false);
     }
@@ -189,8 +189,8 @@ export function GroupPage() {
             <span>{group.name}</span>
           </p>
           <p className="eyebrow">
-            The watchlist <span className="dot-sep">·</span>{" "}
-            {group.memberCount} {group.memberCount === 1 ? "member" : "members"}
+            The watchlist <span className="dot-sep">·</span> {group.memberCount}{" "}
+            {group.memberCount === 1 ? "member" : "members"}
           </p>
           <h1 className="display group-title">{group.name}</h1>
           <p className="group-desc">
@@ -225,7 +225,7 @@ export function GroupPage() {
         </div>
       </header>
 
-      <div className="group-stats" aria-label="Watchlist summary">
+      <div className="group-stats">
         <div className="group-stat">
           <strong>{stats.total}</strong>
           <span>Movies</span>
@@ -246,7 +246,7 @@ export function GroupPage() {
       </div>
 
       <div className="group-toolbar">
-        <div className="group-tabs" role="group" aria-label="Filter the watchlist">
+        <fieldset className="group-tabs" aria-label="Filter the watchlist">
           <button
             type="button"
             className={cx("group-tab", filter === "all" && "is-active")}
@@ -271,7 +271,7 @@ export function GroupPage() {
           >
             Watched <span>{stats.watched}</span>
           </button>
-        </div>
+        </fieldset>
 
         <div className="search-field group-search">
           <Search size={16} aria-hidden="true" />
@@ -283,7 +283,12 @@ export function GroupPage() {
             aria-label="Search the watchlist"
           />
           {query ? (
-            <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+            <button
+              type="button"
+              className="search-clear"
+              aria-label="Clear search"
+              onClick={() => setQuery("")}
+            >
               <X size={14} />
             </button>
           ) : null}
@@ -291,7 +296,11 @@ export function GroupPage() {
 
         <label className="group-sort">
           <span>Sort</span>
-          <select value={sort} onChange={(event) => setSort(event.target.value as Sort)} aria-label="Sort the watchlist">
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as Sort)}
+            aria-label="Sort the watchlist"
+          >
             <option value="recent">Recently added</option>
             <option value="score">Highest score</option>
             <option value="title">Title</option>
@@ -341,7 +350,10 @@ export function GroupPage() {
                             : "No scores yet"}
                         </span>
                       </div>
-                      <div className={cx("watch-score-track", !film.scoreCount && "is-empty")} aria-hidden="true">
+                      <div
+                        className={cx("watch-score-track", !film.scoreCount && "is-empty")}
+                        aria-hidden="true"
+                      >
                         {average !== null ? (
                           <span
                             className="watch-score-dot"
@@ -438,11 +450,7 @@ export function GroupPage() {
         }}
       />
 
-      <StartNightDialog
-        open={startOpen}
-        onOpenChange={setStartOpen}
-        initialGroupId={group.id}
-      />
+      <StartNightDialog open={startOpen} onOpenChange={setStartOpen} initialGroupId={group.id} />
     </div>
   );
 }

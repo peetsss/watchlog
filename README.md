@@ -95,7 +95,8 @@ First-time server setup and the release pipeline live in the
 ## Tests
 
 ```bash
-just check                         # lint, formatting, Alembic drift, pytest
+just check                         # backend: lint, formatting, Alembic drift, pytest
+just frontend-check                # frontend: Biome lint/format, typecheck, tests, build
 cd frontend && npm run verify:all  # Playwright flows against the dev stack
 ```
 

@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
 import { ArrowRight, Info } from "lucide-react";
+import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseInvite } from "../lib/invites";
 import { Button } from "./Button";
@@ -35,9 +35,7 @@ export function JoinDialog({
     setError(null);
     setValue("");
     onOpenChange(false);
-    navigate(
-      invite.kind === "group" ? `/join/group/${invite.token}` : `/join/${invite.id}`,
-    );
+    navigate(invite.kind === "group" ? `/join/group/${invite.token}` : `/join/${invite.id}`);
   };
 
   return (
@@ -83,8 +81,8 @@ export function JoinDialog({
           </p>
         ) : (
           <p className="field-help" id="invite-help">
-            Room links look like <span className="mono">/join/&lt;room-uuid&gt;</span>. Group
-            links use <span className="mono">/join/group/&lt;invite-token&gt;</span>.
+            Room links look like <span className="mono">/join/&lt;room-uuid&gt;</span>. Group links
+            use <span className="mono">/join/group/&lt;invite-token&gt;</span>.
           </p>
         )}
       </form>

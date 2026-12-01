@@ -57,6 +57,7 @@ export function NightDialog({
         <div className="night-dialog-copy">
           <span
             className="night-dialog-rating"
+            role="img"
             aria-label={
               count
                 ? `Club score ${average.toFixed(1)} from ${count} ${count === 1 ? "score" : "scores"}`
@@ -65,9 +66,7 @@ export function NightDialog({
           >
             <Star size={14} fill="currentColor" aria-hidden="true" />{" "}
             {count ? average.toFixed(1) : "—"}
-            <span>
-              {count ? `${count} ${count === 1 ? "score" : "scores"}` : "not scored yet"}
-            </span>
+            <span>{count ? `${count} ${count === 1 ? "score" : "scores"}` : "not scored yet"}</span>
           </span>
           {scores.length ? (
             <span className="night-dialog-track" aria-hidden="true">

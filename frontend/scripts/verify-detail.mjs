@@ -44,9 +44,18 @@ try {
   await dialog.waitFor();
   await settle(page, 500);
 
-  check("detail shows the current movie", await dialog.getByRole("heading", { name: "Inception" }).isVisible());
-  check("detail shows the story", await dialog.getByRole("heading", { name: "The story" }).isVisible());
-  check("detail shows credits", await dialog.getByRole("heading", { name: "The credits" }).isVisible());
+  check(
+    "detail shows the current movie",
+    await dialog.getByRole("heading", { name: "Inception" }).isVisible(),
+  );
+  check(
+    "detail shows the story",
+    await dialog.getByRole("heading", { name: "The story" }).isVisible(),
+  );
+  check(
+    "detail shows credits",
+    await dialog.getByRole("heading", { name: "The credits" }).isVisible(),
+  );
   const directorRow = dialog.locator(".detail-credits div").filter({ hasText: "Director" });
   await directorRow.waitFor({ timeout: 10_000 });
   check("detail shows the director", (await directorRow.innerText()).includes("Christopher Nolan"));
@@ -68,7 +77,10 @@ try {
       tmdbUrl.searchParams.get("locale") === "PL",
     tmdbHref ?? "",
   );
-  check("detail shows the room context", await dialog.getByText("You haven't voted on this one yet.").isVisible());
+  check(
+    "detail shows the room context",
+    await dialog.getByText("You haven't voted on this one yet.").isVisible(),
+  );
   check("detail URL carries the catalog id", filmParam() === String(inceptionId), page.url());
   await page.screenshot({ path: `${out}/01-detail-desktop.png`, fullPage: true });
 
@@ -83,7 +95,11 @@ try {
     tag: document.activeElement?.tagName,
     label: document.activeElement?.getAttribute("aria-label"),
   }));
-  check("focus returns to the trigger", focused.tag === "BUTTON" && focused.label === "About Inception", JSON.stringify(focused));
+  check(
+    "focus returns to the trigger",
+    focused.tag === "BUTTON" && focused.label === "About Inception",
+    JSON.stringify(focused),
+  );
 
   await page.goto(`${base}/lobby/${lobbyId}?film=${inceptionId}`, { waitUntil: "networkidle" });
   await page.getByRole("dialog").waitFor();
@@ -112,8 +128,16 @@ try {
   check("mobile sheet reaches the bottom", metrics.sheetBottom === 844, JSON.stringify(metrics));
   check("mobile sheet leaves a top strip", (metrics.sheetTop ?? 0) > 40, JSON.stringify(metrics));
   check("mobile footer stays visible", metrics.footerBottom === 844, JSON.stringify(metrics));
-  check("mobile sheet body is scrollable", ["auto", "scroll"].includes(metrics.bodyOverflowY), JSON.stringify(metrics));
-  check("mobile has no horizontal overflow", metrics.scrollWidth <= metrics.innerWidth, JSON.stringify(metrics));
+  check(
+    "mobile sheet body is scrollable",
+    ["auto", "scroll"].includes(metrics.bodyOverflowY),
+    JSON.stringify(metrics),
+  );
+  check(
+    "mobile has no horizontal overflow",
+    metrics.scrollWidth <= metrics.innerWidth,
+    JSON.stringify(metrics),
+  );
   await page.screenshot({ path: `${out}/02-detail-mobile.png`, fullPage: true });
 
   await page.getByRole("dialog").getByRole("button", { name: "Close movie details" }).click();
@@ -134,8 +158,14 @@ try {
   const winnerDialog = page.getByRole("dialog");
   await winnerDialog.waitFor();
   await settle(page, 400);
-  check("winner detail is marked as tonight's pick", await winnerDialog.getByText("Tonight's pick", { exact: true }).isVisible());
-  check("winner detail notes the room's verdict", await winnerDialog.getByText("The room has spoken", { exact: true }).isVisible());
+  check(
+    "winner detail is marked as tonight's pick",
+    await winnerDialog.getByText("Tonight's pick", { exact: true }).isVisible(),
+  );
+  check(
+    "winner detail notes the room's verdict",
+    await winnerDialog.getByText("The room has spoken", { exact: true }).isVisible(),
+  );
   await page.screenshot({ path: `${out}/03-detail-winner.png`, fullPage: true });
   await winnerDialog.getByRole("button", { name: "Close movie details" }).click();
 

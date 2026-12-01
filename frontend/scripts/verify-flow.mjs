@@ -10,7 +10,6 @@ import {
   resetLobbies,
   setLobbyPool,
   settle,
-  startGroupNight,
   unexpectedErrors,
 } from "./lib/verify.mjs";
 
@@ -60,7 +59,10 @@ try {
   await alice.getByRole("button", { name: /Start a movie night/i }).click();
   const dialog = alice.getByRole("dialog");
   await dialog.waitFor();
-  check("start dialog lists the seed group", (await dialog.locator(".choice-list .choice").count()) === 1);
+  check(
+    "start dialog lists the seed group",
+    (await dialog.locator(".choice-list .choice").count()) === 1,
+  );
 
   for (let attempt = 0; attempt < 40 && !groupsIntercepted; attempt += 1) {
     await alice.waitForTimeout(50);
@@ -89,7 +91,7 @@ try {
   await alice.getByText("The room is filling up.").waitFor();
 
   const roomUrl = alice.url();
-  await alice.goto(base + "/", { waitUntil: "networkidle" });
+  await alice.goto(`${base}/`, { waitUntil: "networkidle" });
   await alice.getByRole("button", { name: /Start a movie night/i }).click();
   const reopenDialog = alice.getByRole("dialog");
   await reopenDialog.getByRole("button", { name: /Reopen the room/i }).waitFor({ timeout: 10_000 });
@@ -116,11 +118,17 @@ try {
   await alice.getByRole("button", { name: /Start with 2 ready/i }).click();
   await alice.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
   await bob.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
-  check("start keeps only ready players", (await bob.locator(".reel-head").innerText()).toLowerCase().includes("2 in the room"));
+  check(
+    "start keeps only ready players",
+    (await bob.locator(".reel-head").innerText()).toLowerCase().includes("2 in the room"),
+  );
 
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText(/You chose/).waitFor({ timeout: 10_000 });
-  check("vote choices remain available after voting", (await alice.locator(".reel-choice").count()) === 3);
+  check(
+    "vote choices remain available after voting",
+    (await alice.locator(".reel-choice").count()) === 3,
+  );
 
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.locator(".reel-choice", { hasText: "Seen it" }).click();
@@ -140,8 +148,13 @@ try {
   await alice.screenshot({ path: `${out}/04-playing-reveal.png`, fullPage: true });
 
   await alice.getByRole("button", { name: /Next movie/ }).click();
-  await bob.locator(".room-stage").getByText("Movie 2 of 2", { exact: true }).waitFor({ timeout: 10_000 });
-  const secondFilm = bob.locator(".reel-copy").getByRole("heading", { name: "Interstellar", exact: true });
+  await bob
+    .locator(".room-stage")
+    .getByText("Movie 2 of 2", { exact: true })
+    .waitFor({ timeout: 10_000 });
+  const secondFilm = bob
+    .locator(".reel-copy")
+    .getByRole("heading", { name: "Interstellar", exact: true });
   await secondFilm.waitFor({ timeout: 10_000 });
   check("second reel film is Interstellar", await secondFilm.isVisible());
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
@@ -162,9 +175,18 @@ try {
   await alice.screenshot({ path: `${out}/06-final-picks.png`, fullPage: true });
 
   await alice.getByRole("button", { name: /Roll the pick/ }).click();
-  await alice.locator(".premiere-winner").getByRole("heading", { name: "Inception" }).waitFor({ timeout: 10_000 });
-  await bob.locator(".premiere-winner").getByRole("heading", { name: "Inception" }).waitFor({ timeout: 10_000 });
-  check("winner shows two picks", (await alice.locator(".premiere-picked").innerText()).includes("2 of 2"));
+  await alice
+    .locator(".premiere-winner")
+    .getByRole("heading", { name: "Inception" })
+    .waitFor({ timeout: 10_000 });
+  await bob
+    .locator(".premiere-winner")
+    .getByRole("heading", { name: "Inception" })
+    .waitFor({ timeout: 10_000 });
+  check(
+    "winner shows two picks",
+    (await alice.locator(".premiere-picked").innerText()).includes("2 of 2"),
+  );
   check("group winner is on the watchlist", await alice.getByText("On the watchlist").isVisible());
   await settle(alice);
   await alice.screenshot({ path: `${out}/07-winner.png`, fullPage: true });
@@ -184,14 +206,20 @@ try {
   check("restart opens a fresh room for both players", true);
 
   await alice.locator(".room-exit").click();
-  await alice.waitForURL(base + "/", { timeout: 10_000 });
+  await alice.waitForURL(`${base}/`, { timeout: 10_000 });
   await alice.getByRole("heading", { name: "The log." }).waitFor({ timeout: 10_000 });
-  check("ending the room returns home", await alice.getByText("Friday Film Club").first().isVisible());
+  check(
+    "ending the room returns home",
+    await alice.getByText("Friday Film Club").first().isVisible(),
+  );
   await settle(alice);
   await alice.screenshot({ path: `${out}/08-home-after-night.png`, fullPage: true });
 
   const groups = await apiGroups(aliceContext);
-  check("seed club still exists", groups.some((group) => group.name === "Friday Film Club"));
+  check(
+    "seed club still exists",
+    groups.some((group) => group.name === "Friday Film Club"),
+  );
 
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));

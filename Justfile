@@ -113,9 +113,13 @@ frontend:
 frontend-build:
     cd frontend && npm run build
 
-# typecheck and build the SPA
+# lint the SPA
+frontend-lint:
+    cd frontend && npm run lint
+
+# lint, typecheck, test and build the SPA
 frontend-check:
-    cd frontend && npm run typecheck && npm test && npm run build
+    cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 
 # run the API-backed Playwright flows
 frontend-verify:

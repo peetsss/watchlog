@@ -1,6 +1,6 @@
-import { ArrowRight, CheckCircle2, Loader2, MailWarning } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, CheckCircle2, Loader2, MailWarning } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { LegalLinks } from "../components/LegalLinks";
@@ -11,7 +11,15 @@ import { usePageTitle } from "../lib/usePageTitle";
 import { clearSessionCache } from "../state/Session";
 import "./auth.css";
 
-function UtilityLayout({ title, eyebrow, children }: { title: string; eyebrow: string; children: ReactNode }) {
+function UtilityLayout({
+  title,
+  eyebrow,
+  children,
+}: {
+  title: string;
+  eyebrow: string;
+  children: ReactNode;
+}) {
   return (
     <main className="auth-page">
       <header className="auth-top">
@@ -50,7 +58,10 @@ function UtilityMessage({
   action: ReactNode;
 }) {
   return (
-    <div className={tone === "success" ? "utility-message is-success" : "utility-message is-error"} role="status">
+    <div
+      className={tone === "success" ? "utility-message is-success" : "utility-message is-error"}
+      role="status"
+    >
       <span className="utility-message-icon" aria-hidden="true">
         {tone === "success" ? <CheckCircle2 size={22} /> : <MailWarning size={22} />}
       </span>
@@ -130,7 +141,9 @@ export function ForgotPasswordPage() {
       await forgotPassword(email.trim());
       setSent(true);
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? submitError.message : "Couldn't send the reset email.");
+      setError(
+        submitError instanceof ApiError ? submitError.message : "Couldn't send the reset email.",
+      );
     } finally {
       setBusy(false);
     }
@@ -221,7 +234,9 @@ export function ResetPasswordPage() {
         setDone(true);
         return;
       }
-      setError(submitError instanceof ApiError ? submitError.message : "Couldn't reset the password.");
+      setError(
+        submitError instanceof ApiError ? submitError.message : "Couldn't reset the password.",
+      );
     } finally {
       setBusy(false);
     }
@@ -251,8 +266,7 @@ export function ResetPasswordPage() {
           tone={warning ? "error" : "success"}
           title={warning ? "Password changed, with a warning" : "Password changed"}
           body={
-            warning ??
-            "Your other sessions have been signed out. Use the new password to sign in."
+            warning ?? "Your other sessions have been signed out. Use the new password to sign in."
           }
           action={
             <Link to="/auth" className="btn btn-primary btn-md">

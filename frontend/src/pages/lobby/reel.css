@@ -246,7 +246,9 @@
   height: 2px;
   border-radius: 999px;
   background: var(--border-strong);
-  transition: width 0.28s ease, background 0.28s ease;
+  transition:
+    width 0.28s ease,
+    background 0.28s ease;
 }
 
 .reel-dot.is-active {
@@ -308,16 +310,18 @@
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.reel-choice:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
-}
+  .reel-choice:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+  }
 }
 
 .reel-choice.is-in {
@@ -325,12 +329,11 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.reel-choice.is-in:hover {
-  border-color: rgba(231, 180, 90, 0.6);
-  background: rgba(231, 180, 90, 0.07);
-  color: var(--amber);
-}
+  .reel-choice.is-in:hover {
+    border-color: rgba(231, 180, 90, 0.6);
+    background: rgba(231, 180, 90, 0.07);
+    color: var(--amber);
+  }
 }
 
 .reel-choice.is-selected {

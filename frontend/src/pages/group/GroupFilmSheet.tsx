@@ -62,9 +62,7 @@ export function GroupFilmSheet({
           <div className="detail-hero" {...swipe}>
             <div
               className="detail-backdrop"
-              style={
-                movie.backdrop ? { backgroundImage: `url(${movie.backdrop})` } : undefined
-              }
+              style={movie.backdrop ? { backgroundImage: `url(${movie.backdrop})` } : undefined}
               aria-hidden="true"
             />
             <div className="detail-hero-scrim" aria-hidden="true" />
@@ -95,7 +93,11 @@ export function GroupFilmSheet({
                 </p>
                 <Dialog.Title className="detail-title">{movie.title}</Dialog.Title>
                 <p className="detail-meta">
-                  {[movie.year, movie.runtime ? `${movie.runtime} min` : null, movie.genres.join(", ")]
+                  {[
+                    movie.year,
+                    movie.runtime ? `${movie.runtime} min` : null,
+                    movie.genres.join(", "),
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
@@ -120,7 +122,9 @@ export function GroupFilmSheet({
                   <Loader2 className="spin" size={14} aria-hidden="true" /> Loading scores…
                 </p>
               ) : scoresQuery.isError ? (
-                <p className="group-scores-empty">Couldn't load the scores. Try again in a moment.</p>
+                <p className="group-scores-empty">
+                  Couldn't load the scores. Try again in a moment.
+                </p>
               ) : scores.length ? (
                 <>
                   <div className="group-score-summary">

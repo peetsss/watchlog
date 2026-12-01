@@ -22,7 +22,7 @@ try {
 
   const anchorPage = await context.newPage();
   watch(anchorPage, "landing anchor");
-  await anchorPage.goto(base + "/#the-log", { waitUntil: "networkidle" });
+  await anchorPage.goto(`${base}/#the-log`, { waitUntil: "networkidle" });
   await anchorPage.getByRole("heading", { name: /The night ends/i }).waitFor({
     timeout: 10_000,
   });
@@ -30,9 +30,7 @@ try {
   const deepLinkAnchor = await anchorPage.evaluate(() => ({
     hash: window.location.hash,
     sectionTop: Math.round(document.querySelector("#the-log").getBoundingClientRect().top),
-    headerHeight: Math.round(
-      document.querySelector(".landing-top").getBoundingClientRect().height,
-    ),
+    headerHeight: Math.round(document.querySelector(".landing-top").getBoundingClientRect().height),
   }));
   check(
     "deep link lands on the log section",
@@ -41,15 +39,13 @@ try {
     JSON.stringify(deepLinkAnchor),
   );
 
-  await anchorPage.goto(base + "/", { waitUntil: "networkidle" });
+  await anchorPage.goto(`${base}/`, { waitUntil: "networkidle" });
   await anchorPage.getByRole("link", { name: "The log", exact: true }).click();
   await anchorPage.waitForFunction(() => window.location.hash === "#the-log");
   await anchorPage.waitForTimeout(300);
   const clickedAnchor = await anchorPage.evaluate(() => ({
     sectionTop: Math.round(document.querySelector("#the-log").getBoundingClientRect().top),
-    headerHeight: Math.round(
-      document.querySelector(".landing-top").getBoundingClientRect().height,
-    ),
+    headerHeight: Math.round(document.querySelector(".landing-top").getBoundingClientRect().height),
   }));
   check(
     "section anchor clears the sticky header",
@@ -138,14 +134,13 @@ try {
     check(
       label,
       targets.every(
-        (target) =>
-          !target.missing && Number(target.width) >= 44 && Number(target.height) >= 44,
+        (target) => !target.missing && Number(target.width) >= 44 && Number(target.height) >= 44,
       ),
       JSON.stringify(targets),
     );
   };
 
-  await page.goto(base + "/", { waitUntil: "networkidle" });
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
   await page.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
   check("anonymous home shows the landing page", new URL(page.url()).pathname === "/");
   const startLinks = page.getByRole("link", { name: /Start a movie night/i });
@@ -223,9 +218,7 @@ try {
     }
 
     if (viewport.name === "landscape-tablet") {
-      await assertTapTargets("landing nav tap targets at landscape tablet", [
-        ".landing-nav a",
-      ]);
+      await assertTapTargets("landing nav tap targets at landscape tablet", [".landing-nav a"]);
     }
 
     await page.getByRole("button", { name: "Vote", exact: true }).click();
@@ -279,9 +272,12 @@ try {
   await page.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
 
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  await page.waitForURL(`${base}/auth`, { timeout: 10_000 });
   await page.getByText(/members' entrance/i).waitFor({ timeout: 10_000 });
-  check("auth page has the members entrance", await page.getByText(/members' entrance/i).isVisible());
+  check(
+    "auth page has the members entrance",
+    await page.getByText(/members' entrance/i).isVisible(),
+  );
   await settle(page);
   await page.screenshot({ path: `${out}/01-auth-desktop.png`, fullPage: true });
 
@@ -293,10 +289,19 @@ try {
 
   await page.getByLabel(/^Username( or email)?$/).fill("alice@example.com");
   await page.getByRole("tab", { name: "Create account" }).click();
-  check("email identifier moves to the email field", (await page.getByLabel("Email", { exact: true }).inputValue()) === "alice@example.com");
-  check("username field is left empty", (await page.getByLabel("Username", { exact: true }).inputValue()) === "");
+  check(
+    "email identifier moves to the email field",
+    (await page.getByLabel("Email", { exact: true }).inputValue()) === "alice@example.com",
+  );
+  check(
+    "username field is left empty",
+    (await page.getByLabel("Username", { exact: true }).inputValue()) === "",
+  );
   await page.getByRole("tab", { name: "Sign in" }).click();
-  check("email returns to the sign-in identifier", (await page.getByLabel(/^Username( or email)?$/).inputValue()) === "alice@example.com");
+  check(
+    "email returns to the sign-in identifier",
+    (await page.getByLabel(/^Username( or email)?$/).inputValue()) === "alice@example.com",
+  );
 
   await page.getByRole("tab", { name: "Create account" }).click();
   await page.getByLabel("Username", { exact: true }).fill(username);
@@ -304,19 +309,31 @@ try {
   await page.getByLabel("Password", { exact: true }).fill("testpass123");
   await page.getByLabel("Confirm password").fill("testpass123");
   await page.getByRole("button", { name: "Create account", exact: true }).last().click();
-  await page.waitForURL(base + "/", { timeout: 10_000 });
+  await page.waitForURL(`${base}/`, { timeout: 10_000 });
   markUserVerified(username);
-  await page.locator(".side-user strong").getByText(username, { exact: true }).waitFor({ timeout: 10_000 });
+  await page
+    .locator(".side-user strong")
+    .getByText(username, { exact: true })
+    .waitFor({ timeout: 10_000 });
   await page.getByRole("heading", { name: /What are we watching/i }).waitFor({ timeout: 10_000 });
   check("registration signs the member in to the hub", true);
   check("member UI has no guest copy", (await page.getByText(/guest/i).count()) === 0);
 
   await page.reload({ waitUntil: "networkidle" });
-  await page.locator(".side-user strong").getByText(username, { exact: true }).waitFor({ timeout: 10_000 });
+  await page
+    .locator(".side-user strong")
+    .getByText(username, { exact: true })
+    .waitFor({ timeout: 10_000 });
   check("session survives a reload", true);
   const cookies = await context.cookies(base);
-  check("session cookie is present", cookies.some((cookie) => cookie.name === "wl_session"));
-  check("csrf cookie is present", cookies.some((cookie) => cookie.name === "wl_csrf"));
+  check(
+    "session cookie is present",
+    cookies.some((cookie) => cookie.name === "wl_session"),
+  );
+  check(
+    "csrf cookie is present",
+    cookies.some((cookie) => cookie.name === "wl_csrf"),
+  );
 
   await page.route("**/api/auth/logout", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 800));
@@ -324,8 +341,7 @@ try {
   });
   const logoutResponse = page.waitForResponse(
     (response) =>
-      response.url().endsWith("/api/auth/logout") &&
-      response.request().method() === "POST",
+      response.url().endsWith("/api/auth/logout") && response.request().method() === "POST",
     { timeout: 15_000 },
   );
   await page.locator(".side-signout").click();
@@ -353,7 +369,7 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator(".mobile-icon-button").click();
-  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  await page.waitForURL(`${base}/auth`, { timeout: 10_000 });
   await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 10_000 });
   await settle(page);
   await page.screenshot({ path: `${out}/02-auth-mobile.png`, fullPage: true });
@@ -369,30 +385,40 @@ try {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByText("Your session expired. Try again.").waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(base + "/", { timeout: 10_000 });
+  await page.waitForURL(`${base}/`, { timeout: 10_000 });
   check("a stale csrf cookie recovers on retry", true);
 
-  await page.goto(base + "/account", { waitUntil: "networkidle" });
+  await page.goto(`${base}/account`, { waitUntil: "networkidle" });
   await page.locator("#account-current-password").fill("testpass123");
   await page.locator("#account-new-password").fill("testpass456");
   await page.locator("#account-confirm-password").fill("testpass456");
   await page.getByRole("button", { name: "Change password", exact: true }).click();
-  await page.waitForURL(base + "/auth", { timeout: 10_000 });
-  check("a password change signs the member out", new URL(page.url()).pathname === "/auth", page.url());
+  await page.waitForURL(`${base}/auth`, { timeout: 10_000 });
+  check(
+    "a password change signs the member out",
+    new URL(page.url()).pathname === "/auth",
+    page.url(),
+  );
   await page.getByLabel(/^Username( or email)?$/).fill(username);
   await page.getByLabel("Password", { exact: true }).fill("testpass456");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(base + "/", { timeout: 10_000 });
+  await page.waitForURL(`${base}/`, { timeout: 10_000 });
   check("the new password signs the member in", true);
 
-  await page.goto(base + "/account", { waitUntil: "networkidle" });
+  await page.goto(`${base}/account`, { waitUntil: "networkidle" });
   await page.route("**/api/auth/logout", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1_200));
     await route.continue();
   });
-  await page.locator(".account-page").getByRole("button", { name: "Sign out", exact: true }).click();
+  await page
+    .locator(".account-page")
+    .getByRole("button", { name: "Sign out", exact: true })
+    .click();
   await page.getByText("Signing out…").waitFor({ timeout: 5_000 });
-  check("the auth form is gated while signing out", (await page.getByLabel("Password").count()) === 0);
+  check(
+    "the auth form is gated while signing out",
+    (await page.getByLabel("Password").count()) === 0,
+  );
   await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 15_000 });
   await page.unroute("**/api/auth/logout");
   check(
@@ -403,10 +429,10 @@ try {
   await page.getByLabel(/^Username( or email)?$/).fill(username);
   await page.getByLabel("Password", { exact: true }).fill("testpass456");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(base + "/", { timeout: 10_000 });
+  await page.waitForURL(`${base}/`, { timeout: 10_000 });
 
   const revocationMessage = "Password changed, but sessions could not be revoked.";
-  await page.goto(base + "/account", { waitUntil: "networkidle" });
+  await page.goto(`${base}/account`, { waitUntil: "networkidle" });
   await page.route("**/api/auth/change-password", async (route) => {
     await route.fulfill({
       status: 503,
@@ -421,7 +447,7 @@ try {
   await page.locator("#account-confirm-password").fill("testpass789");
   await page.getByRole("button", { name: "Change password", exact: true }).click();
   await page.getByText(revocationMessage).waitFor({ timeout: 10_000 });
-  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  await page.waitForURL(`${base}/auth`, { timeout: 10_000 });
   check(
     "a revocation failure still signs the member out",
     new URL(page.url()).pathname === "/auth",
@@ -432,7 +458,7 @@ try {
   await page.getByLabel(/^Username( or email)?$/).fill(username);
   await page.getByLabel("Password", { exact: true }).fill("testpass456");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(base + "/", { timeout: 10_000 });
+  await page.waitForURL(`${base}/`, { timeout: 10_000 });
 
   await page.route("**/api/auth/reset-password", async (route) => {
     await context.clearCookies();
@@ -444,7 +470,7 @@ try {
       }),
     });
   });
-  await page.goto(base + "/reset-password?token=verify-token", { waitUntil: "networkidle" });
+  await page.goto(`${base}/reset-password?token=verify-token`, { waitUntil: "networkidle" });
   await page.locator("#reset-password").fill("testpass789");
   await page.locator("#reset-confirm").fill("testpass789");
   await page.getByRole("button", { name: "Change password", exact: true }).click();
@@ -452,7 +478,7 @@ try {
   await page.getByText(revocationMessage).waitFor();
   check("a reset revocation failure shows the warning", true);
   await page.getByRole("link", { name: /^Sign in/ }).click();
-  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  await page.waitForURL(`${base}/auth`, { timeout: 10_000 });
   await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 10_000 });
   check("a reset revocation failure clears the cached session", true);
   await page.unroute("**/api/auth/reset-password");
@@ -460,19 +486,19 @@ try {
   await page.getByLabel(/^Username( or email)?$/).fill(username);
   await page.getByLabel("Password", { exact: true }).fill("testpass456");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(base + "/", { timeout: 10_000 });
+  await page.waitForURL(`${base}/`, { timeout: 10_000 });
 
   await page.route("**/api/auth/reset-password", async (route) => {
     await context.clearCookies();
     await route.fulfill({ status: 204, body: "" });
   });
-  await page.goto(base + "/reset-password?token=verify-token", { waitUntil: "networkidle" });
+  await page.goto(`${base}/reset-password?token=verify-token`, { waitUntil: "networkidle" });
   await page.locator("#reset-password").fill("testpass999");
   await page.locator("#reset-confirm").fill("testpass999");
   await page.getByRole("button", { name: "Change password", exact: true }).click();
   await page.getByText("Password changed", { exact: true }).waitFor({ timeout: 10_000 });
   await page.getByRole("link", { name: /^Sign in/ }).click();
-  await page.waitForURL(base + "/auth", { timeout: 10_000 });
+  await page.waitForURL(`${base}/auth`, { timeout: 10_000 });
   await page.getByRole("heading", { name: /Your seat is waiting/i }).waitFor({ timeout: 10_000 });
   check("a successful reset clears the cached session", true);
   await page.unroute("**/api/auth/reset-password");

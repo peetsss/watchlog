@@ -17,10 +17,9 @@ describe("useDebouncedValue", () => {
 
   it("waits for the delay before updating", () => {
     vi.useFakeTimers();
-    const { result, rerender } = renderHook(
-      ({ value }) => useDebouncedValue(value, 300),
-      { initialProps: { value: "first" } },
-    );
+    const { result, rerender } = renderHook(({ value }) => useDebouncedValue(value, 300), {
+      initialProps: { value: "first" },
+    });
 
     rerender({ value: "second" });
     expect(result.current).toBe("first");
@@ -34,10 +33,9 @@ describe("useDebouncedValue", () => {
 
   it("resets the delay when the value changes again", () => {
     vi.useFakeTimers();
-    const { result, rerender } = renderHook(
-      ({ value }) => useDebouncedValue(value, 300),
-      { initialProps: { value: "first" } },
-    );
+    const { result, rerender } = renderHook(({ value }) => useDebouncedValue(value, 300), {
+      initialProps: { value: "first" },
+    });
 
     rerender({ value: "second" });
     act(() => vi.advanceTimersByTime(200));

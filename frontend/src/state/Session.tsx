@@ -1,16 +1,16 @@
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { Person } from "../lib/person";
 import { api, unwrap } from "../lib/api";
 import type { components } from "../lib/api-types";
+import type { Person } from "../lib/person";
 
 type Viewer = components["schemas"]["Viewer"];
 type ViewerStats = components["schemas"]["ViewerStats"];

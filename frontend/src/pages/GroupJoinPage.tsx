@@ -1,13 +1,13 @@
-import { useState } from "react";
 import { ArrowRight, Film, Link2, Loader2, Lock, Users } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { LegalLinks } from "../components/LegalLinks";
 import { Wordmark } from "../components/Wordmark";
-import { stills } from "../lib/stills";
-import { useGroupInvitePreview, useJoinGroupInvite } from "../lib/api-groups";
 import { ApiError } from "../lib/api";
+import { useGroupInvitePreview, useJoinGroupInvite } from "../lib/api-groups";
+import { stills } from "../lib/stills";
 import { usePageTitle } from "../lib/usePageTitle";
 
 export function GroupJoinPage() {
@@ -35,8 +35,7 @@ export function GroupJoinPage() {
   }
 
   if (preview.isError || !group) {
-    const missing =
-      preview.error instanceof ApiError && [404, 422].includes(preview.error.status);
+    const missing = preview.error instanceof ApiError && [404, 422].includes(preview.error.status);
     return (
       <main className="join-page">
         <header className="join-top">
@@ -167,9 +166,7 @@ export function GroupJoinPage() {
           <div className="join-visual-copy">
             <span className="section-kicker">The crew</span>
             <p className="display">One link. Your people. One pick.</p>
-            <span className="join-visual-note">
-              No group chat. No spreadsheet. Just the room.
-            </span>
+            <span className="join-visual-note">No group chat. No spreadsheet. Just the room.</span>
           </div>
           <div className="join-visual-poster">
             <img src={stills.pastLives.poster} alt="" />

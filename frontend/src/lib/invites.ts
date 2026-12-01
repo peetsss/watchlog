@@ -1,8 +1,6 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Invite =
-  | { kind: "group"; token: string }
-  | { kind: "lobby"; id: string };
+type Invite = { kind: "group"; token: string } | { kind: "lobby"; id: string };
 
 export function parseInvite(value: string): Invite | null {
   const trimmed = value.trim();

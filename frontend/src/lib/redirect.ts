@@ -6,7 +6,7 @@ export function authPath(pathname: string, search: string, signingOut = false): 
 }
 
 export function readNext(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {
+  if (!raw?.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {
     return "/";
   }
   if (

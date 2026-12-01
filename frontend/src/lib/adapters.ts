@@ -1,5 +1,5 @@
-import type { Person } from "./person";
 import type { components } from "./api-types";
+import type { Person } from "./person";
 
 type ApiGroupMember = components["schemas"]["GroupMember"];
 type ApiGroupSummary = components["schemas"]["GroupSummary"];

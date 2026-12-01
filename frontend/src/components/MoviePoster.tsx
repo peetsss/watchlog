@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { Film } from "lucide-react";
+import { useEffect, useState } from "react";
 import { cx } from "../lib/cx";
 
 export function MoviePoster({

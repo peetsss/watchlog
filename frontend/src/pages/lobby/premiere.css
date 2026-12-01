@@ -104,11 +104,10 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.premiere-select:hover:not(:disabled) .premiere-poster {
-  transform: translateY(-5px);
-  border-color: var(--border-strong);
-}
+  .premiere-select:hover:not(:disabled) .premiere-poster {
+    transform: translateY(-5px);
+    border-color: var(--border-strong);
+  }
 }
 
 .premiere-card.is-selected .premiere-poster {
@@ -187,10 +186,9 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.premiere-about:hover {
-  color: var(--amber);
-}
+  .premiere-about:hover {
+    color: var(--amber);
+  }
 }
 
 .premiere-bar {

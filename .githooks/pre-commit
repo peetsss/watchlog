@@ -11,7 +11,7 @@ cd "$(git rev-parse --show-toplevel)"
 echo "pre-commit: backend lint, migration drift and tests"
 just check
 
-echo "pre-commit: frontend typecheck, tests and build"
+echo "pre-commit: frontend lint, typecheck, tests and build"
 (
   cd frontend
 
@@ -27,6 +27,7 @@ echo "pre-commit: frontend typecheck, tests and build"
     exit 1
   fi
 
+  npm run lint
   npm run typecheck
   npm test
   npm run build

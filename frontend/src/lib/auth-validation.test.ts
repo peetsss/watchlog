@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validateAuth, type AuthFormValues } from "./auth-validation";
+import { type AuthFormValues, validateAuth } from "./auth-validation";
 
 const base: AuthFormValues = {
   mode: "register",
@@ -12,7 +12,10 @@ const base: AuthFormValues = {
 
 describe("validateAuth", () => {
   it.each([
-    [{ ...base, mode: "signin" as const, username: "", password: "secret" }, "Add your username or email."],
+    [
+      { ...base, mode: "signin" as const, username: "", password: "secret" },
+      "Add your username or email.",
+    ],
     [{ ...base, mode: "signin" as const, password: "" }, "Add your password."],
     [{ ...base, username: "" }, "Add your username."],
     [{ ...base, username: "al" }, "Use at least 3 characters for your username."],
@@ -22,12 +25,18 @@ describe("validateAuth", () => {
     ],
     [{ ...base, email: "" }, "Add a valid email address."],
     [{ ...base, email: "alice@example" }, "Add a valid email address."],
-    [{ ...base, password: "short", confirm: "short" }, "Use at least 8 characters for your password."],
+    [
+      { ...base, password: "short", confirm: "short" },
+      "Use at least 8 characters for your password.",
+    ],
     [
       { ...base, username: "alice123", password: "ALICE123", confirm: "ALICE123" },
       "Your password can't match your username.",
     ],
-    [{ ...base, password: "12345678", confirm: "12345678" }, "Your password can't be only numbers."],
+    [
+      { ...base, password: "12345678", confirm: "12345678" },
+      "Your password can't be only numbers.",
+    ],
     [{ ...base, confirm: "different" }, "The passwords don't match yet."],
   ] as const)("rejects invalid values", (values, message) => {
     expect(validateAuth(values)).toBe(message);

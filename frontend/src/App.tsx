@@ -1,33 +1,34 @@
-import { useEffect } from "react";
-import { Film } from "lucide-react";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { Film } from "lucide-react";
+import { useEffect } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { buttonClass } from "./components/Button";
 import { EmptyState } from "./components/EmptyState";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { PullToRefresh } from "./components/PullToRefresh";
 import { RequireMember, RequirePlayer } from "./components/RequireMember";
 import { Wordmark } from "./components/Wordmark";
-import { buttonClass } from "./components/Button";
+import { queryClient } from "./lib/query";
 import { AccountPage } from "./pages/AccountPage";
 import { AppEntry } from "./pages/AppEntry";
 import { AuthPage } from "./pages/AuthPage";
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./pages/EmailAuthPages";
-import { GroupPage } from "./pages/group/GroupPage";
 import { GroupJoinPage } from "./pages/GroupJoinPage";
 import { GroupsPage } from "./pages/GroupsPage";
 import { GuestStartPage } from "./pages/GuestStartPage";
+import { GroupPage } from "./pages/group/GroupPage";
 import { HubPage } from "./pages/HubPage";
 import { JoinPage } from "./pages/JoinPage";
 import { AboutPage, PrivacyPage, TermsPage } from "./pages/LegalPage";
-import { SearchPage } from "./pages/SearchPage";
 import { LobbyPage } from "./pages/lobby/LobbyPage";
-import { queryClient } from "./lib/query";
+import { SearchPage } from "./pages/SearchPage";
 import { SessionProvider } from "./state/Session";
 import { ToastProvider } from "./state/Toast";
 import "./mobile.css";
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the navigation trigger; only hash gates the scroll
   useEffect(() => {
     if (hash) return;
     window.scrollTo(0, 0);

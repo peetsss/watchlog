@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
 import { ArrowRight, Check, Eye, Info, Loader2, X } from "lucide-react";
+import { useCallback, useEffect, useRef } from "react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import type { LobbyView, LobbyVote } from "../../lib/adapters";
@@ -162,7 +162,11 @@ export function PlayingRoom({
             <div className="reel-copy">
               <h2 className="display">{movie.title}</h2>
               <p>
-                {[movie.year, movie.runtime ? `${movie.runtime} min` : null, movie.genres.join(", ")]
+                {[
+                  movie.year,
+                  movie.runtime ? `${movie.runtime} min` : null,
+                  movie.genres.join(", "),
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </p>
@@ -180,6 +184,7 @@ export function PlayingRoom({
         <div className="reel-progress" aria-hidden="true">
           {Array.from({ length: segments }, (_, index) => (
             <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: the progress dots are a fixed-length decorative list
               key={index}
               className={cx(
                 "reel-dot",
@@ -248,7 +253,7 @@ export function PlayingRoom({
                 </p>
               </div>
 
-              <div className="reel-ballot-strip" aria-label="How the room voted">
+              <div className="reel-ballot-strip">
                 {lobby.ballot.map(({ person, choice }) => (
                   <span
                     key={person.id}

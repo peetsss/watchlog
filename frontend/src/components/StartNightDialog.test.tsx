@@ -63,10 +63,7 @@ function respondWithGroups(groups: GroupSummaryView[]) {
 function renderDialog() {
   return renderWithProviders(
     <Routes>
-      <Route
-        path="/"
-        element={<StartNightDialog open onOpenChange={vi.fn()} />}
-      />
+      <Route path="/" element={<StartNightDialog open onOpenChange={vi.fn()} />} />
       <Route path="/lobby/:id" element={<div>lobby room</div>} />
     </Routes>,
   );

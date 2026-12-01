@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useToast } from "../state/Toast";
 
 const THRESHOLD = 64;
@@ -97,7 +97,13 @@ export function PullToRefresh() {
     >
       <span className="pull-refresh-pill">
         <Loader2 className={refreshing ? "spin" : undefined} size={14} />
-        <span>{refreshing ? "Refreshing…" : distance >= THRESHOLD ? "Release to refresh" : "Pull to refresh"}</span>
+        <span>
+          {refreshing
+            ? "Refreshing…"
+            : distance >= THRESHOLD
+              ? "Release to refresh"
+              : "Pull to refresh"}
+        </span>
       </span>
     </div>
   );

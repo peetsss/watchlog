@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, Info, Link2, Loader2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Check, Info, Link2, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ApiError } from "../lib/api";
 import { useGroupList } from "../lib/api-groups";
 import { createLobby, joinLobby } from "../lib/api-lobby";
-import { ApiError } from "../lib/api";
-import { homeKeys, groupKeys, lobbyKeys } from "../lib/query-keys";
 import { cx } from "../lib/cx";
+import { groupKeys, homeKeys, lobbyKeys } from "../lib/query-keys";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 
@@ -62,9 +62,10 @@ export function StartNightDialog({
   }, [open, queryClient]);
 
   const selectedGroup = groups.find((group) => group.id === groupId) ?? null;
-  const activeLobby = mode === "group" ? selectedGroup?.activeLobby ?? null : null;
+  const activeLobby = mode === "group" ? (selectedGroup?.activeLobby ?? null) : null;
   const canJoinActive = Boolean(activeLobby && (activeLobby.isParticipant || activeLobby.canJoin));
-  const canStart = !busy && (mode === "open" || Boolean(selectedGroup) && (!activeLobby || canJoinActive));
+  const canStart =
+    !busy && (mode === "open" || (Boolean(selectedGroup) && (!activeLobby || canJoinActive)));
   const primaryLabel = activeLobby
     ? activeLobby.isParticipant
       ? "Reopen the room"
@@ -117,7 +118,9 @@ export function StartNightDialog({
         setError("That group already has an active room. Refreshing the room…");
         void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
       } else if (startError instanceof ApiError && startError.code === "rate_limited") {
-        const minutes = startError.retryAfter ? Math.max(1, Math.ceil(startError.retryAfter / 60)) : null;
+        const minutes = startError.retryAfter
+          ? Math.max(1, Math.ceil(startError.retryAfter / 60))
+          : null;
         setError(
           minutes
             ? `Too many room attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
@@ -164,7 +167,7 @@ export function StartNightDialog({
       }
     >
       <div className="choice-label">With a group</div>
-      <div className="choice-list" role="group" aria-label="Choose a group">
+      <fieldset className="choice-list" aria-label="Choose a group">
         {groups.map((group) => {
           const selected = mode === "group" && group.id === groupId;
           return (
@@ -197,7 +200,7 @@ export function StartNightDialog({
         {!groups.length ? (
           <p className="field-help">No groups yet — open the door and start with a link.</p>
         ) : null}
-      </div>
+      </fieldset>
 
       <div className="choice-divider">
         <span>or</span>

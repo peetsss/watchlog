@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { ArrowRight, ArrowUpRight, Film, Loader2, Plus, Users } from "lucide-react";
-import { Link } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
+import { ArrowRight, ArrowUpRight, Film, Loader2, Plus, Users } from "lucide-react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { AvatarStack } from "../components/Avatar";
 import { Button, buttonClass } from "../components/Button";
 import { CreateGroupDialog } from "../components/CreateGroupDialog";
