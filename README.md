@@ -20,7 +20,7 @@
   <img alt="Redis" src="https://img.shields.io/badge/Redis-8-DC382D?logo=redis&logoColor=white" />
 </p>
 
-![watchlog home](docs/screenshots/home.jpg)
+![watchlog landing page](docs/screenshots/landing.jpg)
 
 ## What it is
 
