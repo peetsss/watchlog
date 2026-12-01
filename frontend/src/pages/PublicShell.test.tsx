@@ -8,7 +8,9 @@ import { AboutPage } from "./LegalPage";
 afterEach(() => {
   document.title = "";
   document.head
-    .querySelectorAll('link[rel="canonical"], meta[name="description"], meta[property^="og:"]')
+    .querySelectorAll(
+      'link[rel="canonical"], meta[name="description"], meta[property^="og:"], meta[name^="twitter:"]',
+    )
     .forEach((node) => {
       node.remove();
     });

@@ -22,7 +22,13 @@ export function AppEntry() {
     return (
       <Suspense fallback={<SessionLoading />}>
         <AppShell>
-          <Suspense fallback={<SessionLoading />}>
+          <Suspense
+            fallback={
+              <p className="session-loading" role="status">
+                Loading…
+              </p>
+            }
+          >
             <Outlet />
           </Suspense>
         </AppShell>

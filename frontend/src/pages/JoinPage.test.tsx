@@ -112,6 +112,8 @@ describe("JoinPage", () => {
     renderJoin();
 
     expect(await screen.findByText("This room is private.")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
   });
 
   it("shows the expired message for a 404", async () => {
@@ -120,6 +122,24 @@ describe("JoinPage", () => {
     renderJoin();
 
     expect(await screen.findByText("This invite has expired.")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
+  });
+
+  it("gives the pending invite the public shell", () => {
+    useLobbyPreviewMock.mockReturnValue({
+      data: null,
+      isPending: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as never);
+
+    renderJoin();
+
+    expect(screen.getByText("Opening the invite…")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
   });
 
   it("requires a display name for anonymous guests", async () => {

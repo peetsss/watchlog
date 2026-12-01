@@ -42,10 +42,10 @@ export function JoinPage() {
     return (
       <div className="closed-room">
         <SkipLink />
+        <div className="closed-room-top">
+          <Wordmark />
+        </div>
         <main className="closed-room-main" id="main-content" tabIndex={-1}>
-          <div className="closed-room-top">
-            <Wordmark />
-          </div>
           <p className="session-loading" role="status">
             <Loader2 className="spin" size={17} aria-hidden="true" />
             <span>Opening the invite…</span>
@@ -62,13 +62,13 @@ export function JoinPage() {
     return (
       <div className="join-page">
         <SkipLink />
+        <header className="join-top">
+          <Wordmark />
+          <Link to="/" className="text-link">
+            Back home
+          </Link>
+        </header>
         <main className="join-main" id="main-content" tabIndex={-1}>
-          <header className="join-top">
-            <Wordmark />
-            <Link to="/" className="text-link">
-              Back home
-            </Link>
-          </header>
           <div className="join-invalid">
             <EmptyState
               icon={<Link2 size={24} />}
@@ -138,14 +138,13 @@ export function JoinPage() {
   return (
     <div className="join-page">
       <SkipLink />
+      <header className="join-top">
+        <Wordmark />
+        <Link to="/" className="text-link">
+          Back home
+        </Link>
+      </header>
       <main className="join-main" id="main-content" tabIndex={-1}>
-        <header className="join-top">
-          <Wordmark />
-          <Link to="/" className="text-link">
-            Back home
-          </Link>
-        </header>
-
         <div className="join-layout">
           <section className="join-card">
             <p className="eyebrow">You're invited</p>

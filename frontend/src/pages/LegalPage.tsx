@@ -23,13 +23,13 @@ function LegalLayout({
   return (
     <div className="legal-page">
       <SkipLink />
+      <header className="legal-top">
+        <Wordmark />
+        <Link to="/" className="text-link legal-back">
+          <ArrowLeft size={15} aria-hidden="true" /> Back home
+        </Link>
+      </header>
       <main className="legal-main" id="main-content" tabIndex={-1}>
-        <header className="legal-top">
-          <Wordmark />
-          <Link to="/" className="text-link legal-back">
-            <ArrowLeft size={15} aria-hidden="true" /> Back home
-          </Link>
-        </header>
         <article className="legal-card">
           <p className="eyebrow">{eyebrow}</p>
           <h1 className="display legal-title">{title}</h1>

@@ -11,7 +11,7 @@ import { stills } from "../lib/stills";
 import { usePageTitle } from "../lib/usePageTitle";
 
 export function GroupJoinPage() {
-  usePageTitle("You're invited");
+  usePageTitle("You're invited", undefined, { canonical: false });
   const { token } = useParams<{ token: string }>();
   const preview = useGroupInvitePreview(token);
   const joinGroup = useJoinGroupInvite();

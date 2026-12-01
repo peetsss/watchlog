@@ -24,13 +24,13 @@ function UtilityLayout({
   return (
     <div className="auth-page">
       <SkipLink />
+      <header className="auth-top">
+        <Wordmark />
+        <Link to="/auth" className="text-link">
+          Back to sign in
+        </Link>
+      </header>
       <main className="auth-main" id="main-content" tabIndex={-1}>
-        <header className="auth-top">
-          <Wordmark />
-          <Link to="/auth" className="text-link">
-            Back to sign in
-          </Link>
-        </header>
         <section className="auth-card auth-utility" aria-labelledby="utility-title">
           <p className="eyebrow">{eyebrow}</p>
           <h1 className="display auth-title" id="utility-title">

@@ -91,12 +91,11 @@ export function AuthPage() {
   return (
     <div className="auth-page">
       <SkipLink />
+      <header className="auth-top">
+        <Wordmark />
+        <span className="auth-top-note">Members' entrance</span>
+      </header>
       <main className="auth-main" id="main-content" tabIndex={-1}>
-        <header className="auth-top">
-          <Wordmark />
-          <span className="auth-top-note">Members' entrance</span>
-        </header>
-
         <div className="auth-layout">
           <section className="auth-card" aria-labelledby="auth-title">
             <p className="eyebrow">A quieter place for movie people</p>

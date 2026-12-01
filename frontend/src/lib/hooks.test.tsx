@@ -114,4 +114,20 @@ describe("usePageTitle", () => {
       "Invite copy",
     );
   });
+
+  it("removes a previous canonical when a page opts out", () => {
+    window.history.pushState({}, "", "/start");
+
+    const { rerender } = renderHook(
+      ({ canonical }) => usePageTitle("Invite", "Invite copy", { canonical }),
+      { initialProps: { canonical: true } },
+    );
+
+    expect(document.head.querySelector('link[rel="canonical"]')).not.toBeNull();
+
+    rerender({ canonical: false });
+
+    expect(document.head.querySelector('link[rel="canonical"]')).toBeNull();
+    expect(document.head.querySelector('meta[property="og:url"]')).toBeNull();
+  });
 });

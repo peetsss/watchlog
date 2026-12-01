@@ -59,10 +59,10 @@ export function NotFoundPage() {
   return (
     <div className="closed-room">
       <SkipLink />
+      <div className="closed-room-top">
+        <Wordmark />
+      </div>
       <main className="closed-room-main" id="main-content" tabIndex={-1}>
-        <div className="closed-room-top">
-          <Wordmark />
-        </div>
         <EmptyState
           icon={<Film size={24} />}
           title="This page isn't in the log."

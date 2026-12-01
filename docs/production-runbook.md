@@ -29,7 +29,7 @@ revoke sessions today, but production validation requires it. Keep
 `127.0.0.1,localhost` in `WATCHLOG_ALLOWED_HOSTS`; the container health check and
 the deploy readiness probe connect through loopback. Full defaults live in
 `.env.template`; the validation rules live in
-[architecture §11](architecture.md#11-configuration-and-security).
+[architecture §12](architecture.md#12-configuration-and-security).
 
 The deploy workflow writes the current release tag to `.env` as
 `WATCHLOG_IMAGE`, so later Compose commands use the same image. Manual runs must
@@ -160,7 +160,7 @@ lobby before the cascade removes it.
   launch.
 - Transactional mail is written to `email_outbox` in the same transaction as the
   token; the Celery email dispatcher sends it. The full lifecycle is in
-  [architecture §8](architecture.md#8-email-and-account-flows).
+  [architecture §9](architecture.md#9-email-and-account-flows).
 - Failed rows are visible in the outbox and can be requeued with the admin CLI.
   Use `email requeue` after fixing the underlying Resend or rendering problem.
 - Account security emails (password reset/change) should never be disabled.
