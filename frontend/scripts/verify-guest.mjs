@@ -41,6 +41,13 @@ try {
   await host.getByText("0 of 2 ready").first().waitFor({ timeout: 15_000 });
   check("second guest can join with a name only", true);
 
+  await joiner.goto(base + "/", { waitUntil: "networkidle" });
+  await joiner.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
+  check("guest home shows the landing page", new URL(joiner.url()).pathname === "/");
+  await joiner.goto(`${base}/lobby/${lobbyId}`, { waitUntil: "networkidle" });
+  await joiner.getByText("The room is filling up.").waitFor({ timeout: 10_000 });
+  check("guest can return to the room", new URL(joiner.url()).pathname === `/lobby/${lobbyId}`);
+
   await host.getByRole("button", { name: "I'm in", exact: true }).click();
   await joiner.getByRole("button", { name: "I'm in", exact: true }).click();
   await host.getByText("2 of 2 ready").first().waitFor({ timeout: 15_000 });
