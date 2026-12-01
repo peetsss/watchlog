@@ -7,7 +7,7 @@ import {
   lobbySummaryToView,
   lobbyToView,
 } from "./adapters";
-import { api, ApiError, unwrap } from "./api";
+import { ApiError, api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { lobbyKeys } from "./query-keys";
 

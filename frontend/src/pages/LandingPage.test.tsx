@@ -22,10 +22,7 @@ describe("LandingPage", () => {
     for (const link of startLinks) {
       expect(link).toHaveAttribute("href", "/start");
     }
-    expect(screen.getByRole("link", { name: "Start a night" })).toHaveAttribute(
-      "href",
-      "/start",
-    );
+    expect(screen.getByRole("link", { name: "Start a night" })).toHaveAttribute("href", "/start");
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/auth");
     expect(screen.getByRole("link", { name: "Create an account" })).toHaveAttribute(
       "href",
@@ -64,9 +61,7 @@ describe("LandingPage", () => {
     expect(
       screen.getByRole("heading", { name: "The night ends. The log stays." }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Start tonight's movie." }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Start tonight's movie." })).toBeInTheDocument();
     expect(document.querySelector("#the-night")).toBeInTheDocument();
     expect(document.querySelector("#the-log")).toBeInTheDocument();
   });
@@ -85,10 +80,7 @@ describe("LandingPage", () => {
       "href",
       "/privacy",
     );
-    expect(within(legal).getByRole("link", { name: "Terms" })).toHaveAttribute(
-      "href",
-      "/terms",
-    );
+    expect(within(legal).getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
   });
 
   it("runs the room preview from ready up to the pick", async () => {
@@ -96,7 +88,7 @@ describe("LandingPage", () => {
     renderWithProviders(<LandingPage />);
 
     expect(
-      screen.getByRole("group", { name: "Preview of a watchlog movie night" }),
+      screen.getByRole("region", { name: "Preview of a watchlog movie night" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Movie night stages" })).toBeInTheDocument();
     expect(screen.getByText("The room is filling up.")).toBeInTheDocument();
@@ -133,10 +125,7 @@ describe("LandingPage", () => {
       "aria-pressed",
       "true",
     );
-    expect(screen.getByRole("button", { name: "Vote" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    expect(screen.getByRole("button", { name: "Vote" })).toHaveAttribute("aria-pressed", "false");
 
     const pastLives = screen.getByRole("button", { name: "Select Past Lives" });
     const grandBudapest = screen.getByRole("button", {
@@ -146,9 +135,7 @@ describe("LandingPage", () => {
     expect(grandBudapest).toHaveAttribute("aria-pressed", "true");
     expect(pastLives).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByText("Lock it in when you're ready.")).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Lock in The Grand Budapest Hotel" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Lock in The Grand Budapest Hotel" }));
     expect(screen.getByText("Locked in. 3 of 4 picks are in.")).toBeInTheDocument();
     for (const name of [
       "Select Past Lives",
@@ -166,40 +153,27 @@ describe("LandingPage", () => {
     );
     await user.click(screen.getByRole("button", { name: "The pick" }));
     expect(screen.getByText("Locked in. 3 of 4 picks are in.")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Select The Grand Budapest Hotel" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Select The Grand Budapest Hotel" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Roll the pick" }));
     expect(screen.getByText("Tonight's pick")).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "The Grand Budapest Hotel" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "The Grand Budapest Hotel" }),
-    ).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "The Grand Budapest Hotel" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "The Grand Budapest Hotel" })).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Ready up" }));
     await user.click(screen.getByRole("button", { name: "The pick" }));
     expect(screen.getByText("Tonight's pick")).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "The Grand Budapest Hotel" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "The Grand Budapest Hotel" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Start another night" }));
     expect(screen.getByText("The room is filling up.")).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "The room is filling up." }),
-    ).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "The room is filling up." })).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Vote" }));
     expect(
       screen.getByText("A unanimous yes puts it on the shortlist. Votes reveal together."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Vote" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "Vote" })).toHaveAttribute("aria-pressed", "true");
 
     await user.click(screen.getByRole("button", { name: "The pick" }));
     expect(screen.getByText("Pick a movie to begin.")).toBeInTheDocument();

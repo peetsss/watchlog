@@ -1,13 +1,4 @@
 import { describe, expect, it } from "vitest";
-
-import {
-  formatDate,
-  groupFilmToView,
-  homeToView,
-  lobbyToView,
-  movieDetailToView,
-  movieSearchToView,
-} from "./adapters";
 import {
   ballotEntry,
   finalistRef,
@@ -22,6 +13,14 @@ import {
   playerRef,
   watchAvailability,
 } from "../test/fixtures";
+import {
+  formatDate,
+  groupFilmToView,
+  homeToView,
+  lobbyToView,
+  movieDetailToView,
+  movieSearchToView,
+} from "./adapters";
 
 describe("formatDate", () => {
   it("formats a valid date", () => {
@@ -140,28 +139,19 @@ describe("lobbyToView", () => {
   it("detects a tie between the top two revealed pick counts", () => {
     const tied = lobbyToView(
       lobbyState({
-        finalists: [
-          finalistRef({ pick_count: 2 }),
-          finalistRef({ pick_count: 2 }),
-        ],
+        finalists: [finalistRef({ pick_count: 2 }), finalistRef({ pick_count: 2 })],
         picks_revealed: true,
       }),
     );
     const notTied = lobbyToView(
       lobbyState({
-        finalists: [
-          finalistRef({ pick_count: 2 }),
-          finalistRef({ pick_count: 1 }),
-        ],
+        finalists: [finalistRef({ pick_count: 2 }), finalistRef({ pick_count: 1 })],
         picks_revealed: true,
       }),
     );
     const noPicks = lobbyToView(
       lobbyState({
-        finalists: [
-          finalistRef({ pick_count: 0 }),
-          finalistRef({ pick_count: 0 }),
-        ],
+        finalists: [finalistRef({ pick_count: 0 }), finalistRef({ pick_count: 0 })],
         picks_revealed: true,
       }),
     );

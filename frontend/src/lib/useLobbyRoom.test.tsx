@@ -10,16 +10,12 @@ vi.mock("./api-lobby", () => ({
   lobbySocketUrl: (lobbyId: string) => `ws://test/${lobbyId}`,
 }));
 
-import { ApiError } from "./api";
-import { lobbyToView } from "./adapters";
-import {
-  leaveLobby,
-  performLobbyAction,
-  useLobbyState,
-} from "./api-lobby";
-import { lobbyKeys } from "./query-keys";
 import { lobbyState } from "../test/fixtures";
 import { createTestQueryClient } from "../test/render";
+import { lobbyToView } from "./adapters";
+import { ApiError } from "./api";
+import { leaveLobby, performLobbyAction, useLobbyState } from "./api-lobby";
+import { lobbyKeys } from "./query-keys";
 import { useLobbyRoom } from "./useLobbyRoom";
 
 type CloseEventLike = { code: number };

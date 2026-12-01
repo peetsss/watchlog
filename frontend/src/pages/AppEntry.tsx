@@ -24,10 +24,5 @@ export function AppEntry() {
   if (location.pathname === "/") return <LandingPage />;
   if (status === "guest") return <Navigate to="/start" replace />;
 
-  return (
-    <Navigate
-      to={authPath(location.pathname, location.search, signingOut)}
-      replace
-    />
-  );
+  return <Navigate to={authPath(location.pathname, location.search, signingOut)} replace />;
 }

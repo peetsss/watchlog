@@ -2,8 +2,7 @@
   min-height: 100dvh;
   padding: 24px 32px 56px;
   background:
-    radial-gradient(circle at 18% 0%, rgba(231, 180, 90, 0.07), transparent 34%),
-    var(--bg);
+    radial-gradient(circle at 18% 0%, rgba(231, 180, 90, 0.07), transparent 34%), var(--bg);
 }
 
 .legal-top {

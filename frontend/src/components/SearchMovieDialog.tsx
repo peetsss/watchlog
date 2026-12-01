@@ -1,8 +1,8 @@
 import { Check, Loader2, Plus, Star } from "lucide-react";
+import type { GroupSummaryView, MovieSearchView } from "../lib/adapters";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 import { MoviePoster } from "./MoviePoster";
-import type { GroupSummaryView, MovieSearchView } from "../lib/adapters";
 
 export function SearchMovieDialog({
   movie,

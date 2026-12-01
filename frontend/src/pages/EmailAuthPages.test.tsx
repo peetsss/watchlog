@@ -13,15 +13,11 @@ vi.mock("../state/Session", () => ({
   clearSessionCache: vi.fn(),
 }));
 
-import { forgotPassword, resetPassword, verifyEmail } from "../lib/api-auth";
 import { ApiError } from "../lib/api";
+import { forgotPassword, resetPassword, verifyEmail } from "../lib/api-auth";
 import { clearSessionCache } from "../state/Session";
 import { renderWithProviders } from "../test/render";
-import {
-  ForgotPasswordPage,
-  ResetPasswordPage,
-  VerifyEmailPage,
-} from "./EmailAuthPages";
+import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./EmailAuthPages";
 
 const resetPasswordMock = vi.mocked(resetPassword);
 const forgotPasswordMock = vi.mocked(forgotPassword);
@@ -145,9 +141,7 @@ describe("email auth pages", () => {
     await userEvent.type(screen.getByLabelText("Confirm new password"), "correct horse");
     await userEvent.click(screen.getByRole("button", { name: "Change password" }));
 
-    expect(
-      await screen.findByText("Password changed, with a warning"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Password changed, with a warning")).toBeInTheDocument();
     expect(clearSessionCacheMock).toHaveBeenCalledOnce();
   });
 });

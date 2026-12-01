@@ -1,13 +1,13 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Film, Info, Loader2, Star, X } from "lucide-react";
 import { useRef } from "react";
+import type { LobbyView, MovieSummaryView } from "../lib/adapters";
+import { useMovieDetail } from "../lib/api-movies";
+import { useSheetSwipe } from "../lib/useSheetSwipe";
 import { Button } from "./Button";
 import { MoviePoster } from "./MoviePoster";
 import { MovieRatings } from "./MovieRatings";
 import { WhereToWatch } from "./WhereToWatch";
-import type { LobbyView, MovieSummaryView } from "../lib/adapters";
-import { useMovieDetail } from "../lib/api-movies";
-import { useSheetSwipe } from "../lib/useSheetSwipe";
 
 const VOTE_LABEL = {
   in: "I'm in",
@@ -46,9 +46,7 @@ export function MovieDetailSheet({
         { label: "Director", value: detailQuery.data.director },
         {
           label: "Writers",
-          value: detailQuery.data.writers.length
-            ? detailQuery.data.writers.join(", ")
-            : null,
+          value: detailQuery.data.writers.length ? detailQuery.data.writers.join(", ") : null,
         },
         {
           label: "Cast",
@@ -107,7 +105,11 @@ export function MovieDetailSheet({
                 </p>
                 <Dialog.Title className="detail-title">{movie.title}</Dialog.Title>
                 <p className="detail-meta">
-                  {[movie.year, movie.runtime ? `${movie.runtime} min` : null, movie.genres.join(", ")]
+                  {[
+                    movie.year,
+                    movie.runtime ? `${movie.runtime} min` : null,
+                    movie.genres.join(", "),
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>

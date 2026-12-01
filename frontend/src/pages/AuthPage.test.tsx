@@ -114,9 +114,7 @@ describe("AuthPage", () => {
   });
 
   it("maps an invalid credentials error", async () => {
-    const signIn = vi
-      .fn()
-      .mockRejectedValue(new ApiError("nope", "invalid_credentials", 401));
+    const signIn = vi.fn().mockRejectedValue(new ApiError("nope", "invalid_credentials", 401));
     useSessionMock.mockReturnValue(session({ signIn }));
     renderAuth();
 
@@ -124,8 +122,6 @@ describe("AuthPage", () => {
     await userEvent.type(screen.getByLabelText("Password"), "wrong password");
     await userEvent.click(screen.getByRole("button", { name: /^Sign in/ }));
 
-    expect(
-      await screen.findByText("That login and password don't match."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("That login and password don't match.")).toBeInTheDocument();
   });
 });

@@ -62,7 +62,9 @@ export function useSheetSwipe(open: boolean, onClose: () => void) {
     if ((event.target as HTMLElement).closest("button, a, input, select, textarea")) return;
     if (state.current.active) return;
 
-    const sheet = (event.currentTarget as HTMLElement).closest(".detail-sheet") as HTMLElement | null;
+    const sheet = (event.currentTarget as HTMLElement).closest(
+      ".detail-sheet",
+    ) as HTMLElement | null;
     if (!sheet) return;
 
     sheetRef.current = sheet;
@@ -119,8 +121,7 @@ export function useSheetSwipe(open: boolean, onClose: () => void) {
     const shouldClose = drag.started && (dy > 90 || (vy > 450 && dy > 24));
 
     if (shouldClose && sheet) {
-      sheet.style.transition =
-        "transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 170ms ease";
+      sheet.style.transition = "transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 170ms ease";
       sheet.style.transform = "translateY(100%)";
       sheet.style.opacity = "0";
       drag.active = false;

@@ -1,5 +1,5 @@
 import { CheckCircle2, Download, Loader2, MailWarning } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { type FormEvent, useState } from "react";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { LegalLinks } from "../components/LegalLinks";
@@ -198,8 +198,8 @@ export function AccountPage() {
             Change email
           </h2>
           <p className="account-card-copy">
-            We send a confirmation link to the new address. Your current email stays active
-            until the new one is confirmed.
+            We send a confirmation link to the new address. Your current email stays active until
+            the new one is confirmed.
           </p>
           <form className="account-form" onSubmit={handleEmailChange} noValidate>
             <label className="field-label" htmlFor="account-new-email">
@@ -236,9 +236,7 @@ export function AccountPage() {
           <h2 className="display" id="account-password">
             Change password
           </h2>
-          <p className="account-card-copy">
-            Changing your password signs you out of every device.
-          </p>
+          <p className="account-card-copy">Changing your password signs you out of every device.</p>
           <form className="account-form" onSubmit={handlePasswordChange} noValidate>
             <label className="field-label" htmlFor="account-current-password">
               Current password

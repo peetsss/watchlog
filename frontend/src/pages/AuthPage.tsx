@@ -1,15 +1,15 @@
-import { useState, type FormEvent } from "react";
-import { Eye, EyeOff, Loader2, ArrowRight } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
+import { type FormEvent, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { LegalLinks } from "../components/LegalLinks";
 import { SessionError, SessionLoading } from "../components/RequireMember";
 import { Wordmark } from "../components/Wordmark";
-import { stills } from "../lib/stills";
 import { authMessage } from "../lib/auth-messages";
 import { validateAuth } from "../lib/auth-validation";
 import { cx } from "../lib/cx";
 import { readNext } from "../lib/redirect";
+import { stills } from "../lib/stills";
 import { usePageTitle } from "../lib/usePageTitle";
 import { useSession } from "../state/Session";
 import { useToast } from "../state/Toast";
@@ -265,9 +265,7 @@ export function AuthPage() {
           </form>
 
           <p className="auth-note">
-            {isRegister
-              ? "Already have an account? "
-              : "New to watchlog? "}
+            {isRegister ? "Already have an account? " : "New to watchlog? "}
             <button
               type="button"
               className="text-button auth-switch"
@@ -301,9 +299,7 @@ export function AuthPage() {
               <br />
               <em>One pick.</em>
             </p>
-            <span className="auth-visual-note">
-              No group chat. No spreadsheet. Just the room.
-            </span>
+            <span className="auth-visual-note">No group chat. No spreadsheet. Just the room.</span>
           </div>
           <div className="auth-visual-poster">
             <img src={stills.pastLives.poster} alt="" />

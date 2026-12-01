@@ -4,14 +4,14 @@ import {
   type GroupPreviewView,
   type GroupStatsView,
   type GroupSummaryView,
-  type MemberScoreView,
   groupFilmToView,
   groupPreviewToView,
   groupStatsToView,
   groupSummaryToView,
+  type MemberScoreView,
   scoreToPerson,
 } from "./adapters";
-import { api, ApiError, unwrap } from "./api";
+import { ApiError, api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { groupKeys, homeKeys } from "./query-keys";
 
@@ -152,11 +152,7 @@ export function useCreateGroup() {
 export function useAddFilm() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: {
-      groupId: string;
-      tmdbId: number;
-      mediaType: "movie" | "series";
-    }) =>
+    mutationFn: async (input: { groupId: string; tmdbId: number; mediaType: "movie" | "series" }) =>
       unwrap<components["schemas"]["GroupFilm"]>(
         api.POST("/api/groups/{group_id}/films", {
           params: { path: { group_id: input.groupId } },

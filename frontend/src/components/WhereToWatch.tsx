@@ -59,9 +59,9 @@ export function WhereToWatch({
     );
   }
 
-  const grouped = (Object.keys(GROUP_LABELS) as Array<keyof WatchAvailabilityView["offers"]>).filter(
-    (type) => watch.offers[type].length > 0,
-  );
+  const grouped = (
+    Object.keys(GROUP_LABELS) as Array<keyof WatchAvailabilityView["offers"]>
+  ).filter((type) => watch.offers[type].length > 0);
   const flat = [...watch.offers.flatrate, ...watch.offers.free];
   const fallback = watch.offers.rent.length ? watch.offers.rent : watch.offers.buy;
   const compactProviders = (flat.length ? flat : fallback).slice(0, 3);
@@ -105,7 +105,10 @@ export function WhereToWatch({
               <span className="watch-group-label">{GROUP_LABELS[type]}</span>
               <div className="watch-providers">
                 {watch.offers[type].map((provider) => (
-                  <ProviderChip key={`${type}-${provider.id}-${provider.name}`} provider={provider} />
+                  <ProviderChip
+                    key={`${type}-${provider.id}-${provider.name}`}
+                    provider={provider}
+                  />
                 ))}
               </div>
             </div>

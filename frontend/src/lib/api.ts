@@ -12,7 +12,12 @@ export class ApiError extends Error {
   readonly status: number;
   readonly retryAfter: number | null;
 
-  constructor(message: string, code = "request_failed", status = 0, retryAfter: number | null = null) {
+  constructor(
+    message: string,
+    code = "request_failed",
+    status = 0,
+    retryAfter: number | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.code = code;
@@ -34,9 +39,7 @@ function invalidateCsrf(): void {
 }
 
 function abortError(signal: AbortSignal): Error {
-  return signal.reason instanceof Error
-    ? signal.reason
-    : new DOMException("Aborted", "AbortError");
+  return signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError");
 }
 
 async function ensureCsrf(signal?: AbortSignal): Promise<void> {
@@ -103,9 +106,7 @@ export async function unwrap<T>(pending: Promise<Result<T>>): Promise<T> {
   let code = "request_failed";
   let message = `Request failed with status ${result.response.status}.`;
 
-  const payload = result.error as
-    | { error?: { code?: string; message?: string } }
-    | undefined;
+  const payload = result.error as { error?: { code?: string; message?: string } } | undefined;
   if (payload && typeof payload === "object" && payload.error) {
     if (payload.error.code) code = payload.error.code;
     if (payload.error.message) message = payload.error.message;

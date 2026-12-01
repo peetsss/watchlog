@@ -1,7 +1,7 @@
-import { ArrowRight, Link2, Loader2, Sparkles } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Link2, Loader2, Sparkles } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
 import { LegalLinks } from "../components/LegalLinks";
 import { SessionError, SessionLoading } from "../components/RequireMember";
@@ -74,8 +74,8 @@ export function GuestStartPage() {
           Start a night, <em>just like that.</em>
         </h1>
         <p className="auth-lede">
-          Open a room, send the link, and let everyone vote. You can keep the crew with an
-          account when the credits roll.
+          Open a room, send the link, and let everyone vote. You can keep the crew with an account
+          when the credits roll.
         </p>
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -120,8 +120,8 @@ export function GuestStartPage() {
 
         <div className="guest-start-footer">
           <p>
-            <Link2 size={14} aria-hidden="true" /> Already have an invite? Open the link
-            your host sent you.
+            <Link2 size={14} aria-hidden="true" /> Already have an invite? Open the link your host
+            sent you.
           </p>
           {status === "guest" ? (
             <p>

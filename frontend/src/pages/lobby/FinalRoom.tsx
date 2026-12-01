@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { ArrowRight, Check, Film, Info, Loader2, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { RoomBackdrop } from "../../components/RoomBackdrop";
@@ -61,8 +61,7 @@ export function FinalRoom({
       <div className="premiere-final-inner">
         <header className="premiere-final-head">
           <p className="eyebrow">
-            Final round <span className="dot-sep">·</span>{" "}
-            {lobby.groupName ?? "Open room"}
+            Final round <span className="dot-sep">·</span> {lobby.groupName ?? "Open room"}
           </p>
           <h1 className="display">
             {finalists.length} {finalists.length === 1 ? "movie" : "movies"}. <em>One stage.</em>
@@ -115,7 +114,11 @@ export function FinalRoom({
                   <span className="premiere-card-copy">
                     <strong>{movie.title}</strong>
                     <span>
-                      {[movie.year, movie.runtime ? `${movie.runtime} min` : null, movie.genres.slice(0, 2).join(", ")]
+                      {[
+                        movie.year,
+                        movie.runtime ? `${movie.runtime} min` : null,
+                        movie.genres.slice(0, 2).join(", "),
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
@@ -146,9 +149,7 @@ export function FinalRoom({
           {myPick === null ? (
             <>
               <Sparkles size={15} aria-hidden="true" />
-              <span>
-                {selectedId ? "Lock it in when you're ready." : "Pick a movie to begin."}
-              </span>
+              <span>{selectedId ? "Lock it in when you're ready." : "Pick a movie to begin."}</span>
             </>
           ) : !picksRevealed ? (
             <>
@@ -168,9 +169,7 @@ export function FinalRoom({
 
         {myPick === null ? (
           <Button
-            onClick={() =>
-              selectedId !== null && void send("pick", { movie_id: selectedId })
-            }
+            onClick={() => selectedId !== null && void send("pick", { movie_id: selectedId })}
             disabled={selectedId === null || pendingAction === "pick"}
           >
             {pendingAction === "pick" ? (
@@ -184,10 +183,7 @@ export function FinalRoom({
             )}
           </Button>
         ) : canFinalize ? (
-          <Button
-            onClick={() => void send("finalize")}
-            disabled={pendingAction === "finalize"}
-          >
+          <Button onClick={() => void send("finalize")} disabled={pendingAction === "finalize"}>
             {pendingAction === "finalize" ? (
               <>
                 <Loader2 className="spin" size={15} /> Rolling…

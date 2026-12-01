@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Eye, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Avatar } from "../../components/Avatar";
 import { MoviePoster } from "../../components/MoviePoster";
-import type { Person } from "../../lib/person";
 import { cx } from "../../lib/cx";
+import type { Person } from "../../lib/person";
 import { FILMS, PEOPLE, type Stage, type Vote } from "./demo";
 
 const STAGE_TABS: Array<{ id: Stage; label: string }> = [
@@ -18,15 +18,7 @@ const VOTE_OPTIONS: Array<{ id: Vote; label: string; icon: typeof Check }> = [
   { id: "out", label: "Not for me", icon: X },
 ];
 
-function RoomPlayer({
-  person,
-  note,
-  ready,
-}: {
-  person: Person;
-  note: string;
-  ready: boolean;
-}) {
+function RoomPlayer({ person, note, ready }: { person: Person; note: string; ready: boolean }) {
   return (
     <div className={cx("landing-player", ready && "is-ready")}>
       <Avatar person={person} size={27} />
@@ -87,9 +79,7 @@ function VoteStage({ vote, onVote }: { vote: Vote | null; onVote: (vote: Vote) =
             {film.title}
           </h2>
           <p className="landing-film-meta">{film.meta}</p>
-          <p className="landing-film-note">
-            One movie at a time. The next one is already waiting.
-          </p>
+          <p className="landing-film-note">One movie at a time. The next one is already waiting.</p>
         </div>
       </div>
       <div className="landing-vote">
@@ -134,9 +124,7 @@ function PickStage({
   onLock: () => void;
   onReset: () => void;
 }) {
-  const selected = selectedId
-    ? (FILMS.find((film) => film.id === selectedId) ?? null)
-    : null;
+  const selected = selectedId ? (FILMS.find((film) => film.id === selectedId) ?? null) : null;
 
   if (revealed && selected) {
     return (
@@ -147,11 +135,7 @@ function PickStage({
           </div>
           <div className="landing-winner-copy">
             <span className="section-kicker">Tonight's pick</span>
-            <h2
-              className="display landing-stage-heading"
-              data-stage-heading
-              tabIndex={-1}
-            >
+            <h2 className="display landing-stage-heading" data-stage-heading tabIndex={-1}>
               {selected.title}
             </h2>
             <p>3 of 4 picked it.</p>
@@ -182,9 +166,7 @@ function PickStage({
         >
           3 movies. One stage.
         </h2>
-        <p className="landing-pick-sub">
-          Choose the one you want to see. The room does the rest.
-        </p>
+        <p className="landing-pick-sub">Choose the one you want to see. The room does the rest.</p>
       </div>
       <div className="landing-finalists">
         {FILMS.map((film) => (
@@ -237,6 +219,7 @@ export function RoomPreview() {
   const panelRef = useRef<HTMLDivElement>(null);
   const shouldFocusStage = useRef(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refocus the stage heading when the stage advances or the reveal lands
   useEffect(() => {
     if (!shouldFocusStage.current) return;
     shouldFocusStage.current = false;
@@ -268,7 +251,7 @@ export function RoomPreview() {
   };
 
   return (
-    <div className="landing-room" role="group" aria-label="Preview of a watchlog movie night">
+    <section className="landing-room" aria-label="Preview of a watchlog movie night">
       <div className="landing-room-top">
         <div className="landing-room-id">
           <span className="landing-room-dot" aria-hidden="true" />
@@ -281,7 +264,7 @@ export function RoomPreview() {
         </div>
       </div>
 
-      <div className="landing-room-tabs" role="group" aria-label="Movie night stages">
+      <fieldset className="landing-room-tabs" aria-label="Movie night stages">
         {STAGE_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -293,7 +276,7 @@ export function RoomPreview() {
             {tab.label}
           </button>
         ))}
-      </div>
+      </fieldset>
 
       <div className="landing-room-panel" ref={panelRef}>
         {stage === "ready" ? <ReadyStage onStart={() => goToStage("vote")} /> : null}
@@ -309,6 +292,6 @@ export function RoomPreview() {
           />
         ) : null}
       </div>
-    </div>
+    </section>
   );
 }

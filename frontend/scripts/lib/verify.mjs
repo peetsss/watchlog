@@ -1,6 +1,6 @@
-import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
+import { chromium } from "playwright-core";
 
 export const base = process.env.WATCHLOG_URL ?? "http://localhost:5173";
 const outRoot = process.env.WATCHLOG_OUT ?? "/tmp/watchlog-verify";
@@ -58,22 +58,22 @@ export async function settle(page, wait = 350) {
 }
 
 export async function login(page, username = "alice", password = passwords[username]) {
-  await page.goto(base + "/auth", { waitUntil: "networkidle" });
+  await page.goto(`${base}/auth`, { waitUntil: "networkidle" });
   await page.getByLabel(/^Username( or email)?$/).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(base + "/", { timeout: 10_000 });
+  await page.waitForURL(`${base}/`, { timeout: 10_000 });
 }
 
 export async function register(page, username, password = "testpass123") {
-  await page.goto(base + "/auth", { waitUntil: "networkidle" });
+  await page.goto(`${base}/auth`, { waitUntil: "networkidle" });
   await page.getByRole("tab", { name: "Create account" }).click();
   await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Email", { exact: true }).fill(`${username}@example.com`);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByLabel("Confirm password").fill(password);
   await page.getByRole("button", { name: "Create account", exact: true }).last().click();
-  await page.waitForURL(base + "/", { timeout: 10_000 });
+  await page.waitForURL(`${base}/`, { timeout: 10_000 });
   markUserVerified(username);
 }
 
@@ -111,21 +111,26 @@ export async function addFilmFromApi(context, groupId, tmdbId) {
     data: { tmdb_id: tmdbId, media_type: "movie" },
   });
   if (!response.ok()) {
-    throw new Error(`POST /api/groups/${groupId}/films: ${response.status()} ${await response.text()}`);
+    throw new Error(
+      `POST /api/groups/${groupId}/films: ${response.status()} ${await response.text()}`,
+    );
   }
   return response.json();
 }
 
 export async function startGroupNight(page) {
-  await page.goto(base + "/", { waitUntil: "networkidle" });
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /Start a movie night/i }).click();
-  await page.getByRole("dialog").getByRole("button", { name: /Start the room/i }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /Start the room/i })
+    .click();
   await page.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   return new URL(page.url()).pathname.split("/").pop();
 }
 
 export async function startOpenNight(page) {
-  await page.goto(base + "/", { waitUntil: "networkidle" });
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /Start a movie night/i }).click();
   const dialog = page.getByRole("dialog");
   await dialog.locator(".choice-open").click();
@@ -172,9 +177,7 @@ export function movieIdByTmdbId(tmdbId) {
 
 export function setLobbyPool(lobbyId, movieIds) {
   if (!movieIds.length) throw new Error("setLobbyPool needs at least one movie id");
-  databaseSql(
-    `UPDATE lobbies SET pool='[${movieIds.join(",")}]'::jsonb WHERE id='${lobbyId}'`,
-  );
+  databaseSql(`UPDATE lobbies SET pool='[${movieIds.join(",")}]'::jsonb WHERE id='${lobbyId}'`);
 }
 
 export function seedWatchProviders(movieId, region = "PL") {
@@ -184,12 +187,8 @@ export function seedWatchProviders(movieId, region = "PL") {
     throw new Error(`No TMDB id for movie ${movieId}`);
   }
   const tmdbLink = `https://www.themoviedb.org/movie/${tmdbId}/watch?locale=${region}`;
-  databaseSql(
-    `DELETE FROM movie_watch_providers WHERE movie_id=${movieId} AND region='${region}'`,
-  );
-  databaseSql(
-    `DELETE FROM movie_watch_regions WHERE movie_id=${movieId} AND region='${region}'`,
-  );
+  databaseSql(`DELETE FROM movie_watch_providers WHERE movie_id=${movieId} AND region='${region}'`);
+  databaseSql(`DELETE FROM movie_watch_regions WHERE movie_id=${movieId} AND region='${region}'`);
   databaseSql(
     `INSERT INTO movie_watch_regions (movie_id, region, tmdb_link, fetched_at, offer_count) VALUES (${movieId}, '${region}', '${tmdbLink}', now(), 1)`,
   );
@@ -207,17 +206,13 @@ export function deleteWatchProviders(movieId, region = "PL") {
 export function deleteLobbies(lobbyIds) {
   const ids = lobbyIds.filter(Boolean);
   if (!ids.length) return;
-  databaseSql(
-    `DELETE FROM lobbies WHERE id IN (${ids.map((id) => `'${id}'`).join(",")})`,
-  );
+  databaseSql(`DELETE FROM lobbies WHERE id IN (${ids.map((id) => `'${id}'`).join(",")})`);
 }
 
 export function deleteGroups(groupIds) {
   const ids = groupIds.filter(Boolean);
   if (!ids.length) return;
-  databaseSql(
-    `DELETE FROM groups WHERE id IN (${ids.map((id) => `'${id}'`).join(",")})`,
-  );
+  databaseSql(`DELETE FROM groups WHERE id IN (${ids.map((id) => `'${id}'`).join(",")})`);
 }
 
 export function deleteUsers(usernames) {

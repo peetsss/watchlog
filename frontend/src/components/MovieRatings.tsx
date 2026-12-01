@@ -12,7 +12,11 @@ export function MovieRatings({ movie }: { movie: MovieDetailView }) {
       <div className="movie-rating-line">
         {sources.map((source, index) => (
           <span className="movie-rating-item" key={source.label}>
-            {index > 0 ? <span className="movie-rating-sep" aria-hidden="true">·</span> : null}
+            {index > 0 ? (
+              <span className="movie-rating-sep" aria-hidden="true">
+                ·
+              </span>
+            ) : null}
             {source.url ? (
               <a
                 className="movie-rating-link"

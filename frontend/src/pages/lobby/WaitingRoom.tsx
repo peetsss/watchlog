@@ -1,12 +1,12 @@
-import { useMemo } from "react";
 import { ArrowRight, Check, Copy, Info, Link2, Loader2, Users } from "lucide-react";
+import { useMemo } from "react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
-import { stills } from "../../lib/stills";
+import type { LobbyView } from "../../lib/adapters";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
+import { stills } from "../../lib/stills";
 import { useToast } from "../../state/Toast";
-import type { LobbyView } from "../../lib/adapters";
 
 function listNames(names: string[]) {
   if (names.length <= 1) return names[0] ?? "";
@@ -44,10 +44,7 @@ export function WaitingRoom({
   pendingAction: string | null;
 }) {
   const { showToast } = useToast();
-  const collage = useMemo(
-    () => [stills.pastLives, stills.grandBudapest, stills.paddington2],
-    [],
-  );
+  const collage = useMemo(() => [stills.pastLives, stills.grandBudapest, stills.paddington2], []);
 
   const host = lobby.players.find((player) => player.isHost);
   const isHost = lobby.viewerIsHost;
@@ -149,8 +146,8 @@ export function WaitingRoom({
                     : "Everyone in the group is already here. Ready up and the host can start."}
             </p>
 
-            <div className="players-rail" aria-label="Everyone in the room" data-no-pull>
-              <ul className="players-rail-list">
+            <div className="players-rail" data-no-pull>
+              <ul className="players-rail-list" aria-label="Everyone in the room">
                 {lobby.players.map((player) => (
                   <li
                     key={player.id}
@@ -258,10 +255,7 @@ export function WaitingRoom({
           <div className="ready-summary">
             <div className="ready-dots" aria-hidden="true">
               {lobby.players.map((player) => (
-                <span
-                  key={player.id}
-                  className={cx("ready-dot", player.isReady && "is-ready")}
-                />
+                <span key={player.id} className={cx("ready-dot", player.isReady && "is-ready")} />
               ))}
             </div>
             <span>

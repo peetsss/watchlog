@@ -35,9 +35,7 @@ describe("JoinDialog", () => {
 
     await submit("not an invite");
 
-    expect(
-      screen.getByText("Paste a watchlog invite link or a room UUID."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Paste a watchlog invite link or a room UUID.")).toBeInTheDocument();
     expect(screen.queryByText("lobby join page")).not.toBeInTheDocument();
   });
 

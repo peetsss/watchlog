@@ -1,15 +1,15 @@
-import { useState } from "react";
-import { ArrowRight, Clock, Link2, Loader2, Lock, Users } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Clock, Link2, Loader2, Lock, Users } from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { LegalLinks } from "../components/LegalLinks";
 import { Wordmark } from "../components/Wordmark";
-import { stills } from "../lib/stills";
-import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
 import { ApiError } from "../lib/api";
+import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
 import { createGuest } from "../lib/api-session";
+import { stills } from "../lib/stills";
 import { usePageTitle } from "../lib/usePageTitle";
 import { SESSION_QUERY_KEY, useSession } from "../state/Session";
 
@@ -246,9 +246,7 @@ export function JoinPage() {
           <div className="join-visual-copy">
             <span className="section-kicker">Tonight's plan</span>
             <p className="display">One room. Five people. One movie.</p>
-            <span className="join-visual-note">
-              No group chat. No spreadsheet. Just the room.
-            </span>
+            <span className="join-visual-note">No group chat. No spreadsheet. Just the room.</span>
           </div>
           <div className="join-visual-poster">
             <img src={stills.pastLives.poster} alt="" />

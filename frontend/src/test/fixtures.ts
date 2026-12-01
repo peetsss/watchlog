@@ -108,9 +108,7 @@ export function watchProvider(overrides: Partial<WatchProviderRef> = {}): WatchP
   };
 }
 
-export function watchAvailability(
-  overrides: Partial<WatchAvailability> = {},
-): WatchAvailability {
+export function watchAvailability(overrides: Partial<WatchAvailability> = {}): WatchAvailability {
   return {
     region: "PL",
     link: "https://www.themoviedb.org/movie/27205/watch?locale=PL",
@@ -238,9 +236,7 @@ export function groupFilm(overrides: Partial<GroupFilm> = {}): GroupFilm {
   };
 }
 
-export function movieSearchResult(
-  overrides: Partial<MovieSearchResult> = {},
-): MovieSearchResult {
+export function movieSearchResult(overrides: Partial<MovieSearchResult> = {}): MovieSearchResult {
   return {
     tmdb_id: 27205,
     title: "Inception",

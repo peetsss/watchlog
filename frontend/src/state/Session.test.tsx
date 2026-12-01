@@ -16,12 +16,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 
 import { api } from "../lib/api";
 import { createTestQueryClient } from "../test/render";
-import {
-  clearSessionCache,
-  SESSION_QUERY_KEY,
-  SessionProvider,
-  useSession,
-} from "./Session";
+import { clearSessionCache, SESSION_QUERY_KEY, SessionProvider, useSession } from "./Session";
 
 const get = vi.mocked(api.GET);
 const post = vi.mocked(api.POST);
@@ -144,7 +139,9 @@ describe("SessionProvider", () => {
   });
 
   it("surfaces a session error and retries", async () => {
-    get.mockRejectedValueOnce(new Error("API is down")).mockResolvedValue(response(anonymous) as never);
+    get
+      .mockRejectedValueOnce(new Error("API is down"))
+      .mockResolvedValue(response(anonymous) as never);
 
     const { result } = renderSession();
 
@@ -379,9 +376,7 @@ describe("SessionProvider", () => {
 
   it("releases the sign-out lock after success and failure", async () => {
     get.mockResolvedValue(response(member) as never);
-    post
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce(response(null) as never);
+    post.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(response(null) as never);
 
     const { result } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("member"));

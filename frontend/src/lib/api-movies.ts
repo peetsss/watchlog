@@ -5,7 +5,7 @@ import {
   movieDetailToView,
   movieSearchToView,
 } from "./adapters";
-import { api, ApiError, unwrap } from "./api";
+import { ApiError, api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { movieKeys } from "./query-keys";
 

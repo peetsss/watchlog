@@ -86,9 +86,7 @@ function renderEntry(route = "/") {
 }
 
 function expectLanding() {
-  expect(
-    screen.getByRole("heading", { level: 1, name: "The lobby is open." }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "The lobby is open." })).toBeInTheDocument();
 }
 
 describe("AppEntry", () => {
@@ -116,9 +114,7 @@ describe("AppEntry", () => {
     renderEntry();
 
     expect(within(screen.getByTestId("app-shell")).getByText("home page")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: "The lobby is open." }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "The lobby is open." })).not.toBeInTheDocument();
   });
 
   it("keeps the shell mounted across member routes", async () => {
@@ -145,9 +141,7 @@ describe("AppEntry", () => {
     renderEntry();
 
     expect(screen.getByRole("status")).toHaveTextContent("Signing out");
-    expect(
-      screen.queryByRole("heading", { name: "The lobby is open." }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "The lobby is open." })).not.toBeInTheDocument();
   });
 
   it("keeps the session loading state at the root", () => {
@@ -159,9 +153,7 @@ describe("AppEntry", () => {
   });
 
   it("shows the session error at the root", () => {
-    useSessionMock.mockReturnValue(
-      session({ status: "error", error: new Error("API is down") }),
-    );
+    useSessionMock.mockReturnValue(session({ status: "error", error: new Error("API is down") }));
 
     renderEntry();
 
@@ -173,9 +165,7 @@ describe("AppEntry", () => {
 
     renderEntry("/groups?tab=watched");
 
-    expect(
-      screen.getByText("/auth?next=%2Fgroups%3Ftab%3Dwatched"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("/auth?next=%2Fgroups%3Ftab%3Dwatched")).toBeInTheDocument();
   });
 
   it("drops the return path for a sign-out on a protected page", () => {

@@ -8,8 +8,7 @@
 
   min-height: 100dvh;
   background:
-    radial-gradient(circle at 80% 0%, rgba(231, 180, 90, 0.06), transparent 30rem),
-    var(--bg-deep);
+    radial-gradient(circle at 80% 0%, rgba(231, 180, 90, 0.06), transparent 30rem), var(--bg-deep);
   padding-bottom: calc(80px + env(safe-area-inset-bottom));
 }
 

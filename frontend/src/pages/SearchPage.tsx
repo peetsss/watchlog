@@ -1,24 +1,16 @@
+import { ArrowLeft, Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import {
-  ArrowLeft,
-  Check,
-  ChevronDown,
-  Loader2,
-  Plus,
-  Search,
-  X,
-} from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { MoviePoster } from "../components/MoviePoster";
 import { SearchMovieDialog } from "../components/SearchMovieDialog";
-import { type MovieSearchView } from "../lib/adapters";
+import type { MovieSearchView } from "../lib/adapters";
+import { ApiError } from "../lib/api";
 import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
 import { useMovieSearch } from "../lib/api-movies";
-import { ApiError } from "../lib/api";
+import { cx } from "../lib/cx";
 import { resolveTargetGroupId } from "../lib/group-selection";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
-import { cx } from "../lib/cx";
 import { usePageTitle } from "../lib/usePageTitle";
 import { useToast } from "../state/Toast";
 
@@ -43,6 +35,7 @@ export function SearchPage() {
   const search = useMovieSearch(debouncedQuery);
   const addFilm = useAddFilm();
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset the manual pick when the URL group changes
   useEffect(() => {
     setManualGroupId("");
   }, [requestedGroup]);
@@ -58,7 +51,8 @@ export function SearchPage() {
 
   const results = search.data ?? [];
   const filtered = useMemo(
-    () => (mediaFilter === "all" ? results : results.filter((movie) => movie.mediaType === mediaFilter)),
+    () =>
+      mediaFilter === "all" ? results : results.filter((movie) => movie.mediaType === mediaFilter),
     [mediaFilter, results],
   );
   const movieCount = results.filter((movie) => movie.mediaType === "movie").length;
@@ -68,8 +62,7 @@ export function SearchPage() {
     if (addedKeys.has(`${targetGroupId}:${movie.key}`)) return true;
     return (
       watchlist.data?.some(
-        (film) =>
-          film.movie.tmdbId === movie.tmdbId && film.movie.mediaType === movie.mediaType,
+        (film) => film.movie.tmdbId === movie.tmdbId && film.movie.mediaType === movie.mediaType,
       ) ?? false
     );
   };
@@ -92,9 +85,7 @@ export function SearchPage() {
       showToast(`Added ${movie.title} to ${targetGroup.name}.`);
       return true;
     } catch (error) {
-      setAddError(
-        error instanceof ApiError ? error.message : "Couldn't add the movie. Try again.",
-      );
+      setAddError(error instanceof ApiError ? error.message : "Couldn't add the movie. Try again.");
       return false;
     } finally {
       setPendingKey(null);
@@ -131,7 +122,12 @@ export function SearchPage() {
             onChange={(event) => setQuery(event.target.value)}
           />
           {query ? (
-            <button type="button" className="search-clear" onClick={() => setQuery("")} aria-label="Clear search">
+            <button
+              type="button"
+              className="search-clear"
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+            >
               <X size={16} />
             </button>
           ) : null}
@@ -158,7 +154,7 @@ export function SearchPage() {
       </div>
 
       {results.length ? (
-        <div className="filter-row" role="group" aria-label="Filter by type">
+        <fieldset className="filter-row" aria-label="Filter by type">
           {(
             [
               { value: "all", label: "All", count: results.length },
@@ -177,7 +173,7 @@ export function SearchPage() {
               <span className="chip-count">{item.count}</span>
             </button>
           ))}
-        </div>
+        </fieldset>
       ) : null}
 
       {addError ? (
@@ -200,13 +196,25 @@ export function SearchPage() {
       ) : search.isError ? (
         <EmptyState
           icon={<Search size={24} />}
-          title={searchError?.code === "tmdb_unavailable" ? "Movie search is offline." : "Search didn't answer."}
+          title={
+            searchError?.code === "tmdb_unavailable"
+              ? "Movie search is offline."
+              : "Search didn't answer."
+          }
           body={
             searchError?.code === "tmdb_unavailable"
               ? "The catalog service isn't configured or reachable right now. Add a TMDB API key to the API, then try again."
               : (searchError?.message ?? "Try again in a moment.")
           }
-          action={<button type="button" className="btn btn-secondary btn-md" onClick={() => void search.refetch()}>Try again</button>}
+          action={
+            <button
+              type="button"
+              className="btn btn-secondary btn-md"
+              onClick={() => void search.refetch()}
+            >
+              Try again
+            </button>
+          }
         />
       ) : filtered.length ? (
         <>
@@ -248,9 +256,7 @@ export function SearchPage() {
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
-                    {movie.overview ? (
-                      <p className="search-overview">{movie.overview}</p>
-                    ) : null}
+                    {movie.overview ? <p className="search-overview">{movie.overview}</p> : null}
                     {movie.tmdbScore !== null ? (
                       <p className="search-rating">
                         TMDB <strong>{movie.tmdbScore.toFixed(1)}</strong>
@@ -293,7 +299,11 @@ export function SearchPage() {
           title="Nothing in this cut."
           body="No result matches this type. Clear the filter and the rest of the search is still there."
           action={
-            <button type="button" className="btn btn-secondary btn-md" onClick={() => setMediaFilter("all")}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-md"
+              onClick={() => setMediaFilter("all")}
+            >
               Clear filter
             </button>
           }

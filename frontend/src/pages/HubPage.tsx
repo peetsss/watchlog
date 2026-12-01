@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -9,6 +8,7 @@ import {
   Star,
   Users,
 } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Avatar, AvatarStack } from "../components/Avatar";
 import { Button } from "../components/Button";
@@ -124,7 +124,15 @@ export function HubPage() {
           icon={<Film size={24} />}
           title="Home didn't load."
           body={homeQuery.error?.message ?? "Try again in a moment."}
-          action={<button type="button" className="btn btn-secondary btn-md" onClick={() => void homeQuery.refetch()}>Try again</button>}
+          action={
+            <button
+              type="button"
+              className="btn btn-secondary btn-md"
+              onClick={() => void homeQuery.refetch()}
+            >
+              Try again
+            </button>
+          }
         />
       </div>
     );
@@ -226,9 +234,7 @@ export function HubPage() {
                   aria-label={`Revisit ${featured.lastWatched.movie.title}, club score ${scoreLabel(featured.lastWatched.clubScore)}`}
                 >
                   <span className="section-kicker">Last watched</span>
-                  <span className="hub-board-last-title">
-                    {featured.lastWatched.movie.title}
-                  </span>
+                  <span className="hub-board-last-title">{featured.lastWatched.movie.title}</span>
                   <span className="hub-board-last-score">
                     <Star size={11} fill="currentColor" aria-hidden="true" />
                     {scoreLabel(featured.lastWatched.clubScore)}
@@ -240,10 +246,7 @@ export function HubPage() {
                 <Link to={`/groups/${featured.id}`} className="btn btn-secondary btn-sm">
                   Open the watchlist <ArrowUpRight size={14} />
                 </Link>
-                <Link
-                  to={`/search?group=${featured.id}`}
-                  className="text-link hub-board-idle-link"
-                >
+                <Link to={`/search?group=${featured.id}`} className="text-link hub-board-idle-link">
                   Add a movie <ArrowUpRight size={14} />
                 </Link>
               </div>
@@ -293,8 +296,7 @@ export function HubPage() {
             </p>
           </div>
           <span className="hub-log-count">
-            {home.crews.watchedCount}{" "}
-            {home.crews.watchedCount === 1 ? "night" : "nights"} logged
+            {home.crews.watchedCount} {home.crews.watchedCount === 1 ? "night" : "nights"} logged
           </span>
         </header>
 
@@ -319,14 +321,12 @@ export function HubPage() {
                 <strong className="display hub-log-feature-title">
                   {featureNight.movie.title}
                 </strong>
-                <span className="hub-log-feature-film-meta">
-                  {filmMeta(featureNight.movie)}
-                </span>
+                <span className="hub-log-feature-film-meta">{filmMeta(featureNight.movie)}</span>
                 <span className="hub-log-feature-note">
                   {excerpt(featureNight.movie.description, 165)}
                 </span>
                 {scored.length ? (
-                  <span className="hub-log-feature-people" aria-label="Member scores">
+                  <span className="hub-log-feature-people">
                     {scored.map(({ person, score }) => (
                       <span
                         className="hub-log-feature-person"
@@ -344,6 +344,7 @@ export function HubPage() {
                 <span className="hub-log-feature-foot">
                   <span
                     className="hub-log-feature-score"
+                    role="img"
                     aria-label={
                       featureNight.scoreCount
                         ? `Club score ${scoreLabel(featureNight.clubScore)} from ${featureNight.scoreCount} scores`
@@ -400,9 +401,7 @@ export function HubPage() {
                       <span className="hub-log-archive-meta">
                         {night.groupName} · {formatDate(night.watchedAt)}
                       </span>
-                      <strong className="display hub-log-archive-title">
-                        {night.movie.title}
-                      </strong>
+                      <strong className="display hub-log-archive-title">{night.movie.title}</strong>
                       <span className="hub-log-archive-note">
                         {excerpt(night.movie.description, 110)}
                       </span>
@@ -412,8 +411,7 @@ export function HubPage() {
                           <strong>{scoreLabel(night.clubScore)}</strong>
                           {night.scoreCount ? (
                             <span>
-                              {night.scoreCount}{" "}
-                              {night.scoreCount === 1 ? "score" : "scores"}
+                              {night.scoreCount} {night.scoreCount === 1 ? "score" : "scores"}
                             </span>
                           ) : null}
                         </span>
@@ -426,9 +424,7 @@ export function HubPage() {
             ) : null}
           </div>
         ) : (
-          <p className="hub-log-empty">
-            No nights logged yet. The first one is still ahead.
-          </p>
+          <p className="hub-log-empty">No nights logged yet. The first one is still ahead.</p>
         )}
       </section>
 
