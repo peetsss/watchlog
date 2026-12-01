@@ -3878,10 +3878,6 @@ button {
   font-size: 11px;
 }
 
-.join-guest {
-  margin: 0 0 22px;
-}
-
 .join-signin {
   margin-top: 12px;
   color: var(--amber);
@@ -3891,9 +3887,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
+  margin: 18px 0 22px;
 }
 
 .join-guest-note {
