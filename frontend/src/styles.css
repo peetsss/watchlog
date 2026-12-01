@@ -561,7 +561,11 @@ button {
     transform: translateY(-1px);
   }
 
-  .wordmark:hover .wordmark-icon {
+  .landing .wordmark:hover .wordmark-icon,
+  .auth-page .wordmark:hover .wordmark-icon,
+  .join-page .wordmark:hover .wordmark-icon,
+  .legal-page .wordmark:hover .wordmark-icon,
+  .closed-room .wordmark:hover .wordmark-icon {
     transform: rotate(-6deg) scale(1.05);
   }
 }
@@ -869,7 +873,11 @@ button {
   text-align: right;
 }
 
-.route-shell {
+.landing,
+.auth-page,
+.join-page,
+.legal-page,
+.closed-room {
   animation: routeIn 260ms var(--ease-out) both;
 }
 
@@ -885,7 +893,11 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .route-shell {
+  .landing,
+  .auth-page,
+  .join-page,
+  .legal-page,
+  .closed-room {
     animation: none;
   }
 }
@@ -901,6 +913,10 @@ button {
     align-items: flex-start;
     justify-content: flex-start;
     text-align: left;
+  }
+
+  .public-foot .legal-links-nav > a {
+    min-height: 44px;
   }
 }
 
@@ -3741,6 +3757,12 @@ button {
   margin: 0 auto 24px;
 }
 
+.join-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
 .join-top .text-link {
   min-height: 44px;
   align-items: center;
@@ -3978,6 +4000,12 @@ button {
   padding: 24px 32px 48px;
   background:
     radial-gradient(circle at 50% 18%, rgba(231, 180, 90, 0.06), transparent 40%), var(--bg);
+}
+
+.closed-room-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 
 .closed-room-top {

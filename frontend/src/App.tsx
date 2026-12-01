@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Film } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { buttonClass } from "./components/Button";
 import { EmptyState } from "./components/EmptyState";
@@ -15,7 +15,6 @@ import { usePageTitle } from "./lib/usePageTitle";
 import { AppEntry } from "./pages/AppEntry";
 import { AuthPage } from "./pages/AuthPage";
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./pages/EmailAuthPages";
-import { GroupJoinPage } from "./pages/GroupJoinPage";
 import { GuestStartPage } from "./pages/GuestStartPage";
 import { JoinPage } from "./pages/JoinPage";
 import { AboutPage, PrivacyPage, TermsPage } from "./pages/LegalPage";
@@ -28,6 +27,9 @@ const AccountPage = lazy(() =>
 );
 const GroupPage = lazy(() =>
   import("./pages/group/GroupPage").then((module) => ({ default: module.GroupPage })),
+);
+const GroupJoinPage = lazy(() =>
+  import("./pages/GroupJoinPage").then((module) => ({ default: module.GroupJoinPage })),
 );
 const GroupsPage = lazy(() =>
   import("./pages/GroupsPage").then((module) => ({ default: module.GroupsPage })),
@@ -52,38 +54,27 @@ function ScrollToTop() {
   return null;
 }
 
-function NotFoundPage() {
-  usePageTitle("Page not found");
+export function NotFoundPage() {
+  usePageTitle("Page not found", undefined, { canonical: false });
   return (
-    <main className="closed-room" id="main-content">
+    <div className="closed-room">
       <SkipLink />
-      <div className="closed-room-top">
-        <Wordmark />
-      </div>
-      <EmptyState
-        icon={<Film size={24} />}
-        title="This page isn't in the log."
-        body="The link may be old, or the page moved. The movies are still where you left them."
-        action={
-          <Link to="/" className={buttonClass("primary", "md")}>
-            Back home
-          </Link>
-        }
-      />
+      <main className="closed-room-main" id="main-content" tabIndex={-1}>
+        <div className="closed-room-top">
+          <Wordmark />
+        </div>
+        <EmptyState
+          icon={<Film size={24} />}
+          title="This page isn't in the log."
+          body="The link may be old, or the page moved. The movies are still where you left them."
+          action={
+            <Link to="/" className={buttonClass("primary", "md")}>
+              Back home
+            </Link>
+          }
+        />
+      </main>
       <PublicFooter className="closed-room-foot" />
-    </main>
-  );
-}
-
-function RouteTransition({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation();
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-  }, []);
-  return (
-    <div key={pathname} className={mounted.current ? "route-shell" : undefined}>
-      {children}
     </div>
   );
 }
@@ -97,46 +88,44 @@ export function App() {
             <OfflineBanner />
             <PullToRefresh />
             <ScrollToTop />
-            <RouteTransition>
-              <Suspense fallback={<SessionLoading label="Loading…" />}>
-                <Routes>
-                  <Route path="/auth" element={<AuthPage />} />
-                  <Route path="/login" element={<Navigate to="/auth" replace />} />
-                  <Route path="/about" element={<AboutPage />} />
-                  <Route path="/privacy" element={<PrivacyPage />} />
-                  <Route path="/terms" element={<TermsPage />} />
-                  <Route path="/verify-email" element={<VerifyEmailPage />} />
-                  <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                  <Route path="/reset-password" element={<ResetPasswordPage />} />
-                  <Route path="/start" element={<GuestStartPage />} />
-                  <Route element={<AppEntry />}>
-                    <Route path="/" element={<HubPage />} />
-                    <Route path="/groups" element={<GroupsPage />} />
-                    <Route path="/groups/:id" element={<GroupPage />} />
-                    <Route path="/search" element={<SearchPage />} />
-                    <Route path="/account" element={<AccountPage />} />
-                  </Route>
-                  <Route
-                    path="/lobby/:id"
-                    element={
-                      <RequirePlayer>
-                        <LobbyPage />
-                      </RequirePlayer>
-                    }
-                  />
-                  <Route
-                    path="/join/group/:token"
-                    element={
-                      <RequireMember>
-                        <GroupJoinPage />
-                      </RequireMember>
-                    }
-                  />
-                  <Route path="/join/:lobbyId" element={<JoinPage />} />
-                  <Route path="*" element={<NotFoundPage />} />
-                </Routes>
-              </Suspense>
-            </RouteTransition>
+            <Suspense fallback={<SessionLoading label="Loading…" />}>
+              <Routes>
+                <Route path="/auth" element={<AuthPage />} />
+                <Route path="/login" element={<Navigate to="/auth" replace />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+                <Route path="/verify-email" element={<VerifyEmailPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/start" element={<GuestStartPage />} />
+                <Route element={<AppEntry />}>
+                  <Route path="/" element={<HubPage />} />
+                  <Route path="/groups" element={<GroupsPage />} />
+                  <Route path="/groups/:id" element={<GroupPage />} />
+                  <Route path="/search" element={<SearchPage />} />
+                  <Route path="/account" element={<AccountPage />} />
+                </Route>
+                <Route
+                  path="/lobby/:id"
+                  element={
+                    <RequirePlayer>
+                      <LobbyPage />
+                    </RequirePlayer>
+                  }
+                />
+                <Route
+                  path="/join/group/:token"
+                  element={
+                    <RequireMember>
+                      <GroupJoinPage />
+                    </RequireMember>
+                  }
+                />
+                <Route path="/join/:lobbyId" element={<JoinPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </Suspense>
           </SessionProvider>
         </ToastProvider>
       </BrowserRouter>

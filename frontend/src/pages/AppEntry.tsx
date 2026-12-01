@@ -22,7 +22,9 @@ export function AppEntry() {
     return (
       <Suspense fallback={<SessionLoading />}>
         <AppShell>
-          <Outlet />
+          <Suspense fallback={<SessionLoading />}>
+            <Outlet />
+          </Suspense>
         </AppShell>
       </Suspense>
     );

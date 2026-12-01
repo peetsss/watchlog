@@ -57,6 +57,20 @@ describe("AuthPage", () => {
     expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
   });
 
+  it("renders the public shell with a skip link, main target and footer", async () => {
+    useSessionMock.mockReturnValue(session());
+    const user = userEvent.setup();
+
+    renderAuth();
+
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveFocus();
+    expect(document.querySelector("main#main-content")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
+    expect(screen.getByLabelText("Username or email")).toHaveAttribute("autocomplete", "username");
+  });
+
   it("moves the identifier between username and email when switching modes", async () => {
     useSessionMock.mockReturnValue(session());
     renderAuth();

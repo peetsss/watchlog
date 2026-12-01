@@ -3,7 +3,8 @@ import { ArrowRight, CheckCircle2, Loader2, MailWarning } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "../components/Button";
-import { LegalLinks } from "../components/LegalLinks";
+import { PublicFooter } from "../components/PublicFooter";
+import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { forgotPassword, resetPassword, verifyEmail } from "../lib/api-auth";
@@ -21,28 +22,25 @@ function UtilityLayout({
   children: ReactNode;
 }) {
   return (
-    <main className="auth-page">
-      <header className="auth-top">
-        <Wordmark />
-        <Link to="/auth" className="text-link">
-          Back to sign in
-        </Link>
-      </header>
-      <section className="auth-card auth-utility" aria-labelledby="utility-title">
-        <p className="eyebrow">{eyebrow}</p>
-        <h1 className="display auth-title" id="utility-title">
-          {title}
-        </h1>
-        {children}
-      </section>
-      <footer className="auth-foot">
-        <span className="foot-brand">
-          watchlog<span>.</span>
-        </span>
-        <span>For the people who stay for the credits.</span>
-        <LegalLinks className="auth-legal" />
-      </footer>
-    </main>
+    <div className="auth-page">
+      <SkipLink />
+      <main className="auth-main" id="main-content" tabIndex={-1}>
+        <header className="auth-top">
+          <Wordmark />
+          <Link to="/auth" className="text-link">
+            Back to sign in
+          </Link>
+        </header>
+        <section className="auth-card auth-utility" aria-labelledby="utility-title">
+          <p className="eyebrow">{eyebrow}</p>
+          <h1 className="display auth-title" id="utility-title">
+            {title}
+          </h1>
+          {children}
+        </section>
+      </main>
+      <PublicFooter className="auth-foot" />
+    </div>
   );
 }
 

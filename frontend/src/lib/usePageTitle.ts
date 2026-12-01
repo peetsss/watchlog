@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 const SITE_URL = "https://watchlog.org";
 const DEFAULT_DESCRIPTION =
-  "watchlog is a warm, lobby-first movie club. Start a room, share the link, and let the club decide.";
+  "watchlog — a warm, lobby-first movie club. Start a room, share the link, and let the club decide.";
 
 function setMeta(attribute: "name" | "property", key: string, content: string) {
   let tag = document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`);
@@ -12,6 +12,10 @@ function setMeta(attribute: "name" | "property", key: string, content: string) {
     document.head.appendChild(tag);
   }
   tag.setAttribute("content", content);
+}
+
+function removeMeta(attribute: "name" | "property", key: string) {
+  document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`)?.remove();
 }
 
 function setCanonical(url: string) {
@@ -24,7 +28,17 @@ function setCanonical(url: string) {
   link.setAttribute("href", url);
 }
 
-export function usePageTitle(title: string, description?: string) {
+function removeCanonical() {
+  document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.remove();
+}
+
+export function usePageTitle(
+  title: string,
+  description?: string,
+  options: { canonical?: boolean } = {},
+) {
+  const canonical = options.canonical ?? true;
+
   useEffect(() => {
     const pageTitle = `${title} · watchlog`;
     const pageDescription = description ?? DEFAULT_DESCRIPTION;
@@ -34,9 +48,14 @@ export function usePageTitle(title: string, description?: string) {
     setMeta("name", "description", pageDescription);
     setMeta("property", "og:title", pageTitle);
     setMeta("property", "og:description", pageDescription);
-    setMeta("property", "og:url", url);
     setMeta("name", "twitter:title", pageTitle);
     setMeta("name", "twitter:description", pageDescription);
-    setCanonical(url);
-  }, [title, description]);
+    if (canonical) {
+      setMeta("property", "og:url", url);
+      setCanonical(url);
+    } else {
+      removeMeta("property", "og:url");
+      removeCanonical();
+    }
+  }, [title, description, canonical]);
 }

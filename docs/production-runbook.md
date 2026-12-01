@@ -20,7 +20,7 @@ Compose reads `.env`. The production values are:
 | `POSTGRES_PASSWORD` | long random value |
 | `TMDB_ACCESS_TOKEN` | v4 read access token (v3 `TMDB_API_KEY` is the fallback) |
 | `WATCHLOG_MAIL_BACKEND` | `resend` |
-| `WATCHLOG_MAIL_FROM` | verified sender, e.g. `watchlog <hello@watchlog.example>` |
+| `WATCHLOG_MAIL_FROM` | verified sender, e.g. `watchlog <hello@watchlog.org>` |
 | `WATCHLOG_RESEND_API_KEY` | Resend key |
 | `WATCHLOG_SENTRY_DSN` | optional Sentry DSN |
 

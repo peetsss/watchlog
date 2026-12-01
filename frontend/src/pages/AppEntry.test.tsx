@@ -125,7 +125,7 @@ describe("AppEntry", () => {
 
     renderEntry();
 
-    expect(screen.getByText("home page")).toBeInTheDocument();
+    expect(await screen.findByText("home page")).toBeInTheDocument();
     expect(shellState.mounts).toBe(1);
 
     await user.click(screen.getByRole("link", { name: "Go to groups" }));

@@ -33,7 +33,7 @@ SPA_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r"groups(?:/[^/]+)?"),
     re.compile(r"lobby/[^/]+"),
     re.compile(r"join/group/[^/]+"),
-    re.compile(r"join/[^/]+"),
+    re.compile(r"join/(?!group(?:/|$))[^/]+"),
 )
 
 

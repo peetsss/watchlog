@@ -261,7 +261,13 @@ export function LandingPage() {
         <PublicFooter className="landing-foot" />
 
         {joinOpen ? (
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <span className="sr-only" role="status">
+                Opening the join dialog…
+              </span>
+            }
+          >
             <JoinDialog open onOpenChange={setJoinOpen} />
           </Suspense>
         ) : null}

@@ -64,83 +64,84 @@ export function GuestStartPage() {
   };
 
   return (
-    <main className="auth-page" id="main-content">
+    <div className="auth-page">
       <SkipLink />
-      <header className="auth-top">
-        <Wordmark />
-        <Link to="/auth" className="text-link">
-          Sign in instead
-        </Link>
-      </header>
+      <main className="auth-main" id="main-content" tabIndex={-1}>
+        <header className="auth-top">
+          <Wordmark />
+          <Link to="/auth" className="text-link">
+            Sign in instead
+          </Link>
+        </header>
 
-      <section className="auth-card auth-utility" aria-labelledby="guest-start-title">
-        <p className="eyebrow">No account needed</p>
-        <h1 className="display auth-title" id="guest-start-title">
-          Start a night, <em>just like that.</em>
-        </h1>
-        <p className="auth-lede">
-          Open a room, send the link, and let everyone vote. You can keep the crew with an account
-          when the credits roll.
-        </p>
-
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          {status === "guest" ? (
-            <div className="guest-start-identity">
-              <Sparkles size={16} aria-hidden="true" />
-              <span>
-                Playing as <strong>{person?.name ?? "Guest"}</strong>
-              </span>
-            </div>
-          ) : (
-            <>
-              <label className="field-label" htmlFor="guest-display-name">
-                Display name
-              </label>
-              <input
-                id="guest-display-name"
-                className="text-input"
-                type="text"
-                autoComplete="nickname"
-                aria-label="Display name"
-                value={displayName}
-                onChange={(event) => {
-                  setDisplayName(event.target.value);
-                  if (error) setError(null);
-                }}
-              />
-              <p className="field-help">This is what the room will see. No email yet.</p>
-            </>
-          )}
-
-          {error ? (
-            <p className="field-error auth-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-
-          <Button type="submit" size="lg" disabled={busy}>
-            {busy ? <Loader2 className="spin" size={17} /> : null}
-            Open a room <ArrowRight size={17} />
-          </Button>
-        </form>
-
-        <div className="guest-start-footer">
-          <p>
-            <Link2 size={14} aria-hidden="true" /> Already have an invite? Open the link your host
-            sent you.
+        <section className="auth-card auth-utility" aria-labelledby="guest-start-title">
+          <p className="eyebrow">No account needed</p>
+          <h1 className="display auth-title" id="guest-start-title">
+            Start a night, <em>just like that.</em>
+          </h1>
+          <p className="auth-lede">
+            Open a room, send the link, and let everyone vote. You can keep the crew with an account
+            when the credits roll.
           </p>
-          {status === "guest" ? (
-            <p>
-              Want to keep this crew?{" "}
-              <Link to="/auth?next=/account" className="text-link">
-                Create an account
-              </Link>
-            </p>
-          ) : null}
-        </div>
-      </section>
 
+          <form className="auth-form" onSubmit={handleSubmit} noValidate>
+            {status === "guest" ? (
+              <div className="guest-start-identity">
+                <Sparkles size={16} aria-hidden="true" />
+                <span>
+                  Playing as <strong>{person?.name ?? "Guest"}</strong>
+                </span>
+              </div>
+            ) : (
+              <>
+                <label className="field-label" htmlFor="guest-display-name">
+                  Display name
+                </label>
+                <input
+                  id="guest-display-name"
+                  className="text-input"
+                  type="text"
+                  autoComplete="nickname"
+                  aria-label="Display name"
+                  value={displayName}
+                  onChange={(event) => {
+                    setDisplayName(event.target.value);
+                    if (error) setError(null);
+                  }}
+                />
+                <p className="field-help">This is what the room will see. No email yet.</p>
+              </>
+            )}
+
+            {error ? (
+              <p className="field-error auth-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+
+            <Button type="submit" size="lg" disabled={busy}>
+              {busy ? <Loader2 className="spin" size={17} /> : null}
+              Open a room <ArrowRight size={17} />
+            </Button>
+          </form>
+
+          <div className="guest-start-footer">
+            <p>
+              <Link2 size={14} aria-hidden="true" /> Already have an invite? Open the link your host
+              sent you.
+            </p>
+            {status === "guest" ? (
+              <p>
+                Want to keep this crew?{" "}
+                <Link to="/auth?next=/account" className="text-link">
+                  Create an account
+                </Link>
+              </p>
+            ) : null}
+          </div>
+        </section>
+      </main>
       <PublicFooter className="auth-foot" />
-    </main>
+    </div>
   );
 }

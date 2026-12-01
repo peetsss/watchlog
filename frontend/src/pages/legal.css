@@ -158,10 +158,6 @@
   margin-top: 36px;
 }
 
-.auth-legal {
-  justify-content: flex-end;
-}
-
 @media (max-width: 640px) {
   .legal-page {
     padding: 18px 18px 40px;
@@ -183,9 +179,5 @@
 
   .legal-credit-logo {
     width: 92px;
-  }
-
-  .auth-legal {
-    justify-content: flex-start;
   }
 }

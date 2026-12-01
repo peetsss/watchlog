@@ -59,6 +59,18 @@ describe("useDebouncedValue", () => {
 });
 
 describe("usePageTitle", () => {
+  afterEach(() => {
+    document.title = "";
+    document.head
+      .querySelectorAll(
+        'link[rel="canonical"], meta[name="description"], meta[property^="og:"], meta[name^="twitter:"]',
+      )
+      .forEach((node) => {
+        node.remove();
+      });
+    window.history.replaceState({}, "", "/");
+  });
+
   it("sets and updates the document title", () => {
     const { rerender } = renderHook(({ title }) => usePageTitle(title), {
       initialProps: { title: "Search" },
@@ -68,5 +80,38 @@ describe("usePageTitle", () => {
 
     rerender({ title: "Groups" });
     expect(document.title).toBe("Groups · watchlog");
+  });
+
+  it("writes the description, canonical and social metadata", () => {
+    window.history.pushState({}, "", "/about");
+
+    renderHook(() => usePageTitle("About", "About copy"));
+
+    const meta = (attribute: string, key: string) =>
+      document.head
+        .querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`)
+        ?.getAttribute("content");
+
+    expect(meta("name", "description")).toBe("About copy");
+    expect(meta("property", "og:title")).toBe("About · watchlog");
+    expect(meta("property", "og:description")).toBe("About copy");
+    expect(meta("property", "og:url")).toBe("https://watchlog.org/about");
+    expect(meta("name", "twitter:title")).toBe("About · watchlog");
+    expect(meta("name", "twitter:description")).toBe("About copy");
+    expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
+      "https://watchlog.org/about",
+    );
+  });
+
+  it("can leave the canonical and og:url off tokenised pages", () => {
+    window.history.pushState({}, "", "/join/secret-token");
+
+    renderHook(() => usePageTitle("Invite", "Invite copy", { canonical: false }));
+
+    expect(document.head.querySelector('link[rel="canonical"]')).toBeNull();
+    expect(document.head.querySelector('meta[property="og:url"]')).toBeNull();
+    expect(document.head.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(
+      "Invite copy",
+    );
   });
 });
