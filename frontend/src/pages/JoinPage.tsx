@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
-import { LegalLinks } from "../components/LegalLinks";
+import { PublicFooter } from "../components/PublicFooter";
+import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
@@ -21,7 +22,10 @@ function statusLabel(status: string): string {
 }
 
 export function JoinPage() {
-  usePageTitle("You're invited");
+  usePageTitle(
+    "You're invited",
+    "You have a seat in a watchlog movie night. Open the link, pick a name and join the room.",
+  );
   const { lobbyId } = useParams<{ lobbyId: string }>();
   const preview = useLobbyPreview(lobbyId);
   const navigate = useNavigate();
@@ -51,7 +55,8 @@ export function JoinPage() {
     const privateRoom = preview.error instanceof ApiError && preview.error.status === 403;
     const missing = preview.error instanceof ApiError && [404, 422].includes(preview.error.status);
     return (
-      <main className="join-page">
+      <main className="join-page" id="main-content">
+        <SkipLink />
         <header className="join-top">
           <Wordmark />
           <Link to="/" className="text-link">
@@ -123,7 +128,8 @@ export function JoinPage() {
     : null;
 
   return (
-    <main className="join-page">
+    <main className="join-page" id="main-content">
+      <SkipLink />
       <header className="join-top">
         <Wordmark />
         <Link to="/" className="text-link">
@@ -147,7 +153,7 @@ export function JoinPage() {
               <Users size={18} />
             </span>
             <div>
-              <span>Hosted by</span>
+              <span className="join-host-label">Hosted by</span>
               <strong>{host ?? "A member"}</strong>
             </div>
             <span className="tag tag-amber">Host</span>
@@ -183,6 +189,7 @@ export function JoinPage() {
                 className="text-input"
                 type="text"
                 autoComplete="nickname"
+                aria-label="Your display name"
                 value={displayName}
                 onChange={(event) => {
                   setDisplayName(event.target.value);
@@ -253,7 +260,7 @@ export function JoinPage() {
           </div>
         </aside>
       </div>
-      <LegalLinks className="join-legal" />
+      <PublicFooter className="join-legal" />
     </main>
   );
 }

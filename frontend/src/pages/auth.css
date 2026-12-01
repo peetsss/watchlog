@@ -17,7 +17,7 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1320px;
   margin: 0 auto 24px;
 }
 
@@ -226,7 +226,13 @@
 
 @media (hover: hover) and (pointer: fine) {
   .auth-tab:not(.is-active):hover {
-    color: var(--text-soft);
+    background: rgba(244, 239, 230, 0.06);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text);
+  }
+
+  .auth-tab.is-active:hover {
+    background: var(--surface-2);
   }
 }
 
@@ -387,16 +393,7 @@
 }
 
 .auth-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  max-width: 1120px;
-  margin: 24px auto 0;
-  color: var(--muted-2);
-  font-size: 10.5px;
+  margin-top: 24px;
 }
 
 @media (max-width: 900px) {

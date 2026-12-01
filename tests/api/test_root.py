@@ -46,6 +46,8 @@ async def test_built_spa_is_served_when_configured(test_database: Settings, tmp_
         async with AsyncClient(transport=transport, base_url="http://testserver") as client:
             root = await client.get("/")
             deep_link = await client.get("/groups/crew")
+            invite = await client.get("/join/abc123")
+            missing_page = await client.get("/not-a-page")
             asset = await client.get("/assets/app.js")
             api_me = await client.get("/api/me")
             api_missing = await client.get("/api/does-not-exist")
@@ -55,6 +57,10 @@ async def test_built_spa_is_served_when_configured(test_database: Settings, tmp_
     assert "watchlog" in root.text
     assert deep_link.status_code == 200
     assert "watchlog" in deep_link.text
+    assert invite.status_code == 200
+    assert missing_page.status_code == 404
+    assert "watchlog" in missing_page.text
+    assert missing_page.headers["content-type"].startswith("text/html")
     assert asset.status_code == 200
     assert "javascript" in asset.headers["content-type"]
     assert api_me.status_code == 401

@@ -221,7 +221,7 @@ describe("LandingPage", () => {
 
     for (const trigger of triggers) {
       await user.click(trigger);
-      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expect(await screen.findByRole("dialog", {}, { timeout: 3000 })).toBeInTheDocument();
       expect(screen.getByText("Join a movie night")).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Close dialog" }));

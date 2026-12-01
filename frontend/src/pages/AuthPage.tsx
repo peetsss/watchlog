@@ -2,8 +2,9 @@ import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "../components/Button";
-import { LegalLinks } from "../components/LegalLinks";
+import { PublicFooter } from "../components/PublicFooter";
 import { SessionError, SessionLoading } from "../components/RequireMember";
+import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { authMessage } from "../lib/auth-messages";
 import { validateAuth } from "../lib/auth-validation";
@@ -18,7 +19,7 @@ import "./auth.css";
 type Mode = "signin" | "register";
 
 export function AuthPage() {
-  usePageTitle("Sign in");
+  usePageTitle("Sign in", "Sign in to your clubs, watchlists and tonight's pick.");
   const { status, signIn, register, signingOut } = useSession();
   const { showToast } = useToast();
   const [params] = useSearchParams();
@@ -88,7 +89,8 @@ export function AuthPage() {
   const isRegister = mode === "register";
 
   return (
-    <main className="auth-page">
+    <main className="auth-page" id="main-content">
+      <SkipLink />
       <header className="auth-top">
         <Wordmark />
         <span className="auth-top-note">Members' entrance</span>
@@ -143,7 +145,8 @@ export function AuthPage() {
               id="auth-username"
               className="text-input"
               type="text"
-              autoComplete={isRegister ? "username" : "username email"}
+              autoComplete="username"
+              aria-label={isRegister ? "Username" : "Username or email"}
               autoCapitalize="none"
               spellCheck={false}
               value={username}
@@ -170,6 +173,7 @@ export function AuthPage() {
                   className="text-input"
                   type="email"
                   autoComplete="email"
+                  aria-label="Email"
                   autoCapitalize="none"
                   spellCheck={false}
                   value={email}
@@ -192,6 +196,7 @@ export function AuthPage() {
                 className="text-input"
                 type={showPassword ? "text" : "password"}
                 autoComplete={isRegister ? "new-password" : "current-password"}
+                aria-label="Password"
                 value={password}
                 aria-invalid={Boolean(error) && !password}
                 onChange={(event) => {
@@ -229,6 +234,7 @@ export function AuthPage() {
                   className="text-input"
                   type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
+                  aria-label="Confirm password"
                   value={confirm}
                   aria-invalid={Boolean(error) && password !== confirm}
                   onChange={(event) => {
@@ -242,10 +248,6 @@ export function AuthPage() {
             {error ? (
               <p className="field-error auth-error" role="alert">
                 {error}
-              </p>
-            ) : !isRegister ? (
-              <p className="field-help auth-help">
-                Your browser keeps the session — no token to copy.
               </p>
             ) : null}
 
@@ -308,13 +310,7 @@ export function AuthPage() {
         </aside>
       </div>
 
-      <footer className="auth-foot">
-        <span className="foot-brand">
-          watchlog<span>.</span>
-        </span>
-        <span>For the people who stay for the credits.</span>
-        <LegalLinks className="auth-legal" />
-      </footer>
+      <PublicFooter className="auth-foot" />
     </main>
   );
 }

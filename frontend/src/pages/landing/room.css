@@ -93,6 +93,17 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .landing-room-tab:not([aria-pressed="true"]):hover {
+    background: rgba(244, 239, 230, 0.05);
+    color: var(--text-soft);
+  }
+
+  .landing-room-tab[aria-pressed="true"]:hover {
+    background: var(--surface-2);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
   .landing-room-tab:hover {
     color: var(--text-soft);
   }
@@ -205,21 +216,24 @@
   min-height: 40px;
   margin-top: auto;
   padding: 0 14px;
-  border: 0;
+  border: 1px solid rgba(231, 180, 90, 0.38);
   border-radius: 8px;
-  background: var(--amber);
-  color: var(--amber-ink);
+  background: rgba(231, 180, 90, 0.1);
+  color: var(--amber);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   transition:
     background 0.16s ease,
+    border-color 0.16s ease,
     transform 0.14s var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .landing-room-primary:hover {
-    background: var(--amber-strong);
+    border-color: rgba(231, 180, 90, 0.6);
+    background: rgba(231, 180, 90, 0.18);
+    transform: translateY(-1px);
   }
 }
 

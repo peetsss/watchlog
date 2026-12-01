@@ -108,12 +108,14 @@ describe("AppEntry", () => {
     expect(screen.queryByTestId("app-shell")).not.toBeInTheDocument();
   });
 
-  it("shows the home page inside the app shell to members", () => {
+  it("shows the home page inside the app shell to members", async () => {
     useSessionMock.mockReturnValue(session({ status: "member" }));
 
     renderEntry();
 
-    expect(within(screen.getByTestId("app-shell")).getByText("home page")).toBeInTheDocument();
+    expect(
+      within(await screen.findByTestId("app-shell")).getByText("home page"),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "The lobby is open." })).not.toBeInTheDocument();
   });
 

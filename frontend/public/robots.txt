@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /lobby/
+Disallow: /join/
+
+Sitemap: https://watchlog.org/sitemap.xml

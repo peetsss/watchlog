@@ -1,6 +1,8 @@
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Final
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -25,6 +27,19 @@ from app.core.sessions import RedisSessionStore, SessionStore
 from app.realtime.hub import LobbyHub, RedisLobbyHub
 from app.realtime.ws_lobby import router as lobby_ws_router
 from app.services.prefetch import prefetch_finalists_for
+
+SPA_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
+    re.compile(r"auth|login|about|privacy|terms|verify-email|forgot-password|reset-password|start|search|account"),
+    re.compile(r"groups(?:/[^/]+)?"),
+    re.compile(r"lobby/[^/]+"),
+    re.compile(r"join/group/[^/]+"),
+    re.compile(r"join/[^/]+"),
+)
+
+
+def _is_spa_route(path: str) -> bool:
+    normalized = path.rstrip("/")
+    return bool(normalized) and any(pattern.fullmatch(normalized) for pattern in SPA_ROUTE_PATTERNS)
 
 
 def create_app(
@@ -102,7 +117,12 @@ def create_app(
             candidate = (frontend_dir / full_path).resolve()
             if full_path and candidate.is_relative_to(frontend_dir.resolve()) and candidate.is_file():
                 return FileResponse(candidate)
-            return FileResponse(frontend_dir / "index.html", headers={"Cache-Control": "no-cache"})
+            status_code = 200 if _is_spa_route(full_path) else 404
+            return FileResponse(
+                frontend_dir / "index.html",
+                status_code=status_code,
+                headers={"Cache-Control": "no-cache"},
+            )
     else:
         app.include_router(root.router)
 

@@ -12,8 +12,51 @@
       name="description"
       content="watchlog — a warm, lobby-first movie club. Start a room, share the link, and let the club decide."
     />
+    <link rel="canonical" href="https://watchlog.org/" />
     <link rel="icon" type="image/png" href="/brand/watchlog-favicon.png?v=3" />
-    <title>watchlog — movie nights</title>
+    <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="watchlog" />
+    <meta property="og:title" content="Movie nights · watchlog" />
+    <meta
+      property="og:description"
+      content="A quieter place for movie people. Open a room, send one link, and let the club settle tonight's film."
+    />
+    <meta property="og:url" content="https://watchlog.org/" />
+    <meta property="og:image" content="https://watchlog.org/brand/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The watchlog lobby with a movie-night room preview." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Movie nights · watchlog" />
+    <meta
+      name="twitter:description"
+      content="A quieter place for movie people. Open a room, send one link, and let the club settle tonight's film."
+    />
+    <meta name="twitter:image" content="https://watchlog.org/brand/og.jpg" />
+    <title>Movie nights · watchlog</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://watchlog.org/#website",
+            "url": "https://watchlog.org/",
+            "name": "watchlog",
+            "description": "A quieter place for movie people. Group watchlists, club scores and a real-time movie-night lobby.",
+            "inLanguage": "en"
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://watchlog.org/#organization",
+            "name": "watchlog",
+            "url": "https://watchlog.org/",
+            "logo": "https://watchlog.org/brand/watchlog-favicon.png"
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

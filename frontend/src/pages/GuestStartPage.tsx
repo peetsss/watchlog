@@ -3,8 +3,9 @@ import { ArrowRight, Link2, Loader2, Sparkles } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
-import { LegalLinks } from "../components/LegalLinks";
+import { PublicFooter } from "../components/PublicFooter";
 import { SessionError, SessionLoading } from "../components/RequireMember";
+import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { createLobby, useActiveLobby } from "../lib/api-lobby";
@@ -14,7 +15,10 @@ import { SESSION_QUERY_KEY, useSession } from "../state/Session";
 import "./auth.css";
 
 export function GuestStartPage() {
-  usePageTitle("Start a movie night");
+  usePageTitle(
+    "Start a movie night",
+    "Open a movie-night room, share one link and let everyone vote. No account needed.",
+  );
   const { status, person } = useSession();
   const activeLobby = useActiveLobby(status === "guest");
   const queryClient = useQueryClient();
@@ -60,7 +64,8 @@ export function GuestStartPage() {
   };
 
   return (
-    <main className="auth-page">
+    <main className="auth-page" id="main-content">
+      <SkipLink />
       <header className="auth-top">
         <Wordmark />
         <Link to="/auth" className="text-link">
@@ -96,6 +101,7 @@ export function GuestStartPage() {
                 className="text-input"
                 type="text"
                 autoComplete="nickname"
+                aria-label="Display name"
                 value={displayName}
                 onChange={(event) => {
                   setDisplayName(event.target.value);
@@ -134,13 +140,7 @@ export function GuestStartPage() {
         </div>
       </section>
 
-      <footer className="auth-foot">
-        <span className="foot-brand">
-          watchlog<span>.</span>
-        </span>
-        <span>For the people who stay for the credits.</span>
-        <LegalLinks className="auth-legal" />
-      </footer>
+      <PublicFooter className="auth-foot" />
     </main>
   );
 }
