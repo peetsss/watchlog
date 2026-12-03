@@ -30,7 +30,8 @@
     "verify:detail": "node scripts/verify-detail.mjs",
     "verify:auth": "node scripts/verify-auth.mjs",
     "verify:guest": "node scripts/verify-guest.mjs",
-    "verify:all": "npm run verify && npm run verify:auth && npm run verify:guest && npm run verify:group && npm run verify:edges && npm run verify:detail",
+    "verify:all": "npm run verify && npm run verify:auth && npm run verify:guest && npm run verify:group && npm run verify:edges && npm run verify:detail && npm run verify:finalists",
+    "verify:finalists": "node scripts/verify-finalists.mjs",
     "verify:group": "node scripts/verify-group.mjs"
   },
   "dependencies": {
