@@ -1,0 +1,54 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { ToastProvider } from "../state/Toast";
+import { renderWithProviders } from "../test/render";
+import { PullToRefresh } from "./PullToRefresh";
+
+function renderPullToRefresh() {
+  return renderWithProviders(
+    <ToastProvider>
+      <PullToRefresh />
+    </ToastProvider>,
+  );
+}
+
+function pullElement() {
+  const element = document.querySelector(".pull-refresh");
+  if (!(element instanceof HTMLElement)) throw new Error("Pull-to-refresh element not found");
+  return element;
+}
+
+describe("PullToRefresh", () => {
+  it("adds the settling class on release and clears it on the next touch", async () => {
+    renderPullToRefresh();
+
+    fireEvent.touchStart(window, { touches: [{ clientY: 100 }] });
+    fireEvent.touchMove(window, { touches: [{ clientY: 200 }] });
+
+    expect(pullElement()).not.toHaveClass("is-settling");
+    expect(pullElement().style.transform).toContain("13px");
+
+    fireEvent.touchEnd(window);
+
+    await waitFor(() => expect(pullElement()).toHaveClass("is-settling"));
+    expect(pullElement().style.transform).toContain("translate(-50%)");
+
+    fireEvent.touchStart(window, { touches: [{ clientY: 100 }] });
+    expect(pullElement()).toHaveClass("is-settling");
+
+    fireEvent.touchMove(window, { touches: [{ clientY: 150 }] });
+
+    await waitFor(() => expect(pullElement()).not.toHaveClass("is-settling"));
+  });
+
+  it("refreshes and confirms above the threshold", async () => {
+    renderPullToRefresh();
+
+    fireEvent.touchStart(window, { touches: [{ clientY: 100 }] });
+    fireEvent.touchMove(window, { touches: [{ clientY: 300 }] });
+    fireEvent.touchEnd(window);
+
+    expect(pullElement()).toHaveClass("is-settling");
+    await waitFor(() => expect(screen.getByText("Refreshed.")).toBeInTheDocument());
+  });
+});

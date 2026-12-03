@@ -11,7 +11,7 @@
   justify-content: space-between;
   gap: 20px;
   width: 100%;
-  max-width: 920px;
+  max-width: 1320px;
   margin: 0 auto 36px;
 }
 
@@ -44,6 +44,7 @@
 }
 
 .legal-body {
+  max-width: 64ch;
   color: var(--text-soft);
   font-size: 14px;
   line-height: 1.75;
@@ -76,6 +77,8 @@
 }
 
 .legal-body a {
+  display: inline-block;
+  padding: 3px 0;
   color: var(--amber);
   text-decoration: underline;
   text-decoration-color: rgba(231, 180, 90, 0.4);
@@ -128,6 +131,10 @@
 }
 
 .legal-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding-block: 2px;
   color: inherit;
 }
 
@@ -146,14 +153,11 @@
 }
 
 .join-legal {
-  width: 100%;
-  max-width: 1120px;
-  margin: 20px auto 0;
-  justify-content: center;
+  margin-top: 20px;
 }
 
-.auth-legal {
-  justify-content: flex-end;
+.legal-foot {
+  margin-top: 36px;
 }
 
 @media (max-width: 640px) {
@@ -177,9 +181,5 @@
 
   .legal-credit-logo {
     width: 92px;
-  }
-
-  .auth-legal {
-    justify-content: flex-start;
   }
 }

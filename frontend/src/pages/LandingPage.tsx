@@ -1,11 +1,11 @@
 import { ArrowRight, Check, Clapperboard, Eye, Link2, Star, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Avatar } from "../components/Avatar";
 import { Button, buttonClass } from "../components/Button";
-import { JoinDialog } from "../components/JoinDialog";
-import { LegalLinks } from "../components/LegalLinks";
 import { MoviePoster } from "../components/MoviePoster";
+import { PublicFooter } from "../components/PublicFooter";
+import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { cx } from "../lib/cx";
 import { usePageTitle } from "../lib/usePageTitle";
@@ -13,6 +13,10 @@ import { FILMS, PEOPLE } from "./landing/demo";
 import { RoomPreview } from "./landing/RoomPreview";
 import "./landing/room.css";
 import "./landing.css";
+
+const JoinDialog = lazy(() =>
+  import("../components/JoinDialog").then((module) => ({ default: module.JoinDialog })),
+);
 
 function ProofCard({
   title,
@@ -37,7 +41,10 @@ function ProofCard({
 }
 
 export function LandingPage() {
-  usePageTitle("Movie nights");
+  usePageTitle(
+    "Movie nights",
+    "A quieter place for movie people. Open a room, send one link, and let the club settle tonight's film.",
+  );
   const { hash } = useLocation();
   const [joinOpen, setJoinOpen] = useState(false);
 
@@ -48,9 +55,7 @@ export function LandingPage() {
 
   return (
     <>
-      <a className="skip-link" href="#landing-main">
-        Skip to content
-      </a>
+      <SkipLink targetId="landing-main" />
       <div className="landing">
         <header className="landing-top">
           <div className="landing-top-inner">
@@ -95,11 +100,6 @@ export function LandingPage() {
                   <Link2 size={17} aria-hidden="true" />
                   Join with a link
                 </Button>
-              </div>
-              <div className="landing-metrics">
-                <span>No account to start</span>
-                <span>One link in</span>
-                <span>Votes stay hidden</span>
               </div>
             </div>
             <div className="landing-room-wrap">
@@ -212,7 +212,10 @@ export function LandingPage() {
                   <MoviePoster src={FILMS[0].poster} title={FILMS[0].title} />
                 </div>
                 <div className="landing-log-body">
-                  <span className="section-kicker">Friday Film Club · Last night</span>
+                  <span className="section-kicker">
+                    Friday Film Club
+                    <span className="landing-log-when"> · Last night</span>
+                  </span>
                   <h3 className="display landing-log-title">{FILMS[0].title}</h3>
                   <p className="landing-log-meta">{FILMS[0].meta}</p>
                   <div className="landing-log-score">
@@ -250,15 +253,19 @@ export function LandingPage() {
           </section>
         </main>
 
-        <footer className="landing-foot">
-          <span className="foot-brand">
-            watchlog<span>.</span>
-          </span>
-          <span>For the people who stay for the credits.</span>
-          <LegalLinks className="landing-foot-legal" />
-        </footer>
+        <PublicFooter className="landing-foot" />
 
-        <JoinDialog open={joinOpen} onOpenChange={setJoinOpen} />
+        {joinOpen ? (
+          <Suspense
+            fallback={
+              <span className="sr-only" role="status">
+                Opening the join dialog…
+              </span>
+            }
+          >
+            <JoinDialog open onOpenChange={setJoinOpen} />
+          </Suspense>
+        ) : null}
       </div>
     </>
   );

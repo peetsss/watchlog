@@ -1,0 +1,68 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+const { customMock, dismissMock } = vi.hoisted(() => ({
+  customMock: vi.fn(),
+  dismissMock: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  Toaster: () => null,
+  toast: { custom: customMock, dismiss: dismissMock },
+}));
+
+import { renderWithProviders } from "../test/render";
+import { ToastProvider, useToast } from "./Toast";
+
+function ToastTrigger() {
+  const { showToast } = useToast();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        showToast("Friday Film Club is live.", {
+          label: "Join the room",
+          href: "/lobby/lobby-1",
+          kicker: "Movie night",
+        })
+      }
+    >
+      Show toast
+    </button>
+  );
+}
+
+describe("Toast", () => {
+  it("dismisses only the toast whose close button was pressed", async () => {
+    renderWithProviders(
+      <ToastProvider>
+        <ToastTrigger />
+      </ToastProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Show toast" }));
+    expect(customMock).toHaveBeenCalledOnce();
+    const renderToast = customMock.mock.calls[0][0];
+    const toastElement = renderToast("toast-1");
+
+    renderWithProviders(toastElement);
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+
+    expect(dismissMock).toHaveBeenCalledWith("toast-1");
+  });
+
+  it("hides open toasts while a dialog is on screen", async () => {
+    renderWithProviders(<ToastProvider>{null}</ToastProvider>);
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+
+    await waitFor(() => expect(document.body).toHaveClass("has-open-overlay"));
+    expect(dismissMock).toHaveBeenCalled();
+
+    dialog.remove();
+    await waitFor(() => expect(document.body).not.toHaveClass("has-open-overlay"));
+  });
+});

@@ -28,7 +28,7 @@ export function JoinDialog({
     event.preventDefault();
     const invite = parseInvite(value);
     if (!invite) {
-      setError("Paste a watchlog invite link or a room UUID.");
+      setError("Paste the invite link you were sent.");
       return;
     }
 
@@ -43,7 +43,7 @@ export function JoinDialog({
       open={open}
       onOpenChange={handleOpenChange}
       title="Join a movie night"
-      description="Paste the link the host sent you. The room stays link-only."
+      description="Paste the invite link you were sent. The room stays link-only."
       footer={
         <>
           <Button variant="ghost" onClick={() => handleOpenChange(false)}>
@@ -57,7 +57,7 @@ export function JoinDialog({
     >
       <form id="join-night-form" onSubmit={handleSubmit} noValidate>
         <label className="field-label" htmlFor="invite-link">
-          Invite link or room UUID
+          Invite link
         </label>
         <input
           id="invite-link"
@@ -66,7 +66,7 @@ export function JoinDialog({
           inputMode="url"
           autoComplete="off"
           spellCheck={false}
-          placeholder="watchlog.app/join/…"
+          placeholder="Paste the invite link"
           value={value}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? "invite-error" : "invite-help"}
@@ -81,8 +81,7 @@ export function JoinDialog({
           </p>
         ) : (
           <p className="field-help" id="invite-help">
-            Room links look like <span className="mono">/join/&lt;room-uuid&gt;</span>. Group links
-            use <span className="mono">/join/group/&lt;invite-token&gt;</span>.
+            Room invites and group invites both work.
           </p>
         )}
       </form>

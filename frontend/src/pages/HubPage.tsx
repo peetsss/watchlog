@@ -231,7 +231,6 @@ export function HubPage() {
                   type="button"
                   className="hub-board-last is-link"
                   onClick={() => setNightDetail(featured.lastWatched)}
-                  aria-label={`Revisit ${featured.lastWatched.movie.title}, club score ${scoreLabel(featured.lastWatched.clubScore)}`}
                 >
                   <span className="section-kicker">Last watched</span>
                   <span className="hub-board-last-title">{featured.lastWatched.movie.title}</span>
@@ -306,10 +305,13 @@ export function HubPage() {
               type="button"
               className="hub-log-feature"
               onClick={() => setNightDetail(featureNight)}
-              aria-label={`Revisit ${featureNight.movie.title}, club score ${scoreLabel(featureNight.clubScore)}`}
             >
               <span className="hub-log-feature-poster">
-                <MoviePoster src={featureNight.movie.poster} title={featureNight.movie.title} />
+                <MoviePoster
+                  src={featureNight.movie.poster}
+                  title={featureNight.movie.title}
+                  priority
+                />
               </span>
               <span className="hub-log-feature-copy">
                 <span className="hub-log-feature-top">
@@ -392,7 +394,6 @@ export function HubPage() {
                     className="hub-log-archive-entry"
                     key={`${night.groupId}-${night.filmId}`}
                     onClick={() => setNightDetail(night)}
-                    aria-label={`Revisit ${night.movie.title}, club score ${scoreLabel(night.clubScore)}`}
                   >
                     <span className="hub-log-archive-poster">
                       <MoviePoster src={night.movie.poster} title={night.movie.title} />

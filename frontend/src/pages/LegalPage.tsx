@@ -1,11 +1,13 @@
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { PublicFooter } from "../components/PublicFooter";
+import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./legal.css";
 
-const CONTACT_EMAIL = "hello@watchlog.example";
+const CONTACT_EMAIL = "hello@watchlog.org";
 
 function LegalLayout({
   eyebrow,
@@ -17,24 +19,31 @@ function LegalLayout({
   children: ReactNode;
 }) {
   return (
-    <main className="legal-page">
+    <div className="legal-page">
+      <SkipLink />
       <header className="legal-top">
         <Wordmark />
         <Link to="/" className="text-link legal-back">
           <ArrowLeft size={15} aria-hidden="true" /> Back home
         </Link>
       </header>
-      <article className="legal-card">
-        <p className="eyebrow">{eyebrow}</p>
-        <h1 className="display legal-title">{title}</h1>
-        <div className="legal-body">{children}</div>
-      </article>
-    </main>
+      <main className="legal-main" id="main-content" tabIndex={-1}>
+        <article className="legal-card">
+          <p className="eyebrow">{eyebrow}</p>
+          <h1 className="display legal-title">{title}</h1>
+          <div className="legal-body">{children}</div>
+        </article>
+      </main>
+      <PublicFooter className="legal-foot" />
+    </div>
   );
 }
 
 export function AboutPage() {
-  usePageTitle("About & credits");
+  usePageTitle(
+    "About & credits",
+    "What watchlog is, how a movie night works, and the data and credits behind it.",
+  );
 
   return (
     <LegalLayout eyebrow="About watchlog" title="A quieter place for movie people.">
@@ -82,14 +91,12 @@ export function AboutPage() {
 }
 
 export function PrivacyPage() {
-  usePageTitle("Privacy");
+  usePageTitle("Privacy", "What watchlog keeps, why it keeps it, and the choices you have.");
 
   return (
     <LegalLayout eyebrow="Privacy" title="What we keep, and why.">
       <p>
-        This page describes the information watchlog needs to run the product. It is a
-        plain-language summary, not a substitute for the full privacy notice that will be published
-        before launch.
+        This page explains the information watchlog needs to run the product, in plain language.
       </p>
 
       <h2>What we collect</h2>
@@ -139,14 +146,11 @@ export function PrivacyPage() {
 }
 
 export function TermsPage() {
-  usePageTitle("Terms");
+  usePageTitle("Terms", "The house rules for using watchlog.");
 
   return (
     <LegalLayout eyebrow="Terms" title="The house rules.">
-      <p>
-        These are the basic rules for using watchlog. The full terms will be published before
-        launch.
-      </p>
+      <p>These are the basic rules for using watchlog.</p>
 
       <h2>Your account</h2>
       <p>

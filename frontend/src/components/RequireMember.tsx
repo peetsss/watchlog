@@ -5,19 +5,23 @@ import { authPath } from "../lib/redirect";
 import { useSession } from "../state/Session";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
+import { SkipLink } from "./SkipLink";
 import { Wordmark } from "./Wordmark";
 
 export function SessionLoading({ label = "Finding your seat…" }: { label?: string }) {
   return (
-    <main className="closed-room">
+    <div className="closed-room">
+      <SkipLink />
       <div className="closed-room-top">
         <Wordmark />
       </div>
-      <p className="session-loading" role="status">
-        <Loader2 className="spin" size={17} aria-hidden="true" />
-        <span>{label}</span>
-      </p>
-    </main>
+      <main className="closed-room-main" id="main-content" tabIndex={-1}>
+        <p className="session-loading" role="status">
+          <Loader2 className="spin" size={17} aria-hidden="true" />
+          <span>{label}</span>
+        </p>
+      </main>
+    </div>
   );
 }
 
@@ -26,24 +30,30 @@ export function SessionError() {
   const navigate = useNavigate();
 
   return (
-    <main className="closed-room">
+    <div className="closed-room">
+      <SkipLink />
       <div className="closed-room-top">
         <Wordmark />
       </div>
-      <EmptyState
-        icon={<WifiOff size={24} />}
-        title="watchlog is out of reach."
-        body={error?.message ?? "The API did not answer. Check that it is running, then try again."}
-        action={
-          <div className="empty-actions">
-            <Button onClick={retry}>Try again</Button>
-            <Button variant="ghost" onClick={() => navigate("/auth")}>
-              Go to sign in
-            </Button>
-          </div>
-        }
-      />
-    </main>
+      <main className="closed-room-main" id="main-content" tabIndex={-1}>
+        <EmptyState
+          icon={<WifiOff size={24} />}
+          title="watchlog is out of reach."
+          titleAs="h1"
+          body={
+            error?.message ?? "The API did not answer. Check that it is running, then try again."
+          }
+          action={
+            <div className="empty-actions">
+              <Button onClick={retry}>Try again</Button>
+              <Button variant="ghost" onClick={() => navigate("/auth")}>
+                Go to sign in
+              </Button>
+            </div>
+          }
+        />
+      </main>
+    </div>
   );
 }
 

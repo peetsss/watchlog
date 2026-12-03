@@ -311,7 +311,7 @@ export function GroupPage() {
       {visible.length ? (
         <>
           <div className="watch-grid">
-            {visible.map((film) => {
+            {visible.map((film, index) => {
               const movie = film.movie;
               const watched = film.status === "watched";
               const addedBy = group.members.find((member) => member.name === film.addedBy);
@@ -328,7 +328,7 @@ export function GroupPage() {
                     }, ${film.scoreCount} ${film.scoreCount === 1 ? "score" : "scores"}`}
                   />
                   <div className="watch-card-poster">
-                    <MoviePoster src={movie.poster} title={movie.title} />
+                    <MoviePoster src={movie.poster} title={movie.title} priority={index < 3} />
                     <span className={cx("watch-card-status", `is-${film.status}`)}>
                       {watched ? "Watched" : "Up next"}
                     </span>

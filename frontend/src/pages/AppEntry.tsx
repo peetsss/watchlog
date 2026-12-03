@@ -1,9 +1,13 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { AppShell } from "../components/AppShell";
 import { SessionError, SessionLoading } from "../components/RequireMember";
 import { authPath } from "../lib/redirect";
 import { useSession } from "../state/Session";
 import { LandingPage } from "./LandingPage";
+
+const AppShell = lazy(() =>
+  import("../components/AppShell").then((module) => ({ default: module.AppShell })),
+);
 
 export function AppEntry() {
   const { status, signingOut } = useSession();
@@ -16,9 +20,19 @@ export function AppEntry() {
   }
   if (status === "member") {
     return (
-      <AppShell>
-        <Outlet />
-      </AppShell>
+      <Suspense fallback={<SessionLoading />}>
+        <AppShell>
+          <Suspense
+            fallback={
+              <p className="session-loading" role="status">
+                Loading…
+              </p>
+            }
+          >
+            <Outlet />
+          </Suspense>
+        </AppShell>
+      </Suspense>
     );
   }
   if (location.pathname === "/") return <LandingPage />;

@@ -119,6 +119,11 @@ export function WaitingRoom({
             key={movie.id}
             src={movie.poster}
             alt=""
+            width={300}
+            height={450}
+            loading={index === 0 ? "eager" : "lazy"}
+            decoding="async"
+            fetchPriority={index === 0 ? "high" : undefined}
             style={{ transform: `rotate(${index * 4 - 4}deg)` }}
           />
         ))}

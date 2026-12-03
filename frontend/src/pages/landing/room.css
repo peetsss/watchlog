@@ -93,6 +93,17 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .landing-room-tab:not([aria-pressed="true"]):hover {
+    background: rgba(244, 239, 230, 0.05);
+    color: var(--text-soft);
+  }
+
+  .landing-room-tab[aria-pressed="true"]:hover {
+    background: var(--surface-2);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
   .landing-room-tab:hover {
     color: var(--text-soft);
   }
@@ -205,21 +216,24 @@
   min-height: 40px;
   margin-top: auto;
   padding: 0 14px;
-  border: 0;
+  border: 1px solid rgba(231, 180, 90, 0.38);
   border-radius: 8px;
-  background: var(--amber);
-  color: var(--amber-ink);
+  background: rgba(231, 180, 90, 0.1);
+  color: var(--amber);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   transition:
     background 0.16s ease,
+    border-color 0.16s ease,
     transform 0.14s var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .landing-room-primary:hover {
-    background: var(--amber-strong);
+    border-color: rgba(231, 180, 90, 0.6);
+    background: rgba(231, 180, 90, 0.18);
+    transform: translateY(-1px);
   }
 }
 
@@ -259,6 +273,10 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   object-fit: cover;
+}
+
+.landing-film-poster img {
+  height: auto;
 }
 
 .landing-film-copy {
@@ -442,6 +460,10 @@
   object-fit: cover;
 }
 
+.landing-finalist-poster img {
+  height: auto;
+}
+
 .landing-finalist-poster::after {
   content: "";
   position: absolute;
@@ -547,6 +569,7 @@
   align-items: center;
   margin: auto 0;
   padding: 8px 0;
+  animation: landingWinnerIn 300ms var(--ease-out) both;
 }
 
 .landing-winner-poster {
@@ -556,6 +579,11 @@
   background: var(--surface-2);
   box-shadow: 0 22px 50px rgba(0, 0, 0, 0.42);
   transform: rotate(-1.5deg);
+  animation: landingWinnerPosterIn 320ms var(--ease-out) both;
+}
+
+.landing-winner-copy {
+  animation: landingWinnerCopyIn 240ms 60ms var(--ease-out) both;
 }
 
 .landing-winner-poster img,
@@ -563,6 +591,10 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   object-fit: cover;
+}
+
+.landing-winner-poster img {
+  height: auto;
 }
 
 .landing-winner-copy .display {
@@ -599,5 +631,34 @@
 @media (hover: hover) and (pointer: fine) {
   .landing-winner-reset:hover {
     border-color: var(--border-strong);
+  }
+}
+
+@keyframes landingWinnerIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes landingWinnerPosterIn {
+  from {
+    transform: rotate(-3deg) scale(0.97);
+  }
+  to {
+    transform: rotate(-1.5deg) scale(1);
+  }
+}
+
+@keyframes landingWinnerCopyIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }

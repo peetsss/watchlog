@@ -10,6 +10,10 @@ vi.mock("../state/Toast", () => ({
   useToast: () => ({ showToast: toastMock }),
 }));
 
+vi.mock("../state/Session", () => ({
+  useSession: () => ({ person: { name: "bob" } }),
+}));
+
 import { useActiveLobby } from "../lib/api-lobby";
 import { renderWithProviders } from "../test/render";
 import { ActiveLobbyNotifications } from "./ActiveLobbyNotifications";
@@ -48,7 +52,27 @@ describe("ActiveLobbyNotifications", () => {
     expect(toastMock).toHaveBeenCalledWith("Friday Film Club is live.", {
       label: "Join the room",
       href: "/lobby/lobby-1",
+      kicker: "Movie night",
     });
+  });
+
+  it("stays quiet while a modal is open", () => {
+    respondWith(lobby());
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+
+    renderWithProviders(<ActiveLobbyNotifications />, { route: "/" });
+
+    expect(toastMock).not.toHaveBeenCalled();
+    dialog.remove();
+  });
+
+  it("does not announce the host's own room", () => {
+    respondWith(lobby({ hostUsername: "bob" }));
+    renderWithProviders(<ActiveLobbyNotifications />, { route: "/" });
+
+    expect(toastMock).not.toHaveBeenCalled();
   });
 
   it("does not announce the room the viewer is already in", () => {

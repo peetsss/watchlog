@@ -99,7 +99,14 @@ export function FinalRoom({
                   <span className="premiere-num">{String(index + 1).padStart(2, "0")}</span>
                   <span className="premiere-poster">
                     {movie.poster ? (
-                      <img src={movie.poster} alt={`${movie.title} poster`} />
+                      <img
+                        src={movie.poster}
+                        alt={`${movie.title} poster`}
+                        width={300}
+                        height={450}
+                        decoding="async"
+                        fetchPriority="high"
+                      />
                     ) : (
                       <span className="movie-poster-fallback" aria-hidden="true">
                         <Film size={22} />
@@ -123,7 +130,10 @@ export function FinalRoom({
                         .join(" · ")}
                     </span>
                     {picksRevealed && finalist.pickCount !== null ? (
-                      <span className="premiere-pick-count">
+                      <span
+                        className="premiere-pick-count"
+                        style={{ animationDelay: `${index * 30}ms` }}
+                      >
                         {finalist.pickCount} {finalist.pickCount === 1 ? "pick" : "picks"}
                       </span>
                     ) : null}

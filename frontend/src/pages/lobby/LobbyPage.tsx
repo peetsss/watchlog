@@ -5,10 +5,12 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { MovieDetailSheet } from "../../components/MovieDetailSheet";
+import { SkipLink } from "../../components/SkipLink";
 import { Wordmark } from "../../components/Wordmark";
 import type { LobbyView } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
 import { cx } from "../../lib/cx";
+import { prefetchHome } from "../../lib/prefetch";
 import { useLobbyRoom } from "../../lib/useLobbyRoom";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { useSession } from "../../state/Session";
@@ -35,12 +37,15 @@ function ClosedRoom({
   action?: React.ReactNode;
 }) {
   return (
-    <main className="closed-room">
+    <div className="closed-room">
+      <SkipLink />
       <div className="closed-room-top">
         <Wordmark />
       </div>
-      <EmptyState icon={<Film size={24} />} title={title} body={body} action={action} />
-    </main>
+      <main className="closed-room-main" id="main-content" tabIndex={-1}>
+        <EmptyState icon={<Film size={24} />} title={title} body={body} action={action} />
+      </main>
+    </div>
   );
 }
 
@@ -192,15 +197,18 @@ export function LobbyPage() {
     }
 
     return (
-      <main className="closed-room">
+      <div className="closed-room">
+        <SkipLink />
         <div className="closed-room-top">
           <Wordmark />
         </div>
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening the room…</span>
-        </p>
-      </main>
+        <main className="closed-room-main" id="main-content" tabIndex={-1}>
+          <p className="session-loading" role="status">
+            <Loader2 className="spin" size={17} aria-hidden="true" />
+            <span>Opening the room…</span>
+          </p>
+        </main>
+      </div>
     );
   }
 
@@ -235,9 +243,10 @@ export function LobbyPage() {
   }
 
   return (
-    <main className={cx("lobby-shell", `stage-${lobby.stage}`)}>
+    <div className={cx("lobby-shell", `stage-${lobby.stage}`)}>
+      <SkipLink />
       <header className="lobby-top">
-        <Wordmark />
+        <Wordmark prefetchOnIntent={status === "member"} />
         <div className="room-meta">
           <span className="room-name">
             {lobby.groupName ??
@@ -250,6 +259,8 @@ export function LobbyPage() {
           type="button"
           className="room-exit"
           onClick={() => void exitRoom()}
+          onFocus={status === "member" ? prefetchHome : undefined}
+          onMouseEnter={status === "member" ? prefetchHome : undefined}
           disabled={room.pendingAction === "leave" || room.pendingAction === "end"}
           aria-label={
             lobby.status === "finished"
@@ -268,52 +279,54 @@ export function LobbyPage() {
         </button>
       </header>
 
-      {status === "guest" ? (
-        <div className="room-guest-bar">
-          <span>Playing as {person?.name ?? "Guest"}</span>
-          <Link to={`/auth?next=${encodeURIComponent(`/lobby/${lobby.uuid}`)}`}>
-            Save this night
-          </Link>
-        </div>
-      ) : null}
+      <main className="lobby-main" id="main-content" tabIndex={-1}>
+        {status === "guest" ? (
+          <div className="room-guest-bar">
+            <span>Playing as {person?.name ?? "Guest"}</span>
+            <Link to={`/auth?next=${encodeURIComponent(`/lobby/${lobby.uuid}`)}`}>
+              Save this night
+            </Link>
+          </div>
+        ) : null}
 
-      <div className="room-scene" key={lobby.stage}>
-        {lobby.stage === "waiting" ? (
-          <WaitingRoom
-            lobby={lobby}
-            onReady={() => void room.send("ready")}
-            onUnready={() => void room.send("unready")}
-            onStart={() => void room.send("start")}
-            pendingAction={room.pendingAction}
-          />
-        ) : null}
-        {lobby.stage === "playing" ? (
-          <PlayingRoom
-            lobby={lobby}
-            send={room.send}
-            pendingAction={room.pendingAction}
-            onOpenFilm={openFilm}
-          />
-        ) : null}
-        {lobby.stage === "final" ? (
-          <FinalRoom
-            lobby={lobby}
-            send={room.send}
-            pendingAction={room.pendingAction}
-            onOpenFilm={openFilm}
-            onLeave={() => void exitRoom()}
-          />
-        ) : null}
-        {lobby.stage === "winner" ? (
-          <WinnerRoom
-            lobby={lobby}
-            onOpenFilm={openFilm}
-            onLeave={() => navigate("/")}
-            onRestart={() => void room.restart()}
-            pendingAction={room.pendingAction}
-          />
-        ) : null}
-      </div>
+        <div className="room-scene" key={lobby.stage}>
+          {lobby.stage === "waiting" ? (
+            <WaitingRoom
+              lobby={lobby}
+              onReady={() => void room.send("ready")}
+              onUnready={() => void room.send("unready")}
+              onStart={() => void room.send("start")}
+              pendingAction={room.pendingAction}
+            />
+          ) : null}
+          {lobby.stage === "playing" ? (
+            <PlayingRoom
+              lobby={lobby}
+              send={room.send}
+              pendingAction={room.pendingAction}
+              onOpenFilm={openFilm}
+            />
+          ) : null}
+          {lobby.stage === "final" ? (
+            <FinalRoom
+              lobby={lobby}
+              send={room.send}
+              pendingAction={room.pendingAction}
+              onOpenFilm={openFilm}
+              onLeave={() => void exitRoom()}
+            />
+          ) : null}
+          {lobby.stage === "winner" ? (
+            <WinnerRoom
+              lobby={lobby}
+              onOpenFilm={openFilm}
+              onLeave={() => navigate("/")}
+              onRestart={() => void room.restart()}
+              pendingAction={room.pendingAction}
+            />
+          ) : null}
+        </div>
+      </main>
 
       <MovieDetailSheet
         movieId={detailMovieId}
@@ -323,6 +336,6 @@ export function LobbyPage() {
           if (!next) closeFilm();
         }}
       />
-    </main>
+    </div>
   );
 }

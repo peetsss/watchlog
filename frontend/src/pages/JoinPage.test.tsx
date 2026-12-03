@@ -100,6 +100,7 @@ function respondWithError(error: ApiError) {
 
 describe("JoinPage", () => {
   beforeEach(() => {
+    document.title = "";
     useLobbyPreviewMock.mockReset();
     joinLobbyMock.mockReset();
     createGuestMock.mockReset();
@@ -112,6 +113,8 @@ describe("JoinPage", () => {
     renderJoin();
 
     expect(await screen.findByText("This room is private.")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
   });
 
   it("shows the expired message for a 404", async () => {
@@ -120,6 +123,36 @@ describe("JoinPage", () => {
     renderJoin();
 
     expect(await screen.findByText("This invite has expired.")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
+  });
+
+  it("gives the pending invite the public shell", () => {
+    useLobbyPreviewMock.mockReturnValue({
+      data: null,
+      isPending: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as never);
+
+    renderJoin();
+
+    expect(screen.getByText("Opening the invite…")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
+  });
+
+  it("titles the invite from the host and keeps the skip link outside main", () => {
+    respondWithPreview(preview());
+
+    renderJoin();
+
+    expect(document.title).toBe("Join Alice's movie night · watchlog");
+    expect(document.body).not.toHaveTextContent("watchlog.app");
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).not.toContainElement(screen.getByRole("link", { name: "Skip to content" }));
   });
 
   it("requires a display name for anonymous guests", async () => {

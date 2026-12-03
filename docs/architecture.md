@@ -168,7 +168,19 @@ a vote, reveal or winner.
   uses one Redis channel per lobby; cleanup uses the same codec. The SPA
   reconnects with backoff, ignores stale versions and falls back to REST.
 
-## 8. Email and account flows
+## 8. Frontend serving
+
+`app/main.py` serves the built SPA from `WATCHLOG_FRONTEND_DIR`. Known client
+routes return `index.html` with 200. Unknown paths return `index.html` with
+404, so the SPA can render its own not-found page without a soft-200. The
+allowlist mirrors `frontend/src/App.tsx`; `tests/unit/test_spa_routes.py` guards
+the backend half and the API test checks the status codes.
+
+The SPA is client-rendered: the server HTML has no route `<h1>`, `<main>` or
+per-page canonical. Search engines and social unfurlers see the shell until JS
+runs. Pre-rendering or SSR is a known gap, not a serving bug.
+
+## 9. Email and account flows
 
 ![Email outbox](diagrams/email-outbox-dark.svg)
 
@@ -187,7 +199,7 @@ a vote, reveal or winner.
   one. TTLs: verify 24 h, reset 1 h, email change 24 h. Email changes apply only
   after confirmation. Export is self-serve JSON; deletion is support-assisted.
 
-## 9. TMDB and watch availability
+## 10. TMDB and watch availability
 
 ![Catalogue and availability](diagrams/dataflow-catalog-dark.svg)
 
@@ -208,7 +220,7 @@ snapshot, never a live list render.
   default). Sync clients pace to 10 req/s by default, honour `Retry-After`, and
   the backfill has a per-run budget.
 
-## 10. Background jobs
+## 11. Background jobs
 
 | Task | Schedule | Purpose |
 | --- | --- | --- |
@@ -226,7 +238,7 @@ Workers initialise settings, logging, Sentry and a sync engine per process;
 results are ignored. State lives in Postgres. Import/backfill commands live in
 the [runbook](production-runbook.md#catalogue-and-watch-data).
 
-## 11. Configuration and security
+## 12. Configuration and security
 
 - Production requires a 32+ character non-default secret, DB credentials, HTTPS
   public URL, non-default hosts/origins containing that origin, docs disabled,
@@ -238,7 +250,7 @@ the [runbook](production-runbook.md#catalogue-and-watch-data).
   rate-limit identities, CSP/Permissions-Policy/HSTS, trusted hosts, no exception
   text in errors. Invite links last 7 days; a new link revokes the old one.
 
-## 12. Failure and scale
+## 13. Failure and scale
 
 The API is stateless; extra workers/containers are safe behind the proxy.
 WebSockets need no sticky sessions because every process subscribes to Redis.
@@ -254,7 +266,7 @@ Out of scope: notifications, user-facing scheduling, an admin UI; account
 deletion is support-assisted; limits are fixed-window; one VPS, one Postgres,
 one Redis; WebSockets are best-effort with REST recovery.
 
-## 13. Extending the backend
+## 14. Extending the backend
 
 - **Endpoint:** schema → service → thin router → `just openapi` → frontend types.
 - **Schema:** model → `just revision "<message>"` → review/apply → `alembic check`.

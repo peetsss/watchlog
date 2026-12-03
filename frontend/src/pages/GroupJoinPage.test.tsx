@@ -62,6 +62,7 @@ function respondWithError(error: ApiError) {
 
 describe("GroupJoinPage", () => {
   beforeEach(() => {
+    document.title = "";
     previewMock.mockReset();
     joinGroup.mockReset();
     joinGroupMock.mockReturnValue({ mutateAsync: joinGroup, isPending: false } as never);
@@ -79,6 +80,34 @@ describe("GroupJoinPage", () => {
 
     expect(await screen.findByText("The invite didn't load.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("shows the invite heading and footer while the preview is pending", () => {
+    previewMock.mockReturnValue({
+      data: null,
+      isPending: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as never);
+
+    renderJoin();
+
+    const heading = screen.getByRole("heading", { level: 1, name: "You're invited." });
+    expect(screen.getByRole("main")).toContainElement(heading);
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
+  });
+
+  it("titles the invite and keeps the skip link outside main", () => {
+    respondWithPreview(groupPreview());
+
+    renderJoin();
+
+    expect(document.title).toBe("Join Friday Film Club · watchlog");
+    expect(document.body).not.toHaveTextContent("watchlog.app");
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).not.toContainElement(screen.getByRole("link", { name: "Skip to content" }));
   });
 
   it("joins the group and opens it", async () => {

@@ -5,10 +5,12 @@ on:
     branches:
       - dev
       - main
+      - design/public-front-door
   push:
     branches:
       - dev
       - main
+      - design/public-front-door
 
 permissions:
   contents: read
@@ -85,6 +87,10 @@ jobs:
       - run: npm run typecheck
         working-directory: frontend
       - run: npm test
+        working-directory: frontend
+      - run: npm run verify:finalists
+        working-directory: frontend
+      - run: npm run verify:motion
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
