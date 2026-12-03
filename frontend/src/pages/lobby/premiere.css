@@ -177,6 +177,7 @@
   border-radius: 999px;
   color: var(--muted);
   font-size: 9px;
+  animation: pickCountIn 160ms var(--ease-out) both;
 }
 
 .premiere-about {
@@ -713,5 +714,16 @@
   .premiere-lineup:has(> .premiere-card:nth-child(8)) .premiere-card {
     flex: 0 1 176px;
     max-width: 176px;
+  }
+}
+
+@keyframes pickCountIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }

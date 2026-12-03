@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { cx } from "../lib/cx";
 import { useToast } from "../state/Toast";
 
 const THRESHOLD = 64;
@@ -10,6 +11,7 @@ export function PullToRefresh() {
   const { showToast } = useToast();
   const [distance, setDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [settling, setSettling] = useState(false);
   const pullRef = useRef(0);
   const startY = useRef<number | null>(null);
   const active = useRef(false);
@@ -48,6 +50,7 @@ export function PullToRefresh() {
         return;
       }
       event.preventDefault();
+      setSettling(false);
       setPull(Math.min(108, delta * 0.55));
     };
 
@@ -55,6 +58,7 @@ export function PullToRefresh() {
       if (!active.current) return;
       active.current = false;
       startY.current = null;
+      setSettling(true);
       if (pullRef.current < THRESHOLD) {
         setPull(0);
         return;
@@ -88,7 +92,7 @@ export function PullToRefresh() {
 
   return (
     <div
-      className="pull-refresh"
+      className={cx("pull-refresh", settling && "is-settling")}
       style={{
         transform: `translate(-50%, ${Math.max(0, distance - 42)}px)`,
         opacity: visible ? Math.min(1, distance / 52) : 0,
