@@ -12,12 +12,10 @@ const CONTACT_EMAIL = "hello@watchlog.org";
 function LegalLayout({
   eyebrow,
   title,
-  updated,
   children,
 }: {
   eyebrow: string;
   title: string;
-  updated?: string;
   children: ReactNode;
 }) {
   return (
@@ -33,7 +31,6 @@ function LegalLayout({
         <article className="legal-card">
           <p className="eyebrow">{eyebrow}</p>
           <h1 className="display legal-title">{title}</h1>
-          {updated ? <p className="legal-updated">{updated}</p> : null}
           <div className="legal-body">{children}</div>
         </article>
       </main>
@@ -97,11 +94,7 @@ export function PrivacyPage() {
   usePageTitle("Privacy", "What watchlog keeps, why it keeps it, and the choices you have.");
 
   return (
-    <LegalLayout
-      eyebrow="Privacy"
-      title="What we keep, and why."
-      updated="Last updated 1 December 2026"
-    >
+    <LegalLayout eyebrow="Privacy" title="What we keep, and why.">
       <p>
         This page explains the information watchlog needs to run the product, in plain language.
       </p>
@@ -156,7 +149,7 @@ export function TermsPage() {
   usePageTitle("Terms", "The house rules for using watchlog.");
 
   return (
-    <LegalLayout eyebrow="Terms" title="The house rules." updated="Last updated 1 December 2026">
+    <LegalLayout eyebrow="Terms" title="The house rules.">
       <p>These are the basic rules for using watchlog.</p>
 
       <h2>Your account</h2>

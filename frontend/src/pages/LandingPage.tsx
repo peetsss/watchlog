@@ -101,11 +101,6 @@ export function LandingPage() {
                   Join with a link
                 </Button>
               </div>
-              <div className="landing-metrics">
-                <span>No account to start</span>
-                <span>One link in</span>
-                <span>Votes stay hidden</span>
-              </div>
             </div>
             <div className="landing-room-wrap">
               <RoomPreview />

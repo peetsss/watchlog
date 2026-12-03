@@ -78,13 +78,7 @@ export function WhereToWatch({
             <ProviderChip key={`${provider.id}-${provider.name}`} provider={provider} />
           ))}
         </span>
-        <a
-          className="watch-source-link"
-          href={justwatch}
-          target="_blank"
-          rel="noopener"
-          aria-label="Watch options by JustWatch"
-        >
+        <a className="watch-source-link" href={justwatch} target="_blank" rel="noopener">
           via JustWatch
         </a>
       </div>

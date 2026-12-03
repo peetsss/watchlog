@@ -196,29 +196,6 @@
   transform: scale(0.97);
 }
 
-.landing-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: 25px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-  color: var(--muted-2);
-  font-size: 9px;
-  letter-spacing: 0.04em;
-}
-
-.landing-metrics span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.landing-metrics span::before {
-  content: "·";
-  color: var(--amber);
-}
-
 .landing-room-wrap {
   min-width: 0;
   animation: landingRise 600ms 90ms var(--ease-out) both;
@@ -386,6 +363,10 @@
   object-fit: cover;
 }
 
+.landing-mini-poster img {
+  height: auto;
+}
+
 .landing-mini-votes {
   display: grid;
   gap: 6px;
@@ -430,6 +411,10 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   object-fit: cover;
+}
+
+.landing-mini-finalist img {
+  height: auto;
 }
 
 .landing-mini-finalist.is-winner {
@@ -494,6 +479,10 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   object-fit: cover;
+}
+
+.landing-log-poster img {
+  height: auto;
 }
 
 .landing-log-body {
@@ -782,12 +771,6 @@
     width: 100%;
   }
 
-  .landing-metrics {
-    margin-top: 20px;
-    padding-top: 16px;
-    font-size: 9.5px;
-  }
-
   .landing-room-meta {
     display: none;
   }
@@ -802,11 +785,11 @@
 
   .landing-finalist {
     gap: 8px;
-    padding: 6px;
+    padding: 7px;
   }
 
   .landing-finalist-poster {
-    width: 36px;
+    width: 48px;
   }
 
   .landing-finalist-copy strong {

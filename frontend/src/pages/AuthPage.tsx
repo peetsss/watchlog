@@ -287,9 +287,15 @@ export function AuthPage() {
           </section>
 
           <aside className="auth-visual" aria-hidden="true">
-            <div
+            <img
               className="auth-visual-image"
-              style={{ backgroundImage: `url(${stills.pastLives.backdrop})` }}
+              src={stills.pastLives.backdrop}
+              alt=""
+              width={1600}
+              height={900}
+              loading="lazy"
+              decoding="async"
+              fetchPriority="low"
             />
             <div className="auth-visual-scrim" />
             <div className="auth-visual-copy">
@@ -306,7 +312,7 @@ export function AuthPage() {
               </span>
             </div>
             <div className="auth-visual-poster">
-              <img src={stills.pastLives.poster} alt="" />
+              <img src={stills.pastLives.poster} alt="" width={96} height={144} />
               <span className="auth-visual-poster-caption">Past Lives · 2023</span>
             </div>
           </aside>

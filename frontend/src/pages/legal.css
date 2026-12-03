@@ -77,6 +77,8 @@
 }
 
 .legal-body a {
+  display: inline-block;
+  padding: 3px 0;
   color: var(--amber);
   text-decoration: underline;
   text-decoration-color: rgba(231, 180, 90, 0.4);

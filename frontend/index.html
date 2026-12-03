@@ -13,7 +13,95 @@
       content="watchlog — a warm, lobby-first movie club. Start a room, share the link, and let the club decide."
     />
     <link rel="icon" type="image/png" href="/brand/watchlog-favicon.png?v=3" />
+    <link rel="canonical" href="https://watchlog.org/" />
     <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/baloo-2-latin-wght-normal.woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/inter-latin-wght-normal.woff2"
+      crossorigin
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0f1012;
+      }
+
+      .boot-shell {
+        display: grid;
+        min-height: 100svh;
+        padding: 32px;
+        place-items: center;
+        background:
+          radial-gradient(circle at 50% 18%, rgba(231, 180, 90, 0.08), transparent 38%),
+          #0f1012;
+        color: #f4efe6;
+        text-align: center;
+      }
+
+      .boot-shell img {
+        display: block;
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 16px;
+      }
+
+      .boot-shell h1 {
+        margin: 0;
+        font-family: "Baloo 2 Variable", "Trebuchet MS", sans-serif;
+        font-size: clamp(40px, 7vw, 64px);
+        font-weight: 700;
+        letter-spacing: -0.035em;
+        line-height: 1;
+      }
+
+      .boot-shell p {
+        margin: 10px 0 0;
+        color: #8d8880;
+        font-family: "Inter Variable", system-ui, sans-serif;
+        font-size: 12px;
+        letter-spacing: 0.02em;
+      }
+
+      .boot-shell .boot-line {
+        display: block;
+        width: 56px;
+        height: 2px;
+        margin: 24px auto 0;
+        background: linear-gradient(90deg, transparent, #e7b45a, transparent);
+      }
+
+      .boot-foot {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin-top: 22px;
+        color: #8d8880;
+        font-family: "Inter Variable", system-ui, sans-serif;
+        font-size: 10.5px;
+      }
+
+      .boot-foot a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+        color: inherit;
+      }
+
+      .boot-foot a:hover {
+        color: #e7b45a;
+      }
+    </style>
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="watchlog" />
     <meta property="og:title" content="Movie nights · watchlog" />
@@ -57,7 +145,19 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-shell">
+        <img src="/brand/watchlog-icon.svg?v=3" alt="" width="56" height="56" />
+        <main>
+          <h1>watchlog</h1>
+          <p>A quieter place for movie people. Opening the lobby…</p>
+          <span class="boot-line" aria-hidden="true"></span>
+          <footer class="boot-foot">
+            <a href="/about">About &amp; credits</a><span aria-hidden="true">·</span><a href="/privacy">Privacy</a><span aria-hidden="true">·</span><a href="/terms">Terms</a><span aria-hidden="true">·</span><a href="/start">Start a night</a>
+          </footer>
+        </main>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -275,6 +275,10 @@
   object-fit: cover;
 }
 
+.landing-film-poster img {
+  height: auto;
+}
+
 .landing-film-copy {
   min-width: 0;
 }
@@ -456,6 +460,10 @@
   object-fit: cover;
 }
 
+.landing-finalist-poster img {
+  height: auto;
+}
+
 .landing-finalist-poster::after {
   content: "";
   position: absolute;
@@ -577,6 +585,10 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   object-fit: cover;
+}
+
+.landing-winner-poster img {
+  height: auto;
 }
 
 .landing-winner-copy .display {

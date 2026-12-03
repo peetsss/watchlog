@@ -67,10 +67,19 @@ export function NotFoundPage() {
           icon={<Film size={24} />}
           title="This page isn't in the log."
           body="The link may be old, or the page moved. The movies are still where you left them."
+          titleAs="h1"
           action={
-            <Link to="/" className={buttonClass("primary", "md")}>
-              Back home
-            </Link>
+            <div className="empty-actions">
+              <Link to="/" className={buttonClass("primary", "md")}>
+                Back home
+              </Link>
+              <Link to="/search" className={buttonClass("secondary", "md")}>
+                Search a title
+              </Link>
+              <Link to="/#the-room" className={buttonClass("ghost", "md")}>
+                The room
+              </Link>
+            </div>
           }
         />
       </main>

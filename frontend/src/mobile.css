@@ -71,7 +71,6 @@ a {
     color: var(--amber);
   }
 
-  .reel-info:active,
   .premiere-about-film:active,
   .premiere-groups-link:active,
   .premiere-again:active {

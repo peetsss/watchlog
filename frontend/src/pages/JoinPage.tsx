@@ -22,11 +22,6 @@ function statusLabel(status: string): string {
 }
 
 export function JoinPage() {
-  usePageTitle(
-    "You're invited",
-    "You have a seat in a watchlog movie night. Open the link, pick a name and join the room.",
-    { canonical: false },
-  );
   const { lobbyId } = useParams<{ lobbyId: string }>();
   const preview = useLobbyPreview(lobbyId);
   const navigate = useNavigate();
@@ -37,6 +32,14 @@ export function JoinPage() {
   const [error, setError] = useState<string | null>(null);
 
   const room = preview.data ?? null;
+  const host = room?.hostUsername
+    ? `${room.hostUsername.charAt(0).toUpperCase()}${room.hostUsername.slice(1)}`
+    : null;
+  usePageTitle(
+    host ? `Join ${host}'s movie night` : "Join a movie night",
+    "You have a seat in a watchlog movie night. Open the link, pick a name and join the room.",
+    { canonical: false },
+  );
 
   if (preview.isPending) {
     return (
@@ -46,6 +49,7 @@ export function JoinPage() {
           <Wordmark />
         </div>
         <main className="closed-room-main" id="main-content" tabIndex={-1}>
+          <h1 className="display closed-room-title">You're invited.</h1>
           <p className="session-loading" role="status">
             <Loader2 className="spin" size={17} aria-hidden="true" />
             <span>Opening the invite…</span>
@@ -131,9 +135,6 @@ export function JoinPage() {
   };
 
   const canEnter = room.isParticipant || room.canJoin;
-  const host = room.hostUsername
-    ? `${room.hostUsername.charAt(0).toUpperCase()}${room.hostUsername.slice(1)}`
-    : null;
 
   return (
     <div className="join-page">
@@ -253,20 +254,25 @@ export function JoinPage() {
           </section>
 
           <aside className="join-visual" aria-hidden="true">
-            <div
+            <img
               className="join-visual-image"
-              style={{ backgroundImage: `url(${stills.pastLives.backdrop})` }}
+              src={stills.pastLives.backdrop}
+              alt=""
+              width={1600}
+              height={900}
+              loading="lazy"
+              decoding="async"
             />
             <div className="join-visual-scrim" />
             <div className="join-visual-copy">
               <span className="section-kicker">Tonight's plan</span>
-              <p className="display">One room. Five people. One movie.</p>
+              <p className="display">One room. One link. One pick.</p>
               <span className="join-visual-note">
                 No group chat. No spreadsheet. Just the room.
               </span>
             </div>
             <div className="join-visual-poster">
-              <img src={stills.pastLives.poster} alt="" />
+              <img src={stills.pastLives.poster} alt="" width={84} height={126} />
             </div>
           </aside>
         </div>

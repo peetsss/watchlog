@@ -185,7 +185,7 @@ export function ForgotPasswordPage() {
                 {error}
               </p>
             ) : null}
-            <Button type="submit" size="lg" disabled={busy}>
+            <Button type="submit" size="lg" className="auth-submit" disabled={busy}>
               {busy ? <Loader2 className="spin" size={17} /> : null}
               Send reset link
             </Button>
@@ -309,7 +309,7 @@ export function ResetPasswordPage() {
                 {error}
               </p>
             ) : null}
-            <Button type="submit" size="lg" disabled={busy}>
+            <Button type="submit" size="lg" className="auth-submit" disabled={busy}>
               {busy ? <Loader2 className="spin" size={17} /> : null}
               Change password
             </Button>
