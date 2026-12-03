@@ -108,6 +108,7 @@ export function PlayingRoom({
   return (
     <section className="reel-room">
       <div
+        key={movie.id}
         className="reel-bg is-active"
         style={movie.backdrop ? { backgroundImage: `url(${movie.backdrop})` } : undefined}
         aria-hidden="true"
@@ -125,7 +126,7 @@ export function PlayingRoom({
         </header>
 
         <div className="reel-deck">
-          <article className="reel-card is-current">
+          <article key={movie.id} className="reel-card is-current">
             <button
               type="button"
               className="reel-poster"
@@ -267,10 +268,11 @@ export function PlayingRoom({
               </div>
 
               <div className="reel-ballot-strip">
-                {lobby.ballot.map(({ person, choice }) => (
+                {lobby.ballot.map(({ person, choice }, index) => (
                   <span
                     key={person.id}
                     className={cx("reel-ballot-line", `is-${choice}`)}
+                    style={{ animationDelay: `${Math.min(index, 5) * 25}ms` }}
                     role="img"
                     aria-label={`${person.name}: ${VOTE_LABEL[choice]}`}
                     title={`${person.name}: ${VOTE_LABEL[choice]}`}

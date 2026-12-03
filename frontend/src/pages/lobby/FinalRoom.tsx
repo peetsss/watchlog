@@ -130,7 +130,10 @@ export function FinalRoom({
                         .join(" · ")}
                     </span>
                     {picksRevealed && finalist.pickCount !== null ? (
-                      <span className="premiere-pick-count">
+                      <span
+                        className="premiere-pick-count"
+                        style={{ animationDelay: `${index * 30}ms` }}
+                      >
                         {finalist.pickCount} {finalist.pickCount === 1 ? "pick" : "picks"}
                       </span>
                     ) : null}

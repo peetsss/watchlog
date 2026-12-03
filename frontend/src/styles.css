@@ -2571,6 +2571,12 @@ body.has-open-overlay .toast {
   transition: opacity 160ms ease;
 }
 
+.pull-refresh.is-settling {
+  transition:
+    transform 260ms var(--ease-out),
+    opacity 160ms ease;
+}
+
 .pull-refresh-pill {
   display: inline-flex;
   align-items: center;
@@ -3054,6 +3060,7 @@ body.has-open-overlay .toast {
 .players-rail-state {
   color: var(--muted-2);
   font-size: 9px;
+  transition: color 200ms ease;
 }
 
 .players-rail-person.is-ready .players-rail-state {
@@ -3124,6 +3131,7 @@ body.has-open-overlay .toast {
 .player-state {
   color: var(--muted-2);
   font-size: 10px;
+  transition: color 200ms ease;
 }
 
 .player-row.is-ready .player-state {
@@ -3156,11 +3164,19 @@ body.has-open-overlay .toast {
   border: 1px solid var(--border-strong);
   border-radius: 50%;
   color: var(--amber-ink);
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease;
 }
 
 .ready-mark.is-ready {
   border-color: var(--amber);
   background: var(--amber);
+  animation: readyMarkIn 180ms var(--ease-out);
+}
+
+.ready-mark.is-ready svg {
+  animation: readyCheckIn 200ms var(--ease-out) both;
 }
 
 .players-foot {
@@ -3201,6 +3217,9 @@ body.has-open-overlay .toast {
   border: 1px solid var(--border-strong);
   border-radius: 50%;
   background: var(--surface-3);
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease;
 }
 
 .ready-dot.is-ready {
@@ -4360,6 +4379,26 @@ body.has-open-overlay .toast {
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes readyMarkIn {
+  from {
+    transform: scale(0.82);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes readyCheckIn {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
@@ -6111,7 +6150,19 @@ body.has-open-overlay .toast {
   .movie-poster-fallback,
   .poster-stack,
   .reel-poster::before,
-  .toast-progress {
+  .toast-progress,
+  .pull-refresh.is-settling,
+  .reel-bg.is-active,
+  .reel-card.is-current,
+  .reel-card.is-current .reel-copy,
+  .reel-result,
+  .reel-ballot-line,
+  .landing-pick-winner,
+  .landing-winner-poster,
+  .landing-winner-copy,
+  .premiere-pick-count,
+  .ready-mark.is-ready,
+  .ready-mark.is-ready svg {
     animation: none !important;
     transition: none !important;
   }

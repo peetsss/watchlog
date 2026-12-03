@@ -26,6 +26,7 @@
 
 .reel-bg.is-active {
   opacity: 1;
+  animation: reelBgIn 320ms var(--ease-out) both;
 }
 
 .reel-scrim {
@@ -136,6 +137,7 @@
   margin: 0 auto;
   text-align: left;
   transform: none;
+  animation: reelFrameIn 260ms var(--ease-out) both;
 }
 
 .reel-card.is-current .reel-poster {
@@ -148,6 +150,7 @@
   min-width: 0;
   padding: 4px 0 0;
   text-align: left;
+  animation: reelCopyIn 240ms 60ms var(--ease-out) both;
 }
 
 .reel-card.is-prev,
@@ -490,6 +493,7 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 14px;
+  animation: reelResultIn 220ms var(--ease-out) both;
 }
 
 .reel-result-copy h2 {
@@ -528,6 +532,7 @@
   display: inline-flex;
   flex-shrink: 0;
   border-radius: 50%;
+  animation: reelBallotIn 190ms var(--ease-out) both;
 }
 
 .reel-ballot-mark {
@@ -834,5 +839,56 @@
 
   .reel-synopsis {
     -webkit-line-clamp: 4;
+  }
+}
+
+@keyframes reelBgIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes reelFrameIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes reelCopyIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes reelResultIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes reelBallotIn {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
