@@ -5,10 +5,12 @@ on:
     branches:
       - dev
       - main
+      - design/public-front-door
   push:
     branches:
       - dev
       - main
+      - design/public-front-door
 
 permissions:
   contents: read
