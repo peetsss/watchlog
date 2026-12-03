@@ -24,7 +24,7 @@ function renderDialog() {
 
 async function submit(value: string) {
   if (value) {
-    await userEvent.type(screen.getByLabelText("Invite link or room UUID"), value);
+    await userEvent.type(screen.getByLabelText("Invite link"), value);
   }
   await userEvent.click(screen.getByRole("button", { name: /Continue/ }));
 }
@@ -35,8 +35,16 @@ describe("JoinDialog", () => {
 
     await submit("not an invite");
 
-    expect(screen.getByText("Paste a watchlog invite link or a room UUID.")).toBeInTheDocument();
+    expect(screen.getByText("Paste the invite link you were sent.")).toBeInTheDocument();
     expect(screen.queryByText("lobby join page")).not.toBeInTheDocument();
+  });
+
+  it("uses invite language without a fake domain or room UUID", () => {
+    renderDialog();
+
+    expect(screen.getByLabelText("Invite link")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Paste the invite link")).toBeInTheDocument();
+    expect(screen.queryByText(/watchlog\.app|room uuid/i)).not.toBeInTheDocument();
   });
 
   it("opens a group invite token", async () => {

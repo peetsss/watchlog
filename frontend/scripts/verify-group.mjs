@@ -61,13 +61,33 @@ try {
     (await secondDialog.locator(".detail-group-link").count()) === 0,
   );
 
+  await secondDialog.getByRole("button", { name: /Score this movie/ }).click();
+  const scoreDialog = page.getByRole("dialog").last();
+  const scoreRange = scoreDialog.locator(".group-score-dialog-range");
+  await scoreRange.waitFor({ timeout: 10_000 });
+  const scoreRangeBox = await scoreRange.boundingBox();
+  const scoreFiveBox = await scoreDialog
+    .locator(".group-score-dialog-scale span")
+    .nth(1)
+    .boundingBox();
+  await page.mouse.click(
+    scoreFiveBox.x + scoreFiveBox.width / 2,
+    scoreRangeBox.y + scoreRangeBox.height / 2,
+  );
+  check(
+    "the 5 score marker sets 5.0",
+    (await scoreDialog.locator(".group-score-dialog-value").innerText()).trim() === "5.0",
+    await scoreDialog.locator(".group-score-dialog-value").innerText(),
+  );
+  await page.keyboard.press("Escape");
+
   const inviteResponse = await context.request.get(`${base}/api/groups/${first.id}/invite`);
   check("group invite link is available", inviteResponse.ok(), `${inviteResponse.status()}`);
   const inviteLink = (await inviteResponse.json()).invite_link;
 
   await page.goto(`${base}/`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Join with a link" }).click();
-  await page.getByLabel("Invite link or room UUID").fill(inviteLink);
+  await page.getByLabel("Invite link").fill(inviteLink);
   await page.getByRole("button", { name: /Continue/ }).click();
   await page.waitForURL(/\/join\/group\//, { timeout: 10_000 });
   await page
@@ -82,6 +102,15 @@ try {
   await page.goto(`${base}/search?group=${second.id}`, { waitUntil: "networkidle" });
   const selectedGroup = await page.getByLabel("Choose a group to add movies to").inputValue();
   check("search preselects the requested group", selectedGroup === second.id, selectedGroup);
+  const searchFieldBox = await page.locator(".search-field").boundingBox();
+  const searchSelectBox = await page.locator(".select-wrap select").boundingBox();
+  check(
+    "search group selector aligns with the search field",
+    Boolean(searchFieldBox && searchSelectBox) &&
+      Math.abs(searchFieldBox.y - searchSelectBox.y) <= 1 &&
+      Math.abs(searchFieldBox.height - searchSelectBox.height) <= 1,
+    JSON.stringify({ searchFieldBox, searchSelectBox }),
+  );
 
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));

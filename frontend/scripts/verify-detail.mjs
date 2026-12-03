@@ -38,7 +38,7 @@ try {
   await page.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
   seedWatchProviders(inceptionId);
 
-  const trigger = page.locator(".reel-info");
+  const trigger = page.getByRole("button", { name: /Open details for Inception/ });
   await trigger.click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
@@ -73,7 +73,7 @@ try {
   check(
     "detail carries the TMDB link for the movie",
     tmdbUrl?.hostname === "www.themoviedb.org" &&
-      tmdbUrl.pathname === "/movie/27205/watch" &&
+      /^\/movie\/27205(?:-[^/]+)?\/watch$/.test(tmdbUrl.pathname) &&
       tmdbUrl.searchParams.get("locale") === "PL",
     tmdbHref ?? "",
   );
@@ -97,7 +97,7 @@ try {
   }));
   check(
     "focus returns to the trigger",
-    focused.tag === "BUTTON" && focused.label === "About Inception",
+    focused.tag === "BUTTON" && focused.label === "Open details for Inception",
     JSON.stringify(focused),
   );
 

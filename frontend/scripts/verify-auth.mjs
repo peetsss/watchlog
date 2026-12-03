@@ -213,7 +213,7 @@ try {
         ".landing-room-primary",
         ".landing-after-link .text-link",
         ".landing-cta-actions .btn",
-        ".landing-foot-legal .legal-links-nav > a",
+        ".landing-foot .legal-links-nav > a",
       ]);
     }
 

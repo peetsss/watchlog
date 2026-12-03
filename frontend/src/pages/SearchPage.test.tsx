@@ -136,8 +136,8 @@ describe("SearchPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /^Series\s*1$/ }));
 
-    expect(screen.getByText("Inception Series")).toBeInTheDocument();
-    expect(screen.queryByText("Inception")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Inception Series" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Inception" })).not.toBeInTheDocument();
     expect(screen.getByText("1 result")).toBeInTheDocument();
   });
 

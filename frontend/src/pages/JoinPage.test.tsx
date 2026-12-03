@@ -100,6 +100,7 @@ function respondWithError(error: ApiError) {
 
 describe("JoinPage", () => {
   beforeEach(() => {
+    document.title = "";
     useLobbyPreviewMock.mockReset();
     joinLobbyMock.mockReset();
     createGuestMock.mockReset();
@@ -140,6 +141,18 @@ describe("JoinPage", () => {
     expect(screen.getByText("Opening the invite…")).toBeInTheDocument();
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
+  });
+
+  it("titles the invite from the host and keeps the skip link outside main", () => {
+    respondWithPreview(preview());
+
+    renderJoin();
+
+    expect(document.title).toBe("Join Alice's movie night · watchlog");
+    expect(document.body).not.toHaveTextContent("watchlog.app");
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).not.toContainElement(screen.getByRole("link", { name: "Skip to content" }));
   });
 
   it("requires a display name for anonymous guests", async () => {

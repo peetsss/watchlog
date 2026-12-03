@@ -36,8 +36,11 @@ describe("public shell", () => {
     expect(document.title).toBe("Page not found · watchlog");
     expect(document.head.querySelector('link[rel="canonical"]')).toBeNull();
     expect(
-      screen.getByRole("heading", { name: "This page isn't in the log." }),
+      screen.getByRole("heading", { level: 1, name: "This page isn't in the log." }),
     ).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Search a title" })).toHaveAttribute("href", "/search");
+    expect(screen.getByRole("link", { name: "The room" })).toHaveAttribute("href", "/#the-room");
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.getByRole("contentinfo")).toBeInTheDocument();
   });
