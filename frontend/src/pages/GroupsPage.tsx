@@ -9,6 +9,7 @@ import { EmptyState } from "../components/EmptyState";
 import { PosterStack } from "../components/PosterStack";
 import { StartNightDialog } from "../components/StartNightDialog";
 import { groupWatchlistQueryOptions, useGroupList } from "../lib/api-groups";
+import { cx } from "../lib/cx";
 import { usePageTitle } from "../lib/usePageTitle";
 
 export function GroupsPage() {
@@ -64,7 +65,7 @@ export function GroupsPage() {
         </Button>
       </header>
 
-      <div className="groups-layout">
+      <div className={cx("groups-layout", groups.length === 1 && "is-single")}>
         <div>
           {groups.length ? (
             <div className="group-list">
