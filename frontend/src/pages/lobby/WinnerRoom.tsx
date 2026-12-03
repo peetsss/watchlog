@@ -66,7 +66,14 @@ export function WinnerRoom({
       <div className="premiere-winner-inner">
         <div className="premiere-winner-poster">
           {winner.poster ? (
-            <img src={winner.poster} alt={`${winner.title} poster`} />
+            <img
+              src={winner.poster}
+              alt={`${winner.title} poster`}
+              width={300}
+              height={450}
+              decoding="async"
+              fetchPriority="high"
+            />
           ) : (
             <span className="movie-poster-fallback" aria-hidden="true">
               <Film size={28} />

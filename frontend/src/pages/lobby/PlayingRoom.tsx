@@ -2,9 +2,12 @@ import { ArrowRight, Check, Eye, Info, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
+import { MovieRatings } from "../../components/MovieRatings";
+import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView, LobbyVote } from "../../lib/adapters";
 import { VOTE_TO_API } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
+import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
 import "./reel.css";
 
@@ -43,6 +46,7 @@ export function PlayingRoom({
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
 }) {
   const movie = lobby.currentMovie;
+  const movieDetail = useMovieDetail(movie?.id ?? null, Boolean(movie));
   const votingRef = useRef(false);
 
   useEffect(() => {
@@ -122,23 +126,28 @@ export function PlayingRoom({
 
         <div className="reel-deck">
           <article className="reel-card is-current">
-            <div className="reel-poster">
+            <button
+              type="button"
+              className="reel-poster"
+              style={movie.poster ? { backgroundImage: `url(${movie.poster})` } : undefined}
+              onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
+              aria-label={`Open details for ${movie.title}`}
+            >
               {movie.poster ? (
-                <img src={movie.poster} alt={`${movie.title} poster`} draggable={false} />
+                <img
+                  src={movie.poster}
+                  alt={`${movie.title} poster`}
+                  width={300}
+                  height={450}
+                  draggable={false}
+                  decoding="async"
+                  fetchPriority="high"
+                />
               ) : (
                 <span className="movie-poster-fallback" aria-hidden="true">
                   <Info size={24} />
                 </span>
               )}
-              <button
-                type="button"
-                className="reel-info"
-                onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
-                aria-label={`About ${movie.title}`}
-              >
-                <Info size={14} />
-              </button>
-
               {myVote && !reveal ? (
                 <span className="reel-stamp is-waiting">
                   {pendingAction === "vote" ? (
@@ -157,11 +166,11 @@ export function PlayingRoom({
                   {lobby.shortlisted ? "On the shortlist" : "Skipped tonight"}
                 </span>
               ) : null}
-            </div>
+            </button>
 
             <div className="reel-copy">
               <h2 className="display">{movie.title}</h2>
-              <p>
+              <p className="reel-meta">
                 {[
                   movie.year,
                   movie.runtime ? `${movie.runtime} min` : null,
@@ -170,13 +179,17 @@ export function PlayingRoom({
                   .filter(Boolean)
                   .join(" · ")}
               </p>
-              <button
-                type="button"
-                className="text-button reel-about"
-                onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
-              >
-                <Info size={13} /> About the movie
-              </button>
+              {movie.director ? (
+                <p className="reel-director">Directed by {movie.director}</p>
+              ) : null}
+              {movie.description ? <p className="reel-synopsis">{movie.description}</p> : null}
+              {movieDetail.data ? (
+                <div className="reel-details">
+                  <MovieRatings movie={movieDetail.data} />
+                  <WhereToWatch watch={movieDetail.data.watch} compact />
+                </div>
+              ) : null}
+              <p className="reel-open-hint">Tap the poster for cast, links and full details.</p>
             </div>
           </article>
         </div>
