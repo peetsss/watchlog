@@ -138,9 +138,9 @@ async def join_group(db: AsyncSession, user: User, group_id: UUID) -> GroupDetai
         )
     )
     if membership is None:
-        db.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
         try:
             async with db.begin_nested():
+                db.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
                 await db.flush()
         except IntegrityError:
             membership = await db.scalar(
@@ -196,9 +196,9 @@ async def add_film(
     )
     if group_movie is None:
         group_movie = GroupMovie(group_id=group_id, movie_id=movie.id, suggested_by_id=user_id)
-        db.add(group_movie)
         try:
             async with db.begin_nested():
+                db.add(group_movie)
                 await db.flush()
         except IntegrityError:
             group_movie = await db.scalar(

@@ -118,9 +118,9 @@ async def create_lobby(
         picks_revealed=False,
         version=0,
     )
-    db.add(lobby)
     try:
         async with db.begin_nested():
+            db.add(lobby)
             await db.flush()
     except IntegrityError as exc:
         if group is not None:

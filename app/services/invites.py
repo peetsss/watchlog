@@ -77,9 +77,9 @@ async def join_invite(db: AsyncSession, raw_token: str, user: User) -> Group:
         )
     )
     if membership is None:
-        db.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
         try:
             async with db.begin_nested():
+                db.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
                 await db.flush()
         except IntegrityError:
             existing = await db.scalar(

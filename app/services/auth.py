@@ -34,9 +34,9 @@ async def create_user(db: AsyncSession, username: str, email: str, password: str
         email=normalized_email,
         password_hash=await hash_password(password),
     )
-    db.add(user)
     try:
         async with db.begin_nested():
+            db.add(user)
             await db.flush()
     except IntegrityError as exc:
         if await db.scalar(select(User.id).where(User.username == username)) is not None:

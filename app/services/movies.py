@@ -84,9 +84,9 @@ async def get_or_create_movie(
     # User-directed additions deliberately bypass the catalogue discovery policy:
     # the member chose this title, so release-status and overview gating would surprise them.
     movie = create_movie_from_details(details, media_type)
-    db.add(movie)
     try:
         async with db.begin_nested():
+            db.add(movie)
             await db.flush()
     except IntegrityError:
         existing = await db.scalar(select(Movie).where(Movie.tmdb_id == tmdb_id, Movie.media_type == media_type))
