@@ -28,16 +28,19 @@ export function StartNightDialog({
   const [error, setError] = useState<string | null>(null);
   const seededRef = useRef(false);
   const modeTouchedRef = useRef(false);
+  const userPickedGroupRef = useRef(false);
   const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
       seededRef.current = false;
       modeTouchedRef.current = false;
+      userPickedGroupRef.current = false;
       return;
     }
     if (!seededRef.current) {
       seededRef.current = true;
+      userPickedGroupRef.current = false;
       setError(null);
       setBusy(false);
       setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
@@ -49,6 +52,13 @@ export function StartNightDialog({
       return;
     }
     setGroupId((current) => {
+      if (
+        !userPickedGroupRef.current &&
+        initialGroupId &&
+        groups.some((group) => group.id === initialGroupId)
+      ) {
+        return initialGroupId;
+      }
       if (current && groups.some((group) => group.id === current)) return current;
       return initialGroupId && groups.some((group) => group.id === initialGroupId)
         ? initialGroupId
@@ -183,6 +193,7 @@ export function StartNightDialog({
               className={cx("choice", selected && "is-selected")}
               aria-pressed={selected}
               onClick={() => {
+                userPickedGroupRef.current = true;
                 chooseMode("group");
                 setGroupId(group.id);
               }}

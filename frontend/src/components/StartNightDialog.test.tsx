@@ -141,6 +141,99 @@ describe("StartNightDialog", () => {
     await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
   });
 
+  it("keeps a manual group selection through a group-list refetch", async () => {
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    const view = renderWithProviders(
+      <StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-1" />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /Second Club/ }));
+    respondWithGroups([
+      group(),
+      group({ id: "group-2", name: "Second Club" }),
+      group({ id: "group-3", name: "Third Club" }),
+    ]);
+    view.rerender(<StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-1" />);
+
+    expect(screen.getByRole("button", { name: /Second Club/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+  });
+
+  it("falls back to the first group when initialGroupId is unknown", async () => {
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    renderWithProviders(
+      <StartNightDialog open onOpenChange={vi.fn()} initialGroupId="deleted-group" />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-1"));
+  });
+
+  it("selects initialGroupId when the group list loads after opening", async () => {
+    useGroupListMock.mockReturnValue({ data: undefined } as never);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    const view = renderWithProviders(
+      <StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-2" />,
+    );
+
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    view.rerender(<StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-2" />);
+
+    expect(screen.getByRole("button", { name: /Second Club/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+  });
+
+  it("replaces a stale fallback when initialGroupId arrives later", async () => {
+    respondWithGroups([group()]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    const view = renderWithProviders(
+      <StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-2" />,
+    );
+
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    view.rerender(<StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-2" />);
+
+    expect(screen.getByRole("button", { name: /Second Club/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+  });
+
+  it("resets a manual selection when reopened with the same initial group", async () => {
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    renderWithProviders(<GroupSwitchHarness />);
+
+    await userEvent.click(screen.getByRole("button", { name: "open first" }));
+    await userEvent.click(screen.getByRole("button", { name: /Second Club/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "open first" }));
+
+    expect(screen.getByRole("button", { name: /Friday Film Club/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-1"));
+  });
+
   it("reopens an active room the viewer is in", async () => {
     respondWithGroups([group({ activeLobby: activeLobby({ isParticipant: true }) })]);
     renderDialog();

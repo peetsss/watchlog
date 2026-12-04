@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 });
 
 import { api } from "../lib/api";
+import { groupKeys, homeKeys, lobbyKeys } from "../lib/query-keys";
 import { createTestQueryClient } from "../test/render";
 import { clearSessionCache, SESSION_QUERY_KEY, SessionProvider, useSession } from "./Session";
 
@@ -60,6 +61,26 @@ const member: SessionEnvelope = {
 
 function response(data: unknown) {
   return { data, response: new Response(null, { status: 200 }) };
+}
+
+function seedUserQueries(queryClient: QueryClient) {
+  queryClient.setQueryData(groupKeys.list(), []);
+  queryClient.setQueryData(groupKeys.watchlist("group-1"), []);
+  queryClient.setQueryData(homeKeys.all, {});
+  queryClient.setQueryData(lobbyKeys.active(), null);
+}
+
+function expectUserQueriesCleared(queryClient: QueryClient) {
+  expect(queryClient.getQueryData(groupKeys.list())).toBeUndefined();
+  expect(queryClient.getQueryData(groupKeys.watchlist("group-1"))).toBeUndefined();
+  expect(queryClient.getQueryData(homeKeys.all)).toBeUndefined();
+  expect(queryClient.getQueryData(lobbyKeys.active())).toBeUndefined();
+  expect(
+    queryClient
+      .getQueryCache()
+      .getAll()
+      .every((query) => query.queryKey[0] === "session"),
+  ).toBe(true);
 }
 
 function renderSession() {
@@ -170,7 +191,7 @@ describe("SessionProvider", () => {
 
     const { result, queryClient } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("anonymous"));
-    queryClient.setQueryData(["groups"], { groups: [] });
+    seedUserQueries(queryClient);
 
     get.mockResolvedValue(response(member) as never);
     await act(async () => {
@@ -180,7 +201,7 @@ describe("SessionProvider", () => {
     expect(post).toHaveBeenCalledWith("/api/auth/login", {
       body: { identifier: "alice", password: "correct horse" },
     });
-    expect(queryClient.getQueryData(["groups"])).toBeUndefined();
+    expectUserQueriesCleared(queryClient);
     await waitFor(() => expect(result.current.status).toBe("member"));
     expect(result.current.person?.name).toBe("alice");
   });
@@ -200,8 +221,9 @@ describe("SessionProvider", () => {
       }) as never,
     );
 
-    const { result } = renderSession();
+    const { result, queryClient } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("anonymous"));
+    seedUserQueries(queryClient);
 
     get.mockResolvedValue(response(member) as never);
     await act(async () => {
@@ -211,6 +233,7 @@ describe("SessionProvider", () => {
     expect(post).toHaveBeenCalledWith("/api/auth/register", {
       body: { username: "alice", email: "alice@example.com", password: "correct horse" },
     });
+    expectUserQueriesCleared(queryClient);
     await waitFor(() => expect(result.current.email).toBe("alice@example.com"));
   });
 
@@ -438,12 +461,15 @@ describe("SessionProvider", () => {
   it("clearSessionCache resets the session and removes user queries", async () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(SESSION_QUERY_KEY, member);
-    queryClient.setQueryData(["groups"], { groups: [] });
+    seedUserQueries(queryClient);
 
     clearSessionCache(queryClient);
 
     expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
-    expect(queryClient.getQueryData(["groups"])).toBeUndefined();
+    expectUserQueriesCleared(queryClient);
+    await waitFor(() =>
+      expect(queryClient.getQueryState(SESSION_QUERY_KEY)?.isInvalidated).toBe(true),
+    );
   });
 
   it("throws outside the provider", () => {
