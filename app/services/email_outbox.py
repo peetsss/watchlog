@@ -67,12 +67,12 @@ def claim_send(session: Session, outbox_id: int, now: datetime) -> SendClaim | N
     row = session.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id).with_for_update())
     if row is None or row.status in {"sent", "failed"}:
         return None
+    if row.status in {"pending", "sending"} and row.next_attempt_at > now:
+        return None
     if row.attempts >= MAX_SEND_ATTEMPTS:
         row.status = "failed"
         row.last_error = row.last_error or RETRY_LIMIT_ERROR
         session.commit()
-        return None
-    if row.status in {"pending", "sending"} and row.next_attempt_at > now:
         return None
     row.status = "sending"
     row.attempts += 1
@@ -98,7 +98,7 @@ def return_to_pending(session: Session, outbox_id: int, now: datetime, *, delay_
 
 def mark_sent(session: Session, outbox_id: int, attempts: int, now: datetime) -> None:
     row = session.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id).with_for_update())
-    if row is not None and row.status == "sending" and row.attempts == attempts:
+    if row is not None and row.status in {"sending", "queued"} and row.attempts == attempts:
         row.status = "sent"
         row.sent_at = now
         row.payload = {}
