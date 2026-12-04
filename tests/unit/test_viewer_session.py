@@ -39,12 +39,14 @@ async def test_refresh_session_bumps_last_seen_after_the_touch_interval(test_set
     )
     session_id = await store.create(stale, ttl=60)
 
-    refreshed = await refresh_session(store, session_id, stale, test_settings)
+    result = await refresh_session(store, session_id, stale, test_settings)
 
-    assert refreshed.last_seen > stale.last_seen
+    assert result is not None
+    assert result.refreshed is True
+    assert result.data.last_seen > stale.last_seen
     stored = await store.get(session_id)
     assert stored is not None
-    assert stored.last_seen == refreshed.last_seen
+    assert stored.last_seen == result.data.last_seen
 
 
 async def test_refresh_session_keeps_a_recent_last_seen(test_settings: Settings) -> None:
@@ -52,9 +54,23 @@ async def test_refresh_session_keeps_a_recent_last_seen(test_settings: Settings)
     recent = new_session("member", user_id=1, session_epoch=1)
     session_id = await store.create(recent, ttl=60)
 
-    refreshed = await refresh_session(store, session_id, recent, test_settings)
+    result = await refresh_session(store, session_id, recent, test_settings)
 
-    assert refreshed.last_seen == recent.last_seen
+    assert result is not None
+    assert result.refreshed is False
+    assert result.data.last_seen == recent.last_seen
+
+
+async def test_refresh_session_touch_extends_the_ttl(test_settings: Settings) -> None:
+    now = [1000.0]
+    store = MemorySessionStore(clock=lambda: now[0])
+    recent = new_session("member", user_id=1, session_epoch=1)
+    session_id = await store.create(recent, 1)
+
+    await refresh_session(store, session_id, recent, test_settings)
+    now[0] += 2
+
+    assert await store.get(session_id) is not None
 
 
 async def test_refresh_session_returns_none_for_a_missing_session(test_settings: Settings) -> None:

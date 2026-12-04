@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -32,6 +33,12 @@ async def lock_active_guest(db: AsyncSession, guest_id: UUID) -> Guest | None:
     return guest
 
 
+@dataclass(frozen=True)
+class SessionRefresh:
+    data: SessionData
+    refreshed: bool
+
+
 async def refresh_session(
     store: SessionStore,
     session_id: str,
@@ -39,16 +46,16 @@ async def refresh_session(
     settings: Settings,
     *,
     now: datetime | None = None,
-) -> SessionData | None:
+) -> SessionRefresh | None:
     ttl = ttl_for(data.kind, settings)
     moment = now or datetime.now(UTC)
     if (moment - data.last_seen).total_seconds() >= settings.session_touch_interval_seconds:
         refreshed = data.model_copy(update={"last_seen": moment})
         if not await store.refresh(session_id, refreshed, ttl):
             return None
-        return refreshed
+        return SessionRefresh(refreshed, True)
     await store.touch(session_id, ttl)
-    return data
+    return SessionRefresh(data, False)
 
 
 def viewer_region(viewer: Viewer, settings: Settings) -> str:

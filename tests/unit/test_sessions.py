@@ -8,6 +8,7 @@ from starlette.responses import Response
 from app.core.config import Settings
 from app.core.sessions import (
     MemorySessionStore,
+    RedisSessionStore,
     SessionData,
     clear_auth_cookies,
     hash_session_id,
@@ -67,6 +68,56 @@ async def test_memory_store_expires_sessions() -> None:
     assert await store.get(session_id) is not None
 
     now[0] += 2
+    assert await store.get(session_id) is None
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.data: dict[str, str] = {}
+        self.expiries: dict[str, int] = {}
+        self.sets: dict[str, set[str]] = {}
+
+    async def set(self, key: str, value: str, ex: int | None = None, xx: bool = False) -> bool | None:
+        if xx and key not in self.data:
+            return None
+        self.data[key] = value
+        if ex is not None:
+            self.expiries[key] = ex
+        return True
+
+    async def get(self, key: str) -> str | None:
+        return self.data.get(key)
+
+    async def sadd(self, key: str, value: str) -> int:
+        self.sets.setdefault(key, set()).add(value)
+        return 1
+
+    async def expire(self, key: str, ttl: int) -> int:
+        self.expiries[key] = ttl
+        return 1
+
+
+async def test_redis_store_refresh_only_updates_existing_sessions() -> None:
+    store = RedisSessionStore(FakeRedis(), prefix="test:")
+    data = new_session("member", user_id=42, session_epoch=1)
+    session_id = await store.create(data, 60)
+    refreshed = data.model_copy(update={"csrf": "new-csrf"})
+
+    assert await store.refresh(session_id, refreshed, 60) is True
+    stored = await store.get(session_id)
+    assert stored is not None
+    assert stored.csrf == "new-csrf"
+    assert await store.refresh("missing", refreshed, 60) is False
+
+
+async def test_memory_store_refresh_rejects_an_expired_session() -> None:
+    now = [1000.0]
+    store = MemorySessionStore(clock=lambda: now[0])
+    data = new_session("member", user_id=42, session_epoch=1)
+    session_id = await store.create(data, 10)
+    now[0] += 11
+
+    assert await store.refresh(session_id, data, 10) is False
     assert await store.get(session_id) is None
 
 

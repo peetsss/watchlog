@@ -70,7 +70,9 @@ Starlette runs the last-added middleware first:
 
 - Sessions are random and server-side in Redis, in an HttpOnly `SameSite=Lax`
   cookie. Production adds `Secure` and `__Host-wl_session`; the CSRF cookie stays
-  readable.
+  readable. The browser cookie is reissued only after the periodic `last_seen`
+  refresh and only on HTML/JSON responses; static assets and 304s are skipped.
+  A cookie whose server-side session is gone is cleared.
 - Login, registration and guest creation rotate the session. Logout deletes the
   current one. Member sessions carry `users.session_epoch` captured at
   authentication; password reset/change and admin disable bump it, so stale

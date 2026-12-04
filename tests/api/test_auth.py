@@ -195,6 +195,96 @@ async def test_authenticated_responses_refresh_the_session_cookie(
     assert response.cookies.get("wl_session") == session_id
 
 
+async def test_orphaned_session_cookie_does_not_delete_a_new_csrf_session(
+    client: AsyncClient,
+    app: FastAPI,
+) -> None:
+    first = await client.get("/api/auth/csrf")
+    assert first.status_code == 200
+    orphaned = client.cookies.get("wl_session")
+    assert orphaned
+    await app.state.session_store.delete(orphaned)
+
+    response = await client.get("/api/auth/csrf")
+
+    assert response.status_code == 200
+    replacement = client.cookies.get("wl_session")
+    assert replacement
+    assert replacement != orphaned
+    assert response.cookies.get("wl_session") == replacement
+    set_cookies = [header.lower() for header in response.headers.get_list("set-cookie")]
+    assert not any(header.startswith('wl_session=""') for header in set_cookies)
+    assert not any(header.startswith('wl_csrf=""') for header in set_cookies)
+    assert (await client.get("/api/auth/session")).status_code == 200
+
+
+async def test_missing_server_session_clears_the_auth_cookies(
+    client: AsyncClient,
+    app: FastAPI,
+) -> None:
+    first = await client.get("/api/auth/csrf")
+    assert first.status_code == 200
+    session_id = client.cookies.get("wl_session")
+    assert session_id
+    await app.state.session_store.delete(session_id)
+
+    response = await client.get("/api/me")
+
+    assert response.status_code == 401
+    assert response.cookies.get("wl_session") is None
+    assert response.cookies.get("wl_csrf") is None
+    assert client.cookies.get("wl_session") is None
+    assert client.cookies.get("wl_csrf") is None
+
+
+async def test_session_store_failure_does_not_clear_the_cookie(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    session_id = client.cookies.get("wl_session")
+    assert session_id
+
+    async def fail(_: str) -> None:
+        raise RuntimeError("redis unavailable")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(app.state.session_store, "get", fail)
+        response = await client.get("/api/me")
+
+    assert response.status_code == 401
+    assert client.cookies.get("wl_session") == session_id
+
+
+async def test_login_keeps_the_rotated_cookie_when_the_old_session_is_stale(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    old_session = client.cookies.get("wl_session")
+    assert old_session
+
+    store = app.state.session_store
+    data = await store.get(old_session)
+    assert data is not None
+    stale = data.model_copy(
+        update={"last_seen": datetime.now(UTC) - timedelta(seconds=test_settings.session_touch_interval_seconds + 1)}
+    )
+    await store.save(old_session, stale, 3600)
+
+    response = await client.post("/api/auth/login", json=LOGIN, headers=csrf_headers(current_csrf(client)))
+
+    assert response.status_code == 200
+    new_session = client.cookies.get("wl_session")
+    assert new_session
+    assert new_session != old_session
+    assert (await client.get("/api/me")).status_code == 200
+
+
 async def test_csrf_bootstraps_an_anonymous_session(client: AsyncClient) -> None:
     response = await client.get("/api/auth/csrf")
 
