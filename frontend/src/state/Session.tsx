@@ -29,7 +29,14 @@ const ANONYMOUS_SESSION: SessionEnvelope = {
 };
 const LOGOUT_TIMEOUT_MS = 10_000;
 
+function clearUserQueries(queryClient: QueryClient) {
+  queryClient.removeQueries({
+    predicate: (query) => query.queryKey[0] !== "session",
+  });
+}
+
 export function clearSessionCache(queryClient: QueryClient) {
+  clearUserQueries(queryClient);
   queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
   void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
 }
@@ -101,6 +108,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const payload = await unwrap<components["schemas"]["ViewerEnvelope"]>(
         api.POST("/api/auth/login", { body: { identifier, password } }),
       );
+      clearUserQueries(queryClient);
       queryClient.setQueryData(SESSION_QUERY_KEY, memberSession(payload.viewer, null));
       void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
     },
@@ -112,6 +120,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const payload = await unwrap<components["schemas"]["ViewerEnvelope"]>(
         api.POST("/api/auth/register", { body: { username, email, password } }),
       );
+      clearUserQueries(queryClient);
       queryClient.setQueryData(SESSION_QUERY_KEY, memberSession(payload.viewer, email));
       void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
     },
@@ -123,9 +132,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const operation = (async () => {
       setSigningOut(true);
       void queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
-      queryClient.removeQueries({
-        predicate: (query) => query.queryKey[0] !== "session",
-      });
+      clearUserQueries(queryClient);
       queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
       try {
         await unwrap(

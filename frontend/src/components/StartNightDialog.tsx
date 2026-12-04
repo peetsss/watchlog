@@ -41,6 +41,12 @@ export function StartNightDialog({
       setError(null);
       setBusy(false);
       setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
+      setGroupId(
+        initialGroupId && groups.some((group) => group.id === initialGroupId)
+          ? initialGroupId
+          : (groups[0]?.id ?? ""),
+      );
+      return;
     }
     setGroupId((current) => {
       if (current && groups.some((group) => group.id === current)) return current;

@@ -168,8 +168,9 @@ describe("SessionProvider", () => {
       }) as never,
     );
 
-    const { result } = renderSession();
+    const { result, queryClient } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("anonymous"));
+    queryClient.setQueryData(["groups"], { groups: [] });
 
     get.mockResolvedValue(response(member) as never);
     await act(async () => {
@@ -179,6 +180,7 @@ describe("SessionProvider", () => {
     expect(post).toHaveBeenCalledWith("/api/auth/login", {
       body: { identifier: "alice", password: "correct horse" },
     });
+    expect(queryClient.getQueryData(["groups"])).toBeUndefined();
     await waitFor(() => expect(result.current.status).toBe("member"));
     expect(result.current.person?.name).toBe("alice");
   });
@@ -433,13 +435,15 @@ describe("SessionProvider", () => {
     expect(result.current.status).toBe("anonymous");
   });
 
-  it("clearSessionCache resets the session and invalidates", async () => {
+  it("clearSessionCache resets the session and removes user queries", async () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(SESSION_QUERY_KEY, member);
+    queryClient.setQueryData(["groups"], { groups: [] });
 
     clearSessionCache(queryClient);
 
     expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
+    expect(queryClient.getQueryData(["groups"])).toBeUndefined();
   });
 
   it("throws outside the provider", () => {

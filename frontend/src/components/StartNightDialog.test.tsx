@@ -1,5 +1,6 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -69,6 +70,35 @@ function renderDialog() {
   );
 }
 
+function GroupSwitchHarness() {
+  const [open, setOpen] = useState(false);
+  const [initialGroupId, setInitialGroupId] = useState("group-1");
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setInitialGroupId("group-1");
+          setOpen(true);
+        }}
+      >
+        open first
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setInitialGroupId("group-2");
+          setOpen(true);
+        }}
+      >
+        open second
+      </button>
+      <StartNightDialog open={open} onOpenChange={setOpen} initialGroupId={initialGroupId} />
+    </>
+  );
+}
+
 describe("StartNightDialog", () => {
   beforeEach(() => {
     useGroupListMock.mockReset();
@@ -96,6 +126,19 @@ describe("StartNightDialog", () => {
 
     expect(await screen.findByText("lobby room")).toBeInTheDocument();
     expect(createLobbyMock).toHaveBeenCalledWith(undefined);
+  });
+
+  it("reselects the requested group after closing and reopening", async () => {
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    renderWithProviders(<GroupSwitchHarness />);
+
+    await userEvent.click(screen.getByRole("button", { name: "open first" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "open second" }));
+    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
   });
 
   it("reopens an active room the viewer is in", async () => {
