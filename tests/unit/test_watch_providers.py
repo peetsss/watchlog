@@ -17,6 +17,7 @@ from app.services.watch_providers import (
     mark_region_failed,
     mark_watch_region_failed_sync,
     parse_watch_providers,
+    refresh_watch_availability,
     refresh_watch_availability_sync,
 )
 
@@ -292,9 +293,10 @@ async def test_failed_refresh_does_not_overwrite_a_newer_snapshot(db_session: As
 class TransactionCheckingTMDB:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+        self.in_transaction: bool | None = None
 
     async def get_watch_providers(self, tmdb_id: int, media_type: str) -> dict[str, object]:
-        assert not self.session.in_transaction()
+        self.in_transaction = self.session.in_transaction()
         return PAYLOAD
 
 
@@ -306,15 +308,87 @@ async def test_get_watch_availability_releases_the_transaction_before_tmdb(
     await db_session.commit()
     await db_session.refresh(movie)
 
-    availability = await get_watch_availability(
+    tmdb = TransactionCheckingTMDB(db_session)
+    availability = await get_watch_availability(db_session, movie, "PL", 24 * 60 * 60, tmdb)  # type: ignore[arg-type]
+
+    assert availability is not None
+    assert tmdb.in_transaction is False
+
+
+async def test_async_success_does_not_overwrite_a_newer_snapshot(db_session: AsyncSession) -> None:
+    movie = Movie(tmdb_id=88, title="Dune", media_type="movie")
+    db_session.add(movie)
+    await db_session.flush()
+    db_session.add(
+        MovieWatchRegion(
+            movie_id=movie.id,
+            region="PL",
+            tmdb_link="https://old.example",
+            fetched_at=datetime.now(UTC) - timedelta(days=2),
+        )
+    )
+    await db_session.commit()
+    await db_session.refresh(movie)
+    newer = datetime.now(UTC) + timedelta(minutes=5)
+    sessionmaker = async_sessionmaker(db_session.bind, expire_on_commit=False)
+
+    class RacingTMDB:
+        calls = 0
+
+        async def get_watch_providers(self, tmdb_id: int, media_type: str) -> dict[str, object]:
+            self.calls += 1
+            async with sessionmaker() as other:
+                row = await other.get(MovieWatchRegion, (movie.id, "PL"))
+                assert row is not None
+                row.fetched_at = newer
+                row.tmdb_link = "https://newer.example"
+                await other.commit()
+            return PAYLOAD
+
+    tmdb = RacingTMDB()
+    result = await refresh_watch_availability(
         db_session,
         movie,
         "PL",
-        24 * 60 * 60,
-        TransactionCheckingTMDB(db_session),  # type: ignore[arg-type]
+        tmdb,  # type: ignore[arg-type]
+        ttl_seconds=24 * 60 * 60,
+        force=True,
     )
 
-    assert availability is not None
+    assert tmdb.calls == 1
+    assert result.outcome is RefreshOutcome.FRESH
+    assert result.availability is not None
+    assert result.availability.link == "https://newer.example"
+    assert result.availability.fetched_at == newer
+
+
+class SyncTransactionCheckingClient:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.in_transaction: bool | None = None
+
+    def get_watch_providers(self, tmdb_id: int, media_type: str) -> dict[str, object]:
+        self.in_transaction = self.session.in_transaction()
+        return PAYLOAD
+
+
+def test_sync_refresh_releases_the_transaction_before_tmdb(sync_session: Session) -> None:
+    movie = Movie(tmdb_id=89, title="Dune", media_type="movie")
+    sync_session.add(movie)
+    sync_session.commit()
+    sync_session.refresh(movie)
+    client = SyncTransactionCheckingClient(sync_session)
+
+    outcome = refresh_watch_availability_sync(
+        sync_session,
+        movie,
+        "PL",
+        client,  # type: ignore[arg-type]
+        ttl_seconds=24 * 60 * 60,
+    )
+
+    assert outcome is RefreshOutcome.UPDATED
+    assert client.in_transaction is False
 
 
 def test_mark_region_failed_keeps_a_newer_attempt() -> None:

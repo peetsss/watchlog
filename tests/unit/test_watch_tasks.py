@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
@@ -74,6 +74,32 @@ def test_refresh_movie_watch_providers_upserts_snapshot(
     assert region_row is not None
     assert region_row.offer_count == 1
     assert providers[0].provider_name == "Netflix"
+
+
+def test_refresh_movie_watch_providers_recovers_after_an_aborted_transaction(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movie = _movie(sync_session, 502)
+
+    def fail(session: Session, movie: Movie, region: str, client: object, **kwargs: object) -> None:
+        session.execute(text("SELECT 1/0"))
+
+    monkeypatch.setattr("app.tasks.watch_providers.refresh_watch_availability_sync", fail)
+    init_worker_runtime(test_settings)
+
+    try:
+        result = refresh_movie_watch_providers.apply(args=[movie.id, "PL"]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert result is False
+    assert row is not None
+    assert row.last_error == "TMDB unavailable"
+    assert row.last_attempt_at is not None
 
 
 def test_prefetch_finalists_enqueues_each_movie(
