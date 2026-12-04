@@ -72,7 +72,10 @@ Starlette runs the last-added middleware first:
   cookie. Production adds `Secure` and `__Host-wl_session`; the CSRF cookie stays
   readable. The browser cookie is reissued only after the periodic `last_seen`
   refresh and only on HTML/JSON responses; static assets and 304s are skipped.
-  A cookie whose server-side session is gone is cleared.
+  A cookie whose server-side session is gone is cleared, unless that same
+  response establishes a new session. An in-flight request from another tab
+  that still carries a superseded cookie can clear a newer cookie by name, so
+  the SPA re-bootstraps on its next session call.
 - Login, registration and guest creation rotate the session. Logout deletes the
   current one. Member sessions carry `users.session_epoch` captured at
   authentication; password reset/change and admin disable bump it, so stale

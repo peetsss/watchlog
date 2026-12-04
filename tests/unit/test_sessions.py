@@ -76,8 +76,10 @@ class FakeRedis:
         self.data: dict[str, str] = {}
         self.expiries: dict[str, int] = {}
         self.sets: dict[str, set[str]] = {}
+        self.xx_calls: list[bool] = []
 
     async def set(self, key: str, value: str, ex: int | None = None, xx: bool = False) -> bool | None:
+        self.xx_calls.append(xx)
         if xx and key not in self.data:
             return None
         self.data[key] = value
@@ -98,16 +100,36 @@ class FakeRedis:
 
 
 async def test_redis_store_refresh_only_updates_existing_sessions() -> None:
-    store = RedisSessionStore(FakeRedis(), prefix="test:")
+    fake = FakeRedis()
+    store = RedisSessionStore(fake, prefix="test:")
     data = new_session("member", user_id=42, session_epoch=1)
-    session_id = await store.create(data, 60)
+    session_id = await store.create(data, 30)
     refreshed = data.model_copy(update={"csrf": "new-csrf"})
 
     assert await store.refresh(session_id, refreshed, 60) is True
     stored = await store.get(session_id)
     assert stored is not None
     assert stored.csrf == "new-csrf"
+    assert fake.xx_calls[-1] is True
+    assert fake.expiries[store._key(session_id)] == 60
+    assert fake.sets
+
     assert await store.refresh("missing", refreshed, 60) is False
+    assert len(fake.data) == 1
+
+
+async def test_memory_store_refresh_extends_the_ttl() -> None:
+    now = [1000.0]
+    store = MemorySessionStore(clock=lambda: now[0])
+    data = new_session("member", user_id=42, session_epoch=1)
+    session_id = await store.create(data, 10)
+    now[0] += 5
+
+    assert await store.refresh(session_id, data, 10) is True
+    now[0] += 6
+    assert await store.get(session_id) is not None
+    now[0] += 5
+    assert await store.get(session_id) is None
 
 
 async def test_memory_store_refresh_rejects_an_expired_session() -> None:

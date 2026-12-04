@@ -1,7 +1,13 @@
-from starlette.requests import Request
-from starlette.responses import Response
+from datetime import UTC, datetime, timedelta
 
-from app.core.session_middleware import _should_write_auth_cookies
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+
+from app.core.config import Settings
+from app.core.session_middleware import SessionMiddleware, _should_write_auth_cookies
+from app.core.sessions import MemorySessionStore, new_session
 
 
 def _request(path: str) -> Request:
@@ -29,3 +35,70 @@ def test_should_write_auth_cookies_only_for_documents_and_json() -> None:
         _request("/robots.txt"),
         Response(content=b"", media_type="text/plain"),
     )
+
+
+async def _stale_member_session(store: MemorySessionStore, settings: Settings) -> str:
+    stale = new_session("member", user_id=1, session_epoch=1).model_copy(
+        update={"last_seen": datetime.now(UTC) - timedelta(seconds=settings.session_touch_interval_seconds + 1)}
+    )
+    return await store.create(stale, 3600)
+
+
+async def test_middleware_does_not_reissue_the_cookie_on_a_304(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    session_id = await _stale_member_session(store, test_settings)
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/api/thing")
+    async def thing() -> Response:
+        return Response(status_code=304)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, session_id)
+        response = await client.get("/api/thing")
+
+    assert response.status_code == 304
+    assert "set-cookie" not in response.headers
+
+
+async def test_middleware_does_not_reissue_the_cookie_for_an_asset(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    session_id = await _stale_member_session(store, test_settings)
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/assets/app.js")
+    async def asset() -> JSONResponse:
+        return JSONResponse({"ok": True})
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, session_id)
+        response = await client.get("/assets/app.js")
+
+    assert response.status_code == 200
+    assert "set-cookie" not in response.headers
+
+
+async def test_middleware_reissues_the_cookie_on_a_document(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    session_id = await _stale_member_session(store, test_settings)
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/")
+    async def document() -> Response:
+        return Response(content=b"<html></html>", media_type="text/html")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, session_id)
+        response = await client.get("/")
+
+    assert response.status_code == 200
+    assert response.cookies.get(test_settings.session_cookie_name) == session_id
