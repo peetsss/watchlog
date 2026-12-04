@@ -58,7 +58,11 @@ async def resolve_member(db: AsyncSession, data: SessionData | None) -> User | N
     if data is None or data.kind != "member" or data.user_id is None:
         return None
     user = await db.get(User, data.user_id)
-    return user if user_is_active(user) else None
+    if not user_is_active(user):
+        return None
+    if data.session_epoch is None or data.session_epoch != user.session_epoch:
+        return None
+    return user
 
 
 async def resolve_guest(

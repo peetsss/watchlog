@@ -208,7 +208,13 @@ async def register(
             status_code=503,
         ) from exc
     await lobby_events.flush_pending_events(db)
-    session_id, data = await start_member_session(request, store, settings, user)
+    session_id, data = await start_member_session(
+        request,
+        store,
+        settings,
+        user,
+        session_epoch=user.session_epoch,
+    )
     set_auth_cookies(response, session_id, data, settings)
     return ViewerEnvelope(viewer=viewer_for(user))
 
@@ -227,9 +233,10 @@ async def login(
     store: SessionStoreDep,
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
-    user = await authenticate(db, payload.identifier, payload.password)
-    if user is None:
+    authenticated = await authenticate(db, payload.identifier, payload.password)
+    if authenticated is None:
         raise AppError("Invalid username or password.", code="invalid_credentials", status_code=401)
+    user, session_epoch = authenticated
     if guest_id is not None:
         user_id = user.id
         try:
@@ -246,7 +253,13 @@ async def login(
                 status_code=503,
             ) from exc
         await lobby_events.flush_pending_events(db)
-    session_id, data = await start_member_session(request, store, settings, user)
+    session_id, data = await start_member_session(
+        request,
+        store,
+        settings,
+        user,
+        session_epoch=session_epoch,
+    )
     set_auth_cookies(response, session_id, data, settings)
     return ViewerEnvelope(viewer=viewer_for(user))
 

@@ -722,6 +722,35 @@ async def test_change_password_revokes_sessions_and_requires_the_new_password(
     ).status_code == 200
 
 
+async def test_password_change_invalidates_a_stale_session_without_redis_revocation(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    member_token = current_csrf(client)
+    member_session = client.cookies.get("wl_session")
+    assert member_session
+
+    async def noop(_: int) -> None:
+        return None
+
+    with monkeypatch.context() as patched:
+        patched.setattr(app.state.session_store, "revoke_user_sessions", noop)
+        response = await client.post(
+            "/api/auth/change-password",
+            json={"current_password": "correct horse", "new_password": "new correct horse"},
+            headers=csrf_headers(member_token),
+        )
+
+    assert response.status_code == 204
+    async with new_client(app) as stale_client:
+        stale_client.cookies.set("wl_session", member_session)
+        stale = await stale_client.get("/api/me")
+    assert stale.status_code == 401
+
+
 async def test_change_password_revocation_failure_clears_cookies_and_keeps_the_new_password(
     client: AsyncClient,
     app: FastAPI,

@@ -61,6 +61,7 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
     user = _user(session, args.username)
     if args.action == "disable":
         user.is_active = False
+        user.session_epoch += 1
         session.flush()
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
         for group_id in group_ids:
@@ -78,6 +79,8 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
         session.commit()
         print(f"enabled {user.username}")
     elif args.action == "revoke-sessions":
+        user.session_epoch += 1
+        session.commit()
         settings = Settings()
         redis = Redis.from_url(settings.redis_url, decode_responses=True)
         key = f"{USER_SESSIONS_PREFIX}{user.id}"

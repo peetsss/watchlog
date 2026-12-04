@@ -48,7 +48,7 @@ async def create_user(db: AsyncSession, username: str, email: str, password: str
     return user
 
 
-async def authenticate(db: AsyncSession, identifier: str, password: str) -> User | None:
+async def authenticate(db: AsyncSession, identifier: str, password: str) -> tuple[User, int] | None:
     user = await db.scalar(
         select(User).where(
             or_(
@@ -64,7 +64,7 @@ async def authenticate(db: AsyncSession, identifier: str, password: str) -> User
         return None
     if not await verify_password(password, user.password_hash):
         return None
-    return user
+    return user, user.session_epoch
 
 
 async def set_password(db: AsyncSession, user: User, password: str) -> None:
@@ -77,8 +77,10 @@ async def start_member_session(
     store: SessionStore,
     settings: Settings,
     user: User,
+    *,
+    session_epoch: int,
 ) -> tuple[str, SessionData]:
-    data = new_session("member", user_id=user.id)
+    data = new_session("member", user_id=user.id, session_epoch=session_epoch)
     ttl = ttl_for("member", settings)
     old_session_id = getattr(request.state, "session_id", None)
     if old_session_id:

@@ -66,7 +66,7 @@ def add_participant(test_database: Settings, lobby_id: str, user_id: int, userna
 
 
 def member_session(app: FastAPI, user_id: int) -> str:
-    data = new_session("member", user_id=user_id)
+    data = new_session("member", user_id=user_id, session_epoch=1)
     return asyncio.run(app.state.session_store.create(data, 3600))
 
 

@@ -31,7 +31,7 @@ def test_session_data_requires_matching_identity() -> None:
 
 async def test_memory_store_round_trip_and_rotation() -> None:
     store = MemorySessionStore()
-    data = new_session("member", user_id=42)
+    data = new_session("member", user_id=42, session_epoch=1)
 
     session_id = await store.create(data, 60)
     assert await store.get(session_id) == data
@@ -74,8 +74,8 @@ async def test_touch_extends_the_session() -> None:
 
 async def test_revoke_user_sessions_keeps_anonymous_sessions() -> None:
     store = MemorySessionStore()
-    first = await store.create(new_session("member", user_id=42), ttl=60)
-    second = await store.create(new_session("member", user_id=42), ttl=60)
+    first = await store.create(new_session("member", user_id=42, session_epoch=1), ttl=60)
+    second = await store.create(new_session("member", user_id=42, session_epoch=1), ttl=60)
     anonymous = await store.create(new_session("anonymous"), ttl=60)
 
     await store.revoke_user_sessions(42)
@@ -87,8 +87,8 @@ async def test_revoke_user_sessions_keeps_anonymous_sessions() -> None:
 
 async def test_rotated_session_stays_in_the_user_index() -> None:
     store = MemorySessionStore()
-    original = await store.create(new_session("member", user_id=42), ttl=60)
-    rotated = await store.rotate(original, new_session("member", user_id=42), ttl=60)
+    original = await store.create(new_session("member", user_id=42, session_epoch=1), ttl=60)
+    rotated = await store.rotate(original, new_session("member", user_id=42, session_epoch=1), ttl=60)
 
     await store.revoke_user_sessions(42)
 
@@ -121,7 +121,7 @@ def test_auth_cookies_use_security_flags() -> None:
         resend_api_key="re_test",
     )
     response = Response()
-    data = new_session("member", user_id=1)
+    data = new_session("member", user_id=1, session_epoch=1)
 
     set_auth_cookies(response, "session-id", data, settings)
 

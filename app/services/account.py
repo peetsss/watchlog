@@ -105,10 +105,13 @@ async def verify_email(db: AsyncSession, raw_token: str) -> User:
 
 async def reset_password(db: AsyncSession, raw_token: str, new_password: str) -> User:
     token = await consume_email_token(db, raw_token, "reset_password")
-    user = await db.get(User, token.user_id)
+    user = await db.scalar(
+        select(User).where(User.id == token.user_id).with_for_update().execution_options(populate_existing=True)
+    )
     if user is None or not user_is_active(user):
         raise AppError("This link is invalid or has expired.", code="invalid_token", status_code=400)
     await set_password(db, user, new_password)
+    user.session_epoch += 1
     if user.email is not None:
         queue_email(
             db,
@@ -127,15 +130,21 @@ async def change_password(
     current_password: str,
     new_password: str,
 ) -> None:
-    if not await verify_password(current_password, user.password_hash):
+    locked = await db.scalar(
+        select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True)
+    )
+    if locked is None or not user_is_active(locked):
+        raise AppError("Authentication is required.", code="unauthorized", status_code=401)
+    if not await verify_password(current_password, locked.password_hash):
         raise AppError("That password is not correct.", code="invalid_credentials", status_code=401)
-    await set_password(db, user, new_password)
-    if user.email is not None:
+    await set_password(db, locked, new_password)
+    locked.session_epoch += 1
+    if locked.email is not None:
         queue_email(
             db,
             template="password_changed",
-            recipient=user.email,
-            payload={"username": user.username},
+            recipient=locked.email,
+            payload={"username": locked.username},
         )
     await db.commit()
 

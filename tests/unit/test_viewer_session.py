@@ -34,7 +34,7 @@ def test_viewer_region_uses_the_member_region(test_settings: Settings) -> None:
 
 async def test_refresh_session_bumps_last_seen_after_the_touch_interval(test_settings: Settings) -> None:
     store = MemorySessionStore()
-    stale = new_session("member", user_id=1).model_copy(
+    stale = new_session("member", user_id=1, session_epoch=1).model_copy(
         update={"last_seen": datetime.now(UTC) - timedelta(seconds=test_settings.session_touch_interval_seconds + 1)}
     )
     session_id = await store.create(stale, ttl=60)
@@ -49,7 +49,7 @@ async def test_refresh_session_bumps_last_seen_after_the_touch_interval(test_set
 
 async def test_refresh_session_keeps_a_recent_last_seen(test_settings: Settings) -> None:
     store = MemorySessionStore()
-    recent = new_session("member", user_id=1)
+    recent = new_session("member", user_id=1, session_epoch=1)
     session_id = await store.create(recent, ttl=60)
 
     refreshed = await refresh_session(store, session_id, recent, test_settings)
@@ -62,10 +62,40 @@ async def test_resolve_viewer_returns_a_member(db_session: AsyncSession, test_se
     db_session.add(user)
     await db_session.commit()
 
-    viewer = await resolve_viewer(db_session, new_session("member", user_id=user.id), test_settings)
+    viewer = await resolve_viewer(
+        db_session, new_session("member", user_id=user.id, session_epoch=user.session_epoch), test_settings
+    )
 
     assert viewer is not None
     assert viewer.user_id == user.id
+
+
+async def test_resolve_viewer_rejects_a_stale_session_epoch(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    db_session.add(user)
+    await db_session.commit()
+
+    stale = new_session("member", user_id=user.id, session_epoch=user.session_epoch + 1)
+
+    assert await resolve_viewer(db_session, stale, test_settings) is None
+
+
+async def test_resolve_viewer_rejects_a_session_without_an_epoch(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    db_session.add(user)
+    await db_session.commit()
+
+    legacy = new_session("member", user_id=user.id, session_epoch=user.session_epoch).model_copy(
+        update={"session_epoch": None}
+    )
+
+    assert await resolve_viewer(db_session, legacy, test_settings) is None
 
 
 async def test_resolve_viewer_returns_an_active_guest(db_session: AsyncSession, test_settings: Settings) -> None:
@@ -92,7 +122,12 @@ async def test_resolve_viewer_rejects_an_inactive_member(db_session: AsyncSessio
     db_session.add(user)
     await db_session.commit()
 
-    assert await resolve_viewer(db_session, new_session("member", user_id=user.id), test_settings) is None
+    assert (
+        await resolve_viewer(
+            db_session, new_session("member", user_id=user.id, session_epoch=user.session_epoch), test_settings
+        )
+        is None
+    )
 
 
 async def test_resolve_viewer_can_skip_guest_touch(
