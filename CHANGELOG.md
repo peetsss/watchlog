@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.0](https://github.com/peetsss/watchlog/compare/v0.1.1...v0.2.0) (2026-12-04)
+
+
+### Features
+
+* **catalog:** sync new TMDB movies and series ([#7](https://github.com/peetsss/watchlog/issues/7)) ([b90922f](https://github.com/peetsss/watchlog/commit/b90922f4877fd9e50a95f59010ea72b6243cb24c))
+* **frontend:** refresh the public front door and lobby ([#19](https://github.com/peetsss/watchlog/issues/19)) ([e78b8ee](https://github.com/peetsss/watchlog/commit/e78b8eeff4504f6876547b6d60b9ba655907c66b))
+* **landing:** add public lobby-first landing page ([#15](https://github.com/peetsss/watchlog/issues/15)) ([25c2b55](https://github.com/peetsss/watchlog/commit/25c2b55860870e244f65bb32fa126e7321a55fbf))
+
+
+### Bug Fixes
+
+* **auth:** make explicit sign-out deterministic ([#13](https://github.com/peetsss/watchlog/issues/13)) ([a5d0cd5](https://github.com/peetsss/watchlog/commit/a5d0cd515696fcb97ed66b64974415780e72d0c1))
+
+
+### Documentation
+
+* lead the README with the landing page ([bace75c](https://github.com/peetsss/watchlog/commit/bace75c340fc4cd682cedd281c100da0034508e0))
+* make architecture diagram-first and refresh screenshots ([#14](https://github.com/peetsss/watchlog/issues/14)) ([c72f26c](https://github.com/peetsss/watchlog/commit/c72f26cb85e941078dfc1e2e65b2e6dffecbb99a))
+
 ## [0.1.1](https://github.com/peetsss/watchlog/compare/v0.1.0...v0.1.1) (2026-11-19)
 
 
