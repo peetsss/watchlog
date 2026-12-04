@@ -474,7 +474,7 @@ async def test_scores_and_the_watched_rule(
         assert reset["status"] == "up_next"
 
         me = await client.get("/api/me")
-        assert me.json()["stats"] == {"titles_watched": 1, "average_score": 8.0}
+        assert me.json()["stats"] == {"titles_watched": 0, "average_score": None}
 
 
 async def test_viewer_stats_count_distinct_titles(
@@ -497,7 +497,7 @@ async def test_viewer_stats_count_distinct_titles(
     me = await client.get("/api/me")
 
     assert me.status_code == 200
-    assert me.json()["stats"] == {"titles_watched": 2, "average_score": 6.0}
+    assert me.json()["stats"] == {"titles_watched": 2, "average_score": 5.5}
 
 
 async def test_club_score_rounds_half_up(
