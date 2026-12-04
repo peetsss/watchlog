@@ -112,7 +112,9 @@ async def test_viewer_stats_counts_a_watched_title_without_a_personal_score(
     assert stats.average_score is None
 
 
-async def test_viewer_stats_ignores_groups_the_user_left(db_session: AsyncSession) -> None:
+async def test_viewer_stats_ignores_watched_titles_in_groups_the_user_never_joined(
+    db_session: AsyncSession,
+) -> None:
     user = User(username="alice", password_hash="unused")
     group = Group(name="Former Club")
     movie = Movie(tmdb_id=4001, title="Watched", media_type="movie")
@@ -125,3 +127,96 @@ async def test_viewer_stats_ignores_groups_the_user_left(db_session: AsyncSessio
 
     assert stats.titles_watched == 0
     assert stats.average_score is None
+
+
+async def test_viewer_stats_ignores_a_left_group_score(db_session: AsyncSession) -> None:
+    user = User(username="alice", password_hash="unused")
+    current = Group(name="Current Club")
+    old = Group(name="Old Club")
+    movie = Movie(tmdb_id=5001, title="Shared", media_type="movie")
+    db_session.add_all([user, current, old, movie])
+    await db_session.flush()
+    current_membership = GroupMembership(group_id=current.id, user_id=user.id, role="member")
+    old_membership = GroupMembership(group_id=old.id, user_id=user.id, role="member")
+    db_session.add_all([current_membership, old_membership])
+    current_film = GroupMovie(group_id=current.id, movie_id=movie.id, status="watched")
+    old_film = GroupMovie(group_id=old.id, movie_id=movie.id, status="watched")
+    db_session.add_all([current_film, old_film])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Review(group_movie_id=current_film.id, user_id=user.id, score=8),
+            Review(group_movie_id=old_film.id, user_id=user.id, score=4),
+        ]
+    )
+    await db_session.commit()
+    await db_session.delete(old_membership)
+    await db_session.commit()
+
+    stats = await viewer_stats(db_session, user.id)
+
+    assert stats.titles_watched == 1
+    assert stats.average_score == 8.0
+
+
+async def test_viewer_stats_only_averages_the_viewers_scores(db_session: AsyncSession) -> None:
+    alice = User(username="alice", password_hash="unused")
+    bob = User(username="bob", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=6001, title="Watched", media_type="movie")
+    db_session.add_all([alice, bob, group, movie])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            GroupMembership(group_id=group.id, user_id=alice.id, role="member"),
+            GroupMembership(group_id=group.id, user_id=bob.id, role="member"),
+        ]
+    )
+    film = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
+    db_session.add(film)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Review(group_movie_id=film.id, user_id=alice.id, score=8),
+            Review(group_movie_id=film.id, user_id=bob.id, score=4),
+        ]
+    )
+    await db_session.commit()
+
+    stats = await viewer_stats(db_session, alice.id)
+
+    assert stats.titles_watched == 1
+    assert stats.average_score == 8.0
+
+
+async def test_viewer_stats_excludes_up_next_scores_for_the_same_title(
+    db_session: AsyncSession,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    first = Group(name="First Club")
+    second = Group(name="Second Club")
+    movie = Movie(tmdb_id=7001, title="Shared", media_type="movie")
+    db_session.add_all([user, first, second, movie])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            GroupMembership(group_id=first.id, user_id=user.id, role="member"),
+            GroupMembership(group_id=second.id, user_id=user.id, role="member"),
+        ]
+    )
+    watched = GroupMovie(group_id=first.id, movie_id=movie.id, status="watched")
+    up_next = GroupMovie(group_id=second.id, movie_id=movie.id, status="up_next")
+    db_session.add_all([watched, up_next])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Review(group_movie_id=watched.id, user_id=user.id, score=8),
+            Review(group_movie_id=up_next.id, user_id=user.id, score=4),
+        ]
+    )
+    await db_session.commit()
+
+    stats = await viewer_stats(db_session, user.id)
+
+    assert stats.titles_watched == 1
+    assert stats.average_score == 8.0

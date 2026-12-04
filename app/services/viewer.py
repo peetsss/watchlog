@@ -82,8 +82,10 @@ async def viewer_stats(db: AsyncSession, user_id: int) -> ViewerStats:
             func.avg(Review.score).label("title_score"),
         )
         .join(Review, Review.group_movie_id == GroupMovie.id)
+        .join(GroupMembership, GroupMembership.group_id == GroupMovie.group_id)
         .where(
             Review.user_id == user_id,
+            GroupMembership.user_id == user_id,
             GroupMovie.status == "watched",
             GroupMovie.movie_id.in_(select(watched_titles.c.movie_id)),
         )
