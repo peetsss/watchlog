@@ -372,6 +372,11 @@ async def advance(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
 
 
 async def finalize_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+    group_id = await db.scalar(select(Lobby.group_id).where(Lobby.id == lobby_id))
+    if group_id is not None:
+        # Group -> Lobby is the canonical order: a concurrent group leave locks
+        # the group before the active lobbies and then waits for the lobby.
+        await db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
     lobby = await _get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
     participant = participant_for_viewer(current_participants, viewer)
