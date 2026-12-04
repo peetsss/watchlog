@@ -524,3 +524,79 @@ def test_repeated_invalid_frames_close_the_socket(
             websocket.receive_json()
 
     assert exc_info.value.code == 1008
+
+
+def test_valid_frame_resets_the_invalid_frame_counter(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_text("{not json")
+            assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_json({"action": "state.get"})
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_text("{not json")
+            assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_text("{not json")
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1008
+
+
+def test_unknown_action_does_not_reset_the_invalid_frame_counter(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_text("{not json")
+            assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_json({"action": "dance"})
+        assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_text("{not json")
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1008
+
+
+def test_binary_frames_also_close_the_socket(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_bytes(b"\x00")
+            assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_bytes(b"\x00")
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1008

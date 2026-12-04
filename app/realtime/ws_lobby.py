@@ -249,9 +249,10 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                     break
                 await _send_error(websocket, "invalid_action", "action must be a string")
                 continue
-            invalid_frames = 0
 
             action_name = lobby_actions.resolve_action(action)
+            if action == "state.get" or action_name is not None:
+                invalid_frames = 0
             if action != "leave" and not await _action_allowed(websocket, viewer):
                 await _send_error(
                     websocket,

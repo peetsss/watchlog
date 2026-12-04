@@ -87,6 +87,7 @@ async def test_invite_creation_requires_post_with_csrf(client: AsyncClient) -> N
 
     assert get_response.status_code == 405
     assert post_response.status_code == 403
+    assert post_response.json()["error"]["code"] == "csrf_failed"
     assert (await create_group_invite(client, group["id"]))["invite_link"]
 
 
@@ -107,6 +108,66 @@ async def test_unverified_member_cannot_revoke_an_invite(
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "email_unverified"
+
+
+async def test_verified_gate_on_invite_create_and_revoke(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    monkeypatch.setattr(app.state.settings, "require_verified_email", True)
+
+    denied = await client.post(
+        f"/api/groups/{group['id']}/invite",
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "email_unverified"
+
+    with psycopg.connect(_database_url(test_settings)) as connection:
+        row = connection.execute(
+            "SELECT payload FROM email_outbox "
+            "WHERE template = 'verify_email' AND recipient = 'alice@example.com' "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    assert row is not None
+    verified = await client.post(
+        "/api/auth/verify-email",
+        json={"token": row[0]["token"]},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert verified.status_code == 204
+
+    created = await client.post(
+        f"/api/groups/{group['id']}/invite",
+        headers=csrf_headers(current_csrf(client)),
+    )
+    revoke = await client.delete(
+        f"/api/groups/{group['id']}/invite",
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert created.status_code == 200
+    assert revoke.status_code == 204
+
+
+async def test_invite_creation_is_rate_limited(client: AsyncClient) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    headers = csrf_headers(current_csrf(client))
+
+    for _ in range(10):
+        response = await client.post(f"/api/groups/{group['id']}/invite", headers=headers)
+        assert response.status_code == 200
+
+    blocked = await client.post(f"/api/groups/{group['id']}/invite", headers=headers)
+
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "rate_limited"
 
 
 async def test_unverified_account_cannot_join_an_invite(
@@ -403,6 +464,13 @@ async def test_non_members_are_forbidden(client: AsyncClient, app: FastAPI) -> N
         )
         assert invite.status_code == 403
         assert invite.json()["error"]["code"] == "not_a_member"
+
+        revoke = await bob_client.delete(
+            f"/api/groups/{group['id']}/invite",
+            headers=csrf_headers(current_csrf(bob_client)),
+        )
+        assert revoke.status_code == 403
+        assert revoke.json()["error"]["code"] == "not_a_member"
 
         add = await bob_client.post(
             f"/api/groups/{group['id']}/films",

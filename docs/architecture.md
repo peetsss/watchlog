@@ -167,6 +167,7 @@ a vote, reveal or winner.
 | `4404` | Lobby not found |
 | `4000` | Viewer left |
 | `4001` | Restart moved the room |
+| `1008` | More than 20 consecutive malformed/binary frames |
 | `1011` | Transient revalidation failure; reconnect |
 
 - Connect and every change send full `lobby.state`. A changed action may be

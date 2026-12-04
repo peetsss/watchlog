@@ -32,5 +32,8 @@ describe("getGroupInviteLink", () => {
     await expect(getGroupInviteLink("group-1")).resolves.toBe(
       "http://localhost:5173/join/group/opaque-token",
     );
+    expect(post).toHaveBeenCalledWith("/api/groups/{group_id}/invite", {
+      params: { path: { group_id: "group-1" } },
+    });
   });
 });
