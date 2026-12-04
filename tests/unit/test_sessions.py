@@ -7,6 +7,7 @@ from starlette.responses import Response
 
 from app.core.config import Settings
 from app.core.sessions import (
+    USER_SESSIONS_PREFIX,
     MemorySessionStore,
     RedisSessionStore,
     SessionData,
@@ -105,17 +106,21 @@ async def test_redis_store_refresh_only_updates_existing_sessions() -> None:
     data = new_session("member", user_id=42, session_epoch=1)
     session_id = await store.create(data, 30)
     refreshed = data.model_copy(update={"csrf": "new-csrf"})
+    fake.sets.clear()
 
     assert await store.refresh(session_id, refreshed, 60) is True
     stored = await store.get(session_id)
     assert stored is not None
     assert stored.csrf == "new-csrf"
-    assert fake.xx_calls[-1] is True
+    user_key = f"{USER_SESSIONS_PREFIX}{data.user_id}"
+    assert fake.sets[user_key] == {hash_session_id(session_id)}
+    assert fake.expiries[user_key] == 60
     assert fake.expiries[store._key(session_id)] == 60
-    assert fake.sets
 
+    sets_before = {key: set(value) for key, value in fake.sets.items()}
     assert await store.refresh("missing", refreshed, 60) is False
     assert len(fake.data) == 1
+    assert fake.sets == sets_before
 
 
 async def test_memory_store_refresh_extends_the_ttl() -> None:

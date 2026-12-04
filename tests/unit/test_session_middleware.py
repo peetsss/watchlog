@@ -54,7 +54,7 @@ async def test_middleware_does_not_reissue_the_cookie_on_a_304(test_settings: Se
 
     @app.get("/api/thing")
     async def thing() -> Response:
-        return Response(status_code=304)
+        return Response(status_code=304, media_type="application/json")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         client.cookies.set(test_settings.session_cookie_name, session_id)
@@ -79,6 +79,86 @@ async def test_middleware_does_not_reissue_the_cookie_for_an_asset(test_settings
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         client.cookies.set(test_settings.session_cookie_name, session_id)
         response = await client.get("/assets/app.js")
+
+    assert response.status_code == 200
+    assert "set-cookie" not in response.headers
+
+
+async def test_middleware_clears_a_missing_session_on_a_document(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/")
+    async def document() -> Response:
+        return Response(content=b"<html></html>", media_type="text/html")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, "missing-session")
+        response = await client.get("/")
+
+    assert response.status_code == 200
+    headers = [header.lower() for header in response.headers.get_list("set-cookie")]
+    assert any(header.startswith(f"{test_settings.session_cookie_name}=") for header in headers)
+    assert any(header.startswith(f"{test_settings.csrf_cookie_name}=") for header in headers)
+    assert any("max-age=0" in header for header in headers)
+
+
+async def test_middleware_does_not_clear_a_missing_session_on_a_304(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/api/thing")
+    async def thing() -> Response:
+        return Response(status_code=304, media_type="application/json")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, "missing-session")
+        response = await client.get("/api/thing")
+
+    assert response.status_code == 304
+    assert "set-cookie" not in response.headers
+
+
+async def test_middleware_does_not_clear_a_missing_session_on_an_asset(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/assets/app.js")
+    async def asset() -> JSONResponse:
+        return JSONResponse({"ok": True})
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, "missing-session")
+        response = await client.get("/assets/app.js")
+
+    assert response.status_code == 200
+    assert "set-cookie" not in response.headers
+
+
+async def test_middleware_does_not_reissue_a_fresh_document_cookie(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    session_id = await store.create(new_session("member", user_id=1, session_epoch=1), 3600)
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/")
+    async def document() -> Response:
+        return Response(content=b"<html></html>", media_type="text/html")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, session_id)
+        response = await client.get("/")
 
     assert response.status_code == 200
     assert "set-cookie" not in response.headers

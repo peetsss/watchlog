@@ -247,7 +247,9 @@ async def test_session_store_failure_does_not_clear_the_cookie(
     token = await csrf_token(client)
     await register(client, token)
     session_id = client.cookies.get("wl_session")
+    csrf_cookie = client.cookies.get("wl_csrf")
     assert session_id
+    assert csrf_cookie
 
     async def fail(_: str) -> None:
         raise RuntimeError("redis unavailable")
@@ -258,6 +260,7 @@ async def test_session_store_failure_does_not_clear_the_cookie(
 
     assert response.status_code == 401
     assert client.cookies.get("wl_session") == session_id
+    assert client.cookies.get("wl_csrf") == csrf_cookie
 
 
 async def test_login_keeps_the_rotated_cookie_when_the_old_session_is_stale(
@@ -329,7 +332,9 @@ async def test_refresh_exception_keeps_the_session(
     token = await csrf_token(client)
     await register(client, token)
     session_id = client.cookies.get("wl_session")
+    csrf_cookie = client.cookies.get("wl_csrf")
     assert session_id
+    assert csrf_cookie
 
     store = app.state.session_store
     data = await store.get(session_id)
@@ -347,7 +352,9 @@ async def test_refresh_exception_keeps_the_session(
         response = await client.get("/api/me")
 
     assert response.status_code == 200
+    assert response.cookies.get("wl_session") is None
     assert client.cookies.get("wl_session") == session_id
+    assert client.cookies.get("wl_csrf") == csrf_cookie
 
 
 async def test_csrf_bootstraps_an_anonymous_session(client: AsyncClient) -> None:
