@@ -55,9 +55,13 @@ async def _authenticate(
         return None
     if refresh:
         try:
-            data = await refresh_session(websocket.app.state.session_store, session_id, data, settings)
+            refreshed = await refresh_session(websocket.app.state.session_store, session_id, data, settings)
         except Exception:
             logger.warning("Failed to refresh the websocket session", exc_info=True)
+            refreshed = data
+        if refreshed is None:
+            return None
+        data = refreshed
     async with websocket.app.state.sessionmaker() as session:
         return await resolve_viewer(session, data, settings, touch=touch)
 

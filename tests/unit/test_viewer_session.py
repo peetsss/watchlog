@@ -57,6 +57,28 @@ async def test_refresh_session_keeps_a_recent_last_seen(test_settings: Settings)
     assert refreshed.last_seen == recent.last_seen
 
 
+async def test_refresh_session_returns_none_for_a_missing_session(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    stale = new_session("member", user_id=1, session_epoch=1).model_copy(
+        update={"last_seen": datetime.now(UTC) - timedelta(seconds=test_settings.session_touch_interval_seconds + 1)}
+    )
+
+    assert await refresh_session(store, "missing", stale, test_settings) is None
+
+
+async def test_refresh_session_does_not_recreate_a_rotated_session(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    stale = new_session("member", user_id=1, session_epoch=1).model_copy(
+        update={"last_seen": datetime.now(UTC) - timedelta(seconds=test_settings.session_touch_interval_seconds + 1)}
+    )
+    old_session_id = await store.create(stale, 60)
+    new_session_id = await store.rotate(old_session_id, new_session("member", user_id=1, session_epoch=1), 60)
+
+    assert await refresh_session(store, old_session_id, stale, test_settings) is None
+    assert await store.get(old_session_id) is None
+    assert await store.get(new_session_id) is not None
+
+
 async def test_resolve_viewer_returns_a_member(db_session: AsyncSession, test_settings: Settings) -> None:
     user = User(username="alice", email="alice@example.com", password_hash="unused")
     db_session.add(user)

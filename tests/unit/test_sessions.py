@@ -70,6 +70,23 @@ async def test_memory_store_expires_sessions() -> None:
     assert await store.get(session_id) is None
 
 
+async def test_memory_store_refresh_only_updates_existing_sessions() -> None:
+    store = MemorySessionStore()
+    data = new_session("member", user_id=42, session_epoch=1)
+    session_id = await store.create(data, 60)
+    refreshed = data.model_copy(update={"csrf": "new-csrf"})
+
+    assert await store.refresh(session_id, refreshed, 60) is True
+    stored = await store.get(session_id)
+    assert stored is not None
+    assert stored.csrf == "new-csrf"
+
+    await store.delete(session_id)
+
+    assert await store.refresh(session_id, refreshed, 60) is False
+    assert await store.get(session_id) is None
+
+
 async def test_touch_extends_the_session() -> None:
     now = [1000.0]
     store = MemorySessionStore(clock=lambda: now[0])

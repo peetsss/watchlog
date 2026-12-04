@@ -98,6 +98,8 @@ class SessionStore(Protocol):
 
     async def save(self, session_id: str, data: SessionData, ttl: int) -> None: ...
 
+    async def refresh(self, session_id: str, data: SessionData, ttl: int) -> bool: ...
+
     async def touch(self, session_id: str, ttl: int) -> None: ...
 
     async def delete(self, session_id: str) -> None: ...
@@ -146,6 +148,13 @@ class RedisSessionStore:
     async def save(self, session_id: str, data: SessionData, ttl: int) -> None:
         await self._redis.set(self._key(session_id), data.model_dump_json(), ex=ttl)
         await self._index_user(session_id, data, ttl)
+
+    async def refresh(self, session_id: str, data: SessionData, ttl: int) -> bool:
+        updated = await self._redis.set(self._key(session_id), data.model_dump_json(), ex=ttl, xx=True)
+        if not updated:
+            return False
+        await self._index_user(session_id, data, ttl)
+        return True
 
     async def touch(self, session_id: str, ttl: int) -> None:
         await self._redis.expire(self._key(session_id), ttl)
@@ -207,6 +216,14 @@ class MemorySessionStore:
     async def save(self, session_id: str, data: SessionData, ttl: int) -> None:
         self._entries[session_id] = _MemoryEntry(data=data, expires_at=self._clock() + ttl)
         self._index_user(session_id, data)
+
+    async def refresh(self, session_id: str, data: SessionData, ttl: int) -> bool:
+        entry = self._entries.get(session_id)
+        if entry is None or entry.expires_at <= self._clock():
+            return False
+        self._entries[session_id] = _MemoryEntry(data=data, expires_at=self._clock() + ttl)
+        self._index_user(session_id, data)
+        return True
 
     async def touch(self, session_id: str, ttl: int) -> None:
         entry = self._entries.get(session_id)

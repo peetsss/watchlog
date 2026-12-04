@@ -39,12 +39,13 @@ async def refresh_session(
     settings: Settings,
     *,
     now: datetime | None = None,
-) -> SessionData:
+) -> SessionData | None:
     ttl = ttl_for(data.kind, settings)
     moment = now or datetime.now(UTC)
     if (moment - data.last_seen).total_seconds() >= settings.session_touch_interval_seconds:
         refreshed = data.model_copy(update={"last_seen": moment})
-        await store.save(session_id, refreshed, ttl)
+        if not await store.refresh(session_id, refreshed, ttl):
+            return None
         return refreshed
     await store.touch(session_id, ttl)
     return data

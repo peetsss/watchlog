@@ -166,11 +166,28 @@ async def test_inactive_member_cannot_login_or_use_the_session(
     assert client.cookies.get("wl_session") is None
 
 
-async def test_authenticated_responses_refresh_the_session_cookie(client: AsyncClient) -> None:
+async def test_authenticated_responses_refresh_the_session_cookie(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+) -> None:
     token = await csrf_token(client)
     await register(client, token)
     session_id = client.cookies.get("wl_session")
     assert session_id
+
+    response = await client.get("/api/me")
+
+    assert response.status_code == 200
+    assert response.cookies.get("wl_session") is None
+
+    store = app.state.session_store
+    data = await store.get(session_id)
+    assert data is not None
+    stale = data.model_copy(
+        update={"last_seen": datetime.now(UTC) - timedelta(seconds=test_settings.session_touch_interval_seconds + 1)}
+    )
+    await store.save(session_id, stale, 3600)
 
     response = await client.get("/api/me")
 
