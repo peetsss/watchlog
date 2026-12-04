@@ -403,10 +403,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Invite Link */
-        get: operations["get_invite_link_api_groups__group_id__invite_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Create Invite Link */
+        post: operations["create_invite_link_api_groups__group_id__invite_post"];
         /** Revoke Invite Link */
         delete: operations["revoke_invite_link_api_groups__group_id__invite_delete"];
         options?: never;
@@ -2270,7 +2270,7 @@ export interface operations {
             };
         };
     };
-    get_invite_link_api_groups__group_id__invite_get: {
+    create_invite_link_api_groups__group_id__invite_post: {
         parameters: {
             query?: never;
             header?: never;

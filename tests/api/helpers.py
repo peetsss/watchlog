@@ -72,6 +72,15 @@ async def join_group(client: AsyncClient, group_id: str) -> dict:
     return response.json()
 
 
+async def create_group_invite(client: AsyncClient, group_id: str) -> dict[str, object]:
+    response = await client.post(
+        f"/api/groups/{group_id}/invite",
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
 async def add_film(client: AsyncClient, group_id: str, tmdb_id: int, media_type: str = "movie") -> dict:
     response = await client.post(
         f"/api/groups/{group_id}/films",

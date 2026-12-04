@@ -14,6 +14,7 @@ from app.core.config import Settings
 from tests.api.helpers import (
     add_film,
     create_group,
+    create_group_invite,
     create_group_lobby,
     csrf_headers,
     current_csrf,
@@ -45,9 +46,8 @@ async def test_group_invite_token_preview_join_and_revoke(client: AsyncClient, a
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
 
-    invite = await client.get(f"/api/groups/{group['id']}/invite")
-    assert invite.status_code == 200
-    token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+    invite = await create_group_invite(client, group["id"])
+    token = invite["invite_link"].rsplit("/", 1)[-1]
 
     async with new_client(app) as bob:
         await register_member(bob, "bob")
@@ -78,6 +78,37 @@ async def test_group_invite_token_preview_join_and_revoke(client: AsyncClient, a
         assert (await carol.get(f"/api/group-invites/{token}")).status_code == 404
 
 
+async def test_invite_creation_requires_post_with_csrf(client: AsyncClient) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    get_response = await client.get(f"/api/groups/{group['id']}/invite")
+    post_response = await client.post(f"/api/groups/{group['id']}/invite")
+
+    assert get_response.status_code == 405
+    assert post_response.status_code == 403
+    assert (await create_group_invite(client, group["id"]))["invite_link"]
+
+
+async def test_unverified_member_cannot_revoke_an_invite(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    await create_group_invite(client, group["id"])
+    monkeypatch.setattr(app.state.settings, "require_verified_email", True)
+
+    response = await client.delete(
+        f"/api/groups/{group['id']}/invite",
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "email_unverified"
+
+
 async def test_unverified_account_cannot_join_an_invite(
     client: AsyncClient,
     app: FastAPI,
@@ -85,9 +116,8 @@ async def test_unverified_account_cannot_join_an_invite(
 ) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
-    invite = await client.get(f"/api/groups/{group['id']}/invite")
-    assert invite.status_code == 200
-    token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+    invite = await create_group_invite(client, group["id"])
+    token = invite["invite_link"].rsplit("/", 1)[-1]
 
     async with new_client(app) as bob:
         await register_member(bob, "bob")
@@ -116,8 +146,8 @@ async def test_verified_account_can_join_an_invite(
 ) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
-    invite = await client.get(f"/api/groups/{group['id']}/invite")
-    token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+    invite = await create_group_invite(client, group["id"])
+    token = invite["invite_link"].rsplit("/", 1)[-1]
 
     async with new_client(app) as bob:
         await register_member(bob, "bob")
@@ -170,8 +200,8 @@ async def test_group_invite_expires_after_seven_days(client: AsyncClient) -> Non
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
 
-    invite = await client.get(f"/api/groups/{group['id']}/invite")
-    token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+    invite = await create_group_invite(client, group["id"])
+    token = invite["invite_link"].rsplit("/", 1)[-1]
 
     with time_machine.travel(datetime.now(UTC) + timedelta(days=8), tick=False):
         response = await client.get(f"/api/group-invites/{token}")
@@ -362,11 +392,17 @@ async def test_non_members_are_forbidden(client: AsyncClient, app: FastAPI) -> N
             f"/api/groups/{group['id']}",
             f"/api/groups/{group['id']}/watchlist",
             f"/api/groups/{group['id']}/stats",
-            f"/api/groups/{group['id']}/invite",
         ):
             response = await bob_client.get(path)
             assert response.status_code == 403, path
             assert response.json()["error"]["code"] == "not_a_member"
+
+        invite = await bob_client.post(
+            f"/api/groups/{group['id']}/invite",
+            headers=csrf_headers(current_csrf(bob_client)),
+        )
+        assert invite.status_code == 403
+        assert invite.json()["error"]["code"] == "not_a_member"
 
         add = await bob_client.post(
             f"/api/groups/{group['id']}/films",
@@ -704,8 +740,8 @@ async def test_invite_join_recomputes_the_watched_status(
         await score_film(client, group["id"], film["id"], 8.0)
         await score_film(bob, group["id"], film["id"], 7.0)
 
-        invite = await client.get(f"/api/groups/{group['id']}/invite")
-        token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+        invite = await create_group_invite(client, group["id"])
+        token = invite["invite_link"].rsplit("/", 1)[-1]
         async with new_client(app) as dave:
             await register_member(dave, "dave")
             response = await dave.post(
@@ -800,8 +836,8 @@ async def test_leaving_a_group_reassigns_the_host_in_a_live_room(
 async def test_join_with_a_revoked_invite_fails(client: AsyncClient, app: FastAPI) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
-    invite = await client.get(f"/api/groups/{group['id']}/invite")
-    token = invite.json()["invite_link"].rsplit("/", 1)[-1]
+    invite = await create_group_invite(client, group["id"])
+    token = invite["invite_link"].rsplit("/", 1)[-1]
     revoked = await client.delete(
         f"/api/groups/{group['id']}/invite",
         headers=csrf_headers(current_csrf(client)),
@@ -822,8 +858,8 @@ async def test_join_with_a_revoked_invite_fails(client: AsyncClient, app: FastAP
 async def test_new_invite_revokes_the_previous_link(client: AsyncClient, app: FastAPI) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
-    first = (await client.get(f"/api/groups/{group['id']}/invite")).json()["invite_link"].rsplit("/", 1)[-1]
-    second = (await client.get(f"/api/groups/{group['id']}/invite")).json()["invite_link"].rsplit("/", 1)[-1]
+    first = (await create_group_invite(client, group["id"]))["invite_link"].rsplit("/", 1)[-1]
+    second = (await create_group_invite(client, group["id"]))["invite_link"].rsplit("/", 1)[-1]
 
     async with new_client(app) as bob:
         await register_member(bob, "bob")
@@ -838,10 +874,9 @@ async def test_invite_link(client: AsyncClient) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
 
-    response = await client.get(f"/api/groups/{group['id']}/invite")
+    response = await create_group_invite(client, group["id"])
 
-    assert response.status_code == 200
-    link = response.json()["invite_link"]
+    link = response["invite_link"]
     assert link.startswith("http://testserver/join/group/")
     assert len(link.rsplit("/", 1)[-1]) > 20
     assert group["id"] not in link

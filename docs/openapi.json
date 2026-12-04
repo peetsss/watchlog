@@ -3823,8 +3823,8 @@
           "groups"
         ]
       },
-      "get": {
-        "operationId": "get_invite_link_api_groups__group_id__invite_get",
+      "post": {
+        "operationId": "create_invite_link_api_groups__group_id__invite_post",
         "parameters": [
           {
             "in": "path",
@@ -3859,7 +3859,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Invite Link",
+        "summary": "Create Invite Link",
         "tags": [
           "groups"
         ]

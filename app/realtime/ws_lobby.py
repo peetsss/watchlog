@@ -24,7 +24,9 @@ CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_LEFT = 4000
 CLOSE_RESTARTED = 4001
+CLOSE_POLICY = 1008
 CLOSE_INTERNAL_ERROR = 1011
+MAX_INVALID_FRAMES = 20
 
 
 def _cookie_value(websocket: WebSocket, name: str) -> str | None:
@@ -194,6 +196,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
         await _safe_send(websocket, _state_payload(current, event.reason))
 
     await hub.register(lobby_uuid, on_event)
+    invalid_frames = 0
     try:
         while True:
             try:
@@ -204,11 +207,19 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 break
             text = frame.get("text")
             if text is None:
+                invalid_frames += 1
+                if invalid_frames > MAX_INVALID_FRAMES:
+                    await _safe_close(websocket, CLOSE_POLICY)
+                    break
                 await _send_error(websocket, "invalid_action", "Message must be valid JSON")
                 continue
             try:
                 message = json.loads(text)
             except json.JSONDecodeError:
+                invalid_frames += 1
+                if invalid_frames > MAX_INVALID_FRAMES:
+                    await _safe_close(websocket, CLOSE_POLICY)
+                    break
                 await _send_error(websocket, "invalid_action", "Message must be valid JSON")
                 continue
 
@@ -224,12 +235,21 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
             viewer = refreshed
 
             if not isinstance(message, dict):
+                invalid_frames += 1
+                if invalid_frames > MAX_INVALID_FRAMES:
+                    await _safe_close(websocket, CLOSE_POLICY)
+                    break
                 await _send_error(websocket, "invalid_action", "Message must be a JSON object")
                 continue
             action = message.get("action")
             if not isinstance(action, str):
+                invalid_frames += 1
+                if invalid_frames > MAX_INVALID_FRAMES:
+                    await _safe_close(websocket, CLOSE_POLICY)
+                    break
                 await _send_error(websocket, "invalid_action", "action must be a string")
                 continue
+            invalid_frames = 0
 
             action_name = lobby_actions.resolve_action(action)
             if action != "leave" and not await _action_allowed(websocket, viewer):

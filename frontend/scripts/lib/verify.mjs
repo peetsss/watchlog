@@ -82,7 +82,7 @@ export function markUserVerified(username) {
   databaseSql(`UPDATE users SET email_verified_at=now() WHERE username='${username}'`);
 }
 
-async function csrfHeaders(context) {
+export async function csrfHeaders(context) {
   const cookie = (await context.cookies(base)).find((entry) => entry.name === "wl_csrf");
   if (!cookie) throw new Error("No CSRF cookie in the browser context");
   return { "X-CSRF-Token": cookie.value, Origin: base };

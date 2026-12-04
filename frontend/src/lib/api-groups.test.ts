@@ -6,6 +6,7 @@ vi.mock("./api", async (importOriginal) => {
     ...actual,
     api: {
       GET: vi.fn(),
+      POST: vi.fn(),
     },
   };
 });
@@ -13,15 +14,15 @@ vi.mock("./api", async (importOriginal) => {
 import { api } from "./api";
 import { getGroupInviteLink } from "./api-groups";
 
-const get = vi.mocked(api.GET);
+const post = vi.mocked(api.POST);
 
 describe("getGroupInviteLink", () => {
   beforeEach(() => {
-    get.mockReset();
+    post.mockReset();
   });
 
   it("keeps the local path on the current origin and drops query/hash", async () => {
-    get.mockResolvedValue({
+    post.mockResolvedValue({
       data: {
         invite_link: "https://api.example/join/group/opaque-token?from=email#top",
       },

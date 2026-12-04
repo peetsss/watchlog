@@ -129,12 +129,12 @@ async def get_group_stats(context: GroupContextDep, db: SessionDep) -> GroupStat
     return await group_service.get_group_stats(db, context.group)
 
 
-@router.get(
+@router.post(
     "/{group_id}/invite",
     response_model=InviteLinkResponse,
     dependencies=[Depends(rate_limit("groups.invite", 10, 3600, scope="viewer"))],
 )
-async def get_invite_link(
+async def create_invite_link(
     request: Request,
     context: GroupContextDep,
     _user: VerifiedUser,
@@ -151,7 +151,11 @@ async def get_invite_link(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(rate_limit("groups.invite_revoke", 10, 3600, scope="viewer"))],
 )
-async def revoke_invite_link(context: GroupContextDep, db: SessionDep) -> None:
+async def revoke_invite_link(
+    context: GroupContextDep,
+    _user: VerifiedUser,
+    db: SessionDep,
+) -> None:
     await invite_service.revoke_invites(db, context.group)
 
 

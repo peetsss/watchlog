@@ -501,3 +501,26 @@ def test_invalid_json_keeps_the_socket_open(
 
         websocket.send_json({"action": "state.get"})
         assert websocket.receive_json()["type"] == "lobby.state"
+
+
+def test_repeated_invalid_frames_close_the_socket(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_text("{not json")
+            error = websocket.receive_json()
+            assert error["code"] == "invalid_action"
+
+        websocket.send_text("{not json")
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1008

@@ -210,7 +210,7 @@ export function useJoinGroupInvite() {
 
 export async function getGroupInviteLink(groupId: string): Promise<string> {
   const payload = await unwrap<components["schemas"]["InviteLinkResponse"]>(
-    api.GET("/api/groups/{group_id}/invite", { params: { path: { group_id: groupId } } }),
+    api.POST("/api/groups/{group_id}/invite", { params: { path: { group_id: groupId } } }),
   );
   const invite = new URL(payload.invite_link);
   return `${window.location.origin}${invite.pathname}`;
