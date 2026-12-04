@@ -98,7 +98,7 @@ def return_to_pending(session: Session, outbox_id: int, now: datetime, *, delay_
 
 def mark_sent(session: Session, outbox_id: int, attempts: int, now: datetime) -> None:
     row = session.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id).with_for_update())
-    if row is not None and row.status in {"sending", "queued"} and row.attempts == attempts:
+    if row is not None and row.status in {"pending", "sending", "queued"} and row.attempts == attempts:
         row.status = "sent"
         row.sent_at = now
         row.payload = {}

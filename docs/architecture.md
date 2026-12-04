@@ -197,7 +197,9 @@ runs. Pre-rendering or SSR is a known gap, not a serving bug.
 - Both claims enforce the ceiling; a recovered crash cannot become attempt 9 and
   is marked `failed` with `Retry limit reached`.
 - Completion is fenced on status and attempt. Pending retries skip until due, so
-  duplicate broker messages cannot bypass backoff.
+  duplicate broker messages cannot bypass backoff. A late success from the
+  original attempt is accepted from `pending`, `sending` or `queued` while its
+  attempt number still matches; a newer attempt rejects it.
 - Tokens are single-use and SHA-256 hashed; a new token invalidates the previous
   one. TTLs: verify 24 h, reset 1 h, email change 24 h. Email changes apply only
   after confirmation. Export is self-serve JSON; deletion is support-assisted.
