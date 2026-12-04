@@ -38,10 +38,12 @@ def test_admin_disable_reassigns_the_lobby_host_and_publishes(
 
     published: list[LobbyChanged] = []
     monkeypatch.setattr(admin, "_publish", lambda events: published.extend(events))
+    epoch_before = host.session_epoch
 
     admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="host"))
 
     assert host.is_active is False
+    assert host.session_epoch == epoch_before + 1
     assert sync_session.get(LobbyParticipant, host_participant.id) is None
     assert lobby.host_participant_id == member_participant.id
     assert [event.reason for event in published] == ["member_disabled"]
@@ -79,14 +81,78 @@ def test_admin_disable_and_enable_recompute_watched_statuses(
     sync_session.commit()
 
     monkeypatch.setattr(admin, "_publish", lambda events: None)
+    epoch_before = reviewer.session_epoch
 
     admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="reviewer"))
     sync_session.refresh(group_movie)
+    sync_session.refresh(reviewer)
+    assert reviewer.session_epoch == epoch_before + 1
     assert group_movie.status == "up_next"
 
     admin.cmd_user(sync_session, SimpleNamespace(action="enable", username="reviewer"))
     sync_session.refresh(group_movie)
+    sync_session.refresh(reviewer)
+    assert reviewer.session_epoch == epoch_before + 1
     assert group_movie.status == "watched"
+
+
+class FakeRedis:
+    def __init__(self, failing: bool = False) -> None:
+        self.failing = failing
+        self.deleted: list[str] = []
+
+    def smembers(self, key: str) -> set[str]:
+        if self.failing:
+            raise RuntimeError("redis unavailable")
+        return {"first", "second"}
+
+    def delete(self, *keys: str) -> int:
+        self.deleted.extend(keys)
+        return len(keys)
+
+    def close(self) -> None:
+        return None
+
+
+def test_admin_revoke_sessions_bumps_the_epoch_before_redis(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    sync_session.add(user)
+    sync_session.commit()
+    epoch_before = user.session_epoch
+    fake = FakeRedis()
+
+    monkeypatch.setattr(admin, "Settings", lambda: SimpleNamespace(redis_url="redis://unused"))
+    monkeypatch.setattr(admin, "Redis", SimpleNamespace(from_url=lambda *args, **kwargs: fake))
+
+    admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"))
+
+    sync_session.refresh(user)
+    assert user.session_epoch == epoch_before + 1
+    assert len(fake.deleted) == 3
+
+
+def test_admin_revoke_sessions_persists_the_epoch_when_redis_fails(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    sync_session.add(user)
+    sync_session.commit()
+    epoch_before = user.session_epoch
+
+    monkeypatch.setattr(admin, "Settings", lambda: SimpleNamespace(redis_url="redis://unused"))
+    monkeypatch.setattr(admin, "Redis", SimpleNamespace(from_url=lambda *args, **kwargs: FakeRedis(failing=True)))
+
+    with pytest.raises(RuntimeError, match="redis unavailable"):
+        admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"))
+
+    sync_session.expire_all()
+    refreshed = sync_session.get(User, user.id)
+    assert refreshed is not None
+    assert refreshed.session_epoch == epoch_before + 1
 
 
 def test_admin_group_delete_publishes_active_lobbies(

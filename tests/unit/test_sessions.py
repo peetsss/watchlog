@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -27,6 +28,15 @@ def test_session_data_requires_matching_identity() -> None:
 
     with pytest.raises(ValidationError):
         SessionData(kind="anonymous", user_id=1, csrf="token", created_at=now, last_seen=now)
+
+
+def test_new_session_requires_a_valid_member_epoch() -> None:
+    with pytest.raises(ValueError, match="requires a session epoch"):
+        new_session("member", user_id=1)
+    with pytest.raises(ValueError, match="Only a member session"):
+        new_session("guest", guest_id=uuid4(), session_epoch=1)
+    with pytest.raises(ValueError, match="must be positive"):
+        new_session("member", user_id=1, session_epoch=0)
 
 
 async def test_memory_store_round_trip_and_rotation() -> None:

@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.sessions import MemorySessionStore, new_session
+from app.core.sessions import MemorySessionStore, SessionData, new_session
 from app.models.guest import Guest
 from app.models.user import User
 from app.services.identity import Viewer
@@ -91,10 +91,12 @@ async def test_resolve_viewer_rejects_a_session_without_an_epoch(
     db_session.add(user)
     await db_session.commit()
 
-    legacy = new_session("member", user_id=user.id, session_epoch=user.session_epoch).model_copy(
-        update={"session_epoch": None}
+    payload = new_session("member", user_id=user.id, session_epoch=user.session_epoch).model_dump_json(
+        exclude={"session_epoch"}
     )
+    legacy = SessionData.model_validate_json(payload)
 
+    assert legacy.session_epoch is None
     assert await resolve_viewer(db_session, legacy, test_settings) is None
 
 

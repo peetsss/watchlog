@@ -72,7 +72,10 @@ Starlette runs the last-added middleware first:
   cookie. Production adds `Secure` and `__Host-wl_session`; the CSRF cookie stays
   readable.
 - Login, registration and guest creation rotate the session. Logout deletes the
-  current one. Password reset/change revoke all; if Redis is unreachable the
+  current one. Member sessions carry `users.session_epoch` captured at
+  authentication; password reset/change and admin disable bump it, so stale
+  sessions are rejected on their next request even if Redis cleanup fails.
+  Redis revocation remains the fast cleanup path; if it is unreachable the
   password change stays and the response is 503 `session_revocation_failed`.
 - `Viewer` is exactly one member or guest. Anonymous can read a join preview but
   cannot join, vote or hold a seat. `CurrentUser` needs a member;

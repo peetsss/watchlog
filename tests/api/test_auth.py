@@ -550,6 +550,7 @@ async def test_password_reset_changes_the_password_and_revokes_sessions(
             headers=csrf_headers(token),
         )
         assert login.status_code == 200
+        assert (await stale_client.get("/api/me")).status_code == 200
 
 
 async def test_invalid_reset_token_keeps_the_session(client: AsyncClient) -> None:
@@ -749,6 +750,53 @@ async def test_password_change_invalidates_a_stale_session_without_redis_revocat
         stale_client.cookies.set("wl_session", member_session)
         stale = await stale_client.get("/api/me")
     assert stale.status_code == 401
+    assert stale.cookies.get("wl_session") is None
+    assert await app.state.session_store.get(member_session) is None
+
+
+async def test_password_reset_invalidates_a_stale_session_without_redis_revocation(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    verification = latest_outbox(test_settings, "verify_email")
+    await client.post(
+        "/api/auth/verify-email",
+        json={"token": verification["token"]},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    member_token = current_csrf(client)
+    forgot = await client.post(
+        "/api/auth/forgot-password",
+        json={"email": "alice@example.com"},
+        headers=csrf_headers(member_token),
+    )
+    assert forgot.status_code == 202
+    reset = latest_outbox(test_settings, "reset_password")
+    member_session = client.cookies.get("wl_session")
+    assert member_session
+
+    async def noop(_: int) -> None:
+        return None
+
+    with monkeypatch.context() as patched:
+        patched.setattr(app.state.session_store, "revoke_user_sessions", noop)
+        response = await client.post(
+            "/api/auth/reset-password",
+            json={"token": reset["token"], "new_password": "new correct horse"},
+            headers=csrf_headers(member_token),
+        )
+
+    assert response.status_code == 204
+    async with new_client(app) as stale_client:
+        stale_client.cookies.set("wl_session", member_session)
+        stale = await stale_client.get("/api/me")
+    assert stale.status_code == 401
+    assert stale.cookies.get("wl_session") is None
+    assert await app.state.session_store.get(member_session) is None
 
 
 async def test_change_password_revocation_failure_clears_cookies_and_keeps_the_new_password(

@@ -16,6 +16,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # Existing users backfill to 1; member sessions without an epoch are rejected.
     op.add_column("users", sa.Column("session_epoch", sa.Integer(), server_default="1", nullable=False))
 
 

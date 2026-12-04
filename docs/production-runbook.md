@@ -148,10 +148,12 @@ docker compose exec api python scripts/admin.py email requeue --id 123
 ```
 
 `user disable` removes the user from active lobbies (promoting a replacement
-host or deleting a hostless room), recomputes watched statuses for their groups
-and publishes the lobby events. `user enable` recomputes those statuses. Neither
-revokes Redis sessions; run `user revoke-sessions` as well when the account is
-being shut off. `group delete` publishes a `lobby_deleted` event for each active
+host or deleting a hostless room), recomputes watched statuses for their groups,
+publishes the lobby events and bumps the session epoch, so existing member
+sessions are rejected on their next request even if Redis retains the keys.
+`user enable` recomputes those statuses; it does not restore the old sessions.
+`user revoke-sessions` bumps the epoch and deletes the Redis keys; run it as the
+fast cleanup path or for an immediate forced logout. `group delete` publishes a `lobby_deleted` event for each active
 lobby before the cascade removes it.
 
 ## Email

@@ -1,5 +1,8 @@
+import asyncio
+
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -39,6 +42,30 @@ async def test_change_password_rejects_a_stale_current_password(
 
     with pytest.raises(AppError) as exc_info:
         await account_service.change_password(db_session, user, "old password", "new password")
+
+    assert exc_info.value.code == "invalid_credentials"
+    assert exc_info.value.status_code == 401
+
+
+async def test_change_password_blocks_on_the_user_row_lock(
+    app: FastAPI,
+    db_session: AsyncSession,
+) -> None:
+    user = await _create_user(db_session)
+
+    async with app.state.sessionmaker() as reset_session:
+        locked = await reset_session.scalar(select(User).where(User.id == user.id).with_for_update())
+        assert locked is not None
+        locked.password_hash = await hash_password("reset password")
+        locked.session_epoch += 1
+
+        task = asyncio.create_task(account_service.change_password(db_session, user, "old password", "new password"))
+        await asyncio.sleep(0.1)
+        assert not task.done()
+        await reset_session.commit()
+
+    with pytest.raises(AppError) as exc_info:
+        await asyncio.wait_for(task, timeout=2)
 
     assert exc_info.value.code == "invalid_credentials"
     assert exc_info.value.status_code == 401
@@ -84,8 +111,9 @@ async def test_reset_password_increments_the_epoch(
     db_session: AsyncSession,
 ) -> None:
     user = await _create_user(db_session)
+    old_epoch = user.session_epoch
     token = await issue_email_token(db_session, user, "reset_password")
 
     await account_service.reset_password(db_session, token, "new password")
 
-    assert user.session_epoch == 2
+    assert user.session_epoch == old_epoch + 1
