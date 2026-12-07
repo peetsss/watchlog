@@ -36,7 +36,11 @@ async def record_group_winner(db: AsyncSession, event: LobbyFinished) -> None:
     if existing is not None:
         return
     lobby = await db.get(Lobby, event.lobby_id)
-    host = await db.get(LobbyParticipant, lobby.host_participant_id) if lobby is not None else None
+    host = (
+        await db.get(LobbyParticipant, lobby.host_participant_id)
+        if lobby is not None and lobby.host_participant_id is not None
+        else None
+    )
     try:
         async with db.begin_nested():
             db.add(
@@ -68,7 +72,11 @@ def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
     if existing is not None:
         return
     lobby = session.get(Lobby, event.lobby_id)
-    host = session.get(LobbyParticipant, lobby.host_participant_id) if lobby is not None else None
+    host = (
+        session.get(LobbyParticipant, lobby.host_participant_id)
+        if lobby is not None and lobby.host_participant_id is not None
+        else None
+    )
     try:
         with session.begin_nested():
             session.add(

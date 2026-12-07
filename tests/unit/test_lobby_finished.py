@@ -1,0 +1,102 @@
+from uuid import uuid4
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.lobby import engine, rules
+from app.models.group import Group, GroupMovie
+from app.models.lobby import Lobby, LobbyParticipant
+from app.models.movie import Movie
+from app.models.user import User
+from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner
+
+
+def _finished_game(winner: int | None) -> engine.Game:
+    return engine.Game(
+        status=rules.FINISHED,
+        players=frozenset(),
+        ready=frozenset(),
+        pool=(),
+        pool_index=0,
+        winner=winner,
+    )
+
+
+def test_finished_event_requires_a_group_lobby() -> None:
+    lobby = Lobby(type=rules.OPEN_LOBBY, status=rules.FINISHED, pool=[], finalists=[], version=0)
+
+    assert finished_event(lobby, _finished_game(1)) is None
+
+
+def test_finished_event_requires_a_winner() -> None:
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=uuid4(),
+        status=rules.FINISHED,
+        pool=[],
+        finalists=[],
+        version=0,
+    )
+
+    assert finished_event(lobby, _finished_game(None)) is None
+
+
+async def test_record_group_winner_is_idempotent(db_session: AsyncSession) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920001, title="Dune", media_type="movie")
+    db_session.add_all([user, group, movie])
+    await db_session.flush()
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[movie.id],
+        finalists=[movie.id],
+        winner_movie_id=movie.id,
+        version=0,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=user.id, display_name=user.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    await db_session.commit()
+    event = LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_id=movie.id)
+
+    await record_group_winner(db_session, event)
+    await record_group_winner(db_session, event)
+
+    count = await db_session.scalar(select(func.count()).select_from(GroupMovie).where(GroupMovie.group_id == group.id))
+    group_movie = await db_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
+    assert count == 1
+    assert group_movie is not None
+    assert group_movie.suggested_by_id == user.id
+
+
+async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> None:
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920002, title="Dune", media_type="movie")
+    db_session.add_all([group, movie])
+    await db_session.flush()
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[movie.id],
+        finalists=[movie.id],
+        winner_movie_id=movie.id,
+        version=0,
+    )
+    db_session.add(lobby)
+    await db_session.commit()
+
+    await record_group_winner(
+        db_session,
+        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_id=movie.id),
+    )
+
+    group_movie = await db_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
+    assert group_movie is not None
+    assert group_movie.suggested_by_id is None
