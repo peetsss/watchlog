@@ -59,6 +59,21 @@ const member: SessionEnvelope = {
   email: "alice@example.com",
 };
 
+const guest: SessionEnvelope = {
+  mode: "guest",
+  viewer: {
+    id: "guest-1",
+    name: "Riley",
+    initials: "RI",
+    color: "#654321",
+    is_guest: true,
+    email_verified: false,
+    mode: "guest",
+  },
+  stats: null,
+  email: null,
+};
+
 function response(data: unknown) {
   return { data, response: new Response(null, { status: 200 }) };
 }
@@ -161,22 +176,7 @@ describe("SessionProvider", () => {
 
   it("signs in as a guest and seeds the session", async () => {
     get.mockResolvedValue(response(anonymous) as never);
-    post.mockResolvedValue(
-      response({
-        mode: "guest",
-        viewer: {
-          id: "guest-1",
-          name: "Riley",
-          initials: "RI",
-          color: "#654321",
-          is_guest: true,
-          email_verified: false,
-          mode: "guest",
-        },
-        stats: null,
-        email: null,
-      }) as never,
-    );
+    post.mockResolvedValue(response(guest) as never);
 
     const { result, queryClient } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("anonymous"));
@@ -190,10 +190,37 @@ describe("SessionProvider", () => {
     expect(post).toHaveBeenCalledWith("/api/auth/guest", {
       body: { display_name: "Riley" },
     });
+    expect(get).toHaveBeenCalledTimes(1);
     expectUserQueriesCleared(queryClient);
     expect(person).toEqual({ id: "guest-1", name: "Riley", short: "RI", color: "#654321" });
     await waitFor(() => expect(result.current.status).toBe("guest"));
     expect(result.current.person?.name).toBe("Riley");
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(guest);
+    expect(queryClient.getQueryState(SESSION_QUERY_KEY)?.isInvalidated).toBe(false);
+  });
+
+  it("does not let an in-flight session fetch overwrite a guest sign-in", async () => {
+    let resolveGet: ((value: unknown) => void) | undefined;
+    get.mockReturnValue(
+      new Promise((resolve) => {
+        resolveGet = resolve;
+      }) as never,
+    );
+    post.mockResolvedValue(response(guest) as never);
+
+    const { result, queryClient } = renderSession();
+    await act(async () => {
+      await result.current.signInAsGuest("Riley");
+    });
+    await waitFor(() => expect(result.current.status).toBe("guest"));
+
+    await act(async () => {
+      resolveGet?.(response(anonymous));
+      await Promise.resolve();
+    });
+
+    expect(result.current.status).toBe("guest");
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(guest);
   });
 
   it("surfaces a session error and retries", async () => {

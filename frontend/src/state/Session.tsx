@@ -13,7 +13,7 @@ import { createGuest } from "../lib/api-session";
 import type { components } from "../lib/api-types";
 import type { Person } from "../lib/person";
 import { sessionKeys } from "../lib/query-keys";
-import { clearUserQueries } from "../lib/query-policy";
+import { clearUserQueries, invalidateSession } from "../lib/query-policy";
 
 type Viewer = components["schemas"]["Viewer"];
 type ViewerStats = components["schemas"]["ViewerStats"];
@@ -35,7 +35,7 @@ const LOGOUT_TIMEOUT_MS = 10_000;
 export function clearSessionCache(queryClient: QueryClient) {
   clearUserQueries(queryClient);
   queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
-  void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+  void invalidateSession(queryClient);
 }
 
 const EMPTY_STATS = { titles_watched: 0, average_score: null };
@@ -108,7 +108,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       );
       clearUserQueries(queryClient);
       queryClient.setQueryData(SESSION_QUERY_KEY, memberSession(payload.viewer, null));
-      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      void invalidateSession(queryClient);
     },
     [queryClient],
   );
@@ -120,17 +120,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       );
       clearUserQueries(queryClient);
       queryClient.setQueryData(SESSION_QUERY_KEY, memberSession(payload.viewer, email));
-      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      void invalidateSession(queryClient);
     },
     [queryClient],
   );
 
   const signInAsGuest = useCallback(
     async (displayName: string) => {
+      await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
       const payload = await createGuest(displayName);
       const person = toPerson(payload.viewer);
       if (!person) throw new Error("The guest session did not return a viewer.");
       clearUserQueries(queryClient);
+      // The guest endpoint returns a full envelope, so seeding it is the
+      // session fetch. Do not invalidate here; that would reintroduce the GET.
       queryClient.setQueryData(SESSION_QUERY_KEY, payload);
       return person;
     },

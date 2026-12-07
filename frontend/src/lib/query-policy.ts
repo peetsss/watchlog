@@ -1,9 +1,15 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "./api";
-import { groupKeys, homeKeys, lobbyKeys, sessionKeys } from "./query-keys";
+import { accountKeys, groupKeys, homeKeys, lobbyKeys, movieKeys, sessionKeys } from "./query-keys";
 
-export const USER_QUERY_ROOTS = ["groups", "home", "lobby", "movies", "account"] as const;
+const USER_QUERY_ROOTS = [
+  groupKeys.all[0],
+  homeKeys.all[0],
+  lobbyKeys.all[0],
+  movieKeys.all[0],
+  accountKeys.all[0],
+] as const;
 
 type LobbySnapshot = {
   status: string;
@@ -24,12 +30,18 @@ export function retryUnlessUnavailable(failureCount: number, error: Error): bool
 export function clearUserQueries(queryClient: QueryClient): void {
   const roots = new Set<string>(USER_QUERY_ROOTS);
   queryClient.removeQueries({
-    predicate: (query) => roots.has(String(query.queryKey[0])),
+    predicate: (query) => {
+      const root = String(query.queryKey[0]);
+      if (!roots.has(root)) return false;
+      // A lobby preview is public room data, not user data. JoinPage renders
+      // it while the guest session is being established.
+      return !(root === lobbyKeys.all[0] && query.queryKey[1] === "preview");
+    },
   });
 }
 
-export function invalidateSession(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({ queryKey: sessionKeys.me() });
+export function invalidateSession(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: sessionKeys.me() });
 }
 
 export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: string): void {
@@ -59,14 +71,17 @@ export function invalidateGroupFilmScored(
   }
 }
 
-export function invalidateGroupCreated(queryClient: QueryClient): void {
+function invalidateGroupList(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
   void queryClient.invalidateQueries({ queryKey: homeKeys.all });
 }
 
+export function invalidateGroupCreated(queryClient: QueryClient): void {
+  invalidateGroupList(queryClient);
+}
+
 export function invalidateGroupJoined(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-  void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+  invalidateGroupList(queryClient);
 }
 
 export function invalidateNightEntry(queryClient: QueryClient): void {

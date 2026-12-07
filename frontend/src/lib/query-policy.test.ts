@@ -1,11 +1,18 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
-import { accountKeys, groupKeys, homeKeys, lobbyKeys, sessionKeys } from "./query-keys";
+import { accountKeys, groupKeys, homeKeys, lobbyKeys, movieKeys, sessionKeys } from "./query-keys";
 import {
   clearUserQueries,
+  invalidateGroupCreated,
   invalidateGroupFilmAdded,
+  invalidateGroupFilmScored,
+  invalidateGroupJoined,
   invalidateNightChanged,
+  invalidateNightEntry,
+  invalidateNightLeft,
+  invalidateNightStarted,
+  invalidateSession,
   retryUnlessDenied,
   retryUnlessUnavailable,
 } from "./query-policy";
@@ -14,6 +21,11 @@ function queryClient() {
   return new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+}
+
+function invalidatedKeys(client: QueryClient): unknown[] {
+  const invalidate = vi.mocked(client.invalidateQueries);
+  return invalidate.mock.calls.map(([options]) => options?.queryKey);
 }
 
 describe("query policy", () => {
@@ -33,32 +45,97 @@ describe("query policy", () => {
     expect(retryUnlessUnavailable(0, new ApiError("bad", "bad", 400))).toBe(false);
     expect(retryUnlessUnavailable(0, new ApiError("tmdb", "tmdb_unavailable", 502))).toBe(false);
     expect(retryUnlessUnavailable(0, new ApiError("failed", "failed", 500))).toBe(true);
+    expect(retryUnlessUnavailable(1, new ApiError("failed", "failed", 500))).toBe(false);
   });
 
-  it("clears user query roots but keeps session and public caches", () => {
+  it("clears every user query root but keeps session and public caches", () => {
     const client = queryClient();
     client.setQueryData(groupKeys.list(), []);
+    client.setQueryData(homeKeys.all, {});
+    client.setQueryData(lobbyKeys.active(), null);
+    client.setQueryData(lobbyKeys.preview("lobby-1"), { canJoin: true });
+    client.setQueryData(movieKeys.search("dune"), []);
     client.setQueryData(accountKeys.all, {});
     client.setQueryData(["public", "config"], { enabled: true });
     client.setQueryData(sessionKeys.me(), { mode: "member" });
 
     clearUserQueries(client);
 
-    expect(client.getQueryData(groupKeys.list())).toBeUndefined();
-    expect(client.getQueryData(accountKeys.all)).toBeUndefined();
+    for (const key of [
+      groupKeys.list(),
+      homeKeys.all,
+      lobbyKeys.active(),
+      movieKeys.search("dune"),
+      accountKeys.all,
+    ]) {
+      expect(client.getQueryData(key)).toBeUndefined();
+    }
+    expect(client.getQueryData(lobbyKeys.preview("lobby-1"))).toEqual({ canJoin: true });
     expect(client.getQueryData(["public", "config"])).toEqual({ enabled: true });
     expect(client.getQueryData(sessionKeys.me())).toEqual({ mode: "member" });
   });
 
-  it("invalidates the group detail after a film is added", () => {
+  it("invalidates the session key", async () => {
     const client = queryClient();
+    client.setQueryData(sessionKeys.me(), { mode: "member" });
     const invalidate = vi.spyOn(client, "invalidateQueries");
+
+    await invalidateSession(client);
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.me() });
+  });
+
+  it("invalidates the full group film-added key set", () => {
+    const client = queryClient();
+    vi.spyOn(client, "invalidateQueries");
 
     invalidateGroupFilmAdded(client, "group-1");
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: groupKeys.detail("group-1") });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: groupKeys.watchlist("group-1") });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: homeKeys.all });
+    expect(invalidatedKeys(client)).toEqual([
+      groupKeys.detail("group-1"),
+      groupKeys.watchlist("group-1"),
+      groupKeys.stats("group-1"),
+      groupKeys.list(),
+      homeKeys.all,
+    ]);
+  });
+
+  it("invalidates the full group film-scored key set", () => {
+    const client = queryClient();
+    vi.spyOn(client, "invalidateQueries");
+
+    invalidateGroupFilmScored(client, "group-1", 7);
+
+    expect(invalidatedKeys(client)).toEqual([
+      groupKeys.watchlist("group-1"),
+      groupKeys.stats("group-1"),
+      groupKeys.scores("group-1", 7),
+      homeKeys.all,
+    ]);
+  });
+
+  it("invalidates the group list after create or join", () => {
+    const client = queryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+
+    invalidateGroupCreated(client);
+    expect(invalidatedKeys(client)).toEqual([groupKeys.list(), homeKeys.all]);
+
+    invalidate.mockClear();
+    invalidateGroupJoined(client);
+    expect(invalidatedKeys(client)).toEqual([groupKeys.list(), homeKeys.all]);
+  });
+
+  it("invalidates night entry choices and a started night", () => {
+    const client = queryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+
+    invalidateNightEntry(client);
+    expect(invalidatedKeys(client)).toEqual([groupKeys.list(), lobbyKeys.active()]);
+
+    invalidate.mockClear();
+    invalidateNightStarted(client);
+    expect(invalidatedKeys(client)).toEqual([homeKeys.all, groupKeys.all, lobbyKeys.active()]);
   });
 
   it("invalidates night caches on a status change and the group caches on finish", () => {
@@ -66,8 +143,15 @@ describe("query policy", () => {
     const invalidate = vi.spyOn(client, "invalidateQueries");
 
     invalidateNightChanged(client, undefined, { status: "ready", groupId: "group-1" });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: homeKeys.all });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: lobbyKeys.active() });
+    expect(invalidatedKeys(client)).toEqual([homeKeys.all, lobbyKeys.active()]);
+
+    invalidate.mockClear();
+    invalidateNightChanged(
+      client,
+      { status: "ready", groupId: "group-1" },
+      { status: "playing", groupId: "group-1" },
+    );
+    expect(invalidatedKeys(client)).toEqual([homeKeys.all, lobbyKeys.active()]);
 
     invalidate.mockClear();
     invalidateNightChanged(
@@ -75,9 +159,14 @@ describe("query policy", () => {
       { status: "final_round", groupId: "group-1" },
       { status: "finished", groupId: "group-1" },
     );
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: groupKeys.detail("group-1") });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: groupKeys.watchlist("group-1") });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: groupKeys.stats("group-1") });
+    expect(invalidatedKeys(client)).toEqual([
+      homeKeys.all,
+      lobbyKeys.active(),
+      groupKeys.watchlist("group-1"),
+      groupKeys.stats("group-1"),
+      groupKeys.list(),
+      groupKeys.detail("group-1"),
+    ]);
   });
 
   it("does not invalidate on an unchanged night", () => {
@@ -91,5 +180,14 @@ describe("query policy", () => {
     );
 
     expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("invalidates the night-left keys", () => {
+    const client = queryClient();
+    vi.spyOn(client, "invalidateQueries");
+
+    invalidateNightLeft(client);
+
+    expect(invalidatedKeys(client)).toEqual([homeKeys.all, lobbyKeys.active()]);
   });
 });
