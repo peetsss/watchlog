@@ -1,5 +1,8 @@
 import type { components } from "./api-types";
+import { type LobbyVote, VOTE_FROM_API } from "./model/lobby";
 import type { Person } from "./person";
+
+export type { LobbyVote } from "./model/lobby";
 
 type ApiGroupMember = components["schemas"]["GroupMember"];
 type ApiGroupSummary = components["schemas"]["GroupSummary"];
@@ -172,7 +175,6 @@ export type HomeView = {
   log: HomeLogEntryView[];
 };
 
-export type LobbyVote = "in" | "seen" | "out";
 export type LobbyStatus = "ready" | "playing" | "final_round" | "finished";
 export type LobbyStage = "waiting" | "playing" | "final" | "winner";
 
@@ -266,18 +268,6 @@ export type LobbyPreviewView = {
   canJoin: boolean;
   isParticipant: boolean;
   isGroupMember: boolean;
-};
-
-const VOTE_FROM_API: Record<string, LobbyVote> = {
-  interested: "in",
-  watched: "seen",
-  not_interested: "out",
-};
-
-export const VOTE_TO_API: Record<LobbyVote, string> = {
-  in: "interested",
-  seen: "watched",
-  out: "not_interested",
 };
 
 function statusToStage(status: LobbyStatus): LobbyStage {
