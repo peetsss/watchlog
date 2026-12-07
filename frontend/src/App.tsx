@@ -18,6 +18,7 @@ import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./pages/
 import { GuestStartPage } from "./pages/GuestStartPage";
 import { JoinPage } from "./pages/JoinPage";
 import { AboutPage, PrivacyPage, TermsPage } from "./pages/LegalPage";
+import { OverlayProvider } from "./state/Overlay";
 import { SessionProvider } from "./state/Session";
 import { ToastProvider } from "./state/Toast";
 import "./mobile.css";
@@ -92,51 +93,53 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <ToastProvider>
-          <SessionProvider>
-            <OfflineBanner />
-            <PullToRefresh />
-            <ScrollToTop />
-            <Suspense fallback={<SessionLoading label="Loading…" />}>
-              <Routes>
-                <Route path="/auth" element={<AuthPage />} />
-                <Route path="/login" element={<Navigate to="/auth" replace />} />
-                <Route path="/about" element={<AboutPage />} />
-                <Route path="/privacy" element={<PrivacyPage />} />
-                <Route path="/terms" element={<TermsPage />} />
-                <Route path="/verify-email" element={<VerifyEmailPage />} />
-                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                <Route path="/reset-password" element={<ResetPasswordPage />} />
-                <Route path="/start" element={<GuestStartPage />} />
-                <Route element={<AppEntry />}>
-                  <Route path="/" element={<HubPage />} />
-                  <Route path="/groups" element={<GroupsPage />} />
-                  <Route path="/groups/:id" element={<GroupPage />} />
-                  <Route path="/search" element={<SearchPage />} />
-                  <Route path="/account" element={<AccountPage />} />
-                </Route>
-                <Route
-                  path="/lobby/:id"
-                  element={
-                    <RequirePlayer>
-                      <LobbyPage />
-                    </RequirePlayer>
-                  }
-                />
-                <Route
-                  path="/join/group/:token"
-                  element={
-                    <RequireMember>
-                      <GroupJoinPage />
-                    </RequireMember>
-                  }
-                />
-                <Route path="/join/:lobbyId" element={<JoinPage />} />
-                <Route path="*" element={<NotFoundPage />} />
-              </Routes>
-            </Suspense>
-          </SessionProvider>
-        </ToastProvider>
+        <OverlayProvider>
+          <ToastProvider>
+            <SessionProvider>
+              <OfflineBanner />
+              <PullToRefresh />
+              <ScrollToTop />
+              <Suspense fallback={<SessionLoading label="Loading…" />}>
+                <Routes>
+                  <Route path="/auth" element={<AuthPage />} />
+                  <Route path="/login" element={<Navigate to="/auth" replace />} />
+                  <Route path="/about" element={<AboutPage />} />
+                  <Route path="/privacy" element={<PrivacyPage />} />
+                  <Route path="/terms" element={<TermsPage />} />
+                  <Route path="/verify-email" element={<VerifyEmailPage />} />
+                  <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                  <Route path="/reset-password" element={<ResetPasswordPage />} />
+                  <Route path="/start" element={<GuestStartPage />} />
+                  <Route element={<AppEntry />}>
+                    <Route path="/" element={<HubPage />} />
+                    <Route path="/groups" element={<GroupsPage />} />
+                    <Route path="/groups/:id" element={<GroupPage />} />
+                    <Route path="/search" element={<SearchPage />} />
+                    <Route path="/account" element={<AccountPage />} />
+                  </Route>
+                  <Route
+                    path="/lobby/:id"
+                    element={
+                      <RequirePlayer>
+                        <LobbyPage />
+                      </RequirePlayer>
+                    }
+                  />
+                  <Route
+                    path="/join/group/:token"
+                    element={
+                      <RequireMember>
+                        <GroupJoinPage />
+                      </RequireMember>
+                    }
+                  />
+                  <Route path="/join/:lobbyId" element={<JoinPage />} />
+                  <Route path="*" element={<NotFoundPage />} />
+                </Routes>
+              </Suspense>
+            </SessionProvider>
+          </ToastProvider>
+        </OverlayProvider>
       </BrowserRouter>
     </QueryClientProvider>
   );

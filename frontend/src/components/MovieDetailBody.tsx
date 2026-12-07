@@ -3,6 +3,7 @@ import { Loader2, X } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import type { MovieDetailView, MovieSummaryView } from "../lib/adapters";
 import { useSheetSwipe } from "../lib/useSheetSwipe";
+import { useOverlayRegistration } from "../state/Overlay";
 import { MoviePoster } from "./MoviePoster";
 import { MovieRatings } from "./MovieRatings";
 import { WhereToWatch } from "./WhereToWatch";
@@ -36,6 +37,7 @@ export function MovieDetailBody({
 }: MovieDetailBodyProps) {
   const swipe = useSheetSwipe(open, () => onOpenChange(false));
   const closeRef = useRef<HTMLButtonElement>(null);
+  useOverlayRegistration(open);
   const credits = [
     { label: "Director", value: movie.director ?? detail?.director },
     ...(detail

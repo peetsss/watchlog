@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type RenderOptions, render } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
+import { OverlayProvider } from "../state/Overlay";
 
 export function createTestQueryClient(): QueryClient {
   return new QueryClient({
@@ -30,7 +31,9 @@ export function renderWithProviders(ui: ReactElement, options: ProviderOptions =
     ...render(ui, {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={queryClient}>
-          <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
+          <OverlayProvider>
+            <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
+          </OverlayProvider>
         </QueryClientProvider>
       ),
       ...renderOptions,

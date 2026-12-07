@@ -9,6 +9,7 @@ import { VOTE_TO_API } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
+import { useOverlayOpen } from "../../state/Overlay";
 import "./reel.css";
 
 const VOTE_LABEL: Record<LobbyVote, string> = {
@@ -47,6 +48,7 @@ export function PlayingRoom({
 }) {
   const movie = lobby.currentMovie;
   const movieDetail = useMovieDetail(movie?.id ?? null, Boolean(movie));
+  const overlayOpen = useOverlayOpen();
   const votingRef = useRef(false);
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function PlayingRoom({
 
     const handleKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (overlayOpen) return;
       const option = VOTE_OPTIONS[Number(event.key) - 1];
       if (!option) return;
       castVote(option.choice);
@@ -80,7 +82,7 @@ export function PlayingRoom({
 
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [castVote, lobby.revealed, movie, pendingAction]);
+  }, [castVote, lobby.revealed, movie, overlayOpen, pendingAction]);
 
   if (!movie) {
     return (
