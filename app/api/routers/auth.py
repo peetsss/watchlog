@@ -19,7 +19,6 @@ from app.core.sessions import (
     set_session_cookie,
     ttl_for,
 )
-from app.core.uow import unit_of_work
 from app.models.guest import Guest
 from app.models.user import User
 from app.schemas.auth import (
@@ -36,9 +35,9 @@ from app.schemas.auth import (
     ViewerEnvelope,
 )
 from app.services import account as account_service
-from app.services import lobby_events
 from app.services.auth import authenticate, create_user, ensure_session, start_member_session
 from app.services.guest import claim_guest, create_guest
+from app.services.lobby_unit import LobbyUnit
 from app.services.session_service import SessionService
 from app.services.viewer import session_viewer_for, session_viewer_for_guest, viewer_for, viewer_stats
 from app.services.viewer_session import guest_is_active, resolve_guest, resolve_member
@@ -191,24 +190,28 @@ async def register(
     store: SessionStoreDep,
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
+    unit = LobbyUnit(db)
     try:
-        async with unit_of_work(db):
-            user = await create_user(db, payload.username, str(payload.email), payload.password)
-            user_id = user.id
-            await account_service.queue_verification_email(db, settings, user)
-            if guest_id is not None:
-                try:
-                    await claim_guest(db, guest_id, user, commit=False)
-                except Exception as exc:
-                    raise GuestClaimFailed from exc
+        user = await create_user(db, payload.username, str(payload.email), payload.password)
+        user_id = user.id
+        await account_service.queue_verification_email(db, settings, user)
+        if guest_id is not None:
+            try:
+                await claim_guest(db, guest_id, user, commit=False)
+            except Exception as exc:
+                raise GuestClaimFailed from exc
+        await unit.commit_and_publish()
     except GuestClaimFailed as exc:
+        await unit.rollback()
         logger.exception("Failed to claim guest %s during registration for user %s", guest_id, user_id)
         raise AppError(
             "We couldn't move your guest seat into the new account. Try again.",
             code="guest_claim_failed",
             status_code=503,
         ) from exc
-    await lobby_events.flush_pending_events(db)
+    except Exception:
+        await unit.rollback()
+        raise
     session_id, data = await start_member_session(
         request,
         store,
@@ -240,20 +243,24 @@ async def login(
     user, session_epoch = authenticated
     if guest_id is not None:
         user_id = user.id
+        unit = LobbyUnit(db)
         try:
-            async with unit_of_work(db):
-                try:
-                    await claim_guest(db, guest_id, user, commit=False)
-                except Exception as exc:
-                    raise GuestClaimFailed from exc
+            try:
+                await claim_guest(db, guest_id, user, commit=False)
+            except Exception as exc:
+                raise GuestClaimFailed from exc
+            await unit.commit_and_publish()
         except GuestClaimFailed as exc:
+            await unit.rollback()
             logger.exception("Failed to claim guest %s during login for user %s", guest_id, user_id)
             raise AppError(
                 "We couldn't move your guest seat into this account. Try again.",
                 code="guest_claim_failed",
                 status_code=503,
             ) from exc
-        await lobby_events.flush_pending_events(db)
+        except Exception:
+            await unit.rollback()
+            raise
     session_id, data = await start_member_session(
         request,
         store,
