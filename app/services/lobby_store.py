@@ -20,7 +20,7 @@ from app.services.lobby_events import (
     queue_finished,
     queue_finished_sync,
 )
-from app.services.lobby_finished import finished_event
+from app.services.lobby_finished import LobbyFinished, finished_event
 from app.services.lobby_roster import plan_removal
 from app.services.lobby_state import prepare_update
 
@@ -209,7 +209,7 @@ def build_game_rows(lobby_id: UUID, after: engine.Game) -> GameRows:
 @dataclass(frozen=True)
 class SavePlan:
     changed: bool
-    finished: bool
+    finished: LobbyFinished | None
     rows: GameRows
     event: LobbyChanged
 
@@ -225,7 +225,7 @@ def prepare_save(
     update = prepare_update(before, after, force=force)
     return SavePlan(
         changed=update.changed,
-        finished=update.finished,
+        finished=finished_event(lobby, after) if update.finished else None,
         rows=build_game_rows(lobby.id, after),
         event=LobbyChanged.changed(lobby.id, lobby.version + 1, reason),
     )
@@ -244,9 +244,8 @@ async def save_game(
     plan = prepare_save(lobby, before, after, reason, force=force)
     if not plan.changed:
         return lobby
-    finished = finished_event(lobby, after) if plan.finished else None
-    if finished is not None:
-        queue_finished(db, finished)
+    if plan.finished is not None:
+        queue_finished(db, plan.finished)
 
     _apply_game_state(lobby, participants, after)
     await db.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
@@ -270,9 +269,8 @@ def save_game_sync(
     plan = prepare_save(lobby, before, after, reason, force=force)
     if not plan.changed:
         return None
-    finished = finished_event(lobby, after) if plan.finished else None
-    if finished is not None:
-        queue_finished_sync(session, finished)
+    if plan.finished is not None:
+        queue_finished_sync(session, plan.finished)
     _apply_game_state(lobby, participants, after)
     session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))

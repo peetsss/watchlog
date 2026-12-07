@@ -1,3 +1,4 @@
+from dataclasses import replace
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -9,6 +10,7 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.user import User
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner
+from app.services.lobby_store import prepare_save
 
 
 def _finished_game(winner: int | None) -> engine.Game:
@@ -100,3 +102,30 @@ async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> N
     group_movie = await db_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
     assert group_movie is not None
     assert group_movie.suggested_by_id is None
+
+
+def test_prepare_save_carries_the_finished_event() -> None:
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=uuid4(),
+        status=rules.PLAYING,
+        pool=[],
+        finalists=[],
+        version=0,
+    )
+    before = engine.Game(
+        status=rules.PLAYING,
+        players=frozenset(),
+        ready=frozenset(),
+        pool=(),
+        pool_index=0,
+    )
+    after = replace(before, status=rules.FINISHED, winner=42)
+
+    plan = prepare_save(lobby, before, after, "finish", force=False)
+
+    assert plan.finished == LobbyFinished(
+        lobby_id=lobby.id,
+        group_id=lobby.group_id,
+        winner_movie_id=42,
+    )

@@ -26,6 +26,14 @@ def finished_event(lobby: Lobby, game: engine.Game) -> LobbyFinished | None:
     return LobbyFinished(lobby_id=lobby.id, group_id=lobby.group_id, winner_movie_id=game.winner)
 
 
+def winner_row(event: LobbyFinished, host_user_id: int | None) -> GroupMovie:
+    return GroupMovie(
+        group_id=event.group_id,
+        movie_id=event.winner_movie_id,
+        suggested_by_id=host_user_id,
+    )
+
+
 async def record_group_winner(db: AsyncSession, event: LobbyFinished) -> None:
     existing = await db.scalar(
         select(GroupMovie).where(
@@ -43,13 +51,7 @@ async def record_group_winner(db: AsyncSession, event: LobbyFinished) -> None:
     )
     try:
         async with db.begin_nested():
-            db.add(
-                GroupMovie(
-                    group_id=event.group_id,
-                    movie_id=event.winner_movie_id,
-                    suggested_by_id=host.user_id if host is not None else None,
-                )
-            )
+            db.add(winner_row(event, host.user_id if host is not None else None))
             await db.flush()
     except IntegrityError:
         raced = await db.scalar(
@@ -79,13 +81,7 @@ def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
     )
     try:
         with session.begin_nested():
-            session.add(
-                GroupMovie(
-                    group_id=event.group_id,
-                    movie_id=event.winner_movie_id,
-                    suggested_by_id=host.user_id if host is not None else None,
-                )
-            )
+            session.add(winner_row(event, host.user_id if host is not None else None))
             session.flush()
     except IntegrityError:
         raced = session.scalar(
