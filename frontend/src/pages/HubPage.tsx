@@ -20,7 +20,7 @@ import { NightDialog } from "../components/NightDialog";
 import { PosterStack } from "../components/PosterStack";
 import { StartNightDialog } from "../components/StartNightDialog";
 import { formatDate, type HomeLogEntryView, type MovieSummaryView } from "../lib/adapters";
-import { useGroupFilmScores } from "../lib/api-groups";
+import { useFilmScores } from "../lib/api-groups";
 import { useHome } from "../lib/api-home";
 import { cx } from "../lib/cx";
 import { activeNightCopy } from "../lib/night-view";
@@ -62,14 +62,12 @@ export function HubPage() {
   const log = home?.log ?? [];
   const featureNight = log[0] ?? null;
   const archiveNights = log.slice(1);
-  const featuredScores = useGroupFilmScores(
+  const featuredScores = useFilmScores(
     featureNight?.groupId ?? "",
     featureNight?.filmId ?? null,
     Boolean(featureNight),
   );
-  const scored = [...(featuredScores.data ?? [])].sort(
-    (a, b) => b.score - a.score || a.person.name.localeCompare(b.person.name),
-  );
+  const scored = featuredScores.scores;
 
   const today = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",

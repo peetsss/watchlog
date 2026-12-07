@@ -4,7 +4,7 @@ import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import { MovieDetailBody } from "../../components/MovieDetailBody";
 import { formatDate, type GroupFilmView, type GroupSummaryView } from "../../lib/adapters";
-import { useGroupFilmScores } from "../../lib/api-groups";
+import { useFilmScores } from "../../lib/api-groups";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
 import { useSession } from "../../state/Session";
@@ -23,15 +23,13 @@ export function GroupFilmSheet({
   onScore: () => void;
 }) {
   const { viewer } = useSession();
-  const scoresQuery = useGroupFilmScores(group.id, film?.id ?? null, open);
+  const scoresQuery = useFilmScores(group.id, film?.id ?? null, open);
   const detailQuery = useMovieDetail(film?.movie.id ?? null, open);
 
   if (!film) return null;
 
   const movie = film.movie;
-  const scores = [...(scoresQuery.data ?? [])].sort(
-    (a, b) => b.score - a.score || a.person.name.localeCompare(b.person.name),
-  );
+  const scores = scoresQuery.scores;
   const watched = film.status === "watched";
   const otherGroups = film.alsoInGroups.filter((entry) => entry.id !== group.id);
   const viewerId = viewer ? String(viewer.id) : null;

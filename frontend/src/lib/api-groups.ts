@@ -147,6 +147,14 @@ export function useGroupFilmScores(groupId: string, filmId: number | null, enabl
   });
 }
 
+export function useFilmScores(groupId: string, filmId: number | null, enabled: boolean) {
+  const query = useGroupFilmScores(groupId, filmId, enabled);
+  const scores = [...(query.data ?? [])].sort(
+    (a, b) => b.score - a.score || a.person.name.localeCompare(b.person.name),
+  );
+  return { ...query, scores };
+}
+
 export function useCreateGroup() {
   const queryClient = useQueryClient();
   return useMutation({

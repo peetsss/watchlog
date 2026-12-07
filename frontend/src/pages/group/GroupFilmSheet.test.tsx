@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/api-groups", () => ({
-  useGroupFilmScores: vi.fn(),
+  useFilmScores: vi.fn(),
 }));
 vi.mock("../../lib/api-movies", () => ({
   useMovieDetail: vi.fn(),
@@ -13,13 +13,13 @@ vi.mock("../../state/Session", () => ({
 }));
 
 import { groupFilmToView } from "../../lib/adapters";
-import { useGroupFilmScores } from "../../lib/api-groups";
+import { useFilmScores } from "../../lib/api-groups";
 import { useMovieDetail } from "../../lib/api-movies";
 import { useSession } from "../../state/Session";
 import { groupFilm } from "../../test/fixtures";
 import { GroupFilmSheet } from "./GroupFilmSheet";
 
-const useGroupFilmScoresMock = vi.mocked(useGroupFilmScores);
+const useFilmScoresMock = vi.mocked(useFilmScores);
 const useMovieDetailMock = vi.mocked(useMovieDetail);
 const useSessionMock = vi.mocked(useSession);
 
@@ -46,15 +46,16 @@ function renderSheet(filmView = film(), onScore = vi.fn()) {
 
 describe("GroupFilmSheet", () => {
   beforeEach(() => {
-    useGroupFilmScoresMock.mockReset();
+    useFilmScoresMock.mockReset();
     useMovieDetailMock.mockReset();
     useSessionMock.mockReturnValue({ viewer: { id: "1" } } as never);
     useMovieDetailMock.mockReturnValue({ data: null, isPending: false } as never);
   });
 
   it("shows the scores loader and the score action", () => {
-    useGroupFilmScoresMock.mockReturnValue({
+    useFilmScoresMock.mockReturnValue({
       data: [],
+      scores: [],
       isPending: true,
       isError: false,
     } as never);
@@ -68,10 +69,14 @@ describe("GroupFilmSheet", () => {
 
   it("renders sorted scores and marks the viewer", async () => {
     const onScore = vi.fn();
-    useGroupFilmScoresMock.mockReturnValue({
+    useFilmScoresMock.mockReturnValue({
       data: [
         { person: { id: "1", name: "Alice", short: "AL", color: "#111" }, score: 5 },
         { person: { id: "2", name: "Bob", short: "BO", color: "#222" }, score: 9 },
+      ],
+      scores: [
+        { person: { id: "2", name: "Bob", short: "BO", color: "#222" }, score: 9 },
+        { person: { id: "1", name: "Alice", short: "AL", color: "#111" }, score: 5 },
       ],
       isPending: false,
       isError: false,
@@ -93,8 +98,9 @@ describe("GroupFilmSheet", () => {
   });
 
   it("surfaces a scores error without hiding the context", () => {
-    useGroupFilmScoresMock.mockReturnValue({
+    useFilmScoresMock.mockReturnValue({
       data: [],
+      scores: [],
       isPending: false,
       isError: true,
     } as never);
