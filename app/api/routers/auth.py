@@ -36,7 +36,7 @@ from app.schemas.auth import (
 )
 from app.services import account as account_service
 from app.services.auth import authenticate, create_user, ensure_session, start_member_session
-from app.services.guest import claim_guest, create_guest
+from app.services.guest import claim_guest_for_session, create_guest
 from app.services.lobby_unit import LobbyUnit
 from app.services.session_service import SessionService
 from app.services.viewer import session_viewer_for, session_viewer_for_guest, viewer_for, viewer_stats
@@ -45,10 +45,6 @@ from app.services.viewer_session import guest_is_active, resolve_guest, resolve_
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 logger = logging.getLogger(__name__)
-
-
-class GuestClaimFailed(Exception):
-    pass
 
 
 def _guest_id_from_request(request: Request) -> UUID | None:
@@ -193,22 +189,10 @@ async def register(
     unit = LobbyUnit(db)
     try:
         user = await create_user(db, payload.username, str(payload.email), payload.password)
-        user_id = user.id
         await account_service.queue_verification_email(db, settings, user)
         if guest_id is not None:
-            try:
-                await claim_guest(db, guest_id, user)
-            except Exception as exc:
-                raise GuestClaimFailed from exc
+            await claim_guest_for_session(db, guest_id, user)
         await unit.commit_and_publish()
-    except GuestClaimFailed as exc:
-        await unit.rollback()
-        logger.exception("Failed to claim guest %s during registration for user %s", guest_id, user_id)
-        raise AppError(
-            "We couldn't move your guest seat into the new account. Try again.",
-            code="guest_claim_failed",
-            status_code=503,
-        ) from exc
     except Exception:
         await unit.rollback()
         raise
@@ -242,22 +226,10 @@ async def login(
         raise AppError("Invalid username or password.", code="invalid_credentials", status_code=401)
     user, session_epoch = authenticated
     if guest_id is not None:
-        user_id = user.id
         unit = LobbyUnit(db)
         try:
-            try:
-                await claim_guest(db, guest_id, user)
-            except Exception as exc:
-                raise GuestClaimFailed from exc
+            await claim_guest_for_session(db, guest_id, user)
             await unit.commit_and_publish()
-        except GuestClaimFailed as exc:
-            await unit.rollback()
-            logger.exception("Failed to claim guest %s during login for user %s", guest_id, user_id)
-            raise AppError(
-                "We couldn't move your guest seat into this account. Try again.",
-                code="guest_claim_failed",
-                status_code=503,
-            ) from exc
         except Exception:
             await unit.rollback()
             raise

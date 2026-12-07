@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -11,6 +12,8 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.services import lobby_store
 from app.services.moderation import is_allowed_name
+
+logger = logging.getLogger(__name__)
 
 
 async def create_guest(db: AsyncSession, display_name: str, ttl_seconds: int) -> Guest:
@@ -97,3 +100,24 @@ async def claim_guest(db: AsyncSession, guest_id: UUID, user: User) -> Guest | N
     guest.expires_at = now
     await db.flush()
     return guest
+
+
+class GuestClaimError(AppError):
+    def __init__(self) -> None:
+        super().__init__(
+            "We couldn't move your guest seat into this account. Try again.",
+            code="guest_claim_failed",
+            status_code=503,
+        )
+
+
+async def claim_guest_for_session(
+    db: AsyncSession,
+    guest_id: UUID,
+    user: User,
+) -> Guest | None:
+    try:
+        return await claim_guest(db, guest_id, user)
+    except Exception as exc:
+        logger.exception("Failed to claim guest %s for user %s", guest_id, user.username)
+        raise GuestClaimError from exc

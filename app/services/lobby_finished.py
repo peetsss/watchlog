@@ -35,33 +35,7 @@ def winner_row(event: LobbyFinished, host_user_id: int | None) -> GroupMovie:
 
 
 async def record_group_winner(db: AsyncSession, event: LobbyFinished) -> None:
-    existing = await db.scalar(
-        select(GroupMovie).where(
-            GroupMovie.group_id == event.group_id,
-            GroupMovie.movie_id == event.winner_movie_id,
-        )
-    )
-    if existing is not None:
-        return
-    lobby = await db.get(Lobby, event.lobby_id)
-    host = (
-        await db.get(LobbyParticipant, lobby.host_participant_id)
-        if lobby is not None and lobby.host_participant_id is not None
-        else None
-    )
-    try:
-        async with db.begin_nested():
-            db.add(winner_row(event, host.user_id if host is not None else None))
-            await db.flush()
-    except IntegrityError:
-        raced = await db.scalar(
-            select(GroupMovie).where(
-                GroupMovie.group_id == event.group_id,
-                GroupMovie.movie_id == event.winner_movie_id,
-            )
-        )
-        if raced is None:
-            raise
+    await db.run_sync(lambda session: record_group_winner_sync(session, event))
 
 
 def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:

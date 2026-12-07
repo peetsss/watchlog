@@ -56,7 +56,7 @@ async def test_registration_rolls_back_when_guest_claim_fails(
     async def fail(*args: object, **kwargs: object) -> None:
         raise RuntimeError("claim failed")
 
-    monkeypatch.setattr("app.api.routers.auth.claim_guest", fail)
+    monkeypatch.setattr("app.services.guest.claim_guest", fail)
     response = await client.post(
         "/api/auth/register",
         json=REGISTER,
@@ -93,7 +93,7 @@ async def test_login_keeps_guest_session_when_claim_fails(
     async def fail(*args: object, **kwargs: object) -> None:
         raise RuntimeError("claim failed")
 
-    monkeypatch.setattr("app.api.routers.auth.claim_guest", fail)
+    monkeypatch.setattr("app.services.guest.claim_guest", fail)
     response = await client.post(
         "/api/auth/login",
         json=LOGIN,

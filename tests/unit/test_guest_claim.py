@@ -1,5 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 import time_machine
@@ -12,7 +13,7 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services import lobby as lobby_service
-from app.services.guest import claim_guest
+from app.services.guest import GuestClaimError, claim_guest, claim_guest_for_session
 from app.services.identity import Viewer
 from app.services.lobby_events import flush_pending_events
 from app.services.viewer_session import guest_is_active
@@ -284,3 +285,23 @@ async def test_claimed_guest_stays_inactive_after_user_deletion(db_session: Asyn
     await db_session.flush()
 
     assert guest_is_active(claimed) is False
+
+
+async def test_claim_guest_for_session_maps_failure(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    db_session.add(user)
+    await db_session.flush()
+
+    async def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("claim failed")
+
+    monkeypatch.setattr("app.services.guest.claim_guest", fail)
+
+    with pytest.raises(GuestClaimError) as exc_info:
+        await claim_guest_for_session(db_session, uuid4(), user)
+
+    assert exc_info.value.code == "guest_claim_failed"
+    assert exc_info.value.status_code == 503
