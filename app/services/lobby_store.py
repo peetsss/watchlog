@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -261,6 +262,16 @@ def _pick_rows(lobby_id: UUID, after: engine.Game) -> list[LobbyPick]:
     ]
 
 
+@dataclass(frozen=True)
+class GameRows:
+    votes: list[LobbyVote]
+    picks: list[LobbyPick]
+
+
+def build_game_rows(lobby_id: UUID, after: engine.Game) -> GameRows:
+    return GameRows(votes=_vote_rows(lobby_id, after), picks=_pick_rows(lobby_id, after))
+
+
 async def save_game(
     db: AsyncSession,
     lobby: Lobby,
@@ -282,10 +293,11 @@ async def save_game(
         await _record_group_winner(db, lobby, after)
 
     _apply_game_state(lobby, participants, after)
+    rows = build_game_rows(lobby.id, after)
     await db.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     await db.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
-    db.add_all(_vote_rows(lobby.id, after))
-    db.add_all(_pick_rows(lobby.id, after))
+    db.add_all(rows.votes)
+    db.add_all(rows.picks)
 
     event = LobbyChanged.changed(lobby.id, lobby.version, reason)
     if policy is LobbyEventPolicy.PUBLISH:
@@ -312,10 +324,11 @@ def save_game_sync(
     if update.finished:
         _record_group_winner_sync(session, lobby, after)
     _apply_game_state(lobby, participants, after)
+    rows = build_game_rows(lobby.id, after)
     session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
-    session.add_all(_vote_rows(lobby.id, after))
-    session.add_all(_pick_rows(lobby.id, after))
+    session.add_all(rows.votes)
+    session.add_all(rows.picks)
     session.flush()
     return LobbyChanged.changed(lobby.id, lobby.version, reason)
 
