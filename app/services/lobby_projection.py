@@ -1,4 +1,6 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from uuid import UUID
 
 from sqlalchemy import select
@@ -43,7 +45,7 @@ class LobbySnapshot:
     group: Group | None
     votes: list[LobbyVote]
     picks: list[LobbyPick]
-    movies: dict[int, Movie]
+    movies: Mapping[int, Movie]
 
     @classmethod
     async def load(
@@ -52,8 +54,16 @@ class LobbySnapshot:
         lobby: Lobby,
         *,
         include_votes: bool = True,
+        include_movies: bool = True,
     ) -> LobbySnapshot:
-        return (await cls.load_many(db, [lobby], include_votes=include_votes))[lobby.id]
+        return (
+            await cls.load_many(
+                db,
+                [lobby],
+                include_votes=include_votes,
+                include_movies=include_movies,
+            )
+        )[lobby.id]
 
     @classmethod
     async def load_many(
@@ -62,6 +72,7 @@ class LobbySnapshot:
         lobbies: list[Lobby],
         *,
         include_votes: bool = True,
+        include_movies: bool = True,
     ) -> dict[UUID, LobbySnapshot]:
         if not lobbies:
             return {}
@@ -101,9 +112,10 @@ class LobbySnapshot:
                 movie_ids.add(lobby.winner_movie_id)
         movies = (
             {movie.id: movie for movie in await db.scalars(select(Movie).where(Movie.id.in_(movie_ids)))}
-            if movie_ids
+            if movie_ids and include_movies
             else {}
         )
+        movie_map = MappingProxyType(movies)
         return {
             lobby.id: cls(
                 lobby=lobby,
@@ -111,7 +123,7 @@ class LobbySnapshot:
                 group=groups.get(lobby.group_id) if lobby.group_id is not None else None,
                 votes=votes_by_lobby.get(lobby.id, []),
                 picks=picks_by_lobby.get(lobby.id, []),
-                movies=movies,
+                movies=movie_map,
             )
             for lobby in lobbies
         }
@@ -225,7 +237,7 @@ async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
 async def get_join_preview(db: AsyncSession, lobby_id: UUID, viewer: Viewer | None) -> JoinPreview:
     lobby = await get_lobby(db, lobby_id)
     if viewer is None:
-        snapshot = await LobbySnapshot.load(db, lobby, include_votes=False)
+        snapshot = await LobbySnapshot.load(db, lobby, include_votes=False, include_movies=False)
         return _join_preview(
             lobby,
             snapshot.participants,
@@ -239,7 +251,7 @@ async def get_join_preview(db: AsyncSession, lobby_id: UUID, viewer: Viewer | No
 async def get_join_previews(db: AsyncSession, lobbies: list[Lobby], viewer: Viewer) -> dict[UUID, JoinPreview]:
     if not lobbies:
         return {}
-    snapshots = await LobbySnapshot.load_many(db, lobbies, include_votes=False)
+    snapshots = await LobbySnapshot.load_many(db, lobbies, include_votes=False, include_movies=False)
     group_ids = {lobby.group_id for lobby in lobbies if lobby.group_id is not None}
     memberships: set[UUID] = set()
     if viewer.user_id is not None and group_ids:
