@@ -45,15 +45,10 @@ async def create_lobby(
     group: Group | None = None,
 ) -> LobbyState:
     unit = LobbyUnit(db)
-    try:
+    async with unit.transaction():
         lobby = await lobby_service.create_lobby(db, host, group=group)
         await unit.flush_changes()
-        state = await lobby_projection.get_state(db, lobby.id, host, settings)
-        await unit.commit_and_publish()
-        return state
-    except Exception:
-        await unit.rollback()
-        raise
+        return await lobby_projection.get_state(db, lobby.id, host, settings)
 
 
 async def join_lobby(
@@ -64,15 +59,10 @@ async def join_lobby(
     settings: Settings,
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
-    try:
+    async with unit.transaction():
         lobby = await lobby_service.join_lobby(db, lobby_id, viewer)
         await unit.flush_changes()
-        state = await lobby_projection.get_state(db, lobby.id, viewer, settings)
-        await unit.commit_and_publish()
-        return state
-    except Exception:
-        await unit.rollback()
-        raise
+        return await lobby_projection.get_state(db, lobby.id, viewer, settings)
 
 
 async def execute_action(
@@ -85,15 +75,13 @@ async def execute_action(
     settings: Settings,
 ) -> LobbyOutcome:
     unit = LobbyUnit(db, publisher)
-    try:
+    async with unit.transaction():
         result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
         prefetch_lobby_id = result.lobby.id if lobby_actions.should_prefetch(result.lobby, action) else None
         if result.effect is lobby_actions.ActionEffect.LEAVE:
-            await unit.commit_and_publish()
             return LeftOutcome()
         await unit.flush_changes()
         state = await lobby_projection.get_state(db, result.lobby.id, viewer, settings)
-        await unit.commit_and_publish()
         if result.effect is lobby_actions.ActionEffect.RESTART:
             return RestartedOutcome(
                 previous_lobby_id=lobby_id,
@@ -101,6 +89,3 @@ async def execute_action(
                 state=state,
             )
         return StateOutcome(state=state, changed=result.changed, prefetch_lobby_id=prefetch_lobby_id)
-    except Exception:
-        await unit.rollback()
-        raise

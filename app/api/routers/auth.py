@@ -195,15 +195,11 @@ async def register(
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
     unit = LobbyUnit(db)
-    try:
+    async with unit.transaction():
         user = await create_user(db, payload.username, str(payload.email), payload.password)
         await account_service.queue_verification_email(db, settings, user)
         if guest_id is not None:
             await claim_guest_for_session(db, guest_id, user)
-        await unit.commit_and_publish()
-    except Exception:
-        await unit.rollback()
-        raise
     session_id, data = await start_member_session(
         request,
         store,
@@ -235,12 +231,8 @@ async def login(
     user, session_epoch = authenticated
     if guest_id is not None:
         unit = LobbyUnit(db)
-        try:
+        async with unit.transaction():
             await claim_guest_for_session(db, guest_id, user)
-            await unit.commit_and_publish()
-        except Exception:
-            await unit.rollback()
-            raise
     session_id, data = await start_member_session(
         request,
         store,

@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.lobby_events import (
@@ -21,6 +23,15 @@ class LobbyUnit:
 
     async def flush_changes(self) -> None:
         await self._db.flush()
+
+    @asynccontextmanager
+    async def transaction(self):
+        try:
+            yield self
+            await self.commit_and_publish()
+        except Exception:
+            await self.rollback()
+            raise
 
     async def commit_and_publish(self) -> None:
         await self._db.flush()
