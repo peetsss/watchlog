@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.lobby_events import discard_pending_events
+from app.services.lobby_events import PENDING_EVENTS_KEY, PENDING_FINISHED_KEY, discard_pending_events
 
 
 class SessionUnit:
@@ -8,6 +8,8 @@ class SessionUnit:
         self.db = db
 
     async def commit(self) -> None:
+        if PENDING_EVENTS_KEY in self.db.info or PENDING_FINISHED_KEY in self.db.info:
+            raise RuntimeError("Lobby events require a LobbyUnit")
         await self.db.commit()
 
     async def rollback(self) -> None:

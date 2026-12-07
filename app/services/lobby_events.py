@@ -15,6 +15,7 @@ PENDING_EVENTS_KEY = PENDING_LOBBY_EVENTS_KEY
 PENDING_FINISHED_KEY = "lobby_pending_finished"
 PUBLISHER_KEY = "lobby_publisher"
 LISTENER_KEY = "lobby_event_listener"
+SAVE_CHANGED_KEY = "lobby_save_changed"
 
 Publisher = Callable[[LobbyEvent], Awaitable[None]]
 
@@ -59,6 +60,7 @@ def flush_finished_sync(session: Session) -> None:
 def discard_pending_events(db: AsyncSession) -> None:
     db.info.pop(PENDING_EVENTS_KEY, None)
     db.info.pop(PENDING_FINISHED_KEY, None)
+    db.info.pop(SAVE_CHANGED_KEY, None)
 
 
 async def flush_pending_events(db: AsyncSession) -> None:

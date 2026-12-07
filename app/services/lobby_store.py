@@ -15,6 +15,7 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby_events import (
+    SAVE_CHANGED_KEY,
     flush_finished_sync,
     queue_event,
     queue_finished,
@@ -23,8 +24,6 @@ from app.services.lobby_events import (
 from app.services.lobby_finished import LobbyFinished, finished_event
 from app.services.lobby_roster import plan_removal
 from app.services.lobby_state import prepare_update
-
-SAVE_CHANGED_KEY = "lobby_save_changed"
 
 
 def now() -> datetime:

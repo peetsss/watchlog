@@ -12,7 +12,9 @@ from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.services.lobby_events import (
     PENDING_EVENTS_KEY,
     PENDING_FINISHED_KEY,
+    SAVE_CHANGED_KEY,
     bind_publisher,
+    discard_pending_events,
     flush_pending_events,
     publish,
     queue_event,
@@ -20,6 +22,7 @@ from app.services.lobby_events import (
 )
 from app.services.lobby_finished import LobbyFinished
 from app.services.lobby_unit import LobbyUnit
+from app.services.session_unit import SessionUnit
 
 
 async def test_publish_requires_a_bound_publisher(db_session: AsyncSession) -> None:
@@ -186,3 +189,19 @@ async def test_finished_events_are_recorded_inside_the_commit_transaction(
     await unit.commit_and_publish()
 
     assert calls == [True]
+
+
+async def test_discard_pending_events_clears_save_changed(db_session: AsyncSession) -> None:
+    db_session.info[SAVE_CHANGED_KEY] = True
+
+    discard_pending_events(db_session)
+
+    assert SAVE_CHANGED_KEY not in db_session.info
+
+
+async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession) -> None:
+    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+    unit = SessionUnit(db_session)
+
+    with pytest.raises(RuntimeError, match="LobbyUnit"):
+        await unit.commit()

@@ -52,7 +52,9 @@ Starlette runs the last-added middleware first:
 
 - A request-scoped `AsyncSession` uses `expire_on_commit=False`,
   `autoflush=False`. Lobby writes and guest claims use
-  `LobbyUnit.commit_and_publish()`; other mutating services own their commit.
+  `LobbyUnit.commit_and_publish()`; group, invite and account routes use
+  `SessionUnit.commit()`. Their services flush and leave the commit boundary to
+  the route.
 - Most reads do not write. Exceptions: movie-detail availability refresh, guest
   touch, `/api/auth/csrf` bootstrap and `/api/auth/session` cleanup.
 - Errors use `{"error": {"code": "...", "message": "..."}}`. Unexpected errors
