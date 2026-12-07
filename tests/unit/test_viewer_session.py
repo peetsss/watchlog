@@ -200,6 +200,7 @@ async def test_resolve_viewer_extends_an_expiring_guest(
 
     assert guest.expires_at is not None
     assert guest.expires_at > datetime.now(UTC) + timedelta(seconds=test_settings.guest_session_ttl_seconds // 2)
+    assert guest not in db_session.dirty
 
 
 async def test_resolve_viewer_does_not_commit_pending_request_writes(

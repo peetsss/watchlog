@@ -3,6 +3,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.config import Settings
 from app.core.sessions import SessionData
@@ -32,24 +33,29 @@ def guest_is_active(guest: Guest | None, now: datetime | None = None) -> bool:
 
 
 class GuestKeepalive:
-    def __init__(self, db: AsyncSession) -> None:
-        self._bind = db.bind
+    def __init__(
+        self,
+        db: AsyncSession,
+        sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+    ) -> None:
+        self._sessionmaker = sessionmaker
+        if self._sessionmaker is None and db.bind is not None:
+            self._sessionmaker = async_sessionmaker(db.bind, expire_on_commit=False)
 
     async def touch(self, guest: Guest, ttl_seconds: int) -> None:
         now = datetime.now(UTC)
         expires_at = now + timedelta(seconds=ttl_seconds)
         if guest.expires_at is not None and guest.expires_at > now + timedelta(seconds=ttl_seconds // 2):
             return
-        if self._bind is None:
+        if self._sessionmaker is None:
             return
-        sessionmaker = async_sessionmaker(self._bind, expire_on_commit=False)
-        async with sessionmaker() as session:
+        async with self._sessionmaker() as session:
             row = await session.get(Guest, guest.id, with_for_update=True)
             if row is None or not guest_is_active(row):
                 return
             row.expires_at = expires_at
             await session.commit()
-        guest.expires_at = expires_at
+        set_committed_value(guest, "expires_at", expires_at)
 
 
 def user_is_active(user: User | None) -> bool:
@@ -86,6 +92,7 @@ async def resolve_guest(
     settings: Settings,
     *,
     touch: bool,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
 ) -> Guest | None:
     if data is None or data.kind != "guest" or data.guest_id is None:
         return None
@@ -93,7 +100,7 @@ async def resolve_guest(
     if guest is None or not guest_is_active(guest):
         return None
     if touch:
-        await GuestKeepalive(db).touch(guest, settings.guest_session_ttl_seconds)
+        await GuestKeepalive(db, sessionmaker).touch(guest, settings.guest_session_ttl_seconds)
     return guest
 
 
@@ -103,11 +110,12 @@ async def resolve_viewer(
     settings: Settings,
     *,
     touch: bool = True,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
 ) -> Viewer | None:
     user = await resolve_member(db, data)
     if user is not None:
         return Viewer.for_user(user)
-    guest = await resolve_guest(db, data, settings, touch=touch)
+    guest = await resolve_guest(db, data, settings, touch=touch, sessionmaker=sessionmaker)
     if guest is not None:
         return Viewer.for_guest(guest)
     return None

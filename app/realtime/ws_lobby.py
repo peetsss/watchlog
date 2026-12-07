@@ -69,7 +69,13 @@ async def _authenticate(
             return None
         data = result.data
     async with websocket.app.state.sessionmaker() as session:
-        return await resolve_viewer(session, data, settings, touch=touch)
+        return await resolve_viewer(
+            session,
+            data,
+            settings,
+            touch=touch,
+            sessionmaker=websocket.app.state.sessionmaker,
+        )
 
 
 async def _load_state(

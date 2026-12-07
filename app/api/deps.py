@@ -141,7 +141,7 @@ async def get_lobby_viewer(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Viewer:
-    viewer = await resolve_viewer(db, data, settings)
+    viewer = await resolve_viewer(db, data, settings, sessionmaker=request.app.state.sessionmaker)
     if viewer is None:
         await _revoke_invalid_session(request, data, store, allow_guest=True)
         raise AppError("Authentication is required.", code="unauthorized", status_code=401)
@@ -158,7 +158,7 @@ async def get_optional_lobby_viewer(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Viewer | None:
-    viewer = await resolve_viewer(db, data, settings)
+    viewer = await resolve_viewer(db, data, settings, sessionmaker=request.app.state.sessionmaker)
     if viewer is None:
         await _revoke_invalid_session(request, data, store, allow_guest=True)
     return viewer
