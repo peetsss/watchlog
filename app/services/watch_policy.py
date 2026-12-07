@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Final
@@ -55,3 +56,26 @@ def refresh_decision(
     if is_fresh(row.fetched_at, ttl_seconds, now):
         return RefreshOutcome.FRESH
     return None
+
+
+@dataclass(frozen=True)
+class WatchRefreshPolicy:
+    tmdb_id: int | None
+    ttl_seconds: int
+    force: bool
+    now: datetime
+
+    def decision(self, row: MovieWatchRegion | None) -> RefreshOutcome | None:
+        return refresh_decision(
+            row,
+            tmdb_id=self.tmdb_id,
+            ttl_seconds=self.ttl_seconds,
+            force=self.force,
+            now=self.now,
+        )
+
+    def failure_outcome(self, *, newer: bool) -> RefreshOutcome:
+        return RefreshOutcome.FRESH if newer else RefreshOutcome.FAILED
+
+    def success_outcome(self, *, updated: bool) -> RefreshOutcome:
+        return RefreshOutcome.UPDATED if updated else RefreshOutcome.FRESH
