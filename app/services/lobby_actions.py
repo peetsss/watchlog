@@ -7,7 +7,6 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.lobby import rules
 from app.domain.lobby.actions import (
     ADVANCE,
     END,
@@ -172,4 +171,4 @@ async def perform_action(
 
 def should_prefetch(lobby: Lobby, action_name: str) -> bool:
     command = _COMMANDS_BY_NAME.get(action_name)
-    return bool(command and command.spec.prefetch and lobby.status in {rules.FINAL_ROUND, rules.FINISHED})
+    return bool(command and lobby.status in command.spec.prefetch_statuses)

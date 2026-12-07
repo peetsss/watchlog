@@ -34,8 +34,12 @@ def test_resolve_action_returns_none_for_unknown_actions() -> None:
     assert resolve_action("dance") is None
 
 
-def test_every_action_spec_has_one_command_row() -> None:
-    assert {command.spec.name for command in LOBBY_COMMANDS} == {spec.name for spec in LOBBY_ACTIONS}
+def test_every_action_spec_has_exactly_one_command_row() -> None:
+    names = [command.spec.name for command in LOBBY_COMMANDS]
+    specs = {spec.name: spec for spec in LOBBY_ACTIONS}
+    assert len(names) == len(set(names))
+    assert set(names) == set(specs)
+    assert all(command.spec is specs[command.spec.name] for command in LOBBY_COMMANDS)
 
 
 def test_action_effects_belong_to_the_descriptor() -> None:

@@ -20,7 +20,7 @@ class LobbyActionSpec:
     statuses: tuple[str, ...]
     require_host: bool = False
     effect: ActionEffect = ActionEffect.NONE
-    prefetch: bool = False
+    prefetch_statuses: tuple[str, ...] = ()
 
 
 READY: Final[LobbyActionSpec] = LobbyActionSpec("ready", ("ready",), (rules.READY,))
@@ -33,19 +33,19 @@ ADVANCE: Final[LobbyActionSpec] = LobbyActionSpec(
     ("advance",),
     (rules.PLAYING,),
     require_host=True,
-    prefetch=True,
+    prefetch_statuses=(rules.FINAL_ROUND, rules.FINISHED),
 )
 NEXT_ROUND: Final[LobbyActionSpec] = LobbyActionSpec(
     "next_round",
     ("next-round", "next_round"),
     (rules.PLAYING,),
-    prefetch=True,
+    prefetch_statuses=(rules.FINAL_ROUND, rules.FINISHED),
 )
 FINALIZE: Final[LobbyActionSpec] = LobbyActionSpec(
     "finalize",
     ("finalize",),
     (rules.FINAL_ROUND,),
-    prefetch=True,
+    prefetch_statuses=(rules.FINAL_ROUND, rules.FINISHED),
 )
 LEAVE: Final[LobbyActionSpec] = LobbyActionSpec(
     "leave",
@@ -84,7 +84,6 @@ LOBBY_ACTIONS: Final[tuple[LobbyActionSpec, ...]] = (
 LOBBY_ACTION_ALIASES: Final[Mapping[str, str]] = MappingProxyType(
     {alias: spec.name for spec in LOBBY_ACTIONS for alias in spec.aliases}
 )
-ACTIONS_BY_NAME: Final[Mapping[str, LobbyActionSpec]] = MappingProxyType({spec.name: spec for spec in LOBBY_ACTIONS})
 
 
 def resolve_action(raw: str) -> str | None:
