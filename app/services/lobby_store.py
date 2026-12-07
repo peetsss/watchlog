@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.domain.lobby import engine, rules
-from app.domain.lobby.exceptions import NotAMemberError
+from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
 from app.models.group import GroupMovie
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
@@ -21,6 +21,16 @@ from app.services.lobby_roster import plan_removal
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+async def get_lobby(db: AsyncSession, lobby_id: UUID, *, lock: bool = False) -> Lobby:
+    statement = select(Lobby).where(Lobby.id == lobby_id)
+    if lock:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    lobby = await db.scalar(statement)
+    if lobby is None:
+        raise LobbyNotFoundError("This room is no longer available.")
+    return lobby
 
 
 async def participants(db: AsyncSession, lobby_id: UUID) -> list[LobbyParticipant]:

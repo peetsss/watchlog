@@ -35,6 +35,7 @@ from app.services.lobby_roster import plan_removal
 from app.services.lobby_store import (
     add_participant,
     find_participant,
+    get_lobby,
     host_participant,
     load_game,
     participant_for_viewer,
@@ -46,13 +47,7 @@ from app.services.viewer_session import guest_is_active, lock_active_guest
 
 
 async def _get_lobby(db: AsyncSession, lobby_id: UUID, *, lock: bool = False) -> Lobby:
-    statement = select(Lobby).where(Lobby.id == lobby_id)
-    if lock:
-        statement = statement.with_for_update().execution_options(populate_existing=True)
-    lobby = await db.scalar(statement)
-    if lobby is None:
-        raise LobbyNotFoundError("This room is no longer available.")
-    return lobby
+    return await get_lobby(db, lobby_id, lock=lock)
 
 
 def _require_host(participants: list[LobbyParticipant], lobby: Lobby, viewer: Viewer) -> LobbyParticipant:
