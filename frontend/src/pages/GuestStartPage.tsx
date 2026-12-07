@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Link2, Loader2, Sparkles } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
@@ -9,9 +8,8 @@ import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { createLobby, useActiveLobby } from "../lib/api-lobby";
-import { createGuest } from "../lib/api-session";
 import { usePageTitle } from "../lib/usePageTitle";
-import { SESSION_QUERY_KEY, useSession } from "../state/Session";
+import { useSession } from "../state/Session";
 import "./auth.css";
 
 export function GuestStartPage() {
@@ -19,9 +17,8 @@ export function GuestStartPage() {
     "Start a movie night",
     "Open a movie-night room, share one link and let everyone vote. No account needed.",
   );
-  const { status, person } = useSession();
+  const { status, person, signInAsGuest } = useSession();
   const activeLobby = useActiveLobby(status === "guest");
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,9 +38,7 @@ export function GuestStartPage() {
     setError(null);
     try {
       if (status !== "guest") {
-        await createGuest(displayName.trim());
-        await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
-        await queryClient.refetchQueries({ queryKey: SESSION_QUERY_KEY });
+        await signInAsGuest(displayName.trim());
       }
       const lobby = await createLobby();
       navigate(`/lobby/${lobby.uuid}`, { replace: true });

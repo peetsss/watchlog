@@ -159,6 +159,43 @@ describe("SessionProvider", () => {
     expect(result.current.emailVerified).toBe(false);
   });
 
+  it("signs in as a guest and seeds the session", async () => {
+    get.mockResolvedValue(response(anonymous) as never);
+    post.mockResolvedValue(
+      response({
+        mode: "guest",
+        viewer: {
+          id: "guest-1",
+          name: "Riley",
+          initials: "RI",
+          color: "#654321",
+          is_guest: true,
+          email_verified: false,
+          mode: "guest",
+        },
+        stats: null,
+        email: null,
+      }) as never,
+    );
+
+    const { result, queryClient } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("anonymous"));
+    seedUserQueries(queryClient);
+
+    let person: { id: string; name: string; short: string; color: string } | null = null;
+    await act(async () => {
+      person = await result.current.signInAsGuest("Riley");
+    });
+
+    expect(post).toHaveBeenCalledWith("/api/auth/guest", {
+      body: { display_name: "Riley" },
+    });
+    expectUserQueriesCleared(queryClient);
+    expect(person).toEqual({ id: "guest-1", name: "Riley", short: "RI", color: "#654321" });
+    await waitFor(() => expect(result.current.status).toBe("guest"));
+    expect(result.current.person?.name).toBe("Riley");
+  });
+
   it("surfaces a session error and retries", async () => {
     get
       .mockRejectedValueOnce(new Error("API is down"))

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { api, unwrap } from "../lib/api";
+import { createGuest } from "../lib/api-session";
 import type { components } from "../lib/api-types";
 import type { Person } from "../lib/person";
 import { sessionKeys } from "../lib/query-keys";
@@ -51,6 +52,7 @@ type SessionContextValue = {
   signingOut: boolean;
   signIn: (identifier: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
+  signInAsGuest: (displayName: string) => Promise<Person>;
   signOut: () => Promise<void>;
   retry: () => void;
 };
@@ -123,6 +125,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  const signInAsGuest = useCallback(
+    async (displayName: string) => {
+      const payload = await createGuest(displayName);
+      const person = toPerson(payload.viewer);
+      if (!person) throw new Error("The guest session did not return a viewer.");
+      clearUserQueries(queryClient);
+      queryClient.setQueryData(SESSION_QUERY_KEY, payload);
+      return person;
+    },
+    [queryClient],
+  );
+
   const signOut = useCallback(() => {
     if (signOutInFlight.current) return signOutInFlight.current;
     const operation = (async () => {
@@ -170,6 +184,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signingOut,
       signIn,
       register,
+      signInAsGuest,
       signOut,
       retry,
     };
@@ -181,6 +196,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     signingOut,
     signIn,
     register,
+    signInAsGuest,
     signOut,
     retry,
   ]);

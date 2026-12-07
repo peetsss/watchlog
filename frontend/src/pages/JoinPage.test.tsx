@@ -12,10 +12,6 @@ vi.mock("../lib/api-lobby", async (importOriginal) => {
   };
 });
 
-vi.mock("../lib/api-session", () => ({
-  createGuest: vi.fn(),
-}));
-
 vi.mock("../state/Session", () => ({
   SESSION_QUERY_KEY: ["session", "me"],
   useSession: vi.fn(),
@@ -23,14 +19,13 @@ vi.mock("../state/Session", () => ({
 
 import { ApiError } from "../lib/api";
 import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
-import { createGuest } from "../lib/api-session";
 import { useSession } from "../state/Session";
 import { renderWithProviders } from "../test/render";
 import { JoinPage } from "./JoinPage";
 
 const useLobbyPreviewMock = vi.mocked(useLobbyPreview);
 const joinLobbyMock = vi.mocked(joinLobby);
-const createGuestMock = vi.mocked(createGuest);
+const signInAsGuestMock = vi.fn();
 const useSessionMock = vi.mocked(useSession);
 
 function preview(overrides: Record<string, unknown> = {}) {
@@ -61,6 +56,7 @@ function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
     signingOut: false,
     signIn: vi.fn(),
     register: vi.fn(),
+    signInAsGuest: signInAsGuestMock,
     signOut: vi.fn(),
     retry: vi.fn(),
     ...overrides,
@@ -103,7 +99,7 @@ describe("JoinPage", () => {
     document.title = "";
     useLobbyPreviewMock.mockReset();
     joinLobbyMock.mockReset();
-    createGuestMock.mockReset();
+    signInAsGuestMock.mockReset();
     useSessionMock.mockReturnValue(session());
   });
 
@@ -164,11 +160,11 @@ describe("JoinPage", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Add a display name of at least 2 characters.",
     );
-    expect(createGuestMock).not.toHaveBeenCalled();
+    expect(signInAsGuestMock).not.toHaveBeenCalled();
   });
 
   it("creates a guest, joins and opens the room", async () => {
-    createGuestMock.mockResolvedValue({} as never);
+    signInAsGuestMock.mockResolvedValue({ id: "guest-1", name: "Riley" });
     joinLobbyMock.mockResolvedValue({} as never);
     respondWithPreview(preview());
 
@@ -177,7 +173,7 @@ describe("JoinPage", () => {
     await userEvent.click(screen.getByRole("button", { name: /Join as guest/ }));
 
     expect(await screen.findByText("lobby room")).toBeInTheDocument();
-    expect(createGuestMock).toHaveBeenCalledWith("Riley");
+    expect(signInAsGuestMock).toHaveBeenCalledWith("Riley");
     expect(joinLobbyMock).toHaveBeenCalledWith("lobby-1");
   });
 

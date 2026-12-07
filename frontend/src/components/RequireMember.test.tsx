@@ -24,6 +24,7 @@ function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
     signingOut: false,
     signIn: vi.fn(),
     register: vi.fn(),
+    signInAsGuest: vi.fn(),
     signOut: vi.fn(),
     retry: vi.fn(),
     ...overrides,
