@@ -579,21 +579,6 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     };
   });
 
-  const shortlisted = Boolean(
-    state.revealed &&
-      currentMovie &&
-      finalists.some((finalist) => finalist.movie.id === currentMovie.id),
-  );
-  const revealedCounts = finalists
-    .map((finalist) => finalist.pickCount)
-    .filter((count): count is number => count !== null)
-    .sort((a, b) => b - a);
-  const tie =
-    state.picks_revealed &&
-    revealedCounts.length > 1 &&
-    revealedCounts[0] > 0 &&
-    revealedCounts[0] === revealedCounts[1];
-
   return {
     uuid: state.uuid,
     type: state.type === "group" ? "group" : "open",
@@ -631,8 +616,8 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     viewerPick: state.viewer_pick,
     winner: state.winner ? movieRefToView(state.winner) : null,
     winnerWatch: watchToView(state.winner_watch),
-    shortlisted,
-    tie,
+    shortlisted: state.shortlisted,
+    tie: state.tie,
     capabilities: {
       canStart: state.capabilities.can_start,
       canUnready: state.capabilities.can_unready,

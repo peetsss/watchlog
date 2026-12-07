@@ -76,6 +76,22 @@ def _round_progress(lobby: Lobby) -> tuple[int, int]:
     return 0, 0
 
 
+def reveal_flags(
+    *,
+    revealed: bool,
+    picks_revealed: bool,
+    current_id: int | None,
+    finalist_ids: tuple[int, ...],
+    pick_counts: dict[int, int] | None,
+) -> tuple[bool, bool]:
+    shortlisted = revealed and current_id is not None and current_id in finalist_ids
+    tie = False
+    if picks_revealed and len(finalist_ids) > 1:
+        counts = sorted(((pick_counts or {}).get(movie_id, 0) for movie_id in finalist_ids), reverse=True)
+        tie = counts[0] > 0 and counts[0] == counts[1]
+    return shortlisted, tie
+
+
 async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
     participants = await load_participants(db, lobby.id)
     host = host_participant(participants, lobby)
@@ -303,6 +319,13 @@ async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: 
 
     round_number, remaining_count = _round_progress(lobby)
     viewer_is_host = viewer_participant.id == lobby.host_participant_id
+    shortlisted, tie = reveal_flags(
+        revealed=lobby.revealed,
+        picks_revealed=lobby.picks_revealed,
+        current_id=current_id,
+        finalist_ids=finalist_ids,
+        pick_counts=pick_counts,
+    )
     return LobbyState(
         uuid=lobby.id,
         type=lobby.type,
@@ -328,10 +351,12 @@ async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: 
         submitted_count=submitted_count,
         viewer_vote=current_votes.get(str(viewer_participant.id)),
         revealed=lobby.revealed,
+        shortlisted=shortlisted,
         vote_tally=vote_tally,
         ballot=ballot,
         finalists=finalists,
         picks_revealed=lobby.picks_revealed,
+        tie=tie,
         viewer_pick=picks.get(str(viewer_participant.id)),
         winner=_movie_ref(movies.get(lobby.winner_movie_id)) if lobby.winner_movie_id is not None else None,
         winner_watch=watch_by_movie.get(lobby.winner_movie_id) if lobby.winner_movie_id is not None else None,

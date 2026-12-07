@@ -1109,12 +1109,16 @@ export interface components {
             revealed: boolean;
             /** Round Number */
             round_number: number;
+            /** Shortlisted */
+            shortlisted: boolean;
             /** Started At */
             started_at: string | null;
             /** Status */
             status: string;
             /** Submitted Count */
             submitted_count: number;
+            /** Tie */
+            tie: boolean;
             /** Type */
             type: string;
             /**

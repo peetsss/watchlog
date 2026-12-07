@@ -1207,6 +1207,10 @@
             "title": "Round Number",
             "type": "integer"
           },
+          "shortlisted": {
+            "title": "Shortlisted",
+            "type": "boolean"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -1226,6 +1230,10 @@
           "submitted_count": {
             "title": "Submitted Count",
             "type": "integer"
+          },
+          "tie": {
+            "title": "Tie",
+            "type": "boolean"
           },
           "type": {
             "title": "Type",
@@ -1330,10 +1338,12 @@
           "submitted_count",
           "viewer_vote",
           "revealed",
+          "shortlisted",
           "vote_tally",
           "ballot",
           "finalists",
           "picks_revealed",
+          "tie",
           "viewer_pick",
           "winner",
           "capabilities"
