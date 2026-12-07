@@ -70,7 +70,7 @@ async def join_invite(
     raw_token: str,
     user: User,
     *,
-    require_verified: bool = False,
+    require_verified: bool,
 ) -> Group:
     group = await get_invite_group(db, raw_token)
     await group_access.lock(db, group.id)

@@ -121,7 +121,7 @@ async def join_group(
     user: User,
     group_id: UUID,
     *,
-    require_verified: bool = False,
+    require_verified: bool,
 ) -> GroupDetail:
     group = await group_access.get(db, group_id)
     await group_access.lock(db, group.id)
