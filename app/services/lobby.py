@@ -31,6 +31,7 @@ from app.services.lobby_events import (
 )
 from app.services.lobby_pool import select_pool
 from app.services.lobby_projection import get_summary
+from app.services.lobby_roster import plan_removal
 from app.services.lobby_store import (
     add_participant,
     find_participant,
@@ -238,23 +239,22 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
         participant = next((row for row in current_participants if row.user_id == user_id), None)
         if participant is None:
             continue
-        replacement_id = None
-        if participant.id == lobby.host_participant_id:
-            replacement = next(
-                (row for row in current_participants if row.id != participant.id and row.user_id in active_user_ids),
-                None,
-            )
-            if replacement is None:
-                deleted_events.append(LobbyChanged(lobby.id, lobby.version + 1, "lobby_deleted"))
-                await db.delete(lobby)
-                continue
-            replacement_id = replacement.id
+        plan = plan_removal(
+            lobby,
+            current_participants,
+            {participant.id},
+            lambda row: row.user_id in active_user_ids,
+        )
+        if plan.delete_lobby:
+            deleted_events.append(LobbyChanged.deleted(lobby.id, lobby.version))
+            await db.delete(lobby)
+            continue
         await remove_participants(
             db,
             lobby,
             {participant.id},
             "member_left",
-            host_replacement_id=replacement_id,
+            host_replacement_id=plan.host_replacement_id,
         )
     return deleted_events
 

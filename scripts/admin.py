@@ -103,7 +103,7 @@ def cmd_group(session: Session, args: argparse.Namespace) -> None:
                 )
             )
         )
-        events = [LobbyChanged(lobby.id, lobby.version + 1, "lobby_deleted") for lobby in active_lobbies]
+        events = [LobbyChanged.deleted(lobby.id, lobby.version) for lobby in active_lobbies]
         session.delete(group)
         session.commit()
         _publish(events)

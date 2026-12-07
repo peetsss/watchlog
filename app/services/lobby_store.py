@@ -16,6 +16,7 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby_events import LobbyEventPolicy, effective_policy, has_publisher, publish, queue_event
+from app.services.lobby_roster import plan_removal
 
 
 def now() -> datetime:
@@ -274,7 +275,7 @@ async def save_game(
     db.add_all(_vote_rows(lobby.id, after))
     db.add_all(_pick_rows(lobby.id, after))
 
-    event = LobbyChanged(lobby.id, lobby.version, reason)
+    event = LobbyChanged.changed(lobby.id, lobby.version, reason)
     if policy is LobbyEventPolicy.PUBLISH:
         await db.commit()
         await publish(db, event)
@@ -303,7 +304,7 @@ def save_game_sync(
     session.add_all(_vote_rows(lobby.id, after))
     session.add_all(_pick_rows(lobby.id, after))
     session.flush()
-    return LobbyChanged(lobby.id, lobby.version, reason)
+    return LobbyChanged.changed(lobby.id, lobby.version, reason)
 
 
 def convert_guest_participant(participant: LobbyParticipant, user: User) -> None:
@@ -495,28 +496,23 @@ def remove_user_from_lobbies_sync(
         if participant is None:
             continue
 
-        replacement_id: UUID | None = None
-        if participant.id == lobby.host_participant_id:
-            replacement = next(
-                (
-                    row
-                    for row in current_participants
-                    if row.id != participant.id and _participant_is_active(session, row, now)
-                ),
-                None,
-            )
-            if replacement is None:
-                events.append(LobbyChanged(lobby.id, lobby.version + 1, "lobby_deleted"))
-                session.delete(lobby)
-                continue
-            replacement_id = replacement.id
+        plan = plan_removal(
+            lobby,
+            current_participants,
+            {participant.id},
+            lambda row: _participant_is_active(session, row, now),
+        )
+        if plan.delete_lobby:
+            events.append(LobbyChanged.deleted(lobby.id, lobby.version))
+            session.delete(lobby)
+            continue
 
         event = remove_participants_sync(
             session,
             lobby,
             {participant.id},
             reason,
-            host_replacement_id=replacement_id,
+            host_replacement_id=plan.host_replacement_id,
         )
         if event is not None:
             events.append(event)
