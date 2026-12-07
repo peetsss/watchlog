@@ -96,7 +96,10 @@ def _install_listener(db: AsyncSession) -> None:
     def push_scope(sync_session: Session, transaction: SessionTransaction) -> None:
         if not transaction.nested:
             return
-        sync_session.info.setdefault(SCOPES_KEY, []).append(
+        scopes = sync_session.info.setdefault(SCOPES_KEY, [])
+        if any(scope[0] is transaction for scope in scopes):
+            return
+        scopes.append(
             [
                 transaction,
                 len(sync_session.info.get(PENDING_EVENTS_KEY, [])),
@@ -136,3 +139,7 @@ def _install_listener(db: AsyncSession) -> None:
     event.listen(session, "after_transaction_end", pop_scope)
     event.listen(session, "after_soft_rollback", clear_after_rollback)
     session.info[LISTENER_KEY] = True
+
+    nested = session.get_nested_transaction()
+    if nested is not None:
+        push_scope(session, nested)

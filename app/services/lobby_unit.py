@@ -22,6 +22,7 @@ class LobbyUnit:
         await self._db.flush()
 
     async def commit_and_publish(self) -> None:
+        await self._db.flush()
         await flush_finished(self._db)
         await self._db.commit()
         await flush_pending_events(self._db)

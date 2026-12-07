@@ -269,6 +269,7 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
                 Lobby.group_id == group_id,
                 Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
             )
+            .order_by(Lobby.id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
