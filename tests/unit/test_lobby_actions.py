@@ -3,11 +3,14 @@ from uuid import uuid4
 
 import pytest
 
+from app.domain.lobby import actions as action_specs
 from app.domain.lobby import rules
 from app.domain.lobby.exceptions import InvalidChoiceError
 from app.models.guest import Guest
+from app.models.lobby import Lobby
 from app.services.identity import Viewer
 from app.services.lobby_actions import ActionEffect, effect_for, perform_action, resolve_action, should_prefetch
+from app.services.lobby_projection import capabilities
 
 
 def _viewer() -> Viewer:
@@ -47,3 +50,46 @@ def test_prefetch_only_runs_on_transition_actions() -> None:
     assert should_prefetch(final_round, "pick") is False
     assert should_prefetch(final_round, "end") is False
     assert should_prefetch(playing, "next_round") is False
+
+
+def test_action_status_and_host_policy_lives_in_the_spec() -> None:
+    assert action_specs.allows_status(action_specs.START, rules.READY, viewer_is_host=True) is True
+    assert action_specs.allows_status(action_specs.START, rules.READY, viewer_is_host=False) is False
+    assert action_specs.allows_status(action_specs.END, rules.FINISHED, viewer_is_host=True) is False
+    assert action_specs.allows_status(action_specs.LEAVE, rules.PLAYING, viewer_is_host=False) is True
+
+
+def _lobby(status: str, *, revealed: bool = False, picks_revealed: bool = False) -> Lobby:
+    return Lobby(
+        type=rules.OPEN_LOBBY,
+        status=status,
+        pool=[],
+        finalists=[],
+        version=0,
+        revealed=revealed,
+        picks_revealed=picks_revealed,
+    )
+
+
+def test_capabilities_derive_from_the_action_specs() -> None:
+    ready = _lobby(rules.READY)
+    assert capabilities(ready, True, False).can_start is True
+    assert capabilities(ready, False, False).can_start is False
+    assert capabilities(ready, False, True).can_unready is True
+
+    playing = _lobby(rules.PLAYING)
+    assert capabilities(playing, True, False).can_advance is True
+    assert capabilities(playing, True, False).can_next_round is False
+
+    revealed = _lobby(rules.PLAYING, revealed=True)
+    assert capabilities(revealed, True, False).can_advance is False
+    assert capabilities(revealed, True, False).can_next_round is True
+
+    final = _lobby(rules.FINAL_ROUND)
+    assert capabilities(final, True, False).can_finalize is True
+    assert capabilities(final, False, False).can_finalize is False
+    assert capabilities(_lobby(rules.FINAL_ROUND, picks_revealed=True), False, False).can_finalize is True
+
+    finished = _lobby(rules.FINISHED)
+    assert capabilities(finished, True, False).can_restart is True
+    assert capabilities(finished, False, False).can_restart is False

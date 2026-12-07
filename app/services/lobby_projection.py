@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.domain.lobby import actions as action_specs
 from app.domain.lobby import rules
 from app.models.group import Group
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
@@ -91,16 +92,18 @@ async def _movie_map(db: AsyncSession, movie_ids: set[int]) -> dict[int, Movie]:
 
 
 def capabilities(lobby: Lobby, viewer_is_host: bool, viewer_ready: bool) -> Capabilities:
-    active = lobby.status in rules.ACTIVE_STATUSES
+    def allowed(spec: action_specs.LobbyActionSpec) -> bool:
+        return action_specs.allows_status(spec, lobby.status, viewer_is_host=viewer_is_host)
+
     return Capabilities(
-        can_start=viewer_is_host and lobby.status == rules.READY,
-        can_unready=viewer_ready and lobby.status == rules.READY,
-        can_advance=viewer_is_host and lobby.status == rules.PLAYING and not lobby.revealed,
-        can_next_round=lobby.status == rules.PLAYING and lobby.revealed,
-        can_finalize=lobby.status == rules.FINAL_ROUND and (viewer_is_host or lobby.picks_revealed),
-        can_end=viewer_is_host and active,
-        can_leave=not viewer_is_host and active,
-        can_restart=viewer_is_host and lobby.status == rules.FINISHED,
+        can_start=allowed(action_specs.START),
+        can_unready=allowed(action_specs.UNREADY) and viewer_ready,
+        can_advance=allowed(action_specs.ADVANCE) and not lobby.revealed,
+        can_next_round=allowed(action_specs.NEXT_ROUND) and lobby.revealed,
+        can_finalize=allowed(action_specs.FINALIZE) and (viewer_is_host or lobby.picks_revealed),
+        can_end=allowed(action_specs.END),
+        can_leave=allowed(action_specs.LEAVE) and not viewer_is_host,
+        can_restart=allowed(action_specs.RESTART),
     )
 
 
