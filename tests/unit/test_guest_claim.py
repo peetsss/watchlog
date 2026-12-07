@@ -305,3 +305,23 @@ async def test_claim_guest_for_session_maps_failure(
 
     assert exc_info.value.code == "guest_claim_failed"
     assert exc_info.value.status_code == 503
+
+
+async def test_claim_guest_for_session_survives_a_rollback_during_claim(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    db_session.add(user)
+    await db_session.flush()
+
+    async def fail(db: AsyncSession, guest_id: object, user: object) -> None:
+        await db.rollback()
+        raise RuntimeError("flush failed")
+
+    monkeypatch.setattr("app.services.guest.claim_guest", fail)
+
+    with pytest.raises(GuestClaimError) as exc_info:
+        await claim_guest_for_session(db_session, uuid4(), user)
+
+    assert exc_info.value.code == "guest_claim_failed"

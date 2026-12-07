@@ -116,8 +116,9 @@ async def claim_guest_for_session(
     guest_id: UUID,
     user: User,
 ) -> Guest | None:
+    username = user.username
     try:
         return await claim_guest(db, guest_id, user)
     except Exception as exc:
-        logger.exception("Failed to claim guest %s for user %s", guest_id, user.username)
+        logger.exception("Failed to claim guest %s for user %s", guest_id, username)
         raise GuestClaimError from exc
