@@ -32,7 +32,6 @@ class RestartedOutcome:
     previous_lobby_id: UUID
     new_lobby_id: UUID
     state: LobbyState
-    prefetch_lobby_id: UUID | None = None
 
 
 LobbyOutcome = StateOutcome | LeftOutcome | RestartedOutcome
@@ -100,7 +99,6 @@ async def execute_action(
                 previous_lobby_id=lobby_id,
                 new_lobby_id=result.lobby.id,
                 state=state,
-                prefetch_lobby_id=prefetch_lobby_id,
             )
         return StateOutcome(state=state, changed=result.changed, prefetch_lobby_id=prefetch_lobby_id)
     except Exception:

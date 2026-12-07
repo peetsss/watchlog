@@ -59,6 +59,11 @@ def _require_status(lobby: Lobby, *statuses: str) -> None:
         raise InvalidStateError("That action is not available right now.")
 
 
+async def _lock_guest(db: AsyncSession, viewer: Viewer) -> None:
+    if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
+        raise NotJoinableError("This guest session is no longer active.")
+
+
 async def _perform_action(
     db: AsyncSession,
     lobby_id: UUID,
@@ -75,8 +80,7 @@ async def _perform_action(
     | None = None,
     lock_group: bool = False,
 ) -> Lobby:
-    if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
-        raise NotJoinableError("This guest session is no longer active.")
+    await _lock_guest(db, viewer)
     if lock_group:
         group_id = await db.scalar(select(Lobby.group_id).where(Lobby.id == lobby_id))
         if group_id is not None:
@@ -108,8 +112,7 @@ async def _perform_removal(
     spec: action_specs.LobbyActionSpec,
     reason: str,
 ) -> Lobby:
-    if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
-        raise NotJoinableError("This guest session is no longer active.")
+    await _lock_guest(db, viewer)
     lobby = await _get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
     participant = participant_for_viewer(current_participants, viewer)
