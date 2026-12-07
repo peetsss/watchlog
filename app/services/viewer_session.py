@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -6,11 +5,24 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.sessions import SessionData, SessionStore, ttl_for
+from app.core.sessions import SessionData
 from app.models.guest import Guest
 from app.models.user import User
 from app.services.guest import touch_guest
 from app.services.identity import Viewer
+from app.services.session_service import SessionRefresh, refresh_session
+
+__all__ = [
+    "SessionRefresh",
+    "guest_is_active",
+    "lock_active_guest",
+    "refresh_session",
+    "resolve_guest",
+    "resolve_member",
+    "resolve_viewer",
+    "user_is_active",
+    "viewer_region",
+]
 
 
 def guest_is_active(guest: Guest | None, now: datetime | None = None) -> bool:
@@ -31,31 +43,6 @@ async def lock_active_guest(db: AsyncSession, guest_id: UUID) -> Guest | None:
     if guest is None or not guest_is_active(guest):
         return None
     return guest
-
-
-@dataclass(frozen=True)
-class SessionRefresh:
-    data: SessionData
-    refreshed: bool
-
-
-async def refresh_session(
-    store: SessionStore,
-    session_id: str,
-    data: SessionData,
-    settings: Settings,
-    *,
-    now: datetime | None = None,
-) -> SessionRefresh | None:
-    ttl = ttl_for(data.kind, settings)
-    moment = now or datetime.now(UTC)
-    if (moment - data.last_seen).total_seconds() >= settings.session_touch_interval_seconds:
-        refreshed = data.model_copy(update={"last_seen": moment})
-        if not await store.refresh(session_id, refreshed, ttl):
-            return None
-        return SessionRefresh(refreshed, True)
-    await store.touch(session_id, ttl)
-    return SessionRefresh(data, False)
 
 
 def viewer_region(viewer: Viewer, settings: Settings) -> str:

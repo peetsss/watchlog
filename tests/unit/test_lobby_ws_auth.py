@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from app.core.config import Settings
 from app.core.sessions import MemorySessionStore, new_session
 from app.realtime import ws_lobby
+from app.services.session_service import SessionService
 
 
 class FakeWebSocket:
@@ -19,6 +20,8 @@ async def test_websocket_auth_rejects_a_session_that_vanishes_on_refresh(
 ) -> None:
     app.state.settings = test_settings
     app.state.session_store = MemorySessionStore()
+    service = SessionService(app.state.session_store, test_settings)
+    app.state.session_service = service
     data = new_session("member", user_id=1, session_epoch=1)
     session_id = await app.state.session_store.create(data, 60)
     websocket = FakeWebSocket(app, session_id)
@@ -26,6 +29,6 @@ async def test_websocket_auth_rejects_a_session_that_vanishes_on_refresh(
     async def vanished(*args: object, **kwargs: object) -> None:
         return None
 
-    monkeypatch.setattr(ws_lobby, "refresh_session", vanished)
+    monkeypatch.setattr(service, "refresh", vanished)
 
     assert await ws_lobby._authenticate(websocket) is None

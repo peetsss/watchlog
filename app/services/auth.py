@@ -5,10 +5,11 @@ from starlette.requests import Request
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.core.sessions import SessionData, SessionStore, new_session, ttl_for
+from app.core.sessions import SessionData, SessionStore, new_session
 from app.models.user import User
 from app.services.moderation import is_allowed_name
 from app.services.passwords import hash_password, verify_dummy_password, verify_password
+from app.services.session_service import SessionService
 from app.services.viewer_session import user_is_active
 
 
@@ -81,12 +82,8 @@ async def start_member_session(
     session_epoch: int,
 ) -> tuple[str, SessionData]:
     data = new_session("member", user_id=user.id, session_epoch=session_epoch)
-    ttl = ttl_for("member", settings)
     old_session_id = getattr(request.state, "session_id", None)
-    if old_session_id:
-        session_id = await store.rotate(old_session_id, data, ttl)
-    else:
-        session_id = await store.create(data, ttl)
+    session_id = await SessionService(store, settings).rotate_or_create(old_session_id, data)
     request.state.session = data
     request.state.session_id = session_id
     return session_id, data
@@ -98,7 +95,7 @@ async def ensure_session(request: Request, store: SessionStore, settings: Settin
     if existing is not None and existing_id is not None:
         return existing_id, existing
     data = new_session("anonymous")
-    session_id = await store.create(data, ttl_for("anonymous", settings))
+    session_id = await SessionService(store, settings).rotate_or_create(None, data)
     request.state.session = data
     request.state.session_id = session_id
     return session_id, data

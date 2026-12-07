@@ -5,8 +5,8 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.core.config import Settings
-from app.core.sessions import SessionStore, clear_auth_cookies, set_session_cookie
-from app.services.viewer_session import SessionRefresh, refresh_session
+from app.core.sessions import clear_auth_cookies, set_session_cookie
+from app.services.session_service import SessionRefresh, SessionService
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,10 @@ def _sets_auth_cookie(response: Response, settings: Settings) -> bool:
 class SessionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         settings: Settings = request.app.state.settings
-        store: SessionStore = request.app.state.session_store
+        service: SessionService = getattr(request.app.state, "session_service", None) or SessionService(
+            request.app.state.session_store,
+            settings,
+        )
         request.state.session = None
         request.state.session_id = None
         request.state.session_revoked = False
@@ -42,7 +45,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
         if session_id:
             load_failed = False
             try:
-                data = await store.get(session_id)
+                data = await service.load(session_id)
             except Exception:
                 logger.warning("Failed to load the session", exc_info=True)
                 data = None
@@ -53,7 +56,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
                 request.state.session = data
                 request.state.session_id = session_id
                 try:
-                    result = await refresh_session(store, session_id, data, settings)
+                    result = await service.refresh(session_id, data)
                 except Exception:
                     logger.warning("Failed to refresh the session", exc_info=True)
                     result = SessionRefresh(data, False)

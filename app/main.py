@@ -28,6 +28,7 @@ from app.core.sessions import RedisSessionStore, SessionStore
 from app.realtime.hub import LobbyHub, RedisLobbyHub
 from app.realtime.ws_lobby import router as lobby_ws_router
 from app.services.prefetch import prefetch_finalists as default_prefetch_finalists
+from app.services.session_service import SessionService
 
 SPA_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r"auth|login|about|privacy|terms|verify-email|forgot-password|reset-password|start|search|account"),
@@ -60,6 +61,7 @@ def create_app(
         app.state.sessionmaker = create_sessionmaker(app.state.engine)
         app.state.redis = create_redis(resolved_settings)
         app.state.session_store = session_store or RedisSessionStore(app.state.redis)
+        app.state.session_service = SessionService(app.state.session_store, resolved_settings)
         app.state.rate_limiter = (
             MemoryRateLimiter() if resolved_settings.env == "test" else RedisRateLimiter(app.state.redis)
         )

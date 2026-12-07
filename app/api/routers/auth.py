@@ -39,6 +39,7 @@ from app.services import account as account_service
 from app.services import lobby_events
 from app.services.auth import authenticate, create_user, ensure_session, start_member_session
 from app.services.guest import claim_guest, create_guest
+from app.services.session_service import SessionService
 from app.services.viewer import session_viewer_for, session_viewer_for_guest, viewer_for, viewer_stats
 from app.services.viewer_session import guest_is_active, resolve_guest, resolve_member
 
@@ -64,7 +65,7 @@ async def _revoke_after_password_change(
     user_id: int,
 ) -> Response | None:
     try:
-        await store.revoke_user_sessions(user_id)
+        await SessionService(store, settings).revoke_user(user_id)
     except Exception:
         logger.exception("Failed to revoke sessions for user %s", user_id)
         failed = JSONResponse(
