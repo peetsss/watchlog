@@ -44,9 +44,8 @@ def _now() -> datetime:
 
 @celery_app.task(name="watchlog.email.dispatch_outbox")
 def dispatch_email_outbox() -> int:
-    sessionmaker = get_worker_runtime().sessionmaker
-    with sessionmaker() as session:
-        batch = email_outbox.claim_dispatch(session, _now())
+    outbox = email_outbox.EmailOutboxLifecycle(get_worker_runtime().sessionmaker)
+    batch = outbox.claim_batch(_now())
 
     if batch.recovered:
         logger.warning("Recovered %s abandoned queued email outbox rows", batch.recovered)
@@ -56,16 +55,14 @@ def dispatch_email_outbox() -> int:
             send_email.delay(outbox_id)
         except Exception:
             logger.exception("Failed to enqueue email outbox row %s", outbox_id)
-            with sessionmaker() as session:
-                email_outbox.return_to_pending(session, outbox_id, _now())
+            outbox.requeue(outbox_id, _now())
     return len(batch.outbox_ids)
 
 
 @celery_app.task(name="watchlog.email.send")
 def send_email(outbox_id: int) -> None:
-    sessionmaker = get_worker_runtime().sessionmaker
-    with sessionmaker() as session:
-        claim = email_outbox.claim_send(session, outbox_id, _now())
+    outbox = email_outbox.EmailOutboxLifecycle(get_worker_runtime().sessionmaker)
+    claim = outbox.claim_one(outbox_id, _now())
     if claim is None:
         return
 
@@ -75,14 +72,14 @@ def send_email(outbox_id: int) -> None:
         mailer.send(EmailMessage(to=claim.recipient, subject=subject, html=html, text=text))
     except MailError as exc:
         logger.exception("Email outbox row %s failed", outbox_id)
-        _mark_failed_or_retry(sessionmaker, outbox_id, claim.attempts, str(exc), retryable=exc.retryable)
+        outbox.fail(claim, str(exc), retryable=exc.retryable, now=_now())
         return
     except Exception as exc:
         logger.exception("Email outbox row %s could not be rendered or sent", outbox_id)
-        _mark_failed_or_retry(sessionmaker, outbox_id, claim.attempts, str(exc), retryable=True)
+        outbox.fail(claim, str(exc), retryable=True, now=_now())
         return
 
-    _mark_sent(sessionmaker, outbox_id, claim.attempts)
+    outbox.complete(claim, _now())
 
 
 def _mark_sent(
@@ -115,13 +112,9 @@ def _mark_failed_or_retry(
 
 @celery_app.task(name="watchlog.email.cleanup_tokens")
 def cleanup_email_tokens() -> int:
-    sessionmaker = get_worker_runtime().sessionmaker
-    with sessionmaker() as session:
-        return email_outbox.cleanup_tokens(session, _now())
+    return email_outbox.EmailOutboxLifecycle(get_worker_runtime().sessionmaker).cleanup_tokens(_now())
 
 
 @celery_app.task(name="watchlog.email.cleanup_outbox")
 def cleanup_email_outbox() -> int:
-    sessionmaker = get_worker_runtime().sessionmaker
-    with sessionmaker() as session:
-        return email_outbox.cleanup_outbox(session, _now())
+    return email_outbox.EmailOutboxLifecycle(get_worker_runtime().sessionmaker).cleanup_outbox(_now())
