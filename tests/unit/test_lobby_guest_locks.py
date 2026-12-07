@@ -38,20 +38,24 @@ async def test_create_lobby_rejects_a_claimed_guest_host(db_session: AsyncSessio
     guest = _guest("Riley")
     db_session.add_all([user, guest])
     await db_session.flush()
+    viewer = Viewer.for_guest(guest)
     guest.claimed_by_user_id = user.id
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.create_lobby(db_session, Viewer.for_guest(guest))
+        await lobby_service.create_lobby(db_session, viewer)
 
 
 async def test_create_lobby_rejects_an_expired_guest_host(db_session: AsyncSession) -> None:
-    guest = _guest("Riley", expires_in=timedelta(minutes=-1))
+    guest = _guest("Riley")
     db_session.add(guest)
+    await db_session.flush()
+    viewer = Viewer.for_guest(guest)
+    guest.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.create_lobby(db_session, Viewer.for_guest(guest))
+        await lobby_service.create_lobby(db_session, viewer)
 
 
 async def test_create_lobby_rejects_an_inactive_guest_override(db_session: AsyncSession) -> None:
@@ -59,6 +63,7 @@ async def test_create_lobby_rejects_an_inactive_guest_override(db_session: Async
     guest = _guest("Riley")
     db_session.add_all([host, guest])
     await db_session.flush()
+    viewer = Viewer.for_guest(guest)
     guest.claimed_by_user_id = host.id
     await db_session.commit()
     lobbies_before = await db_session.scalar(select(func.count()).select_from(Lobby))
@@ -67,7 +72,7 @@ async def test_create_lobby_rejects_an_inactive_guest_override(db_session: Async
         await lobby_service.create_lobby(
             db_session,
             Viewer.for_user(host),
-            participants_override=(Viewer.for_guest(guest),),
+            participants_override=(viewer,),
         )
 
     assert await db_session.scalar(select(func.count()).select_from(Lobby)) == lobbies_before

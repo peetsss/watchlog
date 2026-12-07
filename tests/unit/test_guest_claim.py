@@ -93,10 +93,11 @@ async def test_claimed_guest_cannot_join_another_room(db_session: AsyncSession) 
     await db_session.flush()
     lobby.host_participant_id = seat.id
     await db_session.commit()
+    viewer = Viewer.for_guest(guest)
     await claim_guest(db_session, guest.id, host)
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.join_lobby(db_session, lobby.id, Viewer.for_guest(guest))
+        await lobby_service.join_lobby(db_session, lobby.id, viewer)
 
 
 async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSession) -> None:
