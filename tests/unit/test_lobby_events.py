@@ -10,11 +10,10 @@ from app.models.movie import Movie
 from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.services.lobby_events import (
-    PENDING_EVENTS_KEY,
-    PENDING_FINISHED_KEY,
-    SAVE_CHANGED_KEY,
+    BUFFER_KEY,
     bind_publisher,
     discard_pending_events,
+    event_buffer,
     flush_pending_events,
     publish,
     queue_event,
@@ -36,17 +35,17 @@ async def test_flush_requires_a_publisher_and_keeps_queued_events(db_session: As
     with pytest.raises(RuntimeError, match="publisher"):
         await flush_pending_events(db_session)
 
-    assert PENDING_EVENTS_KEY in db_session.info
+    assert event_buffer(db_session).events
 
 
 async def test_outer_rollback_discards_pending_events(db_session: AsyncSession) -> None:
     await db_session.execute(select(1))
     queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
-    assert PENDING_EVENTS_KEY in db_session.info
+    assert event_buffer(db_session).events
 
     await db_session.rollback()
 
-    assert PENDING_EVENTS_KEY not in db_session.info
+    assert BUFFER_KEY not in db_session.info
 
 
 async def test_bind_publisher_marks_the_session_publishable(db_session: AsyncSession) -> None:
@@ -87,7 +86,7 @@ async def test_lobby_unit_rollback_discards_queued_events(db_session: AsyncSessi
 
     await unit.rollback()
 
-    assert PENDING_EVENTS_KEY not in db_session.info
+    assert BUFFER_KEY not in db_session.info
 
 
 def test_lobby_unit_requires_a_publisher(db_session: AsyncSession) -> None:
@@ -134,7 +133,7 @@ async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSes
     )
     assert group_movie is not None
     assert group_movie.suggested_by_id == user.id
-    assert PENDING_FINISHED_KEY not in db_session.info
+    assert BUFFER_KEY not in db_session.info
 
 
 async def test_lobby_unit_rollback_discards_finished_events(db_session: AsyncSession) -> None:
@@ -146,7 +145,7 @@ async def test_lobby_unit_rollback_discards_finished_events(db_session: AsyncSes
 
     await unit.rollback()
 
-    assert PENDING_FINISHED_KEY not in db_session.info
+    assert BUFFER_KEY not in db_session.info
 
 
 async def test_savepoint_commit_keeps_its_events(db_session: AsyncSession) -> None:
@@ -162,7 +161,7 @@ async def test_savepoint_commit_keeps_its_events(db_session: AsyncSession) -> No
     queue_event(db_session, event)
 
     await nested.commit()
-    assert db_session.info[PENDING_EVENTS_KEY] == [event]
+    assert event_buffer(db_session).events == [event]
 
     await db_session.commit()
     await flush_pending_events(db_session)
@@ -192,11 +191,11 @@ async def test_finished_events_are_recorded_inside_the_commit_transaction(
 
 
 async def test_discard_pending_events_clears_save_changed(db_session: AsyncSession) -> None:
-    db_session.info[SAVE_CHANGED_KEY] = True
+    event_buffer(db_session).changed = True
 
     discard_pending_events(db_session)
 
-    assert SAVE_CHANGED_KEY not in db_session.info
+    assert BUFFER_KEY not in db_session.info
 
 
 async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession) -> None:
@@ -206,7 +205,7 @@ async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession
     with pytest.raises(RuntimeError, match="LobbyUnit"):
         await unit.commit()
 
-    db_session.info.pop(PENDING_EVENTS_KEY)
-    db_session.info[SAVE_CHANGED_KEY] = False
+    event_buffer(db_session).events.clear()
+    event_buffer(db_session).changed = True
     with pytest.raises(RuntimeError, match="LobbyUnit"):
         await unit.commit()

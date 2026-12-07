@@ -15,7 +15,7 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby_events import (
-    SAVE_CHANGED_KEY,
+    event_buffer,
     flush_finished_sync,
     queue_event,
     queue_finished,
@@ -28,10 +28,6 @@ from app.services.lobby_state import prepare_update
 
 def now() -> datetime:
     return datetime.now(UTC)
-
-
-def take_save_changed(db: AsyncSession) -> bool:
-    return bool(db.info.pop(SAVE_CHANGED_KEY, False))
 
 
 async def get_lobby(db: AsyncSession, lobby_id: UUID, *, lock: bool = False) -> Lobby:
@@ -247,7 +243,7 @@ async def save_game(
     force: bool = False,
 ) -> Lobby:
     plan = prepare_save(lobby, before, after, reason, force=force)
-    db.info[SAVE_CHANGED_KEY] = plan.changed
+    event_buffer(db).changed = plan.changed
     if not plan.changed:
         return lobby
     if plan.finished is not None:

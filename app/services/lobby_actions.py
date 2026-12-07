@@ -26,7 +26,7 @@ from app.domain.lobby.exceptions import InvalidActionError, InvalidChoiceError
 from app.models.lobby import Lobby
 from app.services import lobby as lobby_service
 from app.services.identity import Viewer
-from app.services.lobby_store import SAVE_CHANGED_KEY, take_save_changed
+from app.services.lobby_events import clear_save_changed, take_save_changed
 
 Payload = Mapping[str, object]
 ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[Lobby]]
@@ -160,7 +160,7 @@ async def perform_action(
 ) -> ActionResult:
     command = _command(action)
     command.validate(payload)
-    db.info.pop(SAVE_CHANGED_KEY, None)
+    clear_save_changed(db)
     lobby = await command.handler(db, lobby_id, viewer, payload)
     return ActionResult(
         lobby=lobby,
