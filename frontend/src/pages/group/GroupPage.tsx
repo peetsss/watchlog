@@ -22,6 +22,7 @@ import { getGroupInviteLink, useSetFilmScore } from "../../lib/api-groups";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
 import type { GroupSort } from "../../lib/group-view";
+import { nightAction } from "../../lib/night-view";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { useToast } from "../../state/Toast";
 import { GroupFilmSheet } from "./GroupFilmSheet";
@@ -108,6 +109,7 @@ export function GroupPage() {
   }
 
   if (!group) return null;
+  const action = nightAction(group.activeLobby);
 
   const handleInvite = async () => {
     setInviting(true);
@@ -166,15 +168,8 @@ export function GroupPage() {
           <Link to={`/search?group=${group.id}`} className={buttonClass("secondary", "md")}>
             <Plus size={15} /> Add a movie
           </Link>
-          <Button onClick={() => setStartOpen(true)}>
-            {group.activeLobby
-              ? group.activeLobby.isParticipant
-                ? "Reopen the night"
-                : group.activeLobby.canJoin
-                  ? "Join the night"
-                  : "Night in progress"
-              : "Start a night"}{" "}
-            <ArrowRight size={16} />
+          <Button onClick={() => setStartOpen(true)} disabled={action.disabled}>
+            {action.label} <ArrowRight size={16} />
           </Button>
         </div>
       </header>

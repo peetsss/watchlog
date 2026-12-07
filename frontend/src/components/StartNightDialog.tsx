@@ -6,6 +6,7 @@ import { ApiError } from "../lib/api";
 import { useGroupList } from "../lib/api-groups";
 import { createLobby, joinLobby } from "../lib/api-lobby";
 import { cx } from "../lib/cx";
+import { nightAction } from "../lib/night-view";
 import { invalidateNightEntry, invalidateNightStarted } from "../lib/query-policy";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
@@ -81,13 +82,7 @@ export function StartNightDialog({
   const canJoinActive = Boolean(activeLobby && (activeLobby.isParticipant || activeLobby.canJoin));
   const canStart =
     !busy && (mode === "open" || (Boolean(selectedGroup) && (!activeLobby || canJoinActive)));
-  const primaryLabel = activeLobby
-    ? activeLobby.isParticipant
-      ? "Reopen the room"
-      : activeLobby.canJoin
-        ? "Join the room"
-        : "Night in progress"
-    : "Start the room";
+  const primaryLabel = nightAction(activeLobby).label;
 
   useEffect(() => {
     if (activeLobby && error?.startsWith("That group already has an active room.")) setError(null);

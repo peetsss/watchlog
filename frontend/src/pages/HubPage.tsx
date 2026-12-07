@@ -19,15 +19,11 @@ import { MoviePoster } from "../components/MoviePoster";
 import { NightDialog } from "../components/NightDialog";
 import { PosterStack } from "../components/PosterStack";
 import { StartNightDialog } from "../components/StartNightDialog";
-import {
-  formatDate,
-  type HomeActiveLobbyView,
-  type HomeLogEntryView,
-  type MovieSummaryView,
-} from "../lib/adapters";
+import { formatDate, type HomeLogEntryView, type MovieSummaryView } from "../lib/adapters";
 import { useGroupFilmScores } from "../lib/api-groups";
 import { useHome } from "../lib/api-home";
 import { cx } from "../lib/cx";
+import { activeNightCopy } from "../lib/night-view";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./hub.css";
 
@@ -52,32 +48,6 @@ function scoreLabel(score: number | null): string {
   return score !== null ? score.toFixed(1) : "—";
 }
 
-function activeHeadline(active: HomeActiveLobbyView): string {
-  if (active.status === "ready") return "The room is filling up.";
-  if (active.status === "playing") {
-    return active.currentMovieTitle
-      ? `${active.currentMovieTitle} is on the table.`
-      : "One movie is on the table.";
-  }
-  return "The shortlist is ready.";
-}
-
-function activeCopy(active: HomeActiveLobbyView): string {
-  if (active.status === "ready") {
-    return `${active.playerCount} in the room. Ready up and the host can start.`;
-  }
-  if (active.status === "playing") {
-    return `${active.playerCount} in the room. Everyone votes before the reveal.`;
-  }
-  return `${active.playerCount} in the room. One pick each; picks stay hidden.`;
-}
-
-function activeStage(active: HomeActiveLobbyView): string {
-  if (active.status === "ready") return "Waiting room";
-  if (active.status === "playing") return "Voting";
-  return "Final round";
-}
-
 export function HubPage() {
   usePageTitle("Home");
   const homeQuery = useHome();
@@ -88,6 +58,7 @@ export function HubPage() {
   const home = homeQuery.data;
   const featured = home?.featuredGroup ?? null;
   const active = home?.activeLobby ?? null;
+  const nightCopy = active ? activeNightCopy(active) : null;
   const log = home?.log ?? [];
   const featureNight = log[0] ?? null;
   const archiveNights = log.slice(1);
@@ -172,13 +143,13 @@ export function HubPage() {
               <span className="section-kicker">
                 {active.groupName ?? `Hosted by ${active.hostUsername ?? "a member"}`}
               </span>
-              <h2 className="display">{activeHeadline(active)}</h2>
-              <p className="hub-board-live-copy">{activeCopy(active)}</p>
+              <h2 className="display">{nightCopy?.headline}</h2>
+              <p className="hub-board-live-copy">{nightCopy?.body}</p>
               <div className="hub-board-live-players">
                 <Users size={14} aria-hidden="true" />
                 <span>
                   {active.playerCount} {active.playerCount === 1 ? "player" : "players"} ·{" "}
-                  {activeStage(active)}
+                  {nightCopy?.stage}
                 </span>
               </div>
               <Link

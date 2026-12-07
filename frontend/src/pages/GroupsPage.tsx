@@ -10,6 +10,7 @@ import { PosterStack } from "../components/PosterStack";
 import { StartNightDialog } from "../components/StartNightDialog";
 import { groupWatchlistQueryOptions, useGroupList } from "../lib/api-groups";
 import { cx } from "../lib/cx";
+import { nightAction } from "../lib/night-view";
 import { usePageTitle } from "../lib/usePageTitle";
 
 export function GroupsPage() {
@@ -72,6 +73,7 @@ export function GroupsPage() {
               {groups.map((group) => {
                 const films = filmsByGroup.get(group.id) ?? [];
                 const lastWatched = films.find((film) => film.status === "watched");
+                const action = nightAction(group.activeLobby);
 
                 return (
                   <article className="group-row" key={group.id}>
@@ -97,20 +99,9 @@ export function GroupsPage() {
                           <Button
                             size="sm"
                             onClick={() => setStartGroupId(group.id)}
-                            disabled={
-                              Boolean(group.activeLobby) &&
-                              !group.activeLobby?.canJoin &&
-                              !group.activeLobby?.isParticipant
-                            }
+                            disabled={action.disabled}
                           >
-                            {group.activeLobby
-                              ? group.activeLobby.isParticipant
-                                ? "Reopen the night"
-                                : group.activeLobby.canJoin
-                                  ? "Join the night"
-                                  : "Night in progress"
-                              : "Start a night"}{" "}
-                            <ArrowRight size={15} />
+                            {action.label} <ArrowRight size={15} />
                           </Button>
                           <Link
                             to={`/groups/${group.id}`}

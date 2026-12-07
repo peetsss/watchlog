@@ -8,16 +8,10 @@ import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
+import { joinStatusLabel } from "../lib/night-view";
 import { stills } from "../lib/stills";
 import { usePageTitle } from "../lib/usePageTitle";
 import { useSession } from "../state/Session";
-
-function statusLabel(status: string): string {
-  if (status === "ready") return "Waiting to start";
-  if (status === "playing") return "In progress";
-  if (status === "final_round") return "Final round";
-  return "Finished";
-}
 
 export function JoinPage() {
   const { lobbyId } = useParams<{ lobbyId: string }>();
@@ -179,7 +173,7 @@ export function JoinPage() {
               <div className="join-row">
                 <Clock size={17} aria-hidden="true" />
                 <span>Status</span>
-                <strong>{statusLabel(room.status)}</strong>
+                <strong>{joinStatusLabel(room.status)}</strong>
               </div>
             </div>
 
