@@ -31,9 +31,6 @@ from app.services.lobby_store import (
     host_participant,
     participant_for_viewer,
 )
-from app.services.lobby_store import (
-    participants as load_participants,
-)
 from app.services.viewer import color_for, initials_for
 from app.services.viewer_session import viewer_region
 from app.services.watch_providers import load_cached_availability
@@ -46,6 +43,7 @@ class LobbySnapshot:
     group: Group | None
     votes: list[LobbyVote]
     picks: list[LobbyPick]
+    movies: dict[int, Movie]
 
     @classmethod
     async def load(
@@ -55,17 +53,68 @@ class LobbySnapshot:
         *,
         include_votes: bool = True,
     ) -> LobbySnapshot:
-        return cls(
-            lobby=lobby,
-            participants=await load_participants(db, lobby.id),
-            group=await db.get(Group, lobby.group_id) if lobby.group_id is not None else None,
-            votes=(
-                list(await db.scalars(select(LobbyVote).where(LobbyVote.lobby_id == lobby.id))) if include_votes else []
-            ),
-            picks=(
-                list(await db.scalars(select(LobbyPick).where(LobbyPick.lobby_id == lobby.id))) if include_votes else []
-            ),
+        return (await cls.load_many(db, [lobby], include_votes=include_votes))[lobby.id]
+
+    @classmethod
+    async def load_many(
+        cls,
+        db: AsyncSession,
+        lobbies: list[Lobby],
+        *,
+        include_votes: bool = True,
+    ) -> dict[UUID, LobbySnapshot]:
+        if not lobbies:
+            return {}
+        lobby_ids = [lobby.id for lobby in lobbies]
+        participant_rows = list(
+            await db.scalars(
+                select(LobbyParticipant)
+                .where(LobbyParticipant.lobby_id.in_(lobby_ids))
+                .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
+            )
         )
+        participants_by_lobby: dict[UUID, list[LobbyParticipant]] = {}
+        for participant in participant_rows:
+            participants_by_lobby.setdefault(participant.lobby_id, []).append(participant)
+
+        group_ids = {lobby.group_id for lobby in lobbies if lobby.group_id is not None}
+        groups = (
+            {group.id: group for group in await db.scalars(select(Group).where(Group.id.in_(group_ids)))}
+            if group_ids
+            else {}
+        )
+        votes_by_lobby: dict[UUID, list[LobbyVote]] = {}
+        picks_by_lobby: dict[UUID, list[LobbyPick]] = {}
+        if include_votes:
+            for vote in await db.scalars(select(LobbyVote).where(LobbyVote.lobby_id.in_(lobby_ids))):
+                votes_by_lobby.setdefault(vote.lobby_id, []).append(vote)
+            for pick in await db.scalars(select(LobbyPick).where(LobbyPick.lobby_id.in_(lobby_ids))):
+                picks_by_lobby.setdefault(pick.lobby_id, []).append(pick)
+
+        movie_ids: set[int] = set()
+        for lobby in lobbies:
+            current_id = current_movie_id(lobby)
+            if current_id is not None:
+                movie_ids.add(current_id)
+            movie_ids.update(int(movie_id) for movie_id in (lobby.finalists or []))
+            if lobby.winner_movie_id is not None:
+                movie_ids.add(lobby.winner_movie_id)
+        movies = (
+            {movie.id: movie for movie in await db.scalars(select(Movie).where(Movie.id.in_(movie_ids)))}
+            if movie_ids
+            else {}
+        )
+        return {
+            lobby.id: cls(
+                lobby=lobby,
+                participants=participants_by_lobby.get(lobby.id, []),
+                group=groups.get(lobby.group_id) if lobby.group_id is not None else None,
+                votes=votes_by_lobby.get(lobby.id, []),
+                picks=picks_by_lobby.get(lobby.id, []),
+                movies=movies,
+            )
+            for lobby in lobbies
+        }
 
 
 async def load_snapshot(
@@ -83,13 +132,6 @@ async def load_snapshot(
 
 def _movie_ref(movie: Movie | None) -> MovieRef | None:
     return MovieRef.model_validate(movie) if movie is not None else None
-
-
-async def _movie_map(db: AsyncSession, movie_ids: set[int]) -> dict[int, Movie]:
-    if not movie_ids:
-        return {}
-    movies = list(await db.scalars(select(Movie).where(Movie.id.in_(movie_ids))))
-    return {movie.id: movie for movie in movies}
 
 
 def capabilities(lobby: Lobby, viewer_is_host: bool, viewer_ready: bool) -> Capabilities:
@@ -164,10 +206,9 @@ async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
     participants = snapshot.participants
     host = host_participant(participants, lobby)
     group = snapshot.group
-    current_title = None
     current_id = current_movie_id(lobby)
-    if current_id is not None:
-        current_title = await db.scalar(select(Movie.title).where(Movie.id == current_id))
+    current_movie = snapshot.movies.get(current_id) if current_id is not None else None
+    current_title = current_movie.title if current_movie is not None else None
     return LobbySummary(
         uuid=lobby.id,
         type=lobby.type,
@@ -198,36 +239,20 @@ async def get_join_preview(db: AsyncSession, lobby_id: UUID, viewer: Viewer | No
 async def get_join_previews(db: AsyncSession, lobbies: list[Lobby], viewer: Viewer) -> dict[UUID, JoinPreview]:
     if not lobbies:
         return {}
-    lobby_ids = [lobby.id for lobby in lobbies]
-    participant_rows = list(
-        await db.scalars(
-            select(LobbyParticipant)
-            .where(LobbyParticipant.lobby_id.in_(lobby_ids))
-            .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
-        )
-    )
-    participants_by_lobby: dict[UUID, list[LobbyParticipant]] = {}
-    for participant in participant_rows:
-        participants_by_lobby.setdefault(participant.lobby_id, []).append(participant)
-
+    snapshots = await LobbySnapshot.load_many(db, lobbies, include_votes=False)
     group_ids = {lobby.group_id for lobby in lobbies if lobby.group_id is not None}
-    groups = (
-        {group.id: group for group in await db.scalars(select(Group).where(Group.id.in_(group_ids)))}
-        if group_ids
-        else {}
-    )
     memberships: set[UUID] = set()
     if viewer.user_id is not None and group_ids:
         memberships = await group_access.member_group_ids(db, viewer.user_id, list(group_ids))
 
     previews: dict[UUID, JoinPreview] = {}
     for lobby in lobbies:
-        participants = participants_by_lobby.get(lobby.id, [])
+        snapshot = snapshots[lobby.id]
         previews[lobby.id] = _join_preview(
             lobby,
-            participants,
-            groups.get(lobby.group_id) if lobby.group_id is not None else None,
-            is_participant=find_participant(participants, viewer) is not None,
+            snapshot.participants,
+            snapshot.group,
+            is_participant=find_participant(snapshot.participants, viewer) is not None,
             is_group_member=lobby.group_id in memberships,
         )
     return previews
@@ -362,12 +387,7 @@ async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: 
     current_id = current_movie_id(lobby)
     current_votes = vote_map.get(current_id, {}) if current_id is not None else {}
     finalist_ids = tuple(int(movie_id) for movie_id in (lobby.finalists or []))
-    movie_ids = set(finalist_ids)
-    if current_id is not None:
-        movie_ids.add(current_id)
-    if lobby.winner_movie_id is not None:
-        movie_ids.add(lobby.winner_movie_id)
-    movies = await _movie_map(db, movie_ids)
+    movies = snapshot.movies
 
     watch_region = viewer_region(viewer, settings)
     watch_movie_ids = set(finalist_ids)
