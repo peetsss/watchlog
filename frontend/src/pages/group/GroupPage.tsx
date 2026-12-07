@@ -9,7 +9,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Avatar, AvatarStack } from "../../components/Avatar";
 import { Button, buttonClass } from "../../components/Button";
@@ -18,23 +18,16 @@ import { MoviePoster } from "../../components/MoviePoster";
 import { StartNightDialog } from "../../components/StartNightDialog";
 import { formatDate, type GroupFilmView } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
-import {
-  getGroupInviteLink,
-  useGroup,
-  useGroupStats,
-  useGroupWatchlist,
-  useSetFilmScore,
-} from "../../lib/api-groups";
+import { getGroupInviteLink, useSetFilmScore } from "../../lib/api-groups";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
+import type { GroupSort } from "../../lib/group-view";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { useToast } from "../../state/Toast";
 import { GroupFilmSheet } from "./GroupFilmSheet";
 import { GroupScoreDialog } from "./GroupScoreDialog";
+import { useGroupScreen } from "./useGroupScreen";
 import "./group.css";
-
-type Filter = "all" | "up_next" | "watched";
-type Sort = "recent" | "score" | "title";
 
 function filmMeta(film: GroupFilmView): string {
   const movie = film.movie;
@@ -49,66 +42,33 @@ function filmMeta(film: GroupFilmView): string {
 
 export function GroupPage() {
   const { id } = useParams<{ id: string }>();
-  const groupQuery = useGroup(id);
-  const watchlistQuery = useGroupWatchlist(id);
-  const statsQuery = useGroupStats(id);
+  const screen = useGroupScreen(id);
   const setScore = useSetFilmScore();
   const { showToast } = useToast();
 
-  const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<Sort>("recent");
   const [sheetId, setSheetId] = useState<number | null>(null);
   const [scoreId, setScoreId] = useState<number | null>(null);
   const [inviting, setInviting] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
 
-  const group = groupQuery.data ?? null;
-  const films = watchlistQuery.data ?? [];
+  const {
+    group,
+    films,
+    visibleFilms: visible,
+    stats,
+    filter,
+    setFilter,
+    query,
+    setQuery,
+    sort,
+    setSort,
+  } = screen;
   usePageTitle(group?.name ?? "Group");
 
   const sheetFilm = films.find((film) => film.id === sheetId) ?? null;
   const scoreFilm = films.find((film) => film.id === scoreId) ?? null;
 
-  const stats = useMemo(() => {
-    const upNext = films.filter((film) => film.status === "up_next").length;
-    const watched = films.filter((film) => film.status === "watched").length;
-    const scoreCount = films.reduce((sum, film) => sum + film.scoreCount, 0);
-    return {
-      total: statsQuery.data?.filmCount ?? films.length,
-      upNext: statsQuery.data?.upNextCount ?? upNext,
-      watched: statsQuery.data?.watchedCount ?? watched,
-      average: statsQuery.data?.averageScore ?? null,
-      scoreCount,
-    };
-  }, [films, statsQuery.data]);
-
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const filtered = films.filter((film) => {
-      if (filter !== "all" && film.status !== filter) return false;
-      if (!needle) return true;
-      const haystack = `${film.movie.title} ${film.movie.director ?? ""} ${film.movie.genres.join(" ")}`;
-      return haystack.toLowerCase().includes(needle);
-    });
-
-    if (sort === "title") {
-      return [...filtered].sort((a, b) => a.movie.title.localeCompare(b.movie.title));
-    }
-    if (sort === "score") {
-      return [...filtered].sort((a, b) => {
-        if (a.clubScore === null && b.clubScore === null) {
-          return a.movie.title.localeCompare(b.movie.title);
-        }
-        if (a.clubScore === null) return 1;
-        if (b.clubScore === null) return -1;
-        return b.clubScore - a.clubScore || a.movie.title.localeCompare(b.movie.title);
-      });
-    }
-    return filtered;
-  }, [films, filter, query, sort]);
-
-  if (groupQuery.isPending || watchlistQuery.isPending) {
+  if (screen.loading) {
     return (
       <div className="page-inner group-page">
         <p className="session-loading" role="status">
@@ -119,8 +79,8 @@ export function GroupPage() {
     );
   }
 
-  if (groupQuery.isError || watchlistQuery.isError) {
-    const error = groupQuery.error ?? watchlistQuery.error;
+  if (screen.error) {
+    const error = screen.error;
     const denied = error instanceof ApiError && [403, 404].includes(error.status);
     return (
       <div className="page-inner group-page">
@@ -136,13 +96,7 @@ export function GroupPage() {
           }
           action={
             <div className="empty-actions">
-              {!denied ? (
-                <Button
-                  onClick={() => void Promise.all([groupQuery.refetch(), watchlistQuery.refetch()])}
-                >
-                  Try again
-                </Button>
-              ) : null}
+              {!denied ? <Button onClick={() => void screen.retry()}>Try again</Button> : null}
               <Link to="/groups" className={buttonClass("primary", "md")}>
                 Back to groups
               </Link>
@@ -298,7 +252,7 @@ export function GroupPage() {
           <span>Sort</span>
           <select
             value={sort}
-            onChange={(event) => setSort(event.target.value as Sort)}
+            onChange={(event) => setSort(event.target.value as GroupSort)}
             aria-label="Sort the watchlist"
           >
             <option value="recent">Recently added</option>
