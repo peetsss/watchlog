@@ -15,7 +15,7 @@ import { createTestQueryClient } from "../test/render";
 import { lobbyToView } from "./adapters";
 import { ApiError } from "./api";
 import { leaveLobby, performLobbyAction, useLobbyState } from "./api-lobby";
-import { lobbyKeys } from "./query-keys";
+import { lobbyKeys, sessionKeys } from "./query-keys";
 import { useLobbyRoom } from "./useLobbyRoom";
 
 type CloseEventLike = { code: number };
@@ -186,6 +186,25 @@ describe("useLobbyRoom", () => {
     act(() => socket().serverClose(code));
 
     expect(result.current.closed).toBe(closed);
+  });
+
+  it("invalidates the session on a 4401 close", () => {
+    const { queryClient } = renderRoom();
+    queryClient.setQueryData(sessionKeys.me(), { mode: "member" });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    act(() => socket().serverClose(4401));
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.me() });
+  });
+
+  it("keeps the removed reason when the server then closes 4403", () => {
+    const { result } = renderRoom();
+
+    act(() => socket().message({ type: "lobby.removed" }));
+    act(() => socket().serverClose(4403));
+
+    expect(result.current.closed).toBe("removed");
   });
 
   it("does not treat a 4001 close as missing after a restart", () => {
