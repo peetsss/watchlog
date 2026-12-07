@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { HomeActiveLobbyView, LobbyPreviewView } from "./adapters";
+import type { LobbyPreviewView } from "./adapters";
+import type { HomeActiveLobbyView } from "./model/home";
 import { activeNightCopy, joinStatusLabel, lobbyStatusLabel, nightAction } from "./night-view";
 
 function preview(overrides: Partial<LobbyPreviewView> = {}): LobbyPreviewView {

@@ -13,13 +13,8 @@ import {
   playerRef,
   watchAvailability,
 } from "../test/fixtures";
-import {
-  groupFilmToView,
-  homeToView,
-  lobbyToView,
-  movieDetailToView,
-  movieSearchToView,
-} from "./adapters";
+import { groupFilmToView, lobbyToView, movieDetailToView, movieSearchToView } from "./adapters";
+import { homeToView } from "./model/home";
 
 describe("movieDetailToView", () => {
   it("maps series, split lists and watch offers", () => {
