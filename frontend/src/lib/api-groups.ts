@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type GroupFilmView,
   type GroupPreviewView,
@@ -100,6 +100,21 @@ export function useGroupWatchlist(groupId: string | undefined) {
     ...groupWatchlistQueryOptions(groupId ?? ""),
     enabled: Boolean(groupId),
   });
+}
+
+export function useGroupCards() {
+  const groupsQuery = useGroupList();
+  const groups = groupsQuery.data ?? [];
+  const watchlists = useQueries({
+    queries: groups.map((group) => groupWatchlistQueryOptions(group.id)),
+  });
+  return {
+    ...groupsQuery,
+    cards: groups.map((group, index) => ({
+      group,
+      films: watchlists[index]?.data ?? [],
+    })),
+  };
 }
 
 export function useGroupStats(groupId: string | undefined) {

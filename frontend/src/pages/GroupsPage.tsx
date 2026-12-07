@@ -1,4 +1,3 @@
-import { useQueries } from "@tanstack/react-query";
 import { ArrowRight, ArrowUpRight, Film, Loader2, Plus, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -8,24 +7,18 @@ import { CreateGroupDialog } from "../components/CreateGroupDialog";
 import { EmptyState } from "../components/EmptyState";
 import { PosterStack } from "../components/PosterStack";
 import { StartNightDialog } from "../components/StartNightDialog";
-import { groupWatchlistQueryOptions, useGroupList } from "../lib/api-groups";
+import { useGroupCards } from "../lib/api-groups";
 import { cx } from "../lib/cx";
 import { nightAction } from "../lib/night-view";
 import { usePageTitle } from "../lib/usePageTitle";
 
 export function GroupsPage() {
   usePageTitle("Groups");
-  const groupsQuery = useGroupList();
+  const groupsQuery = useGroupCards();
   const [createOpen, setCreateOpen] = useState(false);
   const [startGroupId, setStartGroupId] = useState<string | null>(null);
 
-  const groups = groupsQuery.data ?? [];
-  const watchlists = useQueries({
-    queries: groups.map((group) => groupWatchlistQueryOptions(group.id)),
-  });
-  const filmsByGroup = new Map(
-    groups.map((group, index) => [group.id, watchlists[index]?.data ?? []]),
-  );
+  const groups = groupsQuery.cards;
 
   if (groupsQuery.isPending) {
     return (
@@ -70,8 +63,7 @@ export function GroupsPage() {
         <div>
           {groups.length ? (
             <div className="group-list">
-              {groups.map((group) => {
-                const films = filmsByGroup.get(group.id) ?? [];
+              {groups.map(({ group, films }) => {
                 const lastWatched = films.find((film) => film.status === "watched");
                 const action = nightAction(group.activeLobby);
 
