@@ -21,6 +21,7 @@ from app.schemas.lobby import (
     PlayerRef,
     VoteTally,
 )
+from app.schemas.watch import WatchAvailability
 from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_store import (
@@ -235,48 +236,8 @@ async def get_join_previews(db: AsyncSession, lobbies: list[Lobby], viewer: View
     return previews
 
 
-async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: Settings) -> LobbyState:
-    snapshot = await load_snapshot(db, lobby_id)
-    lobby = snapshot.lobby
-    participants = snapshot.participants
-    viewer_participant = participant_for_viewer(participants, viewer)
-    group = snapshot.group
-    participant_ids = {participant.id for participant in participants}
-
-    picks: dict[str, int] = {}
-    for pick_row in snapshot.picks:
-        participant_id = str(pick_row.participant_id)
-        if pick_row.participant_id in participant_ids:
-            picks[participant_id] = pick_row.movie_id
-
-    vote_map: dict[int, dict[str, str]] = {}
-    for vote_row in snapshot.votes:
-        if vote_row.participant_id not in participant_ids:
-            continue
-        vote_map.setdefault(vote_row.movie_id, {})[str(vote_row.participant_id)] = vote_row.choice
-
-    current_id = current_movie_id(lobby)
-    current_votes = vote_map.get(current_id, {}) if current_id is not None else {}
-    finalist_ids = tuple(int(movie_id) for movie_id in (lobby.finalists or []))
-    movie_ids = set(finalist_ids)
-    if current_id is not None:
-        movie_ids.add(current_id)
-    if lobby.winner_movie_id is not None:
-        movie_ids.add(lobby.winner_movie_id)
-    movies = await _movie_map(db, movie_ids)
-
-    watch_region = viewer_region(viewer, settings)
-    watch_movie_ids = set(finalist_ids)
-    if lobby.winner_movie_id is not None:
-        watch_movie_ids.add(lobby.winner_movie_id)
-    watch_by_movie = await load_cached_availability(
-        db,
-        watch_movie_ids,
-        watch_region,
-        settings.watch_provider_ttl_seconds,
-    )
-
-    ordered = sorted(
+def _ordered_participants(lobby: Lobby, participants: list[LobbyParticipant]) -> list[LobbyParticipant]:
+    return sorted(
         participants,
         key=lambda participant: (
             participant.id != lobby.host_participant_id,
@@ -284,7 +245,10 @@ async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: 
             str(participant.id),
         ),
     )
-    players = [
+
+
+def _player_refs(lobby: Lobby, ordered: list[LobbyParticipant]) -> list[PlayerRef]:
+    return [
         PlayerRef(
             id=str(participant.id),
             name=participant.display_name,
@@ -297,26 +261,37 @@ async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: 
         for participant in ordered
     ]
 
-    pick_counts: dict[int, int] | None = None
-    if lobby.picks_revealed:
-        pick_counts = {}
-        for movie_id in picks.values():
-            pick_counts[movie_id] = pick_counts.get(movie_id, 0) + 1
 
-    finalists: list[FinalistRef] = []
-    for movie_id in finalist_ids:
-        movie = movies.get(movie_id)
-        if movie is None:
+def _pick_map(participants: list[LobbyParticipant], picks: list[LobbyPick]) -> dict[str, int]:
+    participant_ids = {participant.id for participant in participants}
+    return {str(pick.participant_id): pick.movie_id for pick in picks if pick.participant_id in participant_ids}
+
+
+def _vote_map(participants: list[LobbyParticipant], votes: list[LobbyVote]) -> dict[int, dict[str, str]]:
+    participant_ids = {participant.id for participant in participants}
+    result: dict[int, dict[str, str]] = {}
+    for vote in votes:
+        if vote.participant_id not in participant_ids:
             continue
-        finalists.append(
-            FinalistRef(
-                movie=MovieRef.model_validate(movie),
-                pick_count=pick_counts.get(movie_id, 0) if pick_counts is not None else None,
-                viewer_picked=picks.get(str(viewer_participant.id)) == movie_id,
-                watch=watch_by_movie.get(movie_id),
-            )
-        )
+        result.setdefault(vote.movie_id, {})[str(vote.participant_id)] = vote.choice
+    return result
 
+
+def _pick_counts(lobby: Lobby, picks: dict[str, int]) -> dict[int, int] | None:
+    if not lobby.picks_revealed:
+        return None
+    counts: dict[int, int] = {}
+    for movie_id in picks.values():
+        counts[movie_id] = counts.get(movie_id, 0) + 1
+    return counts
+
+
+def _vote_section(
+    lobby: Lobby,
+    ordered: list[LobbyParticipant],
+    current_id: int | None,
+    current_votes: dict[str, str],
+) -> tuple[int, VoteTally | None, list[BallotEntry]]:
     total_votes = len(current_votes)
     vote_tally = None
     ballot: list[BallotEntry] = []
@@ -341,14 +316,87 @@ async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: 
                         choice=choice,
                     )
                 )
+    return total_votes, vote_tally, ballot
 
+
+def _finalist_refs(
+    lobby: Lobby,
+    finalist_ids: tuple[int, ...],
+    movies: dict[int, Movie],
+    watch_by_movie: dict[int, WatchAvailability],
+    picks: dict[str, int],
+    pick_counts: dict[int, int] | None,
+    viewer_participant_id: str,
+) -> list[FinalistRef]:
+    finalists: list[FinalistRef] = []
+    for movie_id in finalist_ids:
+        movie = movies.get(movie_id)
+        if movie is None:
+            continue
+        finalists.append(
+            FinalistRef(
+                movie=MovieRef.model_validate(movie),
+                pick_count=pick_counts.get(movie_id, 0) if pick_counts is not None else None,
+                viewer_picked=picks.get(viewer_participant_id) == movie_id,
+                watch=watch_by_movie.get(movie_id),
+            )
+        )
+    return finalists
+
+
+def _submitted_count(lobby: Lobby, current_id: int | None, total_votes: int, picks: dict[str, int]) -> int:
     if lobby.status == rules.PLAYING and current_id is not None:
-        submitted_count = total_votes
-    elif lobby.status == rules.FINAL_ROUND:
-        submitted_count = len(picks)
-    else:
-        submitted_count = 0
+        return total_votes
+    if lobby.status == rules.FINAL_ROUND:
+        return len(picks)
+    return 0
 
+
+async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: Settings) -> LobbyState:
+    snapshot = await load_snapshot(db, lobby_id)
+    lobby = snapshot.lobby
+    participants = snapshot.participants
+    viewer_participant = participant_for_viewer(participants, viewer)
+    group = snapshot.group
+
+    picks = _pick_map(participants, snapshot.picks)
+    vote_map = _vote_map(participants, snapshot.votes)
+
+    current_id = current_movie_id(lobby)
+    current_votes = vote_map.get(current_id, {}) if current_id is not None else {}
+    finalist_ids = tuple(int(movie_id) for movie_id in (lobby.finalists or []))
+    movie_ids = set(finalist_ids)
+    if current_id is not None:
+        movie_ids.add(current_id)
+    if lobby.winner_movie_id is not None:
+        movie_ids.add(lobby.winner_movie_id)
+    movies = await _movie_map(db, movie_ids)
+
+    watch_region = viewer_region(viewer, settings)
+    watch_movie_ids = set(finalist_ids)
+    if lobby.winner_movie_id is not None:
+        watch_movie_ids.add(lobby.winner_movie_id)
+    watch_by_movie = await load_cached_availability(
+        db,
+        watch_movie_ids,
+        watch_region,
+        settings.watch_provider_ttl_seconds,
+    )
+
+    ordered = _ordered_participants(lobby, participants)
+    players = _player_refs(lobby, ordered)
+    pick_counts = _pick_counts(lobby, picks)
+    finalists = _finalist_refs(
+        lobby,
+        finalist_ids,
+        movies,
+        watch_by_movie,
+        picks,
+        pick_counts,
+        str(viewer_participant.id),
+    )
+    total_votes, vote_tally, ballot = _vote_section(lobby, ordered, current_id, current_votes)
+    submitted_count = _submitted_count(lobby, current_id, total_votes, picks)
     round_number, remaining_count = _round_progress(lobby)
     viewer_is_host = viewer_participant.id == lobby.host_participant_id
     shortlisted, tie = reveal_flags(

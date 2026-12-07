@@ -1,6 +1,17 @@
+from types import SimpleNamespace
+from uuid import uuid4
+
 import pytest
 
-from app.services.lobby_projection import reveal_flags
+from app.domain.lobby import rules
+from app.services.lobby_projection import (
+    _pick_counts,
+    _pick_map,
+    _submitted_count,
+    _vote_map,
+    _vote_section,
+    reveal_flags,
+)
 
 
 @pytest.mark.parametrize(
@@ -57,3 +68,50 @@ def test_tie_requires_two_positive_equal_pick_counts(
     )
 
     assert tie is expected
+
+
+def test_pick_and_vote_maps_drop_rows_from_removed_participants() -> None:
+    kept, removed = uuid4(), uuid4()
+    participants = [SimpleNamespace(id=kept)]
+    picks = [SimpleNamespace(participant_id=kept, movie_id=7), SimpleNamespace(participant_id=removed, movie_id=8)]
+    votes = [
+        SimpleNamespace(participant_id=kept, movie_id=7, choice="interested"),
+        SimpleNamespace(participant_id=removed, movie_id=7, choice="watched"),
+    ]
+
+    assert _pick_map(participants, picks) == {str(kept): 7}
+    assert _vote_map(participants, votes) == {7: {str(kept): "interested"}}
+
+
+def test_pick_counts_only_exist_after_reveal() -> None:
+    picks = {"a": 7, "b": 7, "c": 8}
+
+    assert _pick_counts(SimpleNamespace(picks_revealed=False), picks) is None
+    assert _pick_counts(SimpleNamespace(picks_revealed=True), picks) == {7: 2, 8: 1}
+
+
+def test_vote_section_counts_only_revealed_current_votes() -> None:
+    participant = SimpleNamespace(id=uuid4(), display_name="Riley")
+    hidden = SimpleNamespace(revealed=False)
+
+    total, tally, ballot = _vote_section(hidden, [participant], 7, {str(participant.id): "interested"})
+    assert (total, tally, ballot) == (1, None, [])
+
+    revealed = SimpleNamespace(revealed=True)
+    total, tally, ballot = _vote_section(
+        revealed,
+        [participant],
+        7,
+        {str(participant.id): "interested", "other": "watched"},
+    )
+    assert total == 2
+    assert tally is not None
+    assert (tally.interested, tally.watched, tally.not_interested, tally.total) == (1, 1, 0, 2)
+    assert [(entry.participant_id, entry.choice) for entry in ballot] == [(str(participant.id), "interested")]
+
+
+def test_submitted_count_follows_the_phase() -> None:
+    assert _submitted_count(SimpleNamespace(status=rules.PLAYING), 7, 3, {"a": 7}) == 3
+    assert _submitted_count(SimpleNamespace(status=rules.PLAYING), None, 3, {"a": 7}) == 0
+    assert _submitted_count(SimpleNamespace(status=rules.FINAL_ROUND), None, 3, {"a": 7}) == 1
+    assert _submitted_count(SimpleNamespace(status=rules.READY), None, 3, {"a": 7}) == 0
