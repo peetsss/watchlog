@@ -6,24 +6,17 @@ import {
   type LobbyAction,
   type LobbyActionPayload,
   leaveLobby,
-  lobbySocketUrl,
   performLobbyAction,
   useLobbyState,
 } from "./api-lobby";
-import type { components } from "./api-types";
+import {
+  type LobbyCloseReason,
+  type LobbyConnection,
+  LobbySocket,
+  type LobbySocketEvent,
+} from "./lobby-socket";
 import { lobbyKeys } from "./query-keys";
 import { invalidateNightChanged, invalidateNightLeft, invalidateSession } from "./query-policy";
-
-type SocketMessage = {
-  type?: string;
-  lobby?: components["schemas"]["LobbyState"];
-  code?: string;
-  message?: string;
-  new_lobby_uuid?: string;
-};
-
-type LobbyConnection = "connecting" | "open" | "offline";
-type LobbyCloseReason = "unauthorized" | "removed" | "forbidden" | "not_found" | "left" | null;
 
 const REST_FALLBACK_INTERVAL_MS = 5_000;
 
@@ -35,13 +28,12 @@ function actionError(error: unknown): string {
 export function useLobbyRoom(lobbyId: string | undefined) {
   const queryClient = useQueryClient();
   const stateQuery = useLobbyState(lobbyId);
-  const socketRef = useRef<WebSocket | null>(null);
-  const restartedRef = useRef<string | null>(null);
+  const socketRef = useRef<LobbySocket | null>(null);
   const fallbackInFlightRef = useRef(false);
   const [connection, setConnection] = useState<LobbyConnection>("connecting");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [closed, setClosed] = useState<LobbyCloseReason>(null);
+  const [closed, setClosed] = useState<LobbyCloseReason | null>(null);
   const [restartedTo, setRestartedTo] = useState<string | null>(null);
 
   const cacheKey = useMemo(() => lobbyKeys.state(lobbyId ?? ""), [lobbyId]);
@@ -60,110 +52,51 @@ export function useLobbyRoom(lobbyId: string | undefined) {
 
   useEffect(() => {
     if (!lobbyId) return;
-    let stopped = false;
-    let attempts = 0;
-    let retryTimer: number | undefined;
-    let socket: WebSocket | null = null;
-
-    restartedRef.current = null;
     setClosed(null);
     setRestartedTo(null);
     setActionMessage(null);
     setConnection("connecting");
 
-    const connect = () => {
-      if (stopped) return;
-      setConnection("connecting");
-      const current = new WebSocket(lobbySocketUrl(lobbyId));
-      socket = current;
-      socketRef.current = current;
-
-      current.onopen = () => {
-        if (stopped) return;
-        attempts = 0;
-        setConnection("open");
-      };
-
-      current.onmessage = (event) => {
-        if (stopped) return;
-        let message: SocketMessage;
-        try {
-          message = JSON.parse(String(event.data)) as SocketMessage;
-        } catch {
-          return;
-        }
-
-        if (message.type === "lobby.state" && message.lobby) {
-          applyState(lobbyToView(message.lobby));
-          setPendingAction(null);
-          setActionMessage(null);
-          return;
-        }
-        if (message.type === "lobby.error") {
-          setPendingAction(null);
-          setActionMessage(message.message ?? "The room rejected that action.");
-          return;
-        }
-        if (message.type === "lobby.removed") {
-          setPendingAction(null);
-          setClosed("removed");
-          return;
-        }
-        if (message.type === "lobby.left") {
-          setClosed("left");
-          return;
-        }
-        if (message.type === "lobby.restarted" && message.new_lobby_uuid) {
-          restartedRef.current = message.new_lobby_uuid;
-          setRestartedTo(message.new_lobby_uuid);
-        }
-      };
-
-      current.onclose = (event) => {
-        if (stopped) return;
-        socket = null;
-        socketRef.current = null;
-        setConnection("offline");
+    const socket = new LobbySocket(lobbyId, (event: LobbySocketEvent) => {
+      if (event.type === "connection") {
+        setConnection(event.state);
+        if (event.state === "offline") setPendingAction(null);
+        return;
+      }
+      if (event.type === "state") {
+        applyState(lobbyToView(event.lobby));
         setPendingAction(null);
-
-        if (event.code === 4401) {
-          setClosed("unauthorized");
-          invalidateSession(queryClient);
-          return;
-        }
-        if (event.code === 4403) {
-          setClosed((value) => value ?? "forbidden");
-          return;
-        }
-        if (event.code === 4404) {
-          setClosed("not_found");
-          return;
-        }
-        if (event.code === 4000) {
-          setClosed("left");
-          return;
-        }
-        if (event.code === 4001) {
-          if (!restartedRef.current) setClosed("not_found");
-          return;
-        }
-
-        attempts += 1;
-        const delay = Math.min(10_000, 450 * 2 ** (attempts - 1)) + Math.random() * 300;
-        retryTimer = window.setTimeout(connect, delay);
-      };
-    };
-
-    connect();
+        setActionMessage(null);
+        return;
+      }
+      if (event.type === "error") {
+        setPendingAction(null);
+        setActionMessage(event.message);
+        return;
+      }
+      if (event.type === "removed") {
+        setPendingAction(null);
+        setClosed("removed");
+        return;
+      }
+      if (event.type === "left") {
+        setClosed("left");
+        return;
+      }
+      if (event.type === "restarted") {
+        setRestartedTo(event.newLobbyId);
+        return;
+      }
+      setPendingAction(null);
+      setClosed((value) => value ?? event.reason);
+      if (event.reason === "unauthorized") invalidateSession(queryClient);
+    });
+    socketRef.current = socket;
+    socket.connect();
 
     return () => {
-      stopped = true;
-      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       socketRef.current = null;
-      if (socket) {
-        socket.onclose = null;
-        socket.close(1000, "leaving");
-      }
+      socket.close();
     };
   }, [applyState, lobbyId, queryClient]);
 
@@ -197,15 +130,11 @@ export function useLobbyRoom(lobbyId: string | undefined) {
       setPendingAction(action);
 
       const socket = socketRef.current;
-      if (socket?.readyState === WebSocket.OPEN) {
-        try {
-          socket.send(JSON.stringify({ action, ...payload }));
-          return true;
-        } catch {
-          setActionMessage("The room connection dropped. Try again.");
-          setPendingAction(null);
-          return false;
-        }
+      if (socket?.isOpen) {
+        if (socket.send(action, payload)) return true;
+        setActionMessage("The room connection dropped. Try again.");
+        setPendingAction(null);
+        return false;
       }
 
       try {
