@@ -191,3 +191,31 @@ async def test_nested_savepoints_discard_only_their_own_events(db_session: Async
 
     await middle_scope.rollback()
     assert db_session.info[PENDING_EVENTS_KEY] == [outer]
+
+
+async def test_listener_tracks_two_savepoints_open_before_the_first_event(db_session: AsyncSession) -> None:
+    await db_session.execute(select(1))
+    outer_scope = await db_session.begin_nested()
+    inner_scope = await db_session.begin_nested()
+    queue_event(db_session, LobbyChanged(uuid4(), 1, "inner"))
+
+    await inner_scope.rollback()
+    assert PENDING_EVENTS_KEY not in db_session.info
+
+    queue_event(db_session, LobbyChanged(uuid4(), 2, "outer"))
+    await outer_scope.rollback()
+    assert PENDING_EVENTS_KEY not in db_session.info
+
+
+async def test_bind_publisher_tracks_savepoints_opened_later(db_session: AsyncSession) -> None:
+    async def publisher(event: object) -> None:
+        return None
+
+    bind_publisher(db_session, publisher)
+    await db_session.execute(select(1))
+    nested = await db_session.begin_nested()
+    queue_event(db_session, LobbyChanged(uuid4(), 1, "inner"))
+
+    await nested.rollback()
+
+    assert PENDING_EVENTS_KEY not in db_session.info

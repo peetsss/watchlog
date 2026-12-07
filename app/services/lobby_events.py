@@ -22,6 +22,7 @@ Publisher = Callable[[LobbyEvent], Awaitable[None]]
 
 def bind_publisher(db: AsyncSession, publisher: Publisher) -> None:
     db.info[PUBLISHER_KEY] = publisher
+    _install_listener(db)
 
 
 def bound_publisher(db: AsyncSession) -> Publisher | None:
@@ -141,5 +142,10 @@ def _install_listener(db: AsyncSession) -> None:
     session.info[LISTENER_KEY] = True
 
     nested = session.get_nested_transaction()
-    if nested is not None:
-        push_scope(session, nested)
+    open_scopes = []
+    while nested is not None:
+        open_scopes.append(nested)
+        parent = nested.parent
+        nested = parent if parent is not None and parent.nested else None
+    for transaction in reversed(open_scopes):
+        push_scope(session, transaction)
