@@ -9,13 +9,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
 from app.domain.lobby.actions import (
-    ACTIONS_BY_NAME as _SPECS_BY_NAME,
-)
-from app.domain.lobby.actions import (
-    LOBBY_ACTIONS as ACTION_SPECS,
-)
-from app.domain.lobby.actions import (
+    ADVANCE,
+    END,
+    FINALIZE,
+    LEAVE,
+    NEXT_ROUND,
+    PICK,
+    READY,
+    RESTART,
+    START,
+    UNREADY,
+    VOTE,
     ActionEffect,
+    LobbyActionSpec,
     resolve_action,
 )
 from app.domain.lobby.exceptions import InvalidActionError, InvalidChoiceError
@@ -28,6 +34,7 @@ ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[Lobby]
 PayloadValidator = Callable[[Payload], None]
 
 __all__ = [
+    "LOBBY_COMMANDS",
     "ActionEffect",
     "ActionResult",
     "effect_for",
@@ -64,36 +71,67 @@ def _no_payload(_: Payload) -> None:
     return None
 
 
-_HANDLERS: Final[Mapping[str, ActionHandler]] = MappingProxyType(
-    {
-        "ready": lambda db, lobby_id, viewer, payload: lobby_service.mark_ready(db, lobby_id, viewer),
-        "unready": lambda db, lobby_id, viewer, payload: lobby_service.unready(db, lobby_id, viewer),
-        "start": lambda db, lobby_id, viewer, payload: lobby_service.start_lobby(db, lobby_id, viewer),
-        "vote": lambda db, lobby_id, viewer, payload: lobby_service.vote(
+@dataclass(frozen=True)
+class LobbyCommand:
+    spec: LobbyActionSpec
+    handler: ActionHandler
+    validate: PayloadValidator = _no_payload
+
+
+LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
+    LobbyCommand(
+        READY,
+        lambda db, lobby_id, viewer, payload: lobby_service.mark_ready(db, lobby_id, viewer),
+    ),
+    LobbyCommand(
+        UNREADY,
+        lambda db, lobby_id, viewer, payload: lobby_service.unready(db, lobby_id, viewer),
+    ),
+    LobbyCommand(
+        START,
+        lambda db, lobby_id, viewer, payload: lobby_service.start_lobby(db, lobby_id, viewer),
+    ),
+    LobbyCommand(
+        VOTE,
+        lambda db, lobby_id, viewer, payload: lobby_service.vote(
             db, lobby_id, viewer, _movie_id(payload), _choice(payload)
         ),
-        "pick": lambda db, lobby_id, viewer, payload: lobby_service.pick(db, lobby_id, viewer, _movie_id(payload)),
-        "advance": lambda db, lobby_id, viewer, payload: lobby_service.advance(db, lobby_id, viewer),
-        "next_round": lambda db, lobby_id, viewer, payload: lobby_service.next_round(db, lobby_id, viewer),
-        "finalize": lambda db, lobby_id, viewer, payload: lobby_service.finalize_lobby(db, lobby_id, viewer),
-        "leave": lambda db, lobby_id, viewer, payload: lobby_service.leave_lobby(db, lobby_id, viewer),
-        "end": lambda db, lobby_id, viewer, payload: lobby_service.end_lobby(db, lobby_id, viewer),
-        "restart": lambda db, lobby_id, viewer, payload: lobby_service.restart_lobby(db, lobby_id, viewer),
-    }
+        _validate_vote,
+    ),
+    LobbyCommand(
+        PICK,
+        lambda db, lobby_id, viewer, payload: lobby_service.pick(db, lobby_id, viewer, _movie_id(payload)),
+        _validate_pick,
+    ),
+    LobbyCommand(
+        ADVANCE,
+        lambda db, lobby_id, viewer, payload: lobby_service.advance(db, lobby_id, viewer),
+    ),
+    LobbyCommand(
+        NEXT_ROUND,
+        lambda db, lobby_id, viewer, payload: lobby_service.next_round(db, lobby_id, viewer),
+    ),
+    LobbyCommand(
+        FINALIZE,
+        lambda db, lobby_id, viewer, payload: lobby_service.finalize_lobby(db, lobby_id, viewer),
+    ),
+    LobbyCommand(
+        LEAVE,
+        lambda db, lobby_id, viewer, payload: lobby_service.leave_lobby(db, lobby_id, viewer),
+    ),
+    LobbyCommand(
+        END,
+        lambda db, lobby_id, viewer, payload: lobby_service.end_lobby(db, lobby_id, viewer),
+    ),
+    LobbyCommand(
+        RESTART,
+        lambda db, lobby_id, viewer, payload: lobby_service.restart_lobby(db, lobby_id, viewer),
+    ),
 )
 
-_VALIDATORS: Final[Mapping[str, PayloadValidator]] = MappingProxyType(
-    {
-        "vote": _validate_vote,
-        "pick": _validate_pick,
-    }
+_COMMANDS_BY_NAME: Final[Mapping[str, LobbyCommand]] = MappingProxyType(
+    {command.spec.name: command for command in LOBBY_COMMANDS}
 )
-
-
-@dataclass(frozen=True)
-class _Handler:
-    handler: ActionHandler
-    validate: PayloadValidator
 
 
 @dataclass(frozen=True)
@@ -103,22 +141,15 @@ class ActionResult:
     effect: ActionEffect
 
 
-_ACTIONS_BY_NAME: Final[Mapping[str, _Handler]] = MappingProxyType(
-    {
-        spec.name: _Handler(
-            handler=_HANDLERS[spec.name],
-            validate=_VALIDATORS.get(spec.name, _no_payload),
-        )
-        for spec in ACTION_SPECS
-    }
-)
+def _command(action: str) -> LobbyCommand:
+    command = _COMMANDS_BY_NAME.get(action)
+    if command is None:
+        raise InvalidActionError(f"Unknown lobby action: {action!r}")
+    return command
 
 
 def effect_for(action: str) -> ActionEffect:
-    spec = _SPECS_BY_NAME.get(action)
-    if spec is None:
-        raise InvalidActionError(f"Unknown lobby action: {action!r}")
-    return spec.effect
+    return _command(action).spec.effect
 
 
 async def perform_action(
@@ -128,19 +159,17 @@ async def perform_action(
     action: str,
     payload: Payload,
 ) -> ActionResult:
-    spec = _ACTIONS_BY_NAME.get(action)
-    if spec is None:
-        raise InvalidActionError(f"Unknown lobby action: {action!r}")
-    spec.validate(payload)
+    command = _command(action)
+    command.validate(payload)
     before_version = await db.scalar(select(Lobby.version).where(Lobby.id == lobby_id))
-    lobby = await spec.handler(db, lobby_id, viewer, payload)
+    lobby = await command.handler(db, lobby_id, viewer, payload)
     return ActionResult(
         lobby=lobby,
         changed=before_version is None or lobby.version != before_version,
-        effect=effect_for(action),
+        effect=command.spec.effect,
     )
 
 
 def should_prefetch(lobby: Lobby, action_name: str) -> bool:
-    spec = _SPECS_BY_NAME.get(action_name)
-    return bool(spec and spec.prefetch and lobby.status in {rules.FINAL_ROUND, rules.FINISHED})
+    command = _COMMANDS_BY_NAME.get(action_name)
+    return bool(command and command.spec.prefetch and lobby.status in {rules.FINAL_ROUND, rules.FINISHED})

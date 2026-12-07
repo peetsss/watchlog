@@ -5,11 +5,19 @@ import pytest
 
 from app.domain.lobby import actions as action_specs
 from app.domain.lobby import rules
+from app.domain.lobby.actions import LOBBY_ACTIONS
 from app.domain.lobby.exceptions import InvalidChoiceError
 from app.models.guest import Guest
 from app.models.lobby import Lobby
 from app.services.identity import Viewer
-from app.services.lobby_actions import ActionEffect, effect_for, perform_action, resolve_action, should_prefetch
+from app.services.lobby_actions import (
+    LOBBY_COMMANDS,
+    ActionEffect,
+    effect_for,
+    perform_action,
+    resolve_action,
+    should_prefetch,
+)
 from app.services.lobby_projection import capabilities
 
 
@@ -24,6 +32,10 @@ def test_resolve_action_accepts_both_next_round_spellings() -> None:
 
 def test_resolve_action_returns_none_for_unknown_actions() -> None:
     assert resolve_action("dance") is None
+
+
+def test_every_action_spec_has_one_command_row() -> None:
+    assert {command.spec.name for command in LOBBY_COMMANDS} == {spec.name for spec in LOBBY_ACTIONS}
 
 
 def test_action_effects_belong_to_the_descriptor() -> None:
