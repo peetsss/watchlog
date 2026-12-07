@@ -68,6 +68,7 @@ export function MovieDetailSheet({
           </span>
         ) : null
       }
+      creditsPending={detailQuery.isPending}
       beforeStory={
         lobby ? (
           <section className="detail-section">

@@ -1,0 +1,109 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../lib/api-groups", () => ({
+  useGroupFilmScores: vi.fn(),
+}));
+vi.mock("../../lib/api-movies", () => ({
+  useMovieDetail: vi.fn(),
+}));
+vi.mock("../../state/Session", () => ({
+  useSession: vi.fn(),
+}));
+
+import { groupFilmToView } from "../../lib/adapters";
+import { useGroupFilmScores } from "../../lib/api-groups";
+import { useMovieDetail } from "../../lib/api-movies";
+import { useSession } from "../../state/Session";
+import { groupFilm } from "../../test/fixtures";
+import { GroupFilmSheet } from "./GroupFilmSheet";
+
+const useGroupFilmScoresMock = vi.mocked(useGroupFilmScores);
+const useMovieDetailMock = vi.mocked(useMovieDetail);
+const useSessionMock = vi.mocked(useSession);
+
+const group = {
+  id: "group-1",
+  name: "Friday Film Club",
+  description: "",
+  members: [],
+  memberCount: 2,
+  filmCount: 1,
+  activeLobby: null,
+};
+
+function film(overrides: Parameters<typeof groupFilm>[0] = {}) {
+  return groupFilmToView(groupFilm(overrides));
+}
+
+function renderSheet(filmView = film(), onScore = vi.fn()) {
+  render(
+    <GroupFilmSheet group={group} film={filmView} open onOpenChange={vi.fn()} onScore={onScore} />,
+  );
+  return onScore;
+}
+
+describe("GroupFilmSheet", () => {
+  beforeEach(() => {
+    useGroupFilmScoresMock.mockReset();
+    useMovieDetailMock.mockReset();
+    useSessionMock.mockReturnValue({ viewer: { id: "1" } } as never);
+    useMovieDetailMock.mockReturnValue({ data: null, isPending: false } as never);
+  });
+
+  it("shows the scores loader and the score action", () => {
+    useGroupFilmScoresMock.mockReturnValue({
+      data: [],
+      isPending: true,
+      isError: false,
+    } as never);
+
+    renderSheet();
+
+    expect(screen.getByText("Loading scores…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Score this movie/ })).toBeInTheDocument();
+    expect(screen.getByText("In the club")).toBeInTheDocument();
+  });
+
+  it("renders sorted scores and marks the viewer", async () => {
+    const onScore = vi.fn();
+    useGroupFilmScoresMock.mockReturnValue({
+      data: [
+        { person: { id: "1", name: "Alice", short: "AL", color: "#111" }, score: 5 },
+        { person: { id: "2", name: "Bob", short: "BO", color: "#222" }, score: 9 },
+      ],
+      isPending: false,
+      isError: false,
+    } as never);
+
+    renderSheet(
+      film({ status: "watched", club_score: 7, score_count: 2, your_score: null }),
+      onScore,
+    );
+
+    const rows = screen.getAllByRole("listitem").map((node) => node.textContent);
+    expect(rows[0]).toContain("Bob");
+    expect(rows[1]).toContain("Alice");
+    expect(screen.getByText("You")).toBeInTheDocument();
+    expect(screen.getAllByText("7.0").length).toBeGreaterThan(0);
+    expect(screen.getByText("You haven't added your score yet.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Add your score/ }));
+    expect(onScore).toHaveBeenCalledOnce();
+  });
+
+  it("surfaces a scores error without hiding the context", () => {
+    useGroupFilmScoresMock.mockReturnValue({
+      data: [],
+      isPending: false,
+      isError: true,
+    } as never);
+
+    renderSheet();
+
+    expect(
+      screen.getByText("Couldn't load the scores. Try again in a moment."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("In your groups")).toBeInTheDocument();
+  });
+});

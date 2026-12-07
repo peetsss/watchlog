@@ -36,14 +36,16 @@ export function MovieDetailBody({
 }: MovieDetailBodyProps) {
   const swipe = useSheetSwipe(open, () => onOpenChange(false));
   const closeRef = useRef<HTMLButtonElement>(null);
-  const credits = detail
-    ? [
-        { label: "Director", value: detail.director ?? movie.director },
-        { label: "Writers", value: detail.writers.length ? detail.writers.join(", ") : null },
-        { label: "Cast", value: detail.cast.length ? detail.cast.join(", ") : null },
-        { label: "Language", value: detail.language },
-      ].filter((entry) => entry.value)
-    : [];
+  const credits = [
+    { label: "Director", value: movie.director ?? detail?.director },
+    ...(detail
+      ? [
+          { label: "Writers", value: detail.writers.length ? detail.writers.join(", ") : null },
+          { label: "Cast", value: detail.cast.length ? detail.cast.join(", ") : null },
+          { label: "Language", value: detail.language },
+        ]
+      : []),
+  ].filter((entry) => entry.value);
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>

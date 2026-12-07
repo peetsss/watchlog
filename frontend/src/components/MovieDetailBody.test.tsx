@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { movieDetailToView } from "../lib/adapters";
 import { movieDetail } from "../test/fixtures";
@@ -36,7 +37,28 @@ describe("MovieDetailBody", () => {
     expect(screen.getByText("The story")).toBeInTheDocument();
     expect(screen.getByText("The credits")).toBeInTheDocument();
     expect(screen.getAllByText("Christopher Nolan").length).toBeGreaterThan(0);
+    expect(screen.getByText("Ratings & links")).toBeInTheDocument();
+    expect(screen.getByText("Where to watch")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("keeps the summary director when detail has no director", () => {
+    const detail = movieDetailToView(movieDetail({ director: null, writers: "A Writer" }));
+    const summary = { ...detail, director: "Summary Director" };
+
+    renderBody({ movie: summary, detail });
+
+    expect(screen.getByText("Summary Director")).toBeInTheDocument();
+    expect(screen.getByText("A Writer")).toBeInTheDocument();
+  });
+
+  it("closes through the dialog close button", async () => {
+    const onOpenChange = vi.fn();
+    renderBody({ onOpenChange });
+
+    await userEvent.click(screen.getByRole("button", { name: "Close movie details" }));
+
+    expect(onOpenChange.mock.calls[0]?.[0]).toBe(false);
   });
 
   it("shows the credits loader while detail is pending", () => {
