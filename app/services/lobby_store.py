@@ -272,6 +272,31 @@ def build_game_rows(lobby_id: UUID, after: engine.Game) -> GameRows:
     return GameRows(votes=_vote_rows(lobby_id, after), picks=_pick_rows(lobby_id, after))
 
 
+@dataclass(frozen=True)
+class SavePlan:
+    changed: bool
+    finished: bool
+    rows: GameRows
+    event: LobbyChanged
+
+
+def prepare_save(
+    lobby: Lobby,
+    before: engine.Game,
+    after: engine.Game,
+    reason: str,
+    *,
+    force: bool,
+) -> SavePlan:
+    update = prepare_update(before, after, force=force)
+    return SavePlan(
+        changed=update.changed,
+        finished=update.finished,
+        rows=build_game_rows(lobby.id, after),
+        event=LobbyChanged.changed(lobby.id, lobby.version + 1, reason),
+    )
+
+
 async def save_game(
     db: AsyncSession,
     lobby: Lobby,
@@ -284,22 +309,21 @@ async def save_game(
     policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
 ) -> Lobby:
     policy = effective_policy(db, policy)
-    update = prepare_update(before, after, force=force)
-    if not update.changed:
+    plan = prepare_save(lobby, before, after, reason, force=force)
+    if not plan.changed:
         return lobby
     if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
         raise RuntimeError("Lobby state cannot be committed without a publisher")
-    if update.finished:
+    if plan.finished:
         await _record_group_winner(db, lobby, after)
 
     _apply_game_state(lobby, participants, after)
-    rows = build_game_rows(lobby.id, after)
     await db.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     await db.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
-    db.add_all(rows.votes)
-    db.add_all(rows.picks)
+    db.add_all(plan.rows.votes)
+    db.add_all(plan.rows.picks)
 
-    event = LobbyChanged.changed(lobby.id, lobby.version, reason)
+    event = plan.event
     if policy is LobbyEventPolicy.PUBLISH:
         await db.commit()
         await publish(db, event)
@@ -318,19 +342,18 @@ def save_game_sync(
     *,
     force: bool = False,
 ) -> LobbyChanged | None:
-    update = prepare_update(before, after, force=force)
-    if not update.changed:
+    plan = prepare_save(lobby, before, after, reason, force=force)
+    if not plan.changed:
         return None
-    if update.finished:
+    if plan.finished:
         _record_group_winner_sync(session, lobby, after)
     _apply_game_state(lobby, participants, after)
-    rows = build_game_rows(lobby.id, after)
     session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
-    session.add_all(rows.votes)
-    session.add_all(rows.picks)
+    session.add_all(plan.rows.votes)
+    session.add_all(plan.rows.picks)
     session.flush()
-    return LobbyChanged.changed(lobby.id, lobby.version, reason)
+    return plan.event
 
 
 def convert_guest_participant(participant: LobbyParticipant, user: User) -> None:
