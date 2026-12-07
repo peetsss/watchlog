@@ -4,19 +4,28 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import delete, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.domain.lobby import engine, rules
 from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
-from app.models.group import GroupMovie
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
-from app.services.lobby_events import LobbyEventPolicy, effective_policy, has_publisher, publish, queue_event
+from app.services.lobby_events import (
+    LobbyEventPolicy,
+    effective_policy,
+    flush_finished,
+    flush_finished_sync,
+    has_publisher,
+    publish,
+    queue_event,
+    queue_finished,
+    queue_finished_sync,
+)
+from app.services.lobby_finished import finished_event
 from app.services.lobby_roster import plan_removal
 from app.services.lobby_state import prepare_update
 
@@ -144,76 +153,6 @@ def load_game_sync(
     return _game_from_rows(lobby, participants, votes, picks)
 
 
-async def _record_group_winner(db: AsyncSession, lobby: Lobby, game: engine.Game) -> None:
-    if lobby.type != rules.GROUP_LOBBY or lobby.group_id is None:
-        return
-    if game.status != rules.FINISHED or game.winner is None:
-        return
-    existing = await db.scalar(
-        select(GroupMovie).where(
-            GroupMovie.group_id == lobby.group_id,
-            GroupMovie.movie_id == game.winner,
-        )
-    )
-    if existing is not None:
-        return
-    host = await db.scalar(select(LobbyParticipant).where(LobbyParticipant.id == lobby.host_participant_id))
-    try:
-        async with db.begin_nested():
-            db.add(
-                GroupMovie(
-                    group_id=lobby.group_id,
-                    movie_id=game.winner,
-                    suggested_by_id=host.user_id if host is not None else None,
-                )
-            )
-            await db.flush()
-    except IntegrityError:
-        raced = await db.scalar(
-            select(GroupMovie).where(
-                GroupMovie.group_id == lobby.group_id,
-                GroupMovie.movie_id == game.winner,
-            )
-        )
-        if raced is None:
-            raise
-
-
-def _record_group_winner_sync(session: Session, lobby: Lobby, game: engine.Game) -> None:
-    if lobby.type != rules.GROUP_LOBBY or lobby.group_id is None:
-        return
-    if game.status != rules.FINISHED or game.winner is None:
-        return
-    existing = session.scalar(
-        select(GroupMovie).where(
-            GroupMovie.group_id == lobby.group_id,
-            GroupMovie.movie_id == game.winner,
-        )
-    )
-    if existing is not None:
-        return
-    host = session.get(LobbyParticipant, lobby.host_participant_id)
-    try:
-        with session.begin_nested():
-            session.add(
-                GroupMovie(
-                    group_id=lobby.group_id,
-                    movie_id=game.winner,
-                    suggested_by_id=host.user_id if host is not None else None,
-                )
-            )
-            session.flush()
-    except IntegrityError:
-        raced = session.scalar(
-            select(GroupMovie).where(
-                GroupMovie.group_id == lobby.group_id,
-                GroupMovie.movie_id == game.winner,
-            )
-        )
-        if raced is None:
-            raise
-
-
 def _apply_game_state(
     lobby: Lobby,
     participants: list[LobbyParticipant],
@@ -314,14 +253,16 @@ async def save_game(
         return lobby
     if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
         raise RuntimeError("Lobby state cannot be committed without a publisher")
-    if plan.finished:
-        await _record_group_winner(db, lobby, after)
+    finished = finished_event(lobby, after) if plan.finished else None
+    if finished is not None:
+        queue_finished(db, finished)
 
     _apply_game_state(lobby, participants, after)
     await db.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     await db.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
     db.add_all(plan.rows.votes)
     db.add_all(plan.rows.picks)
+    await flush_finished(db)
 
     event = plan.event
     if policy is LobbyEventPolicy.PUBLISH:
@@ -345,13 +286,15 @@ def save_game_sync(
     plan = prepare_save(lobby, before, after, reason, force=force)
     if not plan.changed:
         return None
-    if plan.finished:
-        _record_group_winner_sync(session, lobby, after)
+    finished = finished_event(lobby, after) if plan.finished else None
+    if finished is not None:
+        queue_finished_sync(session, finished)
     _apply_game_state(lobby, participants, after)
     session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
     session.add_all(plan.rows.votes)
     session.add_all(plan.rows.picks)
+    flush_finished_sync(session)
     session.flush()
     return plan.event
 
