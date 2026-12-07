@@ -171,7 +171,7 @@ async def action(
     if action_name is None:
         raise InvalidActionError(f"Unknown lobby action: {action!r}")
     payload = await _json_body(request)
-    intent = await lobby_intents.execute_action(
+    outcome = await lobby_intents.execute_action(
         db,
         hub.publish,
         lobby_uuid,
@@ -180,17 +180,15 @@ async def action(
         payload,
         settings,
     )
-    result = intent.result
-    if result.effect is lobby_actions.ActionEffect.LEAVE:
+    if isinstance(outcome, lobby_intents.LeftOutcome):
         return Response(status_code=status.HTTP_204_NO_CONTENT)
-    if lobby_actions.should_prefetch(result.lobby, action_name):
-        prefetch_finalists(result.lobby.id)
-    assert intent.state is not None
-    extra = {"previous_uuid": str(lobby_uuid)} if result.effect is lobby_actions.ActionEffect.RESTART else {}
-    return _state_response(
-        intent.state,
-        status_code=status.HTTP_201_CREATED
-        if result.effect is lobby_actions.ActionEffect.RESTART
-        else status.HTTP_200_OK,
-        **extra,
-    )
+    if outcome.prefetch_lobby_id is not None:
+        prefetch_finalists(outcome.prefetch_lobby_id)
+    if isinstance(outcome, lobby_intents.RestartedOutcome):
+        return _state_response(
+            outcome.state,
+            status_code=status.HTTP_201_CREATED,
+            previous_uuid=str(outcome.previous_lobby_id),
+        )
+    assert isinstance(outcome, lobby_intents.StateOutcome)
+    return _state_response(outcome.state)

@@ -250,7 +250,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 connection.state.closing = True
             try:
                 async with websocket.app.state.sessionmaker() as session:
-                    intent = await lobby_intents.execute_action(
+                    outcome = await lobby_intents.execute_action(
                         session,
                         hub.publish,
                         lobby_uuid,
@@ -272,31 +272,26 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await connection.send_error("server_error", "The action could not be completed.")
                 continue
 
-            result = intent.result
-            if lobby_actions.should_prefetch(result.lobby, action_name):
-                websocket.app.state.prefetch_finalists(result.lobby.id)
-
-            if result.effect is lobby_actions.ActionEffect.LEAVE:
+            if isinstance(outcome, lobby_intents.LeftOutcome):
                 connection.state.closing = True
                 await connection.send_left()
                 await connection.close(CLOSE_LEFT)
                 break
 
-            if result.effect is lobby_actions.ActionEffect.RESTART:
+            if outcome.prefetch_lobby_id is not None:
+                websocket.app.state.prefetch_finalists(outcome.prefetch_lobby_id)
+
+            if isinstance(outcome, lobby_intents.RestartedOutcome):
                 if not connection.state.restarted:
                     connection.state.closing = True
                     connection.state.restarted = True
-                    await connection.send_restarted(lobby_uuid, result.lobby.id)
+                    await connection.send_restarted(outcome.previous_lobby_id, outcome.new_lobby_id)
                     await connection.close(CLOSE_RESTARTED)
                 break
 
-            current = intent.state
-            if current is None:
-                connection.state.closing = True
-                await connection.send_removed("not_member")
-                await connection.close(CLOSE_FORBIDDEN)
-                break
-            if not result.changed or current.version > connection.state.last_version:
+            assert isinstance(outcome, lobby_intents.StateOutcome)
+            current = outcome.state
+            if not outcome.changed or current.version > connection.state.last_version:
                 connection.state.last_version = max(connection.state.last_version, current.version)
                 await connection.send_state(current)
     finally:

@@ -10,16 +10,32 @@ from app.schemas.lobby import LobbyState
 from app.services import lobby as lobby_service
 from app.services import lobby_actions, lobby_events, lobby_projection
 from app.services.identity import Viewer
-from app.services.lobby_actions import ActionResult
 from app.services.lobby_unit import LobbyUnit
 
 Publisher = lobby_events.Publisher
 
 
 @dataclass(frozen=True)
-class ActionIntent:
-    result: ActionResult
-    state: LobbyState | None
+class StateOutcome:
+    state: LobbyState
+    changed: bool
+    prefetch_lobby_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class LeftOutcome:
+    pass
+
+
+@dataclass(frozen=True)
+class RestartedOutcome:
+    previous_lobby_id: UUID
+    new_lobby_id: UUID
+    state: LobbyState
+    prefetch_lobby_id: UUID | None = None
+
+
+LobbyOutcome = StateOutcome | LeftOutcome | RestartedOutcome
 
 
 async def create_lobby(
@@ -68,17 +84,25 @@ async def execute_action(
     action: str,
     payload: Mapping[str, object],
     settings: Settings,
-) -> ActionIntent:
+) -> LobbyOutcome:
     unit = LobbyUnit(db, publisher)
     try:
         result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
+        prefetch_lobby_id = result.lobby.id if lobby_actions.should_prefetch(result.lobby, action) else None
         if result.effect is lobby_actions.ActionEffect.LEAVE:
             await unit.commit_and_publish()
-            return ActionIntent(result=result, state=None)
+            return LeftOutcome()
         await unit.flush_changes()
         state = await lobby_projection.get_state(db, result.lobby.id, viewer, settings)
         await unit.commit_and_publish()
-        return ActionIntent(result=result, state=state)
+        if result.effect is lobby_actions.ActionEffect.RESTART:
+            return RestartedOutcome(
+                previous_lobby_id=lobby_id,
+                new_lobby_id=result.lobby.id,
+                state=state,
+                prefetch_lobby_id=prefetch_lobby_id,
+            )
+        return StateOutcome(state=state, changed=result.changed, prefetch_lobby_id=prefetch_lobby_id)
     except Exception:
         await unit.rollback()
         raise
