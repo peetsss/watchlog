@@ -485,14 +485,27 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
             raise LobbyNotFoundError("This room is no longer available.")
         new_lobby = await create_lobby(db, viewer, group=group)
     else:
+        user_ids = {participant.user_id for participant in current_participants if participant.user_id is not None}
+        guest_ids = {participant.guest_id for participant in current_participants if participant.guest_id is not None}
+        users = (
+            {
+                user.id: user
+                for user in await db.scalars(select(User).where(User.id.in_(user_ids), User.is_active.is_(True)))
+            }
+            if user_ids
+            else {}
+        )
+        guests = (
+            {guest.id: guest for guest in await db.scalars(select(Guest).where(Guest.id.in_(guest_ids)))}
+            if guest_ids
+            else {}
+        )
         viewers: list[Viewer] = []
         for participant in current_participants:
-            if participant.user_id is not None:
-                user_model = await db.get(User, participant.user_id)
-                if user_model is not None and user_model.is_active:
-                    viewers.append(Viewer.for_user(user_model))
+            if participant.user_id is not None and participant.user_id in users:
+                viewers.append(Viewer.for_user(users[participant.user_id]))
             elif participant.guest_id is not None:
-                guest = await db.get(Guest, participant.guest_id)
+                guest = guests.get(participant.guest_id)
                 if guest is not None and guest_is_active(guest):
                     viewers.append(Viewer.for_guest(guest))
         new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers))
