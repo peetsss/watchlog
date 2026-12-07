@@ -28,7 +28,7 @@ from app.services.lobby_events import (
     has_publisher,
     queue_event,
 )
-from app.services.lobby_pool import resolve_pool
+from app.services.lobby_pool import select_pool
 from app.services.lobby_projection import get_summary
 from app.services.lobby_store import (
     add_participant,
@@ -106,7 +106,7 @@ async def create_lobby(
             raise AlreadyActiveLobbyError("This group already has an active room.")
 
     lobby_type = rules.GROUP_LOBBY if group is not None else rules.OPEN_LOBBY
-    movie_ids = await resolve_pool(db, group=group)
+    movie_ids = await select_pool(db, group=group)
     lobby = Lobby(
         type=lobby_type,
         group_id=group.id if group is not None else None,

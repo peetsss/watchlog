@@ -4,9 +4,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.tmdb import BACKDROP_BASE_URL, POSTER_BASE_URL, AsyncMovieClient
 from app.clients.tmdb_payload import as_date, as_dict, as_float, as_int, as_list, as_str, image_url, joined_names
+from app.core.config import Settings
 from app.core.errors import AppError
 from app.models.movie import Movie
-from app.schemas.movies import MovieSearchResult
+from app.schemas.movies import MovieDetail, MovieSearchResult
+from app.services.identity import Viewer
+from app.services.viewer_session import viewer_region
+from app.services.watch_providers import get_watch_availability
 
 
 def create_movie_from_details(details: dict[str, object], media_type: str) -> Movie:
@@ -112,3 +116,27 @@ async def attach_local_ids(db: AsyncSession, results: list[MovieSearchResult]) -
     return [
         result.model_copy(update={"movie_id": mapping.get((result.tmdb_id, result.media_type))}) for result in results
     ]
+
+
+async def get_movie_detail(
+    db: AsyncSession,
+    movie_id: int,
+    viewer: Viewer,
+    settings: Settings,
+    client: AsyncMovieClient,
+    *,
+    refresh: bool = True,
+) -> MovieDetail:
+    movie = await db.get(Movie, movie_id)
+    if movie is None:
+        raise AppError("Movie not found.", code="not_found", status_code=404)
+    region = viewer_region(viewer, settings)
+    watch = await get_watch_availability(
+        db,
+        movie,
+        region,
+        settings.watch_provider_ttl_seconds,
+        client,
+        refresh=refresh,
+    )
+    return MovieDetail.model_validate(movie).model_copy(update={"watch": watch})

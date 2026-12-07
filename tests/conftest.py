@@ -97,7 +97,12 @@ def test_database(test_settings: Settings) -> Settings:
 
 @pytest.fixture
 def app(test_database: Settings) -> FastAPI:
-    return create_app(test_database, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+    return create_app(
+        test_database,
+        session_store=MemorySessionStore(),
+        hub=MemoryLobbyHub(),
+        prefetch_finalists=lambda _lobby_id: None,
+    )
 
 
 @pytest_asyncio.fixture
