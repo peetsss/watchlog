@@ -17,6 +17,7 @@ from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby_events import LobbyEventPolicy, effective_policy, has_publisher, publish, queue_event
 from app.services.lobby_roster import plan_removal
+from app.services.lobby_state import prepare_update
 
 
 def now() -> datetime:
@@ -272,11 +273,12 @@ async def save_game(
     policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
 ) -> Lobby:
     policy = effective_policy(db, policy)
-    if before == after and not force:
+    update = prepare_update(before, after, force=force)
+    if not update.changed:
         return lobby
     if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
         raise RuntimeError("Lobby state cannot be committed without a publisher")
-    if after.status == rules.FINISHED:
+    if update.finished:
         await _record_group_winner(db, lobby, after)
 
     _apply_game_state(lobby, participants, after)
@@ -304,9 +306,10 @@ def save_game_sync(
     *,
     force: bool = False,
 ) -> LobbyChanged | None:
-    if before == after and not force:
+    update = prepare_update(before, after, force=force)
+    if not update.changed:
         return None
-    if after.status == rules.FINISHED:
+    if update.finished:
         _record_group_winner_sync(session, lobby, after)
     _apply_game_state(lobby, participants, after)
     session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
