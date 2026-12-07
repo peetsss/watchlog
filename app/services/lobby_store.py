@@ -15,7 +15,6 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby_events import (
-    flush_finished,
     flush_finished_sync,
     queue_event,
     queue_finished,
@@ -254,7 +253,6 @@ async def save_game(
     await db.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
     db.add_all(plan.rows.votes)
     db.add_all(plan.rows.picks)
-    await flush_finished(db)
     queue_event(db, plan.event)
     return lobby
 

@@ -51,8 +51,8 @@ Starlette runs the last-added middleware first:
    headers are allowed only when the double-submit token matches.
 
 - A request-scoped `AsyncSession` uses `expire_on_commit=False`,
-  `autoflush=False`. Mutating services own their commit; registration and guest
-  login use `app/core/uow.py`.
+  `autoflush=False`. Lobby writes and guest claims use
+  `LobbyUnit.commit_and_publish()`; other mutating services own their commit.
 - Most reads do not write. Exceptions: movie-detail availability refresh, guest
   touch, `/api/auth/csrf` bootstrap and `/api/auth/session` cleanup.
 - Errors use `{"error": {"code": "...", "message": "..."}}`. Unexpected errors
@@ -148,11 +148,11 @@ a vote, reveal or winner.
   Inactive members keep membership but do not count toward threshold, seating or
   reads. Membership changes can promote or demote; scoring only promotes.
 - Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
-  (`lock_active_guest`). `lobby_intents.py` binds the publisher, defers commits,
-  runs one transition, commits, projects state and flushes events.
-- `LobbyRestarted` is queued in the restart commit. Rollback discards events;
-  publishing without a publisher is an error; deferred sessions turn `PUBLISH`
-  into `QUEUE`. Clients get full state, not patches.
+  (`lock_active_guest`). `lobby_intents.py` binds the publisher, runs one
+  transition, projects state, commits once and publishes queued events.
+- `LobbyRestarted` is queued in the restart commit. Rollback discards events,
+  including events queued inside a savepoint; `LobbyUnit` requires a publisher
+  at construction. Clients get full state, not patches.
 
 ## 7. Realtime
 

@@ -190,3 +190,26 @@ async def test_lock_active_guest_refreshes_a_stale_identity_map(db_session: Asyn
         await other.commit()
 
     assert await lock_active_guest(db_session, guest.id) is None
+
+
+async def test_expired_guest_cannot_act(db_session: AsyncSession) -> None:
+    host = User(username="host", password_hash="unused")
+    guest = _guest("Riley")
+    db_session.add_all([host, guest])
+    await db_session.flush()
+    lobby = Lobby(type="open", status="ready", pool=[], finalists=[], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    seats = [
+        LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username),
+        LobbyParticipant(lobby_id=lobby.id, guest_id=guest.id, display_name=guest.display_name),
+    ]
+    db_session.add_all(seats)
+    await db_session.flush()
+    lobby.host_participant_id = seats[0].id
+    viewer = Viewer.for_guest(guest)
+    guest.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db_session.commit()
+
+    with pytest.raises(NotJoinableError):
+        await lobby_service.mark_ready(db_session, lobby.id, viewer)

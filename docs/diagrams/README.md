@@ -42,14 +42,16 @@ paths listed below are the authority if a diagram and the code disagree.
 ## Sources
 
 - Runtime and request path: `app/main.py`, `app/core/session_middleware.py`,
-  `app/core/csrf.py`, `app/core/uow.py`, `app/api/deps.py`,
+  `app/core/csrf.py`, `app/api/deps.py`,
   `app/services/viewer_session.py`, `app/services/lobby_store.py`.
 - Identity and sessions: `app/core/sessions.py`, `app/core/session_middleware.py`,
   `app/api/routers/auth.py`, `app/services/auth.py`, `app/services/guest.py`,
   `app/services/viewer_session.py`.
 - Data model: `app/models/`, `alembic/versions/`.
 - Lobby: `app/realtime/ws_lobby.py`, `app/realtime/hub.py`,
-  `app/domain/lobby/engine.py`, `app/services/lobby.py`,
+  `app/domain/lobby/engine.py`, `app/domain/lobby/actions.py`,
+  `app/services/lobby.py`, `app/services/lobby_actions.py`,
+  `app/services/lobby_unit.py`, `app/services/lobby_events.py`,
   `app/services/lobby_store.py`, `app/services/lobby_projection.py`.
 - Group watchlist: `app/api/routers/groups.py`, `app/services/groups.py`,
   `app/services/group_status.py`, `app/services/group_reads.py`,

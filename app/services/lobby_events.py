@@ -15,6 +15,7 @@ PENDING_EVENTS_KEY = PENDING_LOBBY_EVENTS_KEY
 PENDING_FINISHED_KEY = "lobby_pending_finished"
 PUBLISHER_KEY = "lobby_publisher"
 LISTENER_KEY = "lobby_event_listener"
+SCOPES_KEY = "lobby_event_scopes"
 
 Publisher = Callable[[LobbyEvent], Awaitable[None]]
 
@@ -77,17 +78,61 @@ async def publish(db: AsyncSession, lobby_event: LobbyEvent) -> None:
         logger.exception("Failed to publish a lobby event")
 
 
+def _truncate(info: dict, key: str, length: int) -> None:
+    values = info.get(key)
+    if values is None:
+        return
+    if length <= 0:
+        info.pop(key, None)
+    else:
+        info[key] = values[:length]
+
+
 def _install_listener(db: AsyncSession) -> None:
     session = db.sync_session
     if session.info.get(LISTENER_KEY):
         return
 
+    def push_scope(sync_session: Session, transaction: SessionTransaction) -> None:
+        if not transaction.nested:
+            return
+        sync_session.info.setdefault(SCOPES_KEY, []).append(
+            [
+                transaction,
+                len(sync_session.info.get(PENDING_EVENTS_KEY, [])),
+                len(sync_session.info.get(PENDING_FINISHED_KEY, [])),
+                False,
+            ]
+        )
+
+    def mark_rollback(sync_session: Session) -> None:
+        scopes = sync_session.info.get(SCOPES_KEY, [])
+        if scopes:
+            scopes[-1][3] = True
+
+    def pop_scope(sync_session: Session, transaction: SessionTransaction) -> None:
+        scopes = sync_session.info.get(SCOPES_KEY, [])
+        if scopes and scopes[-1][0] is transaction and not scopes[-1][3]:
+            scopes.pop()
+        if not scopes:
+            sync_session.info.pop(SCOPES_KEY, None)
+
     def clear_after_rollback(sync_session: Session, previous: SessionTransaction) -> None:
         if previous.nested:
+            scopes = sync_session.info.get(SCOPES_KEY, [])
+            if scopes and scopes[-1][0] is previous:
+                _, events_length, finished_length, _ = scopes.pop()
+                _truncate(sync_session.info, PENDING_EVENTS_KEY, events_length)
+                _truncate(sync_session.info, PENDING_FINISHED_KEY, finished_length)
+            if not scopes:
+                sync_session.info.pop(SCOPES_KEY, None)
             return
         if not sync_session.in_transaction():
             sync_session.info.pop(PENDING_EVENTS_KEY, None)
             sync_session.info.pop(PENDING_FINISHED_KEY, None)
 
+    event.listen(session, "after_transaction_create", push_scope)
+    event.listen(session, "after_rollback", mark_rollback)
+    event.listen(session, "after_transaction_end", pop_scope)
     event.listen(session, "after_soft_rollback", clear_after_rollback)
     session.info[LISTENER_KEY] = True
