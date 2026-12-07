@@ -11,13 +11,15 @@ import {
 import { api, unwrap } from "../lib/api";
 import type { components } from "../lib/api-types";
 import type { Person } from "../lib/person";
+import { sessionKeys } from "../lib/query-keys";
+import { clearUserQueries } from "../lib/query-policy";
 
 type Viewer = components["schemas"]["Viewer"];
 type ViewerStats = components["schemas"]["ViewerStats"];
 type SessionViewer = components["schemas"]["SessionViewer"];
 type SessionEnvelope = components["schemas"]["SessionEnvelope"];
 
-export const SESSION_QUERY_KEY = ["session", "me"] as const;
+export const SESSION_QUERY_KEY = sessionKeys.me();
 
 type SessionStatus = "loading" | "member" | "guest" | "anonymous" | "error";
 
@@ -28,12 +30,6 @@ const ANONYMOUS_SESSION: SessionEnvelope = {
   email: null,
 };
 const LOGOUT_TIMEOUT_MS = 10_000;
-
-function clearUserQueries(queryClient: QueryClient) {
-  queryClient.removeQueries({
-    predicate: (query) => query.queryKey[0] !== "session",
-  });
-}
 
 export function clearSessionCache(queryClient: QueryClient) {
   clearUserQueries(queryClient);

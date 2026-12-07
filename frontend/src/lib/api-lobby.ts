@@ -7,9 +7,10 @@ import {
   lobbySummaryToView,
   lobbyToView,
 } from "./adapters";
-import { ApiError, api, unwrap } from "./api";
+import { api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { lobbyKeys } from "./query-keys";
+import { retryUnlessDenied } from "./query-policy";
 
 export type LobbyAction =
   | "ready"
@@ -22,11 +23,6 @@ export type LobbyAction =
   | "finalize";
 
 type LobbyStateEnvelope = components["schemas"]["LobbyStateEnvelope"];
-
-function retryUnlessDenied(failureCount: number, error: Error): boolean {
-  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
-  return failureCount < 1;
-}
 
 async function fetchLobbyState(lobbyId: string): Promise<LobbyView> {
   const payload = await unwrap<LobbyStateEnvelope>(

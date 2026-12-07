@@ -11,17 +11,19 @@ import {
   type MemberScoreView,
   scoreToPerson,
 } from "./adapters";
-import { ApiError, api, unwrap } from "./api";
+import { api, unwrap } from "./api";
 import type { components } from "./api-types";
-import { groupKeys, homeKeys } from "./query-keys";
+import { groupKeys } from "./query-keys";
+import {
+  invalidateGroupCreated,
+  invalidateGroupFilmAdded,
+  invalidateGroupFilmScored,
+  invalidateGroupJoined,
+  retryUnlessDenied,
+} from "./query-policy";
 
 type GroupDetail = components["schemas"]["GroupDetail"];
 type GroupFilmScores = components["schemas"]["GroupFilmScores"];
-
-function retryUnlessDenied(failureCount: number, error: Error): boolean {
-  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
-  return failureCount < 1;
-}
 
 async function fetchGroupList(): Promise<GroupSummaryView[]> {
   const payload = await unwrap<components["schemas"]["GroupList"]>(api.GET("/api/groups"));
@@ -143,8 +145,7 @@ export function useCreateGroup() {
     },
     onSuccess: (group) => {
       queryClient.setQueryData(groupKeys.detail(group.id), group);
-      void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+      invalidateGroupCreated(queryClient);
     },
   });
 }
@@ -160,10 +161,7 @@ export function useAddFilm() {
         }),
       ),
     onSuccess: (_film, input) => {
-      void queryClient.invalidateQueries({ queryKey: groupKeys.watchlist(input.groupId) });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.stats(input.groupId) });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+      invalidateGroupFilmAdded(queryClient, input.groupId);
     },
   });
 }
@@ -179,12 +177,7 @@ export function useSetFilmScore() {
         }),
       ),
     onSuccess: (_film, input) => {
-      void queryClient.invalidateQueries({ queryKey: groupKeys.watchlist(input.groupId) });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.stats(input.groupId) });
-      void queryClient.invalidateQueries({
-        queryKey: groupKeys.scores(input.groupId, input.filmId),
-      });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+      invalidateGroupFilmScored(queryClient, input.groupId, input.filmId);
     },
   });
 }
@@ -202,8 +195,7 @@ export function useJoinGroupInvite() {
     },
     onSuccess: (group) => {
       queryClient.setQueryData(groupKeys.detail(group.id), group);
-      void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+      invalidateGroupJoined(queryClient);
     },
   });
 }

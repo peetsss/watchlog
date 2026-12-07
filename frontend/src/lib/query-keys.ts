@@ -20,6 +20,15 @@ export const homeKeys = {
   all: ["home"] as const,
 };
 
+export const sessionKeys = {
+  all: ["session"] as const,
+  me: () => [...sessionKeys.all, "me"] as const,
+};
+
+export const accountKeys = {
+  all: ["account"] as const,
+};
+
 export const lobbyKeys = {
   all: ["lobby"] as const,
   active: () => [...lobbyKeys.all, "active"] as const,

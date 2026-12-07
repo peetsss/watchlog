@@ -5,15 +5,10 @@ import {
   movieDetailToView,
   movieSearchToView,
 } from "./adapters";
-import { ApiError, api, unwrap } from "./api";
+import { api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { movieKeys } from "./query-keys";
-
-function retryUnlessUnavailable(failureCount: number, error: Error): boolean {
-  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
-  if (error instanceof ApiError && error.code === "tmdb_unavailable") return false;
-  return failureCount < 1;
-}
+import { retryUnlessUnavailable } from "./query-policy";
 
 async function fetchMovieSearch(query: string): Promise<MovieSearchView[]> {
   const payload = await unwrap<components["schemas"]["MovieSearchEnvelope"]>(

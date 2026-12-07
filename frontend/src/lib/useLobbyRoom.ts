@@ -11,7 +11,8 @@ import {
   useLobbyState,
 } from "./api-lobby";
 import type { components } from "./api-types";
-import { groupKeys, homeKeys, lobbyKeys } from "./query-keys";
+import { lobbyKeys } from "./query-keys";
+import { invalidateNightChanged, invalidateNightLeft, invalidateSession } from "./query-policy";
 
 type SocketMessage = {
   type?: string;
@@ -52,16 +53,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
       if (previous && next.version < previous.version) return;
 
       queryClient.setQueryData(cacheKey, next);
-      if (!previous || previous.status !== next.status) {
-        void queryClient.invalidateQueries({ queryKey: homeKeys.all });
-        void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
-      }
-      if (next.status === "finished" && next.groupId) {
-        void queryClient.invalidateQueries({ queryKey: groupKeys.watchlist(next.groupId) });
-        void queryClient.invalidateQueries({ queryKey: groupKeys.stats(next.groupId) });
-        void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-        void queryClient.invalidateQueries({ queryKey: groupKeys.detail(next.groupId) });
-      }
+      invalidateNightChanged(queryClient, previous, next);
     },
     [cacheKey, lobbyId, queryClient],
   );
@@ -136,7 +128,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
 
         if (event.code === 4401) {
           setClosed("unauthorized");
-          void queryClient.invalidateQueries({ queryKey: ["session", "me"] });
+          invalidateSession(queryClient);
           return;
         }
         if (event.code === 4403) {
@@ -237,8 +229,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
     try {
       await leaveLobby(lobbyId);
       setClosed("left");
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
-      void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
+      invalidateNightLeft(queryClient);
       return true;
     } catch (error) {
       setActionMessage(actionError(error));

@@ -11,6 +11,7 @@ import type { LobbyView } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
 import { cx } from "../../lib/cx";
 import { prefetchHome } from "../../lib/prefetch";
+import { invalidateSession } from "../../lib/query-policy";
 import { useLobbyRoom } from "../../lib/useLobbyRoom";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { useSession } from "../../state/Session";
@@ -106,7 +107,7 @@ export function LobbyPage() {
 
   useEffect(() => {
     if (room.error instanceof ApiError && room.error.status === 401) {
-      void queryClient.invalidateQueries({ queryKey: ["session", "me"] });
+      invalidateSession(queryClient);
     }
   }, [queryClient, room.error]);
 

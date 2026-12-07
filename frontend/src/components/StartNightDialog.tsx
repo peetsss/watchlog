@@ -6,7 +6,7 @@ import { ApiError } from "../lib/api";
 import { useGroupList } from "../lib/api-groups";
 import { createLobby, joinLobby } from "../lib/api-lobby";
 import { cx } from "../lib/cx";
-import { groupKeys, homeKeys, lobbyKeys } from "../lib/query-keys";
+import { invalidateNightEntry, invalidateNightStarted } from "../lib/query-policy";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 
@@ -73,8 +73,7 @@ export function StartNightDialog({
 
   useEffect(() => {
     if (!open) return;
-    void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-    void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
+    invalidateNightEntry(queryClient);
   }, [open, queryClient]);
 
   const selectedGroup = groups.find((group) => group.id === groupId) ?? null;
@@ -117,22 +116,18 @@ export function StartNightDialog({
         }
         if (activeLobby.canJoin) {
           await joinLobby(activeLobby.uuid);
-          void queryClient.invalidateQueries({ queryKey: homeKeys.all });
-          void queryClient.invalidateQueries({ queryKey: groupKeys.all });
-          void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
+          invalidateNightStarted(queryClient);
           openLobby(activeLobby.uuid);
           return;
         }
       }
       const lobby = await createLobby(mode === "group" ? selectedGroup?.id : undefined);
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.all });
-      void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
+      invalidateNightStarted(queryClient);
       openLobby(lobby.uuid);
     } catch (startError) {
       if (startError instanceof ApiError && startError.code === "already_active") {
         setError("That group already has an active room. Refreshing the room…");
-        void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
+        invalidateNightEntry(queryClient);
       } else if (startError instanceof ApiError && startError.code === "rate_limited") {
         const minutes = startError.retryAfter
           ? Math.max(1, Math.ceil(startError.retryAfter / 60))
