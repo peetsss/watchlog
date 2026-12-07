@@ -404,15 +404,18 @@ async def finalize_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lo
 
 
 async def end_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
-    lobby = await _get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
-    _require_host(current_participants, lobby, viewer)
+    lobby = await _get_lobby(db, lobby_id)
     if lobby.status == rules.FINISHED:
         return lobby
-    _require_status(lobby, rules.READY, rules.PLAYING, rules.FINAL_ROUND)
-    before = await load_game(db, lobby, current_participants)
-    after = engine.end(before)
-    return await save_game(db, lobby, current_participants, before, after, reason="end")
+    return await _perform_action(
+        db,
+        lobby_id,
+        viewer,
+        statuses=(rules.READY, rules.PLAYING, rules.FINAL_ROUND),
+        apply=lambda game, _: engine.end(game),
+        reason="end",
+        require_host=True,
+    )
 
 
 async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
