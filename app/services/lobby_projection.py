@@ -182,20 +182,17 @@ async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
 
 
 async def get_join_preview(db: AsyncSession, lobby_id: UUID, viewer: Viewer | None) -> JoinPreview:
-    snapshot = await load_snapshot(db, lobby_id, include_votes=False)
-    lobby = snapshot.lobby
-    participants = snapshot.participants
-    is_participant = viewer is not None and find_participant(participants, viewer) is not None
-    is_group_member = False
-    if viewer is not None and viewer.user_id is not None and lobby.group_id is not None:
-        is_group_member = await group_access.is_member(db, lobby.group_id, viewer.user_id)
-    return _join_preview(
-        lobby,
-        participants,
-        snapshot.group,
-        is_participant=is_participant,
-        is_group_member=is_group_member,
-    )
+    lobby = await get_lobby(db, lobby_id)
+    if viewer is None:
+        snapshot = await LobbySnapshot.load(db, lobby, include_votes=False)
+        return _join_preview(
+            lobby,
+            snapshot.participants,
+            snapshot.group,
+            is_participant=False,
+            is_group_member=False,
+        )
+    return (await get_join_previews(db, [lobby], viewer))[lobby.id]
 
 
 async def get_join_previews(db: AsyncSession, lobbies: list[Lobby], viewer: Viewer) -> dict[UUID, JoinPreview]:
