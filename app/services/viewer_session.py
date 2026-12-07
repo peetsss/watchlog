@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -11,6 +12,8 @@ from app.models.guest import Guest
 from app.models.user import User
 from app.services.identity import Viewer
 from app.services.session_service import SessionRefresh, refresh_session
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "SessionRefresh",
@@ -100,7 +103,10 @@ async def resolve_guest(
     if guest is None or not guest_is_active(guest):
         return None
     if touch:
-        await GuestKeepalive(db, sessionmaker).touch(guest, settings.guest_session_ttl_seconds)
+        try:
+            await GuestKeepalive(db, sessionmaker).touch(guest, settings.guest_session_ttl_seconds)
+        except Exception:
+            logger.warning("Failed to extend guest session %s", guest.id, exc_info=True)
     return guest
 
 
