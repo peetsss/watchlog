@@ -13,7 +13,6 @@ from app.services.lobby_events import (
     PENDING_EVENTS_KEY,
     PENDING_FINISHED_KEY,
     bind_publisher,
-    discard_pending_events,
     flush_pending_events,
     publish,
     queue_event,
@@ -44,24 +43,6 @@ async def test_outer_rollback_discards_pending_events(db_session: AsyncSession) 
 
     await db_session.rollback()
 
-    assert PENDING_EVENTS_KEY not in db_session.info
-
-
-async def test_savepoint_rollback_discards_only_its_events(db_session: AsyncSession) -> None:
-    await db_session.execute(select(1))
-    outer = LobbyChanged(uuid4(), 1, "outer")
-    inner = LobbyChanged(uuid4(), 2, "inner")
-    queue_event(db_session, outer)
-    nested = await db_session.begin_nested()
-    queue_event(db_session, inner)
-    queue_finished(db_session, LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1))
-
-    await nested.rollback()
-
-    assert db_session.info[PENDING_EVENTS_KEY] == [outer]
-    assert PENDING_FINISHED_KEY not in db_session.info
-
-    discard_pending_events(db_session)
     assert PENDING_EVENTS_KEY not in db_session.info
 
 
@@ -165,34 +146,6 @@ async def test_lobby_unit_rollback_discards_finished_events(db_session: AsyncSes
     assert PENDING_FINISHED_KEY not in db_session.info
 
 
-async def test_savepoint_rollback_discards_events_when_listener_installs_inside_it(db_session: AsyncSession) -> None:
-    await db_session.execute(select(1))
-    nested = await db_session.begin_nested()
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "inner"))
-
-    await nested.rollback()
-
-    assert PENDING_EVENTS_KEY not in db_session.info
-
-
-async def test_nested_savepoints_discard_only_their_own_events(db_session: AsyncSession) -> None:
-    await db_session.execute(select(1))
-    outer = LobbyChanged(uuid4(), 1, "outer")
-    middle = LobbyChanged(uuid4(), 2, "middle")
-    inner = LobbyChanged(uuid4(), 3, "inner")
-    queue_event(db_session, outer)
-    middle_scope = await db_session.begin_nested()
-    queue_event(db_session, middle)
-    inner_scope = await db_session.begin_nested()
-    queue_event(db_session, inner)
-
-    await inner_scope.rollback()
-    assert db_session.info[PENDING_EVENTS_KEY] == [outer, middle]
-
-    await middle_scope.rollback()
-    assert db_session.info[PENDING_EVENTS_KEY] == [outer]
-
-
 async def test_savepoint_commit_keeps_its_events(db_session: AsyncSession) -> None:
     await db_session.execute(select(1))
     published: list[object] = []
@@ -211,53 +164,6 @@ async def test_savepoint_commit_keeps_its_events(db_session: AsyncSession) -> No
     await db_session.commit()
     await flush_pending_events(db_session)
     assert published == [event]
-
-
-async def test_listener_tracks_two_savepoints_open_before_the_first_event(db_session: AsyncSession) -> None:
-    await db_session.execute(select(1))
-    outer_scope = await db_session.begin_nested()
-    inner_scope = await db_session.begin_nested()
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "inner"))
-
-    await inner_scope.rollback()
-    assert PENDING_EVENTS_KEY not in db_session.info
-
-    queue_event(db_session, LobbyChanged(uuid4(), 2, "outer"))
-    await outer_scope.rollback()
-    assert PENDING_EVENTS_KEY not in db_session.info
-
-
-async def test_bind_publisher_tracks_savepoints_opened_later(db_session: AsyncSession) -> None:
-    async def publisher(event: object) -> None:
-        return None
-
-    bind_publisher(db_session, publisher)
-    await db_session.execute(select(1))
-    nested = await db_session.begin_nested()
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "inner"))
-
-    await nested.rollback()
-
-    assert PENDING_EVENTS_KEY not in db_session.info
-
-
-async def test_bind_publisher_while_two_savepoints_are_open(db_session: AsyncSession) -> None:
-    await db_session.execute(select(1))
-    outer_scope = await db_session.begin_nested()
-    inner_scope = await db_session.begin_nested()
-
-    async def publisher(event: object) -> None:
-        return None
-
-    bind_publisher(db_session, publisher)
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "inner"))
-
-    await inner_scope.rollback()
-    assert PENDING_EVENTS_KEY not in db_session.info
-
-    queue_event(db_session, LobbyChanged(uuid4(), 2, "outer"))
-    await outer_scope.rollback()
-    assert PENDING_EVENTS_KEY not in db_session.info
 
 
 async def test_finished_events_are_recorded_inside_the_commit_transaction(
