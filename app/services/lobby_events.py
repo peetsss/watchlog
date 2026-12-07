@@ -23,6 +23,10 @@ def bind_publisher(db: AsyncSession, publisher: Publisher) -> None:
     db.info[PUBLISHER_KEY] = publisher
 
 
+def bound_publisher(db: AsyncSession) -> Publisher | None:
+    return db.info.get(PUBLISHER_KEY)
+
+
 def queue_event(db: AsyncSession, lobby_event: LobbyEvent) -> None:
     _install_listener(db)
     db.info.setdefault(PENDING_EVENTS_KEY, []).append(lobby_event)
@@ -51,12 +55,9 @@ def flush_finished_sync(session: Session) -> None:
     session.info.pop(PENDING_FINISHED_KEY, None)
 
 
-def discard_pending_events(db: AsyncSession, keep: int = 0) -> None:
-    if keep > 0:
-        db.info[PENDING_EVENTS_KEY] = db.info.get(PENDING_EVENTS_KEY, [])[:keep]
-    else:
-        db.info.pop(PENDING_EVENTS_KEY, None)
-        db.info.pop(PENDING_FINISHED_KEY, None)
+def discard_pending_events(db: AsyncSession) -> None:
+    db.info.pop(PENDING_EVENTS_KEY, None)
+    db.info.pop(PENDING_FINISHED_KEY, None)
 
 
 async def flush_pending_events(db: AsyncSession) -> None:

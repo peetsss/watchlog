@@ -31,7 +31,7 @@ async def create_lobby(
 ) -> LobbyState:
     unit = LobbyUnit(db)
     try:
-        lobby = await lobby_service.create_lobby(db, host, group=group, commit=False)
+        lobby = await lobby_service.create_lobby(db, host, group=group)
         await unit.flush_changes()
         state = await lobby_projection.get_state(db, lobby.id, host, settings)
         await unit.commit_and_publish()

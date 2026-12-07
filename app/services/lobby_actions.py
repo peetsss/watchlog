@@ -12,12 +12,11 @@ from app.domain.lobby.actions import (
     ACTIONS_BY_NAME as _SPECS_BY_NAME,
 )
 from app.domain.lobby.actions import (
-    LOBBY_ACTION_ALIASES,
-    ActionEffect,
-    resolve_action,
+    LOBBY_ACTIONS as ACTION_SPECS,
 )
 from app.domain.lobby.actions import (
-    LOBBY_ACTIONS as ACTION_SPECS,
+    ActionEffect,
+    resolve_action,
 )
 from app.domain.lobby.exceptions import InvalidActionError, InvalidChoiceError
 from app.models.lobby import Lobby
@@ -29,12 +28,8 @@ ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[Lobby]
 PayloadValidator = Callable[[Payload], None]
 
 __all__ = [
-    "LOBBY_ACTIONS",
-    "LOBBY_ACTION_ALIASES",
-    "PREFETCH_ACTIONS",
     "ActionEffect",
     "ActionResult",
-    "LobbyAction",
     "effect_for",
     "perform_action",
     "resolve_action",
@@ -96,10 +91,9 @@ _VALIDATORS: Final[Mapping[str, PayloadValidator]] = MappingProxyType(
 
 
 @dataclass(frozen=True)
-class LobbyAction:
-    name: str
+class _Handler:
     handler: ActionHandler
-    validate: PayloadValidator = _no_payload
+    validate: PayloadValidator
 
 
 @dataclass(frozen=True)
@@ -109,17 +103,15 @@ class ActionResult:
     effect: ActionEffect
 
 
-LOBBY_ACTIONS: Final[tuple[LobbyAction, ...]] = tuple(
-    LobbyAction(
-        name=spec.name,
-        handler=_HANDLERS[spec.name],
-        validate=_VALIDATORS.get(spec.name, _no_payload),
-    )
-    for spec in ACTION_SPECS
+_ACTIONS_BY_NAME: Final[Mapping[str, _Handler]] = MappingProxyType(
+    {
+        spec.name: _Handler(
+            handler=_HANDLERS[spec.name],
+            validate=_VALIDATORS.get(spec.name, _no_payload),
+        )
+        for spec in ACTION_SPECS
+    }
 )
-
-PREFETCH_ACTIONS: Final[frozenset[str]] = frozenset(spec.name for spec in ACTION_SPECS if spec.prefetch)
-_ACTIONS_BY_NAME: Final[Mapping[str, LobbyAction]] = MappingProxyType({action.name: action for action in LOBBY_ACTIONS})
 
 
 def effect_for(action: str) -> ActionEffect:

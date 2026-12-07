@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.lobby_events import (
     Publisher,
     bind_publisher,
+    bound_publisher,
     discard_pending_events,
     flush_pending_events,
 )
@@ -11,8 +12,10 @@ from app.services.lobby_events import (
 class LobbyUnit:
     def __init__(self, db: AsyncSession, publisher: Publisher | None = None) -> None:
         self._db = db
-        if publisher is not None:
-            bind_publisher(db, publisher)
+        resolved = publisher if publisher is not None else bound_publisher(db)
+        if resolved is None:
+            raise RuntimeError("A lobby unit requires a publisher")
+        bind_publisher(db, resolved)
 
     async def flush_changes(self) -> None:
         await self._db.flush()

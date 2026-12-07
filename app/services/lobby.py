@@ -103,8 +103,6 @@ async def create_lobby(
     host: Viewer,
     group: Group | None = None,
     participants_override: tuple[Viewer, ...] | None = None,
-    *,
-    commit: bool = True,
 ) -> Lobby:
     guest_ids = set()
     if host.guest_id is not None:
@@ -200,9 +198,7 @@ async def create_lobby(
     if host_participant_row is None:
         raise NotAMemberError("You are not a participant in this room.")
     lobby.host_participant_id = host_participant_row.id
-    if commit:
-        await db.commit()
-        await db.refresh(lobby)
+    await db.flush()
     return lobby
 
 
@@ -249,7 +245,7 @@ async def leave_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby
     )
 
 
-async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, user_id: int) -> list[LobbyChanged]:
+async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, user_id: int) -> None:
     lobbies = list(
         await db.scalars(
             select(Lobby)
@@ -261,7 +257,6 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
             .execution_options(populate_existing=True)
         )
     )
-    deleted_events: list[LobbyChanged] = []
     active_user_ids = await group_access.active_member_ids(db, group_id)
     for lobby in lobbies:
         current_participants = await participants(db, lobby.id)
@@ -275,7 +270,7 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
             lambda row: row.user_id in active_user_ids,
         )
         if plan.delete_lobby:
-            deleted_events.append(LobbyChanged.deleted(lobby.id, lobby.version))
+            queue_event(db, LobbyChanged.deleted(lobby.id, lobby.version))
             await db.delete(lobby)
             continue
         await remove_participants(
@@ -285,7 +280,6 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
             "member_left",
             host_replacement_id=plan.host_replacement_id,
         )
-    return deleted_events
 
 
 async def mark_ready(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
@@ -471,7 +465,7 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
         group = await db.get(Group, lobby.group_id)
         if group is None:
             raise LobbyNotFoundError("This room is no longer available.")
-        new_lobby = await create_lobby(db, viewer, group=group, commit=False)
+        new_lobby = await create_lobby(db, viewer, group=group)
     else:
         viewers: list[Viewer] = []
         for participant in current_participants:
@@ -483,7 +477,7 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
                 guest = await db.get(Guest, participant.guest_id)
                 if guest is not None and guest_is_active(guest):
                     viewers.append(Viewer.for_guest(guest))
-        new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers), commit=False)
+        new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers))
     queue_event(db, LobbyRestarted(lobby.id, new_lobby.id))
     return new_lobby
 

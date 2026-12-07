@@ -24,7 +24,6 @@ from app.services import lobby as lobby_service
 from app.services.group_reads import build_films, build_group_detail, build_group_details
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
 from app.services.group_status import member_count as group_member_count
-from app.services.lobby_events import queue_event
 from app.services.lobby_unit import LobbyUnit
 from app.services.movies import get_or_create_movie
 from app.services.scores import round_score, score_decimal
@@ -119,9 +118,7 @@ async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
         await db.delete(membership)
         await db.flush()
         await recompute_watched_statuses(db, group.id)
-        deleted_events = await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
-        for event in deleted_events:
-            queue_event(db, event)
+        await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
         await unit.commit_and_publish()
     except Exception:
         await unit.rollback()

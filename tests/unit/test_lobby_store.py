@@ -16,9 +16,7 @@ from app.services.lobby import remove_group_member_from_lobbies
 from app.services.lobby_events import (
     PENDING_EVENTS_KEY,
     bind_publisher,
-    discard_pending_events,
     flush_pending_events,
-    queue_event,
 )
 from app.services.lobby_store import (
     add_participant,
@@ -366,15 +364,3 @@ async def test_group_leave_replacement_skips_inactive_members(db_session: AsyncS
     host_seat = await db_session.get(LobbyParticipant, stored.host_participant_id)
     assert host_seat is not None
     assert host_seat.user_id == active.id
-
-
-async def test_discard_pending_events_keeps_only_the_requested_prefix(db_session: AsyncSession) -> None:
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "first"))
-    queue_event(db_session, LobbyChanged(uuid4(), 2, "second"))
-    queue_event(db_session, LobbyChanged(uuid4(), 3, "third"))
-
-    discard_pending_events(db_session, keep=2)
-    assert [event.reason for event in db_session.info[PENDING_EVENTS_KEY]] == ["first", "second"]
-
-    discard_pending_events(db_session)
-    assert PENDING_EVENTS_KEY not in db_session.info

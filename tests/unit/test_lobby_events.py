@@ -52,8 +52,8 @@ async def test_savepoint_rollback_leaves_events_for_the_caller(db_session: Async
 
     assert db_session.info[PENDING_EVENTS_KEY] == [outer, inner]
 
-    discard_pending_events(db_session, keep=1)
-    assert db_session.info[PENDING_EVENTS_KEY] == [outer]
+    discard_pending_events(db_session)
+    assert PENDING_EVENTS_KEY not in db_session.info
 
 
 async def test_bind_publisher_marks_the_session_publishable(db_session: AsyncSession) -> None:
@@ -85,7 +85,10 @@ async def test_lobby_unit_publishes_only_after_commit(db_session: AsyncSession) 
 
 
 async def test_lobby_unit_rollback_discards_queued_events(db_session: AsyncSession) -> None:
-    unit = LobbyUnit(db_session)
+    async def publisher(event: object) -> None:
+        return None
+
+    unit = LobbyUnit(db_session, publisher)
     queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
 
     await unit.rollback()
