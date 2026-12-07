@@ -10,15 +10,17 @@ from app.services.lobby_events import (
 
 
 class LobbyUnit:
-    def __init__(self, db: AsyncSession, publisher: Publisher) -> None:
+    def __init__(self, db: AsyncSession, publisher: Publisher | None = None) -> None:
         self._db = db
-        bind_publisher(db, publisher)
+        if publisher is not None:
+            bind_publisher(db, publisher)
         defer_commits(db)
 
-    async def commit(self) -> None:
-        await self._db.commit()
+    async def flush_changes(self) -> None:
+        await self._db.flush()
 
-    async def flush(self) -> None:
+    async def commit_and_publish(self) -> None:
+        await self._db.commit()
         await flush_pending_events(self._db)
 
     async def rollback(self) -> None:

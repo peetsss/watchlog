@@ -29,8 +29,16 @@ async def create_lobby(
     *,
     group: Group | None = None,
 ) -> LobbyState:
-    lobby = await lobby_service.create_lobby(db, host, group=group)
-    return await lobby_projection.get_state(db, lobby.id, host, settings)
+    unit = LobbyUnit(db)
+    try:
+        lobby = await lobby_service.create_lobby(db, host, group=group, commit=False)
+        await unit.flush_changes()
+        state = await lobby_projection.get_state(db, lobby.id, host, settings)
+        await unit.commit_and_publish()
+        return state
+    except Exception:
+        await unit.rollback()
+        raise
 
 
 async def join_lobby(
@@ -43,10 +51,9 @@ async def join_lobby(
     unit = LobbyUnit(db, publisher)
     try:
         lobby = await lobby_service.join_lobby(db, lobby_id, viewer)
-        state_lobby_id = lobby.id
-        await unit.commit()
-        state = await lobby_projection.get_state(db, state_lobby_id, viewer, settings)
-        await unit.flush()
+        await unit.flush_changes()
+        state = await lobby_projection.get_state(db, lobby.id, viewer, settings)
+        await unit.commit_and_publish()
         return state
     except Exception:
         await unit.rollback()
@@ -65,14 +72,12 @@ async def execute_action(
     unit = LobbyUnit(db, publisher)
     try:
         result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
-        state_lobby_id = result.lobby.id
-        await unit.commit()
         if result.effect is lobby_actions.ActionEffect.LEAVE:
-            await unit.flush()
+            await unit.commit_and_publish()
             return ActionIntent(result=result, state=None)
-        await db.refresh(result.lobby)
-        state = await lobby_projection.get_state(db, state_lobby_id, viewer, settings)
-        await unit.flush()
+        await unit.flush_changes()
+        state = await lobby_projection.get_state(db, result.lobby.id, viewer, settings)
+        await unit.commit_and_publish()
         return ActionIntent(result=result, state=state)
     except Exception:
         await unit.rollback()

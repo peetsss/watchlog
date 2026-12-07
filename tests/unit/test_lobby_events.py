@@ -18,6 +18,7 @@ from app.services.lobby_events import (
     publish,
     queue_event,
 )
+from app.services.lobby_unit import LobbyUnit
 
 
 async def test_publish_requires_a_bound_publisher(db_session: AsyncSession) -> None:
@@ -82,3 +83,28 @@ def test_deferred_commits_turn_publish_into_queue(db_session: AsyncSession) -> N
     assert commits_deferred(db_session) is True
     assert effective_policy(db_session, LobbyEventPolicy.PUBLISH) is LobbyEventPolicy.QUEUE
     assert effective_policy(db_session, LobbyEventPolicy.NONE) is LobbyEventPolicy.NONE
+
+
+async def test_lobby_unit_publishes_only_after_commit(db_session: AsyncSession) -> None:
+    published: list[object] = []
+
+    async def publisher(event: object) -> None:
+        published.append(event)
+
+    unit = LobbyUnit(db_session, publisher)
+    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+
+    await unit.flush_changes()
+    assert published == []
+
+    await unit.commit_and_publish()
+    assert len(published) == 1
+
+
+async def test_lobby_unit_rollback_discards_queued_events(db_session: AsyncSession) -> None:
+    unit = LobbyUnit(db_session)
+    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+
+    await unit.rollback()
+
+    assert PENDING_EVENTS_KEY not in db_session.info
