@@ -1,6 +1,7 @@
+from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
@@ -14,6 +15,38 @@ from app.services.identity import Viewer
 from app.services.lobby_projection import get_join_previews
 from app.services.scores import round_score
 from app.services.viewer import color_for, initials_for
+
+
+@dataclass(frozen=True)
+class ReviewSummary:
+    average: float | None
+    count: int
+
+
+async def groups_with_movie(
+    db: AsyncSession,
+    viewer_id: int,
+    movie_ids: list[int],
+) -> dict[int, list[GroupRef]]:
+    if not movie_ids:
+        return {}
+    rows = await db.execute(
+        select(GroupMovie.movie_id, Group.id, Group.name, GroupMovie.status)
+        .join(Group, Group.id == GroupMovie.group_id)
+        .join(
+            GroupMembership,
+            and_(
+                GroupMembership.group_id == GroupMovie.group_id,
+                GroupMembership.user_id == viewer_id,
+            ),
+        )
+        .where(GroupMovie.movie_id.in_(movie_ids))
+        .order_by(Group.name)
+    )
+    grouped: dict[int, list[GroupRef]] = {}
+    for movie_id, group_id, group_name, status in rows:
+        grouped.setdefault(int(movie_id), []).append(GroupRef(id=group_id, name=group_name, status=status))
+    return grouped
 
 
 async def members_by_group(db: AsyncSession, group_ids: list[UUID]) -> dict[UUID, list[GroupMember]]:
@@ -102,7 +135,7 @@ async def build_group_detail(db: AsyncSession, group: Group, user: User) -> Grou
     return details[0]
 
 
-async def review_stats(db: AsyncSession, group_movie_ids: list[int]) -> dict[int, tuple[float | None, int]]:
+async def review_summaries(db: AsyncSession, group_movie_ids: list[int]) -> dict[int, ReviewSummary]:
     if not group_movie_ids:
         return {}
     active_reviews = active_review_rows(group_movie_ids=group_movie_ids).subquery()
@@ -113,21 +146,22 @@ async def review_stats(db: AsyncSession, group_movie_ids: list[int]) -> dict[int
             func.count(active_reviews.c.id),
         ).group_by(active_reviews.c.group_movie_id)
     )
-    return {int(movie_id): (average, int(count)) for movie_id, average, count in rows}
+    return {int(movie_id): ReviewSummary(average=average, count=int(count)) for movie_id, average, count in rows}
 
 
 async def build_films(
     db: AsyncSession,
     group_movies: list[GroupMovie],
     viewer_id: int,
-    groups_by_movie: dict[int, list[GroupRef]],
+    groups_by_movie: dict[int, list[GroupRef]] | None = None,
 ) -> list[GroupFilm]:
     if not group_movies:
         return []
     movie_ids = {group_movie.movie_id for group_movie in group_movies}
     group_movie_ids = [group_movie.id for group_movie in group_movies]
     movies = {movie.id: movie for movie in await db.scalars(select(Movie).where(Movie.id.in_(movie_ids)))}
-    stats = await review_stats(db, group_movie_ids)
+    stats = await review_summaries(db, group_movie_ids)
+    groups_by_movie = groups_by_movie or await groups_with_movie(db, viewer_id, list(movie_ids))
     your_scores = dict(
         (
             await db.execute(
@@ -148,7 +182,7 @@ async def build_films(
         movie = movies.get(group_movie.movie_id)
         if movie is None:
             continue
-        average, count = stats.get(group_movie.id, (None, 0))
+        summary = stats.get(group_movie.id, ReviewSummary(average=None, count=0))
         your_score = your_scores.get(group_movie.id)
         films.append(
             GroupFilm(
@@ -157,8 +191,8 @@ async def build_films(
                 status=group_movie.status,
                 added_at=group_movie.added_at,
                 added_by=usernames.get(group_movie.suggested_by_id) if group_movie.suggested_by_id else None,
-                club_score=round_score(average),
-                score_count=count,
+                club_score=round_score(summary.average),
+                score_count=summary.count,
                 your_score=float(your_score) if your_score is not None else None,
                 also_in_groups=groups_by_movie.get(group_movie.movie_id, []),
             )

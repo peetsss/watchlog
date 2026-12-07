@@ -10,7 +10,7 @@ from app.schemas.groups import MovieSummary
 from app.schemas.home import HomeCrews, HomeFeaturedGroup, HomeLogEntry, HomeResponse
 from app.services import groups as group_service
 from app.services import lobby as lobby_service
-from app.services.group_reads import review_stats
+from app.services.group_reads import ReviewSummary, review_summaries
 from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.scores import round_score
@@ -44,10 +44,10 @@ async def _log_entries(
         statement = statement.where(GroupMovie.group_id == group_id)
 
     rows = (await db.execute(statement)).all()
-    stats = await review_stats(db, [group_movie.id for group_movie, _, _, _ in rows])
+    stats = await review_summaries(db, [group_movie.id for group_movie, _, _, _ in rows])
     entries: list[HomeLogEntry] = []
     for group_movie, group_name, movie, last_review_at in rows:
-        average, count = stats.get(group_movie.id, (None, 0))
+        summary = stats.get(group_movie.id, ReviewSummary(average=None, count=0))
         entries.append(
             HomeLogEntry(
                 film_id=group_movie.id,
@@ -55,8 +55,8 @@ async def _log_entries(
                 group_name=group_name,
                 movie=MovieSummary.model_validate(movie),
                 watched_at=last_review_at or group_movie.added_at,
-                club_score=round_score(average),
-                score_count=count,
+                club_score=round_score(summary.average),
+                score_count=summary.count,
             )
         )
     return entries
