@@ -600,3 +600,34 @@ def test_binary_frames_also_close_the_socket(
             websocket.receive_json()
 
     assert exc_info.value.code == 1008
+
+
+def test_restart_outcome_sends_restarted_without_the_hub(
+    ws_client: TestClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    alice_session = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    async def no_publish(event: object) -> None:
+        return None
+
+    monkeypatch.setattr(app.state.hub, "publish", no_publish)
+
+    with websocket_for(ws_client, lobby["uuid"], alice_session) as alice_ws:
+        alice_ws.receive_json()
+        alice_ws.send_json({"action": "end"})
+        ended = alice_ws.receive_json()
+        assert ended["lobby"]["status"] == "finished"
+
+        alice_ws.send_json({"action": "restart"})
+        restarted = alice_ws.receive_json()
+
+        assert restarted["type"] == "lobby.restarted"
+        assert restarted["previous_uuid"] == lobby["uuid"]
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            alice_ws.receive_json()
+        assert exc_info.value.code == 4001

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -278,3 +279,15 @@ async def test_expired_guest_cannot_restart(db_session: AsyncSession) -> None:
 
     with pytest.raises(NotJoinableError):
         await restart_lobby(db_session, lobby.id, viewer)
+
+
+async def test_expired_guest_is_rejected_before_a_missing_lobby(db_session: AsyncSession) -> None:
+    guest = _guest("Riley")
+    db_session.add(guest)
+    await db_session.flush()
+    viewer = Viewer.for_guest(guest)
+    guest.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db_session.commit()
+
+    with pytest.raises(NotJoinableError):
+        await lobby_service.mark_ready(db_session, uuid4(), viewer)

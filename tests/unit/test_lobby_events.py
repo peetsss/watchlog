@@ -258,3 +258,25 @@ async def test_bind_publisher_while_two_savepoints_are_open(db_session: AsyncSes
     queue_event(db_session, LobbyChanged(uuid4(), 2, "outer"))
     await outer_scope.rollback()
     assert PENDING_EVENTS_KEY not in db_session.info
+
+
+async def test_finished_events_are_recorded_inside_the_commit_transaction(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def publisher(event: object) -> None:
+        return None
+
+    calls: list[bool] = []
+
+    async def spy(db: AsyncSession, event: object) -> None:
+        calls.append(db.in_transaction())
+
+    monkeypatch.setattr("app.services.lobby_events.record_group_winner", spy)
+    await db_session.execute(select(1))
+    unit = LobbyUnit(db_session, publisher)
+    queue_finished(db_session, LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1))
+
+    await unit.commit_and_publish()
+
+    assert calls == [True]
