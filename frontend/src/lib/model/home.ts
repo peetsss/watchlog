@@ -1,5 +1,7 @@
-import { groupSummaryToView, movieSummaryToView } from "../adapters";
 import type { components } from "../api-types";
+import { groupSummaryToView } from "./group";
+import type { LobbyStatus, LobbySummaryView } from "./lobby-views";
+import { movieSummaryToView } from "./movie-views";
 
 type ApiHomeResponse = components["schemas"]["HomeResponse"];
 type ApiHomeLogEntry = components["schemas"]["HomeLogEntry"];
@@ -20,15 +22,7 @@ export type HomeFeaturedGroupView = ReturnType<typeof groupSummaryToView> & {
   lastWatched: HomeLogEntryView | null;
 };
 
-export type HomeActiveLobbyView = {
-  uuid: string;
-  type: "group" | "open";
-  status: string;
-  groupName: string | null;
-  hostUsername: string | null;
-  playerCount: number;
-  currentMovieTitle: string | null;
-};
+export type HomeActiveLobbyView = LobbySummaryView;
 
 export type HomeView = {
   crews: {
@@ -65,7 +59,7 @@ export function homeToView(home: ApiHomeResponse): HomeView {
       ? {
           uuid: home.active_lobby.uuid,
           type: home.active_lobby.type,
-          status: home.active_lobby.status,
+          status: home.active_lobby.status as LobbyStatus,
           groupName: home.active_lobby.group_name,
           hostUsername: home.active_lobby.host_username,
           playerCount: home.active_lobby.player_count,
