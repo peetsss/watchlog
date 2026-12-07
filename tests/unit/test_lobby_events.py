@@ -205,3 +205,8 @@ async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession
 
     with pytest.raises(RuntimeError, match="LobbyUnit"):
         await unit.commit()
+
+    db_session.info.pop(PENDING_EVENTS_KEY)
+    db_session.info[SAVE_CHANGED_KEY] = False
+    with pytest.raises(RuntimeError, match="LobbyUnit"):
+        await unit.commit()

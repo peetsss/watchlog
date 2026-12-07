@@ -867,3 +867,14 @@ async def test_unauthenticated_lobby_requests(client: AsyncClient) -> None:
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
+
+
+async def test_ending_a_finished_lobby_is_a_noop(client: AsyncClient) -> None:
+    await register_member(client)
+    lobby = await create_lobby(client)
+    finished = await lobby_action(client, lobby["uuid"], "end")
+
+    again = await lobby_action(client, lobby["uuid"], "end")
+
+    assert again["status"] == "finished"
+    assert again["version"] == finished["version"]

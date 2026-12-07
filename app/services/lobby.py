@@ -90,6 +90,8 @@ async def _perform_action(
     lobby = await _get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
     participant = participant_for_viewer(current_participants, viewer)
+    if lobby.status in spec.noop_statuses:
+        return lobby
     if spec.require_host:
         _require_host(current_participants, lobby, viewer)
     _require_status(lobby, *spec.statuses)
@@ -451,10 +453,6 @@ async def finalize_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lo
 
 
 async def end_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
-    await _lock_guest(db, viewer)
-    lobby = await _get_lobby(db, lobby_id)
-    if lobby.status == rules.FINISHED:
-        return lobby
     return await _perform_action(
         db,
         lobby_id,

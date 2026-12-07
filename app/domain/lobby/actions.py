@@ -18,6 +18,7 @@ class LobbyActionSpec:
     name: str
     aliases: tuple[str, ...]
     statuses: tuple[str, ...]
+    noop_statuses: tuple[str, ...] = ()
     require_host: bool = False
     effect: ActionEffect = ActionEffect.NONE
     prefetch_statuses: tuple[str, ...] = ()
@@ -57,6 +58,7 @@ END: Final[LobbyActionSpec] = LobbyActionSpec(
     "end",
     ("end",),
     tuple(sorted(rules.ACTIVE_STATUSES)),
+    noop_statuses=(rules.FINISHED,),
     require_host=True,
 )
 RESTART: Final[LobbyActionSpec] = LobbyActionSpec(
