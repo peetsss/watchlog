@@ -98,6 +98,23 @@ async def _perform_action(
     return await save_game(db, lobby, current_participants, before, after, reason=reason)
 
 
+async def _perform_removal(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    *,
+    spec: action_specs.LobbyActionSpec,
+    reason: str,
+) -> Lobby:
+    lobby = await _get_lobby(db, lobby_id, lock=True)
+    current_participants = await participants(db, lobby.id)
+    participant = participant_for_viewer(current_participants, viewer)
+    if participant.id == lobby.host_participant_id:
+        raise NotAMemberError("The host cannot leave the room.")
+    _require_status(lobby, *spec.statuses)
+    return await remove_participants(db, lobby, {participant.id}, reason)
+
+
 async def create_lobby(
     db: AsyncSession,
     host: Viewer,
@@ -231,17 +248,12 @@ async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
 
 
 async def leave_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
-    lobby = await _get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
-    participant = participant_for_viewer(current_participants, viewer)
-    if participant.id == lobby.host_participant_id:
-        raise NotAMemberError("The host cannot leave the room.")
-    _require_status(lobby, rules.READY, rules.PLAYING, rules.FINAL_ROUND)
-    return await remove_participants(
+    return await _perform_removal(
         db,
-        lobby,
-        {participant.id},
-        "leave",
+        lobby_id,
+        viewer,
+        spec=action_specs.LEAVE,
+        reason="leave",
     )
 
 
