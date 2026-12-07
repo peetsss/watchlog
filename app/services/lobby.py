@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy import select
@@ -62,6 +63,30 @@ def _require_host(participants: list[LobbyParticipant], lobby: Lobby, viewer: Vi
 def _require_status(lobby: Lobby, *statuses: str) -> None:
     if lobby.status not in statuses:
         raise InvalidStateError("That action is not available right now.")
+
+
+async def _perform_action(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    *,
+    statuses: tuple[str, ...],
+    apply: Callable[[engine.Game, LobbyParticipant], engine.Game],
+    reason: str,
+    require_host: bool = False,
+    precondition: Callable[[Lobby], None] | None = None,
+) -> Lobby:
+    lobby = await _get_lobby(db, lobby_id, lock=True)
+    current_participants = await participants(db, lobby.id)
+    participant = participant_for_viewer(current_participants, viewer)
+    if require_host:
+        _require_host(current_participants, lobby, viewer)
+    _require_status(lobby, *statuses)
+    if precondition is not None:
+        precondition(lobby)
+    before = await load_game(db, lobby, current_participants)
+    after = apply(before, participant)
+    return await save_game(db, lobby, current_participants, before, after, reason=reason)
 
 
 async def create_lobby(
@@ -256,23 +281,25 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
 
 
 async def mark_ready(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
-    lobby = await _get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
-    participant = participant_for_viewer(current_participants, viewer)
-    _require_status(lobby, rules.READY)
-    before = await load_game(db, lobby, current_participants)
-    after = engine.mark_ready(before, str(participant.id))
-    return await save_game(db, lobby, current_participants, before, after, reason="ready")
+    return await _perform_action(
+        db,
+        lobby_id,
+        viewer,
+        statuses=(rules.READY,),
+        apply=lambda game, participant: engine.mark_ready(game, str(participant.id)),
+        reason="ready",
+    )
 
 
 async def unready(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
-    lobby = await _get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
-    participant = participant_for_viewer(current_participants, viewer)
-    _require_status(lobby, rules.READY)
-    before = await load_game(db, lobby, current_participants)
-    after = engine.unready(before, str(participant.id))
-    return await save_game(db, lobby, current_participants, before, after, reason="unready")
+    return await _perform_action(
+        db,
+        lobby_id,
+        viewer,
+        statuses=(rules.READY,),
+        apply=lambda game, participant: engine.unready(game, str(participant.id)),
+        reason="unready",
+    )
 
 
 async def start_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
@@ -313,15 +340,19 @@ async def vote(db: AsyncSession, lobby_id: UUID, viewer: Viewer, movie_id: int, 
 
 
 async def next_round(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
-    lobby = await _get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
-    participant_for_viewer(current_participants, viewer)
-    _require_status(lobby, rules.PLAYING)
-    if not lobby.revealed:
-        raise InvalidStateError("This movie has not been revealed yet.")
-    before = await load_game(db, lobby, current_participants)
-    after = engine.next_round(before)
-    return await save_game(db, lobby, current_participants, before, after, reason="next_round")
+    def require_revealed(lobby: Lobby) -> None:
+        if not lobby.revealed:
+            raise InvalidStateError("This movie has not been revealed yet.")
+
+    return await _perform_action(
+        db,
+        lobby_id,
+        viewer,
+        statuses=(rules.PLAYING,),
+        apply=lambda game, _: engine.next_round(game),
+        reason="next_round",
+        precondition=require_revealed,
+    )
 
 
 async def pick(db: AsyncSession, lobby_id: UUID, viewer: Viewer, movie_id: int) -> Lobby:
@@ -339,15 +370,20 @@ async def pick(db: AsyncSession, lobby_id: UUID, viewer: Viewer, movie_id: int) 
 
 
 async def advance(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
-    lobby = await _get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
-    _require_host(current_participants, lobby, viewer)
-    _require_status(lobby, rules.PLAYING)
-    if lobby.revealed:
-        raise InvalidStateError("This movie has already been revealed.")
-    before = await load_game(db, lobby, current_participants)
-    after = engine.reconcile(before) if before.current is None else engine.advance(before)
-    return await save_game(db, lobby, current_participants, before, after, reason="advance")
+    def require_hidden(lobby: Lobby) -> None:
+        if lobby.revealed:
+            raise InvalidStateError("This movie has already been revealed.")
+
+    return await _perform_action(
+        db,
+        lobby_id,
+        viewer,
+        statuses=(rules.PLAYING,),
+        apply=lambda game, _: engine.reconcile(game) if game.current is None else engine.advance(game),
+        reason="advance",
+        require_host=True,
+        precondition=require_hidden,
+    )
 
 
 async def finalize_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
