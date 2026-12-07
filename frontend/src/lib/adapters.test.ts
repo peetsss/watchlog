@@ -115,16 +115,34 @@ describe("lobbyToView", () => {
     expect(view.ballot[0]?.choice).toBe("out");
   });
 
-  it("maps reveal-derived flags from the API", () => {
+  it.each([
+    { shortlisted: true, tie: false },
+    { shortlisted: false, tie: true },
+  ])("maps reveal-derived flags from the API: $shortlisted/$tie", (flags) => {
+    const view = lobbyToView(lobbyState(flags));
+
+    expect(view.shortlisted).toBe(flags.shortlisted);
+    expect(view.tie).toBe(flags.tie);
+  });
+
+  it("does not re-derive flags the server sent as false", () => {
+    const current = movieRef({ id: 7 });
     const view = lobbyToView(
       lobbyState({
-        shortlisted: true,
-        tie: true,
+        current_movie: current,
+        finalists: [
+          finalistRef({ movie: current, pick_count: 2 }),
+          finalistRef({ movie: movieRef({ id: 8 }), pick_count: 2 }),
+        ],
+        revealed: true,
+        picks_revealed: true,
+        shortlisted: false,
+        tie: false,
       }),
     );
 
-    expect(view.shortlisted).toBe(true);
-    expect(view.tie).toBe(true);
+    expect(view.shortlisted).toBe(false);
+    expect(view.tie).toBe(false);
   });
 
   it("maps winner watch availability and capabilities", () => {
