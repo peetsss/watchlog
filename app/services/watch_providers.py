@@ -112,6 +112,14 @@ class RefreshResult:
     availability: WatchAvailability | None
     outcome: RefreshOutcome
 
+    @classmethod
+    def for_outcome(
+        cls,
+        availability: WatchAvailability | None,
+        outcome: RefreshOutcome,
+    ) -> RefreshResult:
+        return cls(availability=availability, outcome=outcome)
+
 
 def _apply_snapshot(row: MovieWatchRegion, parsed: ParsedWatchRegion, now: datetime) -> None:
     row.tmdb_link = parsed.link
@@ -275,7 +283,7 @@ async def refresh_watch_availability(
         now=moment,
     )
     if outcome is not None:
-        return RefreshResult(existing, outcome)
+        return RefreshResult.for_outcome(existing, outcome)
 
     if commit:
         await db.commit()
@@ -295,15 +303,15 @@ async def refresh_watch_availability(
         availability = existing
         if newer:
             availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
-        return RefreshResult(availability, RefreshOutcome.FAILED)
+        return RefreshResult.for_outcome(availability, RefreshOutcome.FAILED)
 
     availability = await _upsert_async(db, movie_id, region, parsed, moment)
     if commit:
         await db.commit()
     if availability is None:
         availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
-        return RefreshResult(availability, RefreshOutcome.FRESH)
-    return RefreshResult(availability, RefreshOutcome.UPDATED)
+        return RefreshResult.for_outcome(availability, RefreshOutcome.FRESH)
+    return RefreshResult.for_outcome(availability, RefreshOutcome.UPDATED)
 
 
 async def get_watch_availability(
