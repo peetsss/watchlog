@@ -10,7 +10,6 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.services import lobby_store
-from app.services.lobby_events import LobbyEventPolicy, flush_pending_events
 from app.services.moderation import is_allowed_name
 
 
@@ -40,7 +39,7 @@ async def touch_guest(db: AsyncSession, guest: Guest, ttl_seconds: int) -> None:
     await db.commit()
 
 
-async def claim_guest(db: AsyncSession, guest_id: UUID, user: User, *, commit: bool = True) -> Guest | None:
+async def claim_guest(db: AsyncSession, guest_id: UUID, user: User) -> Guest | None:
     guest = await db.scalar(
         select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
     )
@@ -92,14 +91,9 @@ async def claim_guest(db: AsyncSession, guest_id: UUID, user: User, *, commit: b
             after,
             "guest_claim",
             force=True,
-            policy=LobbyEventPolicy.QUEUE,
         )
 
     guest.claimed_by_user_id = user.id
     guest.expires_at = now
-    if commit:
-        await db.commit()
-        await flush_pending_events(db)
-    else:
-        await db.flush()
+    await db.flush()
     return guest

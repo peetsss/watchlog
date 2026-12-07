@@ -13,6 +13,7 @@ from app.services import lobby as lobby_service
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
 from app.services.lobby import restart_lobby
+from app.services.lobby_events import flush_pending_events
 from app.services.viewer_session import lock_active_guest
 
 
@@ -103,6 +104,8 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     db_session.info["lobby_publisher"] = publisher
 
     new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host))
+    await db_session.commit()
+    await flush_pending_events(db_session)
 
     new_seats = list(
         await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == new_lobby.id))
@@ -138,6 +141,8 @@ async def test_restart_publishes_after_the_successor_is_committed(db_session: As
     db_session.info["lobby_publisher"] = publisher
 
     await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+    await db_session.commit()
+    await flush_pending_events(db_session)
 
     assert committed == [True]
 
@@ -182,5 +187,6 @@ async def test_lock_active_guest_refreshes_a_stale_identity_map(db_session: Asyn
     sessionmaker = async_sessionmaker(db_session.bind, expire_on_commit=False)
     async with sessionmaker() as other:
         await claim_guest(other, guest.id, user)
+        await other.commit()
 
     assert await lock_active_guest(db_session, guest.id) is None

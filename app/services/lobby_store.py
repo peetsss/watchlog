@@ -15,12 +15,8 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby_events import (
-    LobbyEventPolicy,
-    effective_policy,
     flush_finished,
     flush_finished_sync,
-    has_publisher,
-    publish,
     queue_event,
     queue_finished,
     queue_finished_sync,
@@ -245,14 +241,10 @@ async def save_game(
     reason: str = "change",
     *,
     force: bool = False,
-    policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
 ) -> Lobby:
-    policy = effective_policy(db, policy)
     plan = prepare_save(lobby, before, after, reason, force=force)
     if not plan.changed:
         return lobby
-    if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
-        raise RuntimeError("Lobby state cannot be committed without a publisher")
     finished = finished_event(lobby, after) if plan.finished else None
     if finished is not None:
         queue_finished(db, finished)
@@ -263,13 +255,7 @@ async def save_game(
     db.add_all(plan.rows.votes)
     db.add_all(plan.rows.picks)
     await flush_finished(db)
-
-    event = plan.event
-    if policy is LobbyEventPolicy.PUBLISH:
-        await db.commit()
-        await publish(db, event)
-    elif policy is LobbyEventPolicy.QUEUE:
-        queue_event(db, event)
+    queue_event(db, plan.event)
     return lobby
 
 
@@ -337,12 +323,7 @@ async def add_participant(
     db: AsyncSession,
     lobby: Lobby,
     viewer: Viewer,
-    *,
-    policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
 ) -> Lobby:
-    policy = effective_policy(db, policy)
-    if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
-        raise RuntimeError("Lobby state cannot be committed without a publisher")
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
     db.add(
@@ -364,7 +345,6 @@ async def add_participant(
         after,
         "join",
         force=True,
-        policy=policy,
     )
 
 
@@ -391,11 +371,7 @@ async def remove_participants(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
-    policy: LobbyEventPolicy = LobbyEventPolicy.QUEUE,
 ) -> Lobby:
-    policy = effective_policy(db, policy)
-    if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
-        raise RuntimeError("Lobby state cannot be committed without a publisher")
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = await load_game(db, lobby, before_participants)
@@ -415,7 +391,6 @@ async def remove_participants(
         after,
         reason,
         force=True,
-        policy=policy,
     )
 
 

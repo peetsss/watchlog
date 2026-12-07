@@ -197,7 +197,7 @@ async def register(
         await account_service.queue_verification_email(db, settings, user)
         if guest_id is not None:
             try:
-                await claim_guest(db, guest_id, user, commit=False)
+                await claim_guest(db, guest_id, user)
             except Exception as exc:
                 raise GuestClaimFailed from exc
         await unit.commit_and_publish()
@@ -246,7 +246,7 @@ async def login(
         unit = LobbyUnit(db)
         try:
             try:
-                await claim_guest(db, guest_id, user, commit=False)
+                await claim_guest(db, guest_id, user)
             except Exception as exc:
                 raise GuestClaimFailed from exc
             await unit.commit_and_publish()

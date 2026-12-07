@@ -24,14 +24,7 @@ from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.schemas.lobby import LobbySummary
 from app.services import group_access
 from app.services.identity import Viewer
-from app.services.lobby_events import (
-    LobbyEventPolicy,
-    commits_deferred,
-    effective_policy,
-    flush_pending_events,
-    has_publisher,
-    queue_event,
-)
+from app.services.lobby_events import queue_event
 from app.services.lobby_pool import select_pool
 from app.services.lobby_projection import get_summary
 from app.services.lobby_roster import plan_removal
@@ -253,7 +246,6 @@ async def leave_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby
         lobby,
         {participant.id},
         "leave",
-        policy=LobbyEventPolicy.PUBLISH,
     )
 
 
@@ -465,8 +457,6 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
     snapshot = await participants(db, lobby_id)
     _require_host(snapshot, lobby, viewer)
     _require_status(lobby, *action_specs.RESTART.statuses)
-    if not has_publisher(db) and effective_policy(db, LobbyEventPolicy.PUBLISH) is LobbyEventPolicy.PUBLISH:
-        raise RuntimeError("Lobby restart cannot be committed without a publisher")
     if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
         raise NotJoinableError("This guest session is no longer active.")
     for guest_id in sorted({row.guest_id for row in snapshot if row.guest_id is not None}, key=str):
@@ -495,10 +485,6 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
                     viewers.append(Viewer.for_guest(guest))
         new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers), commit=False)
     queue_event(db, LobbyRestarted(lobby.id, new_lobby.id))
-    if not commits_deferred(db):
-        await db.commit()
-        await db.refresh(new_lobby)
-        await flush_pending_events(db)
     return new_lobby
 
 

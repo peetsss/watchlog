@@ -14,6 +14,7 @@ from app.realtime.events import LobbyChanged
 from app.services import lobby as lobby_service
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
+from app.services.lobby_events import flush_pending_events
 from app.services.viewer_session import guest_is_active
 
 
@@ -38,6 +39,8 @@ async def test_claim_guest_publishes_the_room_change(db_session: AsyncSession) -
     db_session.info["lobby_publisher"] = publisher
 
     claimed = await claim_guest(db_session, guest.id, user)
+    await db_session.commit()
+    await flush_pending_events(db_session)
 
     assert claimed is not None
     assert len(published) == 1
@@ -71,6 +74,8 @@ async def test_claim_guest_converts_every_seat(db_session: AsyncSession) -> None
     db_session.info["lobby_publisher"] = publisher
 
     claimed = await claim_guest(db_session, guest.id, user)
+    await db_session.commit()
+    await flush_pending_events(db_session)
 
     assert claimed is not None
     assert len(published) == 2
@@ -131,14 +136,14 @@ async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSessio
     assert published == []
 
 
-async def test_claim_guest_commit_false_rolls_back(db_session: AsyncSession) -> None:
+async def test_claim_guest_flushes_without_committing(db_session: AsyncSession) -> None:
     user = User(username="alice", email="alice@example.com", password_hash="unused")
     guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(hours=1))
     db_session.add_all([user, guest])
     await db_session.commit()
     guest_id = guest.id
 
-    claimed = await claim_guest(db_session, guest_id, user, commit=False)
+    claimed = await claim_guest(db_session, guest_id, user)
     assert claimed is not None
     await db_session.rollback()
 
@@ -178,7 +183,7 @@ async def test_failed_claim_rolls_back_seat_and_events(
     monkeypatch.setattr("app.services.guest.lobby_store.save_game", fail)
 
     with pytest.raises(RuntimeError):
-        await claim_guest(db_session, guest_id, user, commit=False)
+        await claim_guest(db_session, guest_id, user)
 
     await db_session.rollback()
     seat = await db_session.get(LobbyParticipant, participant_id)
