@@ -16,12 +16,13 @@ import { Button, buttonClass } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { MoviePoster } from "../../components/MoviePoster";
 import { StartNightDialog } from "../../components/StartNightDialog";
-import { formatDate, type GroupFilmView } from "../../lib/adapters";
+import type { GroupFilmView } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
 import { getGroupInviteLink, useSetFilmScore } from "../../lib/api-groups";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
 import type { GroupSort } from "../../lib/group-view";
+import { formatDate, movieMeta } from "../../lib/model/movie";
 import { nightAction } from "../../lib/night-view";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { useToast } from "../../state/Toast";
@@ -29,17 +30,6 @@ import { GroupFilmSheet } from "./GroupFilmSheet";
 import { GroupScoreDialog } from "./GroupScoreDialog";
 import { useGroupScreen } from "./useGroupScreen";
 import "./group.css";
-
-function filmMeta(film: GroupFilmView): string {
-  const movie = film.movie;
-  return [
-    movie.year,
-    movie.runtime ? `${movie.runtime} min` : null,
-    movie.genres.slice(0, 2).join(", "),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
 
 export function GroupPage() {
   const { id } = useParams<{ id: string }>();
@@ -285,7 +275,7 @@ export function GroupPage() {
 
                   <div className="watch-card-body">
                     <h2>{movie.title}</h2>
-                    <p className="watch-card-meta">{filmMeta(film)}</p>
+                    <p className="watch-card-meta">{movieMeta(film.movie)}</p>
 
                     <div className={cx("watch-score", !watched && "is-up-next")}>
                       <div className="watch-score-top">

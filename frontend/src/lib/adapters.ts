@@ -301,16 +301,6 @@ function yearFromDate(value: string | null | undefined): number | null {
   return Number.isFinite(year) && year > 0 ? year : null;
 }
 
-export function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(date);
-}
-
 function memberToPerson(member: ApiGroupMember): GroupMemberView {
   return {
     id: String(member.id),

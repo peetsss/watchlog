@@ -14,23 +14,12 @@ import {
   watchAvailability,
 } from "../test/fixtures";
 import {
-  formatDate,
   groupFilmToView,
   homeToView,
   lobbyToView,
   movieDetailToView,
   movieSearchToView,
 } from "./adapters";
-
-describe("formatDate", () => {
-  it("formats a valid date", () => {
-    expect(formatDate("2024-01-01T12:00:00Z")).toBe("1 Jan 2024");
-  });
-
-  it("returns an empty string for an invalid date", () => {
-    expect(formatDate("not-a-date")).toBe("");
-  });
-});
 
 describe("movieDetailToView", () => {
   it("maps series, split lists and watch offers", () => {

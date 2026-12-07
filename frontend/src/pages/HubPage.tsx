@@ -19,10 +19,11 @@ import { MoviePoster } from "../components/MoviePoster";
 import { NightDialog } from "../components/NightDialog";
 import { PosterStack } from "../components/PosterStack";
 import { StartNightDialog } from "../components/StartNightDialog";
-import { formatDate, type HomeLogEntryView, type MovieSummaryView } from "../lib/adapters";
+import type { HomeLogEntryView } from "../lib/adapters";
 import { useFilmScores } from "../lib/api-groups";
 import { useHome } from "../lib/api-home";
 import { cx } from "../lib/cx";
+import { formatDate, movieMeta } from "../lib/model/movie";
 import { activeNightCopy } from "../lib/night-view";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./hub.css";
@@ -31,17 +32,6 @@ function excerpt(text: string, limit = 150): string {
   const clean = text.trim();
   if (clean.length <= limit) return clean;
   return `${clean.slice(0, limit).replace(/\s+\S*$/, "")}…`;
-}
-
-function filmMeta(movie: MovieSummaryView): string {
-  return [
-    movie.year,
-    movie.runtime ? `${movie.runtime} min` : null,
-    movie.genres.slice(0, 2).join(", "),
-    movie.director ? `Dir. ${movie.director}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 function scoreLabel(score: number | null): string {
@@ -292,7 +282,9 @@ export function HubPage() {
                 <strong className="display hub-log-feature-title">
                   {featureNight.movie.title}
                 </strong>
-                <span className="hub-log-feature-film-meta">{filmMeta(featureNight.movie)}</span>
+                <span className="hub-log-feature-film-meta">
+                  {movieMeta(featureNight.movie, { includeDirector: true })}
+                </span>
                 <span className="hub-log-feature-note">
                   {excerpt(featureNight.movie.description, 165)}
                 </span>

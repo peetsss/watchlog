@@ -3,8 +3,9 @@ import { Link } from "react-router-dom";
 import { Button, buttonClass } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { MoviePoster } from "../components/MoviePoster";
-import { formatDate, type HomeLogEntryView } from "../lib/adapters";
+import type { HomeLogEntryView } from "../lib/adapters";
 import { useFilmScores } from "../lib/api-groups";
+import { formatDate } from "../lib/model/movie";
 
 export function NightDialog({
   entry,
