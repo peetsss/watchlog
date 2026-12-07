@@ -5,7 +5,14 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, LobbySessionDep, SessionDataDep, SessionStoreDep, SettingsDep
+from app.api.deps import (
+    CurrentUser,
+    LobbySessionDep,
+    SessionDataDep,
+    SessionStoreDep,
+    SessionUnitDep,
+    SettingsDep,
+)
 from app.core.config import Settings
 from app.core.db import SessionDep
 from app.core.errors import AppError, error_payload
@@ -262,8 +269,9 @@ async def logout(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(rate_limit("auth.verify_email", 20, 3600, scope="ip"))],
 )
-async def verify_email(payload: VerifyEmailRequest, db: SessionDep) -> Response:
-    await account_service.verify_email(db, payload.token)
+async def verify_email(payload: VerifyEmailRequest, unit: SessionUnitDep) -> Response:
+    await account_service.verify_email(unit.db, payload.token)
+    await unit.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -274,10 +282,11 @@ async def verify_email(payload: VerifyEmailRequest, db: SessionDep) -> Response:
 )
 async def resend_verification(
     payload: EmailRequest,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.resend_verification(db, settings, str(payload.email))
+    await account_service.resend_verification(unit.db, settings, str(payload.email))
+    await unit.commit()
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -288,10 +297,11 @@ async def resend_verification(
 )
 async def forgot_password(
     payload: EmailRequest,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.request_password_reset(db, settings, str(payload.email))
+    await account_service.request_password_reset(unit.db, settings, str(payload.email))
+    await unit.commit()
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -303,11 +313,12 @@ async def forgot_password(
 async def reset_password(
     payload: ResetPasswordRequest,
     response: Response,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
-    user = await account_service.reset_password(db, payload.token, payload.new_password)
+    user = await account_service.reset_password(unit.db, payload.token, payload.new_password)
+    await unit.commit()
     failed = await _revoke_after_password_change(store, settings, user.id)
     if failed is not None:
         return failed
@@ -325,11 +336,12 @@ async def change_password(
     payload: ChangePasswordRequest,
     response: Response,
     user: CurrentUser,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
-    await account_service.change_password(db, user, payload.current_password, payload.new_password)
+    await account_service.change_password(unit.db, user, payload.current_password, payload.new_password)
+    await unit.commit()
     failed = await _revoke_after_password_change(store, settings, user.id)
     if failed is not None:
         return failed
@@ -346,8 +358,9 @@ async def change_password(
 async def change_email(
     payload: ChangeEmailRequest,
     user: CurrentUser,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.change_email(db, settings, user, str(payload.new_email), payload.password)
+    await account_service.change_email(unit.db, settings, user, str(payload.new_email), payload.password)
+    await unit.commit()
     return Response(status_code=status.HTTP_202_ACCEPTED)

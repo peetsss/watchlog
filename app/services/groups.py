@@ -24,7 +24,6 @@ from app.services import lobby as lobby_service
 from app.services.group_reads import build_films, build_group_detail, build_group_details
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
 from app.services.group_status import member_count as group_member_count
-from app.services.lobby_unit import LobbyUnit
 from app.services.movies import get_or_create_movie
 from app.services.scores import round_score, score_decimal
 from app.services.viewer import color_for, initials_for
@@ -103,25 +102,19 @@ async def join_group(
 
 
 async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
-    unit = LobbyUnit(db)
-    try:
-        await group_access.lock(db, group.id)
-        membership = await db.scalar(
-            select(GroupMembership).where(
-                GroupMembership.group_id == group.id,
-                GroupMembership.user_id == user.id,
-            )
+    await group_access.lock(db, group.id)
+    membership = await db.scalar(
+        select(GroupMembership).where(
+            GroupMembership.group_id == group.id,
+            GroupMembership.user_id == user.id,
         )
-        if membership is None:
-            raise AppError("You are not a member of this group.", code="not_a_member", status_code=403)
-        await db.delete(membership)
-        await db.flush()
-        await recompute_watched_statuses(db, group.id)
-        await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
-        await unit.commit_and_publish()
-    except Exception:
-        await unit.rollback()
-        raise
+    )
+    if membership is None:
+        raise AppError("You are not a member of this group.", code="not_a_member", status_code=403)
+    await db.delete(membership)
+    await db.flush()
+    await recompute_watched_statuses(db, group.id)
+    await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
 
 
 async def add_film(

@@ -43,7 +43,7 @@ async def resend_verification(db: AsyncSession, settings: Settings, email: str) 
     if user is None or not user_is_active(user) or user.email_verified_at is not None or user.email is None:
         return
     await _queue_verification(db, settings, user, user.email)
-    await db.commit()
+    await db.flush()
 
 
 async def request_password_reset(db: AsyncSession, settings: Settings, email: str) -> None:
@@ -61,7 +61,7 @@ async def request_password_reset(db: AsyncSession, settings: Settings, email: st
             "token": token,
         },
     )
-    await db.commit()
+    await db.flush()
 
 
 async def verify_email(db: AsyncSession, raw_token: str) -> User:
@@ -98,8 +98,7 @@ async def verify_email(db: AsyncSession, raw_token: str) -> User:
                 payload={"username": user.username, "email": user.email},
             )
 
-    await db.commit()
-    await db.refresh(user)
+    await db.flush()
     return user
 
 
@@ -119,8 +118,7 @@ async def reset_password(db: AsyncSession, raw_token: str, new_password: str) ->
             recipient=user.email,
             payload={"username": user.username},
         )
-    await db.commit()
-    await db.refresh(user)
+    await db.flush()
     return user
 
 
@@ -146,7 +144,7 @@ async def change_password(
             recipient=locked.email,
             payload={"username": locked.username},
         )
-    await db.commit()
+    await db.flush()
 
 
 async def change_email(
@@ -182,4 +180,4 @@ async def change_email(
             "token": token,
         },
     )
-    await db.commit()
+    await db.flush()

@@ -17,6 +17,7 @@ from app.realtime.hub import LobbyHub
 from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_events import bind_publisher
+from app.services.lobby_unit import LobbyUnit
 from app.services.session_unit import SessionUnit
 from app.services.viewer_session import resolve_member, resolve_viewer
 
@@ -56,11 +57,18 @@ async def get_lobby_session(
 LobbySessionDep = Annotated[AsyncSession, Depends(get_lobby_session)]
 
 
-def get_session_unit(db: SessionDep) -> SessionUnit:
+async def get_session_unit(db: SessionDep) -> SessionUnit:
     return SessionUnit(db)
 
 
 SessionUnitDep = Annotated[SessionUnit, Depends(get_session_unit)]
+
+
+def get_lobby_unit(db: LobbySessionDep) -> LobbyUnit:
+    return LobbyUnit(db)
+
+
+LobbyUnitDep = Annotated[LobbyUnit, Depends(get_lobby_unit)]
 
 
 def get_prefetch_finalists(request: Request) -> Callable[[UUID], None]:

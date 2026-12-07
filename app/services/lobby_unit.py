@@ -12,6 +12,7 @@ from app.services.lobby_events import (
 
 class LobbyUnit:
     def __init__(self, db: AsyncSession, publisher: Publisher | None = None) -> None:
+        self.db = db
         self._db = db
         resolved = publisher if publisher is not None else bound_publisher(db)
         if resolved is None:
