@@ -31,11 +31,11 @@ async def join_invite(
     unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> GroupDetail:
-    group = await invite_service.join_invite(
-        unit.db,
-        token,
-        user,
-        require_verified=settings.require_verified_email,
-    )
-    await unit.commit()
-    return await group_service.get_group_detail(unit.db, group, user)
+    async with unit.transaction():
+        group = await invite_service.join_invite(
+            unit.db,
+            token,
+            user,
+            require_verified=settings.require_verified_email,
+        )
+        return await group_service.get_group_detail(unit.db, group, user)

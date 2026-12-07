@@ -164,8 +164,8 @@ async def guest(
         if guest_is_active(existing):
             return _guest_session(existing)
 
-    created = await create_guest(unit.db, payload.display_name, settings.guest_session_ttl_seconds)
-    await unit.commit()
+    async with unit.transaction():
+        created = await create_guest(unit.db, payload.display_name, settings.guest_session_ttl_seconds)
     data = new_session("guest", guest_id=created.id)
     ttl = ttl_for("guest", settings)
     old_session_id = getattr(request.state, "session_id", None)
@@ -263,8 +263,8 @@ async def logout(
     dependencies=[Depends(rate_limit("auth.verify_email", 20, 3600, scope="ip"))],
 )
 async def verify_email(payload: VerifyEmailRequest, unit: SessionUnitDep) -> Response:
-    await account_service.verify_email(unit.db, payload.token)
-    await unit.commit()
+    async with unit.transaction():
+        await account_service.verify_email(unit.db, payload.token)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -278,8 +278,8 @@ async def resend_verification(
     unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.resend_verification(unit.db, settings, str(payload.email))
-    await unit.commit()
+    async with unit.transaction():
+        await account_service.resend_verification(unit.db, settings, str(payload.email))
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -293,8 +293,8 @@ async def forgot_password(
     unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.request_password_reset(unit.db, settings, str(payload.email))
-    await unit.commit()
+    async with unit.transaction():
+        await account_service.request_password_reset(unit.db, settings, str(payload.email))
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -310,8 +310,8 @@ async def reset_password(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
-    user = await account_service.reset_password(unit.db, payload.token, payload.new_password)
-    await unit.commit()
+    async with unit.transaction():
+        user = await account_service.reset_password(unit.db, payload.token, payload.new_password)
     failed = await _revoke_after_password_change(store, settings, user.id)
     if failed is not None:
         return failed
@@ -333,8 +333,8 @@ async def change_password(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
-    await account_service.change_password(unit.db, user, payload.current_password, payload.new_password)
-    await unit.commit()
+    async with unit.transaction():
+        await account_service.change_password(unit.db, user, payload.current_password, payload.new_password)
     failed = await _revoke_after_password_change(store, settings, user.id)
     if failed is not None:
         return failed
@@ -354,6 +354,6 @@ async def change_email(
     unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.change_email(unit.db, settings, user, str(payload.new_email), payload.password)
-    await unit.commit()
+    async with unit.transaction():
+        await account_service.change_email(unit.db, settings, user, str(payload.new_email), payload.password)
     return Response(status_code=status.HTTP_202_ACCEPTED)

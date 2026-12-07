@@ -55,9 +55,8 @@ async def create_group(
     user: VerifiedUser,
     unit: SessionUnitDep,
 ) -> GroupDetail:
-    group = await group_service.create_group(unit.db, user, payload.name, payload.description)
-    await unit.commit()
-    return group
+    async with unit.transaction():
+        return await group_service.create_group(unit.db, user, payload.name, payload.description)
 
 
 @router.get("/{group_id}/preview", response_model=GroupPreview)
@@ -100,16 +99,15 @@ async def add_film(
     unit: SessionUnitDep,
     tmdb: TMDBDep,
 ) -> GroupFilm:
-    film = await group_service.add_film(
-        unit.db,
-        context.user,
-        context.group,
-        payload.tmdb_id,
-        payload.media_type,
-        tmdb,
-    )
-    await unit.commit()
-    return film
+    async with unit.transaction():
+        return await group_service.add_film(
+            unit.db,
+            context.user,
+            context.group,
+            payload.tmdb_id,
+            payload.media_type,
+            tmdb,
+        )
 
 
 @router.patch("/{group_id}/films/{film_id}", response_model=GroupFilm)
@@ -119,9 +117,8 @@ async def update_film_status(
     context: GroupContextDep,
     unit: SessionUnitDep,
 ) -> GroupFilm:
-    film = await group_service.set_film_status(unit.db, context.group, context.user, film_id, payload.status)
-    await unit.commit()
-    return film
+    async with unit.transaction():
+        return await group_service.set_film_status(unit.db, context.group, context.user, film_id, payload.status)
 
 
 @router.put("/{group_id}/films/{film_id}/score", response_model=GroupFilm)
@@ -131,9 +128,8 @@ async def set_film_score(
     context: GroupContextDep,
     unit: SessionUnitDep,
 ) -> GroupFilm:
-    film = await group_service.set_score(unit.db, context.group, context.user, film_id, payload.score)
-    await unit.commit()
-    return film
+    async with unit.transaction():
+        return await group_service.set_score(unit.db, context.group, context.user, film_id, payload.score)
 
 
 @router.get("/{group_id}/films/{film_id}/scores", response_model=GroupFilmScores)
@@ -162,8 +158,8 @@ async def create_invite_link(
     unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> InviteLinkResponse:
-    raw_token = await invite_service.create_invite(unit.db, context.group, context.user)
-    await unit.commit()
+    async with unit.transaction():
+        raw_token = await invite_service.create_invite(unit.db, context.group, context.user)
     base_url = (settings.public_url or str(request.base_url)).rstrip("/")
     return InviteLinkResponse(invite_link=f"{base_url}/join/group/{raw_token}")
 
@@ -178,8 +174,8 @@ async def revoke_invite_link(
     _user: VerifiedUser,
     unit: SessionUnitDep,
 ) -> None:
-    await invite_service.revoke_invites(unit.db, context.group)
-    await unit.commit()
+    async with unit.transaction():
+        await invite_service.revoke_invites(unit.db, context.group)
 
 
 @router.post(
@@ -199,14 +195,13 @@ async def join_group(
             code="legacy_join_disabled",
             status_code=403,
         )
-    group = await group_service.join_group(
-        unit.db,
-        user,
-        group_id,
-        require_verified=settings.require_verified_email,
-    )
-    await unit.commit()
-    return group
+    async with unit.transaction():
+        return await group_service.join_group(
+            unit.db,
+            user,
+            group_id,
+            require_verified=settings.require_verified_email,
+        )
 
 
 @router.delete("/{group_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
