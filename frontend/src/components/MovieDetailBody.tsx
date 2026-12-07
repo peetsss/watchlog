@@ -1,0 +1,132 @@
+import { Dialog } from "@base-ui/react/dialog";
+import { Loader2, X } from "lucide-react";
+import { type ReactNode, useRef } from "react";
+import type { MovieDetailView, MovieSummaryView } from "../lib/adapters";
+import { useSheetSwipe } from "../lib/useSheetSwipe";
+import { MoviePoster } from "./MoviePoster";
+import { MovieRatings } from "./MovieRatings";
+import { WhereToWatch } from "./WhereToWatch";
+
+type MovieDetailBodyProps = {
+  movie: MovieSummaryView;
+  detail: MovieDetailView | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  description: string;
+  eyebrow: ReactNode;
+  chip?: ReactNode;
+  beforeStory?: ReactNode;
+  afterCredits?: ReactNode;
+  creditsPending?: boolean;
+  footer: ReactNode;
+};
+
+export function MovieDetailBody({
+  movie,
+  detail,
+  open,
+  onOpenChange,
+  description,
+  eyebrow,
+  chip,
+  beforeStory,
+  afterCredits,
+  creditsPending = false,
+  footer,
+}: MovieDetailBodyProps) {
+  const swipe = useSheetSwipe(open, () => onOpenChange(false));
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const credits = detail
+    ? [
+        { label: "Director", value: detail.director ?? movie.director },
+        { label: "Writers", value: detail.writers.length ? detail.writers.join(", ") : null },
+        { label: "Cast", value: detail.cast.length ? detail.cast.join(", ") : null },
+        { label: "Language", value: detail.language },
+      ].filter((entry) => entry.value)
+    : [];
+
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="detail-overlay" />
+        <Dialog.Popup className="detail-sheet" initialFocus={closeRef}>
+          <Dialog.Description className="sr-only">{description}</Dialog.Description>
+
+          <div className="detail-hero" {...swipe}>
+            <div
+              className="detail-backdrop"
+              style={movie.backdrop ? { backgroundImage: `url(${movie.backdrop})` } : undefined}
+              aria-hidden="true"
+            />
+            <div className="detail-hero-scrim" />
+            <Dialog.Close
+              ref={closeRef}
+              type="button"
+              className="icon-button detail-close"
+              aria-label="Close movie details"
+            >
+              <X size={18} />
+            </Dialog.Close>
+
+            <div className="detail-heading">
+              <div className="detail-poster">
+                <MoviePoster src={movie.poster} title={movie.title} />
+              </div>
+              <div className="detail-heading-copy">
+                <p className="eyebrow">{eyebrow}</p>
+                <Dialog.Title className="detail-title">{movie.title}</Dialog.Title>
+                <p className="detail-meta">
+                  {[
+                    movie.year,
+                    movie.runtime ? `${movie.runtime} min` : null,
+                    movie.genres.join(", "),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                {detail?.tagline ? <p className="detail-tagline">“{detail.tagline}”</p> : null}
+                {chip}
+              </div>
+            </div>
+          </div>
+
+          <div className="detail-body">
+            {beforeStory}
+
+            <section className="detail-section">
+              <h3>The story</h3>
+              <p>{movie.description || "No synopsis yet."}</p>
+            </section>
+
+            {detail ? <MovieRatings movie={detail} /> : null}
+            {detail ? <WhereToWatch watch={detail.watch} /> : null}
+
+            <section className="detail-section">
+              <h3>The credits</h3>
+              {creditsPending ? (
+                <p className="detail-muted">
+                  <Loader2 className="spin" size={13} aria-hidden="true" /> Loading credits…
+                </p>
+              ) : credits.length ? (
+                <dl className="detail-credits">
+                  {credits.map((entry) => (
+                    <div key={entry.label}>
+                      <dt>{entry.label}</dt>
+                      <dd>{entry.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="detail-muted">No credits yet.</p>
+              )}
+            </section>
+
+            {afterCredits}
+          </div>
+
+          <div className="detail-footer">{footer}</div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
