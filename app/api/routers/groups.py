@@ -176,7 +176,12 @@ async def join_group(
             code="legacy_join_disabled",
             status_code=403,
         )
-    return await group_service.join_group(db, user, group_id)
+    return await group_service.join_group(
+        db,
+        user,
+        group_id,
+        require_verified=settings.require_verified_email,
+    )
 
 
 @router.delete("/{group_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)

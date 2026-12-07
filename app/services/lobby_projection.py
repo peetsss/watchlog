@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.domain.lobby import rules
 from app.domain.lobby.exceptions import LobbyNotFoundError
-from app.models.group import Group, GroupMembership
+from app.models.group import Group
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.movie import Movie
 from app.schemas.lobby import (
@@ -20,6 +20,7 @@ from app.schemas.lobby import (
     PlayerRef,
     VoteTally,
 )
+from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_store import (
     current_movie_id,
@@ -119,15 +120,7 @@ async def get_join_preview(db: AsyncSession, lobby_id: UUID, viewer: Viewer | No
     is_participant = viewer is not None and find_participant(participants, viewer) is not None
     is_group_member = False
     if viewer is not None and viewer.user_id is not None and lobby.group_id is not None:
-        is_group_member = (
-            await db.scalar(
-                select(GroupMembership.user_id).where(
-                    GroupMembership.group_id == lobby.group_id,
-                    GroupMembership.user_id == viewer.user_id,
-                )
-            )
-            is not None
-        )
+        is_group_member = await group_access.is_member(db, lobby.group_id, viewer.user_id)
     host = host_participant(participants, lobby)
     group = await db.get(Group, lobby.group_id) if lobby.group_id is not None else None
     can_join = (
@@ -170,14 +163,7 @@ async def get_join_previews(db: AsyncSession, lobbies: list[Lobby], viewer: View
     )
     memberships: set[UUID] = set()
     if viewer.user_id is not None and group_ids:
-        memberships = set(
-            await db.scalars(
-                select(GroupMembership.group_id).where(
-                    GroupMembership.user_id == viewer.user_id,
-                    GroupMembership.group_id.in_(group_ids),
-                )
-            )
-        )
+        memberships = await group_access.member_group_ids(db, viewer.user_id, list(group_ids))
 
     previews: dict[UUID, JoinPreview] = {}
     for lobby in lobbies:

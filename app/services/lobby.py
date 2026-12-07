@@ -20,6 +20,7 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.schemas.lobby import LobbySummary
+from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_events import (
     LobbyEventPolicy,
@@ -87,14 +88,8 @@ async def create_lobby(
     if group is not None:
         if host_user is None:
             raise NotAMemberError("Guests cannot create group rooms.")
-        await db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
-        membership = await db.scalar(
-            select(GroupMembership).where(
-                GroupMembership.group_id == group.id,
-                GroupMembership.user_id == host_user.id,
-            )
-        )
-        if membership is None:
+        await group_access.lock(db, group.id)
+        if not await group_access.is_member(db, group.id, host_user.id):
             raise NotAMemberError("You are not a member of this group.")
         active = await db.scalar(
             select(Lobby.id).where(
@@ -188,7 +183,7 @@ async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
         raise LobbyNotFoundError("This room is no longer available.")
     lobby_type, group_id = row
     if lobby_type == rules.GROUP_LOBBY and group_id is not None:
-        await db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
+        await group_access.lock(db, group_id)
     lobby = await _get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
     if find_participant(current_participants, viewer) is not None:
@@ -198,13 +193,7 @@ async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
     if lobby.type == rules.GROUP_LOBBY:
         if viewer.user_id is None or lobby.group_id is None:
             raise NotJoinableError("Only group members can join this room")
-        membership = await db.scalar(
-            select(GroupMembership.user_id).where(
-                GroupMembership.group_id == lobby.group_id,
-                GroupMembership.user_id == viewer.user_id,
-            )
-        )
-        if membership is None:
+        if not await group_access.is_member(db, lobby.group_id, viewer.user_id):
             raise NotJoinableError("This room is private to its group")
     if any(
         participant.display_name.casefold() == viewer.display_name.casefold() for participant in current_participants
@@ -243,13 +232,7 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
         )
     )
     deleted_events: list[LobbyChanged] = []
-    active_user_ids = set(
-        await db.scalars(
-            select(GroupMembership.user_id)
-            .join(User, User.id == GroupMembership.user_id)
-            .where(GroupMembership.group_id == group_id, User.is_active.is_(True))
-        )
-    )
+    active_user_ids = await group_access.active_member_ids(db, group_id)
     for lobby in lobbies:
         current_participants = await participants(db, lobby.id)
         participant = next((row for row in current_participants if row.user_id == user_id), None)
@@ -376,7 +359,7 @@ async def finalize_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lo
     if group_id is not None:
         # Group -> Lobby is the canonical order: a concurrent group leave locks
         # the group before the active lobbies and then waits for the lobby.
-        await db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
+        await group_access.lock(db, group_id)
     lobby = await _get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
     participant = participant_for_viewer(current_participants, viewer)
@@ -413,7 +396,7 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
     for guest_id in sorted({row.guest_id for row in snapshot if row.guest_id is not None}, key=str):
         await lock_active_guest(db, guest_id)
     if lobby.group_id is not None:
-        await db.execute(select(Group.id).where(Group.id == lobby.group_id).with_for_update())
+        await group_access.lock(db, lobby.group_id)
     lobby = await _get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
     _require_host(current_participants, lobby, viewer)
