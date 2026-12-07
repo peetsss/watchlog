@@ -591,6 +591,29 @@ async def test_group_lobby_skips_inactive_members(
     assert [player["name"] for player in lobby["players"]] == ["alice"]
 
 
+async def test_group_lobby_pool_excludes_the_group_watchlist(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    kept = movie_factory(tmdb_id=501, title="Keep", media_type="movie", adult=False)
+    movie_factory(tmdb_id=502, title="Adult", media_type="movie", adult=True)
+    watched = movie_factory(tmdb_id=503, title="Watched", media_type="movie", adult=False)
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group["id"], watched),
+        )
+
+    lobby = await create_group_lobby(client, group["id"])
+
+    assert lobby["pool_size"] == 1
+    started = await lobby_action(client, lobby["uuid"], "start")
+    assert started["current_movie"]["id"] == kept
+
+
 async def test_group_lobby_restart_skips_inactive_members(
     client: AsyncClient,
     app: FastAPI,

@@ -50,6 +50,7 @@ async def test_random_pool_uses_the_default_size(db_session: AsyncSession) -> No
     assert len(await select_pool(db_session)) == rules.POOL_SIZE
 
 
-async def test_random_pool_requires_a_positive_size(db_session: AsyncSession) -> None:
-    with pytest.raises(ValueError):
-        await select_pool(db_session, size=0)
+@pytest.mark.parametrize("size", [0, -1])
+async def test_random_pool_requires_a_positive_size(db_session: AsyncSession, size: int) -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        await select_pool(db_session, size=size)

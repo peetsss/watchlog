@@ -57,7 +57,7 @@ paths listed below are the authority if a diagram and the code disagree.
 - Email: `app/services/email_tokens.py`, `app/services/email_outbox.py`,
   `app/services/account.py`, `app/services/mail.py`, `app/tasks/email.py`.
 - Watch availability: `app/services/watch_providers.py`,
-  `app/services/movie_detail.py`, `app/tasks/watch_providers.py`,
+  `app/services/movies.py`, `app/tasks/watch_providers.py`,
   `scripts/backfill_watch_providers.py`.
 - Catalogue: `app/celery_app.py`, `app/tasks/catalog.py`,
   `app/services/catalog.py`, `scripts/sync_catalog.py`.
