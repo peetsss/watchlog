@@ -68,11 +68,36 @@ def test_prefetch_only_runs_on_transition_actions() -> None:
     assert should_prefetch(playing, "next_round") is False
 
 
-def test_action_status_and_host_policy_lives_in_the_spec() -> None:
-    assert action_specs.allows_status(action_specs.START, rules.READY, viewer_is_host=True) is True
-    assert action_specs.allows_status(action_specs.START, rules.READY, viewer_is_host=False) is False
-    assert action_specs.allows_status(action_specs.END, rules.FINISHED, viewer_is_host=True) is False
-    assert action_specs.allows_status(action_specs.LEAVE, rules.PLAYING, viewer_is_host=False) is True
+@pytest.mark.parametrize(
+    ("spec", "status", "viewer_is_host", "expected"),
+    [
+        (action_specs.READY, rules.READY, False, True),
+        (action_specs.READY, rules.PLAYING, False, False),
+        (action_specs.START, rules.READY, True, True),
+        (action_specs.START, rules.READY, False, False),
+        (action_specs.VOTE, rules.PLAYING, False, True),
+        (action_specs.VOTE, rules.READY, False, False),
+        (action_specs.PICK, rules.FINAL_ROUND, False, True),
+        (action_specs.PICK, rules.PLAYING, False, False),
+        (action_specs.ADVANCE, rules.PLAYING, True, True),
+        (action_specs.ADVANCE, rules.PLAYING, False, False),
+        (action_specs.NEXT_ROUND, rules.PLAYING, False, True),
+        (action_specs.FINALIZE, rules.FINAL_ROUND, False, True),
+        (action_specs.END, rules.READY, True, True),
+        (action_specs.END, rules.READY, False, False),
+        (action_specs.END, rules.FINISHED, True, False),
+        (action_specs.LEAVE, rules.PLAYING, False, True),
+        (action_specs.RESTART, rules.FINISHED, True, True),
+        (action_specs.RESTART, rules.FINISHED, False, False),
+    ],
+)
+def test_action_status_and_host_policy_lives_in_the_spec(
+    spec: action_specs.LobbyActionSpec,
+    status: str,
+    viewer_is_host: bool,
+    expected: bool,
+) -> None:
+    assert action_specs.allows_status(spec, status, viewer_is_host=viewer_is_host) is expected
 
 
 def _lobby(status: str, *, revealed: bool = False, picks_revealed: bool = False) -> Lobby:
@@ -95,7 +120,12 @@ def test_capabilities_derive_from_the_action_specs() -> None:
 
     playing = _lobby(rules.PLAYING)
     assert capabilities(playing, True, False).can_advance is True
+    assert capabilities(playing, False, False).can_advance is False
     assert capabilities(playing, True, False).can_next_round is False
+    assert capabilities(playing, True, False).can_end is True
+    assert capabilities(playing, False, False).can_end is False
+    assert capabilities(playing, False, False).can_leave is True
+    assert capabilities(playing, True, False).can_leave is False
 
     revealed = _lobby(rules.PLAYING, revealed=True)
     assert capabilities(revealed, True, False).can_advance is False
@@ -109,3 +139,4 @@ def test_capabilities_derive_from_the_action_specs() -> None:
     finished = _lobby(rules.FINISHED)
     assert capabilities(finished, True, False).can_restart is True
     assert capabilities(finished, False, False).can_restart is False
+    assert capabilities(finished, True, False).can_end is False
