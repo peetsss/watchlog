@@ -33,14 +33,6 @@ async def create_guest(db: AsyncSession, display_name: str, ttl_seconds: int) ->
     return guest
 
 
-async def touch_guest(db: AsyncSession, guest: Guest, ttl_seconds: int) -> None:
-    now = datetime.now(UTC)
-    if guest.expires_at is not None and guest.expires_at > now + timedelta(seconds=ttl_seconds // 2):
-        return
-    guest.expires_at = now + timedelta(seconds=ttl_seconds)
-    await db.commit()
-
-
 async def claim_guest(db: AsyncSession, guest_id: UUID, user: User) -> Guest | None:
     guest = await db.scalar(
         select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
