@@ -11,6 +11,7 @@ from app.services import lobby as lobby_service
 from app.services import lobby_actions, lobby_events, lobby_projection
 from app.services.identity import Viewer
 from app.services.lobby_actions import ActionResult
+from app.services.lobby_unit import LobbyUnit
 
 Publisher = lobby_events.Publisher
 
@@ -39,14 +40,17 @@ async def join_lobby(
     viewer: Viewer,
     settings: Settings,
 ) -> LobbyState:
-    lobby_events.bind_publisher(db, publisher)
-    lobby_events.defer_commits(db)
-    lobby = await lobby_service.join_lobby(db, lobby_id, viewer)
-    state_lobby_id = lobby.id
-    await db.commit()
-    state = await lobby_projection.get_state(db, state_lobby_id, viewer, settings)
-    await lobby_events.flush_pending_events(db)
-    return state
+    unit = LobbyUnit(db, publisher)
+    try:
+        lobby = await lobby_service.join_lobby(db, lobby_id, viewer)
+        state_lobby_id = lobby.id
+        await unit.commit()
+        state = await lobby_projection.get_state(db, state_lobby_id, viewer, settings)
+        await unit.flush()
+        return state
+    except Exception:
+        await unit.rollback()
+        raise
 
 
 async def execute_action(
@@ -58,15 +62,18 @@ async def execute_action(
     payload: Mapping[str, object],
     settings: Settings,
 ) -> ActionIntent:
-    lobby_events.bind_publisher(db, publisher)
-    lobby_events.defer_commits(db)
-    result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
-    state_lobby_id = result.lobby.id
-    await db.commit()
-    if result.effect is lobby_actions.ActionEffect.LEAVE:
-        await lobby_events.flush_pending_events(db)
-        return ActionIntent(result=result, state=None)
-    await db.refresh(result.lobby)
-    state = await lobby_projection.get_state(db, state_lobby_id, viewer, settings)
-    await lobby_events.flush_pending_events(db)
-    return ActionIntent(result=result, state=state)
+    unit = LobbyUnit(db, publisher)
+    try:
+        result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
+        state_lobby_id = result.lobby.id
+        await unit.commit()
+        if result.effect is lobby_actions.ActionEffect.LEAVE:
+            await unit.flush()
+            return ActionIntent(result=result, state=None)
+        await db.refresh(result.lobby)
+        state = await lobby_projection.get_state(db, state_lobby_id, viewer, settings)
+        await unit.flush()
+        return ActionIntent(result=result, state=state)
+    except Exception:
+        await unit.rollback()
+        raise
