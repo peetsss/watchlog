@@ -40,7 +40,7 @@ async def create_invite(db: AsyncSession, group: Group, user: User) -> str:
             expires_at=now + timedelta(seconds=INVITE_TTL_SECONDS),
         )
     )
-    await db.commit()
+    await db.flush()
     return raw_token
 
 
@@ -76,7 +76,7 @@ async def join_invite(
     await group_access.lock(db, group.id)
     await get_invite(db, raw_token)
     await group_access.try_join(db, group, user, require_verified=require_verified)
-    await db.commit()
+    await db.flush()
     return group
 
 
@@ -90,5 +90,5 @@ async def revoke_invites(db: AsyncSession, group: Group) -> int:
         )
         .values(revoked_at=datetime.now(UTC))
     )
-    await db.commit()
+    await db.flush()
     return int(result.rowcount or 0)

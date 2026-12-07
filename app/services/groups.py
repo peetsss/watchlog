@@ -68,8 +68,7 @@ async def create_group(db: AsyncSession, user: User, name: str, description: str
     db.add(group)
     await db.flush()
     db.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
-    await db.commit()
-    await db.refresh(group)
+    await db.flush()
     return await build_group_detail(db, group, user)
 
 
@@ -99,7 +98,7 @@ async def join_group(
     group = await group_access.get(db, group_id)
     await group_access.lock(db, group.id)
     await group_access.try_join(db, group, user, require_verified=require_verified)
-    await db.commit()
+    await db.flush()
     return await build_group_detail(db, group, user)
 
 
@@ -157,7 +156,7 @@ async def add_film(
             )
             if group_movie is None:
                 raise
-    await db.commit()
+    await db.flush()
     return await _build_film(db, group_movie, user_id)
 
 
@@ -204,7 +203,7 @@ async def set_score(db: AsyncSession, group: Group, user: User, film_id: int, sc
     score_count = await _member_score_count(db, group_movie.id)
     group_movie.status = promote(group_movie.status, score_count, member_count)
     film = await _build_film(db, group_movie, user.id)
-    await db.commit()
+    await db.flush()
     return film
 
 
@@ -213,7 +212,7 @@ async def set_film_status(db: AsyncSession, group: Group, user: User, film_id: i
     group_movie = await _get_group_movie(db, group.id, film_id, lock=True)
     group_movie.status = status
     film = await _build_film(db, group_movie, user.id)
-    await db.commit()
+    await db.flush()
     return film
 
 
