@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,6 +61,7 @@ def flush_finished_sync(session: Session) -> None:
 def discard_pending_events(db: AsyncSession) -> None:
     db.info.pop(PENDING_EVENTS_KEY, None)
     db.info.pop(PENDING_FINISHED_KEY, None)
+    db.info.pop(SCOPES_KEY, None)
 
 
 async def flush_pending_events(db: AsyncSession) -> None:
@@ -79,7 +81,15 @@ async def publish(db: AsyncSession, lobby_event: LobbyEvent) -> None:
         logger.exception("Failed to publish a lobby event")
 
 
-def _truncate(info: dict, key: str, length: int) -> None:
+@dataclass
+class _SavepointScope:
+    transaction: SessionTransaction
+    events_length: int
+    finished_length: int
+    rolled_back: bool = False
+
+
+def _truncate(info: dict[str, object], key: str, length: int) -> None:
     values = info.get(key)
     if values is None:
         return
@@ -98,25 +108,24 @@ def _install_listener(db: AsyncSession) -> None:
         if not transaction.nested:
             return
         scopes = sync_session.info.setdefault(SCOPES_KEY, [])
-        if any(scope[0] is transaction for scope in scopes):
+        if any(scope.transaction is transaction for scope in scopes):
             return
         scopes.append(
-            [
-                transaction,
-                len(sync_session.info.get(PENDING_EVENTS_KEY, [])),
-                len(sync_session.info.get(PENDING_FINISHED_KEY, [])),
-                False,
-            ]
+            _SavepointScope(
+                transaction=transaction,
+                events_length=len(sync_session.info.get(PENDING_EVENTS_KEY, [])),
+                finished_length=len(sync_session.info.get(PENDING_FINISHED_KEY, [])),
+            )
         )
 
     def mark_rollback(sync_session: Session) -> None:
         scopes = sync_session.info.get(SCOPES_KEY, [])
         if scopes:
-            scopes[-1][3] = True
+            scopes[-1].rolled_back = True
 
     def pop_scope(sync_session: Session, transaction: SessionTransaction) -> None:
         scopes = sync_session.info.get(SCOPES_KEY, [])
-        if scopes and scopes[-1][0] is transaction and not scopes[-1][3]:
+        if scopes and scopes[-1].transaction is transaction and not scopes[-1].rolled_back:
             scopes.pop()
         if not scopes:
             sync_session.info.pop(SCOPES_KEY, None)
@@ -124,10 +133,10 @@ def _install_listener(db: AsyncSession) -> None:
     def clear_after_rollback(sync_session: Session, previous: SessionTransaction) -> None:
         if previous.nested:
             scopes = sync_session.info.get(SCOPES_KEY, [])
-            if scopes and scopes[-1][0] is previous:
-                _, events_length, finished_length, _ = scopes.pop()
-                _truncate(sync_session.info, PENDING_EVENTS_KEY, events_length)
-                _truncate(sync_session.info, PENDING_FINISHED_KEY, finished_length)
+            if scopes and scopes[-1].transaction is previous:
+                scope = scopes.pop()
+                _truncate(sync_session.info, PENDING_EVENTS_KEY, scope.events_length)
+                _truncate(sync_session.info, PENDING_FINISHED_KEY, scope.finished_length)
             if not scopes:
                 sync_session.info.pop(SCOPES_KEY, None)
             return

@@ -451,6 +451,7 @@ async def finalize_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lo
 
 
 async def end_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+    await _lock_guest(db, viewer)
     lobby = await _get_lobby(db, lobby_id)
     if lobby.status == rules.FINISHED:
         return lobby
@@ -471,8 +472,7 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
     snapshot = await participants(db, lobby_id)
     _require_host(snapshot, lobby, viewer)
     _require_status(lobby, *action_specs.RESTART.statuses)
-    if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
-        raise NotJoinableError("This guest session is no longer active.")
+    await _lock_guest(db, viewer)
     for guest_id in sorted({row.guest_id for row in snapshot if row.guest_id is not None}, key=str):
         await lock_active_guest(db, guest_id)
     if lobby.group_id is not None:

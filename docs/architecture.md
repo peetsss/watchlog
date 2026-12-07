@@ -150,9 +150,10 @@ a vote, reveal or winner.
 - Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
   (`lock_active_guest`). `lobby_intents.py` binds the publisher, runs one
   transition, projects state, commits once and publishes queued events.
-- `LobbyRestarted` is queued in the restart commit. Rollback discards events,
-  including events queued inside a savepoint; `LobbyUnit` requires a publisher
-  at construction. Clients get full state, not patches.
+- `LobbyRestarted` is queued in the restart commit. Rollback discards queued
+  events; a savepoint rollback discards only the events queued inside that
+  savepoint. `LobbyUnit` requires a publisher at construction. Clients get full
+  state, not patches.
 
 ## 7. Realtime
 

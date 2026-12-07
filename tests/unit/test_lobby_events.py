@@ -111,7 +111,7 @@ def test_lobby_unit_requires_a_publisher(db_session: AsyncSession) -> None:
         LobbyUnit(db_session)
 
 
-async def test_lobby_unit_records_finished_events_before_commit(db_session: AsyncSession) -> None:
+async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSession) -> None:
     user = User(username="alice", email="alice@example.com", password_hash="unused")
     group = Group(name="Friday Film Club")
     movie = Movie(tmdb_id=910001, title="Dune", media_type="movie")
@@ -191,6 +191,26 @@ async def test_nested_savepoints_discard_only_their_own_events(db_session: Async
 
     await middle_scope.rollback()
     assert db_session.info[PENDING_EVENTS_KEY] == [outer]
+
+
+async def test_savepoint_commit_keeps_its_events(db_session: AsyncSession) -> None:
+    await db_session.execute(select(1))
+    published: list[object] = []
+
+    async def publisher(event: object) -> None:
+        published.append(event)
+
+    bind_publisher(db_session, publisher)
+    nested = await db_session.begin_nested()
+    event = LobbyChanged(uuid4(), 1, "kept")
+    queue_event(db_session, event)
+
+    await nested.commit()
+    assert db_session.info[PENDING_EVENTS_KEY] == [event]
+
+    await db_session.commit()
+    await flush_pending_events(db_session)
+    assert published == [event]
 
 
 async def test_listener_tracks_two_savepoints_open_before_the_first_event(db_session: AsyncSession) -> None:
