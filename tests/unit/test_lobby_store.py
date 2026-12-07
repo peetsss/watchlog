@@ -17,6 +17,7 @@ from app.services.lobby_events import (
     PENDING_EVENTS_KEY,
     LobbyEventPolicy,
     bind_publisher,
+    defer_commits,
     discard_pending_events,
     flush_pending_events,
     queue_event,
@@ -108,6 +109,20 @@ async def test_save_game_is_a_noop_without_force(db_session: AsyncSession) -> No
     await save_game(db_session, lobby, players, game, game, "noop", policy=LobbyEventPolicy.NONE)
 
     assert lobby.version == 0
+
+
+async def test_deferred_add_participant_queues_without_a_publisher(db_session: AsyncSession) -> None:
+    lobby, _, _ = await _playing_lobby(db_session)
+    user = User(username="newcomer", password_hash="unused")
+    db_session.add(user)
+    await db_session.flush()
+    defer_commits(db_session)
+
+    await add_participant(db_session, lobby, Viewer.for_user(user))
+
+    assert lobby.version == 1
+    assert db_session.info[PENDING_EVENTS_KEY]
+    await db_session.rollback()
 
 
 async def test_force_saves_an_unchanged_game(db_session: AsyncSession) -> None:
