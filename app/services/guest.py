@@ -29,8 +29,7 @@ async def create_guest(db: AsyncSession, display_name: str, ttl_seconds: int) ->
         expires_at=datetime.now(UTC) + timedelta(seconds=ttl_seconds),
     )
     db.add(guest)
-    await db.commit()
-    await db.refresh(guest)
+    await db.flush()
     return guest
 
 

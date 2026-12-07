@@ -152,7 +152,7 @@ async def guest(
     payload: GuestCreateRequest,
     request: Request,
     response: Response,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> SessionEnvelope:
@@ -160,11 +160,12 @@ async def guest(
     if current is not None and current.kind == "member":
         raise AppError("You are already signed in.", code="already_member", status_code=409)
     if current is not None and current.kind == "guest" and current.guest_id is not None:
-        existing = await db.get(Guest, current.guest_id)
+        existing = await unit.db.get(Guest, current.guest_id)
         if guest_is_active(existing):
             return _guest_session(existing)
 
-    created = await create_guest(db, payload.display_name, settings.guest_session_ttl_seconds)
+    created = await create_guest(unit.db, payload.display_name, settings.guest_session_ttl_seconds)
+    await unit.commit()
     data = new_session("guest", guest_id=created.id)
     ttl = ttl_for("guest", settings)
     old_session_id = getattr(request.state, "session_id", None)
