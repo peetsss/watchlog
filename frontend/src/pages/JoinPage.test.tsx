@@ -177,6 +177,21 @@ describe("JoinPage", () => {
     expect(joinLobbyMock).toHaveBeenCalledWith("lobby-1");
   });
 
+  it("surfaces a guest-creation failure without joining", async () => {
+    signInAsGuestMock.mockRejectedValue(
+      new ApiError("Guest unavailable.", "guest_unavailable", 503),
+    );
+    respondWithPreview(preview());
+
+    renderJoin();
+    await userEvent.type(screen.getByLabelText("Your display name"), "Riley");
+    await userEvent.click(screen.getByRole("button", { name: /Join as guest/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Guest unavailable.");
+    expect(joinLobbyMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("lobby room")).not.toBeInTheDocument();
+  });
+
   it("rejoins without calling join again when already a participant", async () => {
     useSessionMock.mockReturnValue(session({ status: "member" }));
     respondWithPreview(preview({ isParticipant: true, canJoin: false }));

@@ -223,6 +223,34 @@ describe("SessionProvider", () => {
     expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(guest);
   });
 
+  it("rejects a malformed guest envelope without clearing the cache", async () => {
+    get.mockResolvedValue(response(anonymous) as never);
+    post.mockResolvedValue(response(anonymous) as never);
+
+    const { result, queryClient } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("anonymous"));
+    seedUserQueries(queryClient);
+
+    await expect(result.current.signInAsGuest("Riley")).rejects.toThrow(
+      "The guest session did not return a viewer.",
+    );
+    expect(queryClient.getQueryData(groupKeys.list())).toEqual([]);
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
+  });
+
+  it("keeps the cache untouched when guest creation fails", async () => {
+    get.mockResolvedValue(response(anonymous) as never);
+    post.mockRejectedValue(new Error("network down"));
+
+    const { result, queryClient } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("anonymous"));
+    seedUserQueries(queryClient);
+
+    await expect(result.current.signInAsGuest("Riley")).rejects.toThrow("network down");
+    expect(queryClient.getQueryData(groupKeys.list())).toEqual([]);
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
+  });
+
   it("surfaces a session error and retries", async () => {
     get
       .mockRejectedValueOnce(new Error("API is down"))
