@@ -24,9 +24,15 @@ from app.services.lobby_finished import LobbyFinished, finished_event
 from app.services.lobby_roster import plan_removal
 from app.services.lobby_state import prepare_update
 
+SAVE_CHANGED_KEY = "lobby_save_changed"
+
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+def take_save_changed(db: AsyncSession) -> bool:
+    return bool(db.info.pop(SAVE_CHANGED_KEY, False))
 
 
 async def get_lobby(db: AsyncSession, lobby_id: UUID, *, lock: bool = False) -> Lobby:
@@ -242,6 +248,7 @@ async def save_game(
     force: bool = False,
 ) -> Lobby:
     plan = prepare_save(lobby, before, after, reason, force=force)
+    db.info[SAVE_CHANGED_KEY] = plan.changed
     if not plan.changed:
         return lobby
     if plan.finished is not None:

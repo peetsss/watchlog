@@ -4,7 +4,6 @@ from types import MappingProxyType
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby.actions import (
@@ -27,6 +26,7 @@ from app.domain.lobby.exceptions import InvalidActionError, InvalidChoiceError
 from app.models.lobby import Lobby
 from app.services import lobby as lobby_service
 from app.services.identity import Viewer
+from app.services.lobby_store import SAVE_CHANGED_KEY, take_save_changed
 
 Payload = Mapping[str, object]
 ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[Lobby]]
@@ -160,11 +160,11 @@ async def perform_action(
 ) -> ActionResult:
     command = _command(action)
     command.validate(payload)
-    before_version = await db.scalar(select(Lobby.version).where(Lobby.id == lobby_id))
+    db.info.pop(SAVE_CHANGED_KEY, None)
     lobby = await command.handler(db, lobby_id, viewer, payload)
     return ActionResult(
         lobby=lobby,
-        changed=before_version is None or lobby.version != before_version,
+        changed=take_save_changed(db),
         effect=command.spec.effect,
     )
 
