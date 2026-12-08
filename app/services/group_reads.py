@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
@@ -16,6 +16,7 @@ from app.schemas.groups import (
     GroupDetail,
     GroupFilm,
     GroupMember,
+    GroupPreview,
     GroupRef,
     JoinPreview,
     MovieSummary,
@@ -117,6 +118,28 @@ async def build_group_cards(db: AsyncSession, groups: list[Group], user: User) -
         return []
     snapshots = await GroupSnapshot.load_many(db, groups, user)
     return [snapshots[group.id].card() for group in groups]
+
+
+async def load_group_preview(db: AsyncSession, group: Group, user: User) -> GroupPreview:
+    member_count = (
+        select(func.count()).select_from(GroupMembership).where(GroupMembership.group_id == group.id).scalar_subquery()
+    )
+    film_count = select(func.count()).select_from(GroupMovie).where(GroupMovie.group_id == group.id).scalar_subquery()
+    is_member = exists(
+        select(GroupMembership.user_id).where(
+            GroupMembership.group_id == group.id,
+            GroupMembership.user_id == user.id,
+        )
+    )
+    members, films, member = (await db.execute(select(member_count, film_count, is_member))).one()
+    return GroupPreview(
+        id=group.id,
+        name=group.name,
+        description=group.description,
+        member_count=int(members),
+        film_count=int(films),
+        is_member=bool(member),
+    )
 
 
 async def load_groups(db: AsyncSession, user: User) -> list[Group]:

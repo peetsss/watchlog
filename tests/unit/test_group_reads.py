@@ -8,7 +8,7 @@ from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.user import User
-from app.services.group_reads import GroupSnapshot, build_group_cards
+from app.services.group_reads import GroupSnapshot, build_group_cards, load_group_preview
 from app.services.groups import list_groups
 from app.services.home import get_home
 
@@ -56,6 +56,32 @@ async def test_list_groups_bulk_loads_summaries(db_session: AsyncSession) -> Non
     assert result.groups[0].active_lobby is not None
     assert result.groups[0].active_lobby.player_count == 1
     assert len(statements) <= 9
+
+
+async def test_group_preview_does_not_load_the_snapshot(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=910000, title="Dune", media_type="movie")
+    db_session.add_all([user, group, movie])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+    db_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
+    await db_session.flush()
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the preview must not load the full snapshot")
+
+    monkeypatch.setattr(GroupSnapshot, "load", classmethod(refuse))
+    monkeypatch.setattr(GroupSnapshot, "load_many", classmethod(refuse))
+
+    preview = await load_group_preview(db_session, group, user)
+
+    assert preview.member_count == 1
+    assert preview.film_count == 1
+    assert preview.is_member is True
 
 
 async def test_group_snapshot_loads_detail_and_scoped_ordered_films(db_session: AsyncSession) -> None:

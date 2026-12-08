@@ -26,6 +26,7 @@ from app.services.group_reads import (
     build_films,
     build_group_cards,
     build_group_detail,
+    load_group_preview,
     load_groups,
 )
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
@@ -69,15 +70,7 @@ async def get_group_detail(db: AsyncSession, group: Group, user: User) -> GroupD
 
 async def get_group_preview(db: AsyncSession, user: User, group_id: UUID) -> GroupPreview:
     group = await group_access.get(db, group_id)
-    snapshot = await GroupSnapshot.load(db, group, user)
-    return GroupPreview(
-        id=group.id,
-        name=group.name,
-        description=group.description,
-        member_count=len(snapshot.members),
-        film_count=snapshot.film_count,
-        is_member=await group_access.is_member(db, group.id, user.id),
-    )
+    return await load_group_preview(db, group, user)
 
 
 async def join_group(
