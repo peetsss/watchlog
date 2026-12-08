@@ -12,12 +12,12 @@ from app.models.movie import Movie
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
-from app.services.lobby import remove_group_member_from_lobbies
 from app.services.lobby_store import (
     add_participant,
     load_game,
     load_game_sync,
     merge_participant,
+    remove_group_member_from_lobbies,
     remove_participants,
     remove_user_from_lobbies_sync,
     save_game,

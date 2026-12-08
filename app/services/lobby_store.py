@@ -13,6 +13,7 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
 from app.realtime.events import LobbyChanged
+from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_events import (
     flush_finished_sync,
@@ -392,6 +393,48 @@ async def remove_participants(
         reason,
         force=True,
     )
+
+
+async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, user_id: int) -> list[LobbyChanged]:
+    lobbies = list(
+        await db.scalars(
+            select(Lobby)
+            .where(
+                Lobby.group_id == group_id,
+                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
+            )
+            .order_by(Lobby.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    active_user_ids = await group_access.active_member_ids(db, group_id)
+    events: list[LobbyChanged] = []
+    for lobby in lobbies:
+        current_participants = await participants(db, lobby.id)
+        participant = next((row for row in current_participants if row.user_id == user_id), None)
+        if participant is None:
+            continue
+        plan = plan_removal(
+            lobby,
+            current_participants,
+            {participant.id},
+            lambda row: row.user_id in active_user_ids,
+        )
+        if plan.delete_lobby:
+            events.append(LobbyChanged.deleted(lobby.id, lobby.version))
+            await db.delete(lobby)
+            continue
+        outcome = await remove_participants(
+            db,
+            lobby,
+            {participant.id},
+            "member_left",
+            host_replacement_id=plan.host_replacement_id,
+        )
+        if outcome.event is not None:
+            events.append(outcome.event)
+    return events
 
 
 def remove_participants_sync(

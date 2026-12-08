@@ -12,7 +12,7 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged
-from app.services import lobby as lobby_service
+from app.services import lobby_membership
 from app.services.guest import GuestClaimError, claim_guest, claim_guest_for_session
 from app.services.identity import Viewer
 from app.services.lobby_unit import LobbyUnit
@@ -104,7 +104,7 @@ async def test_claimed_guest_cannot_join_another_room(db_session: AsyncSession) 
     await claim_guest(db_session, guest.id, host)
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.join_lobby(db_session, lobby.id, viewer)
+        await lobby_membership.join_lobby(db_session, lobby.id, viewer)
 
 
 async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSession) -> None:

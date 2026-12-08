@@ -6,7 +6,6 @@ from fastapi.responses import JSONResponse
 
 from app.api.deps import (
     LobbyHubDep,
-    LobbySessionDep,
     LobbyViewer,
     OptionalLobbyViewer,
     PrefetchFinalistsDep,
@@ -24,7 +23,6 @@ from app.schemas.lobby import (
     LobbyState,
     LobbyStateEnvelope,
 )
-from app.services import lobby as lobby_service
 from app.services import lobby_actions, lobby_intents, lobby_projection
 
 router = APIRouter(prefix="/api/lobby", tags=["lobby"])
@@ -68,7 +66,7 @@ def _not_modified(version: int) -> Response:
     dependencies=[Depends(rate_limit("lobby.active", 60, 60, scope="viewer"))],
 )
 async def active(viewer: LobbyViewer, db: SessionDep) -> ActiveEnvelope:
-    summary = await lobby_service.get_active_lobby_for_viewer(db, viewer)
+    summary = await lobby_projection.get_active_lobby_for_viewer(db, viewer)
     return ActiveEnvelope(active=summary)
 
 
@@ -80,7 +78,7 @@ async def active(viewer: LobbyViewer, db: SessionDep) -> ActiveEnvelope:
 )
 async def create(
     viewer: LobbyViewer,
-    db: LobbySessionDep,
+    db: SessionDep,
     settings: SettingsDep,
     hub: LobbyHubDep,
     payload: CreateLobbyRequest | None = None,
@@ -120,7 +118,7 @@ async def preview(lobby_uuid: UUID, viewer: OptionalLobbyViewer, db: SessionDep)
 async def join(
     lobby_uuid: UUID,
     viewer: LobbyViewer,
-    db: LobbySessionDep,
+    db: SessionDep,
     settings: SettingsDep,
     hub: LobbyHubDep,
 ) -> Response:
@@ -163,7 +161,7 @@ async def action(
     action: str,
     request: Request,
     viewer: LobbyViewer,
-    db: LobbySessionDep,
+    db: SessionDep,
     settings: SettingsDep,
     prefetch_finalists: PrefetchFinalistsDep,
     hub: LobbyHubDep,

@@ -9,7 +9,7 @@ from app.models.user import User
 from app.schemas.groups import MovieSummary
 from app.schemas.home import HomeCrews, HomeFeaturedGroup, HomeLogEntry, HomeResponse
 from app.services import groups as group_service
-from app.services import lobby as lobby_service
+from app.services import lobby_projection
 from app.services.group_reads import ReviewSummary, review_summaries
 from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
@@ -97,7 +97,7 @@ async def get_home(db: AsyncSession, user: User) -> HomeResponse:
         )
 
     log = await _log_entries(db, group_ids, limit=8)
-    active = await lobby_service.get_active_lobby_for_viewer(db, Viewer.for_user(user))
+    active = await lobby_projection.get_active_lobby_for_viewer(db, Viewer.for_user(user))
 
     return HomeResponse(
         viewer=viewer_for(user),

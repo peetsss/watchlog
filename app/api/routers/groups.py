@@ -7,7 +7,6 @@ from app.api.deps import (
     CurrentUser,
     GroupContextDep,
     LobbyHubDep,
-    LobbySessionDep,
     LobbyUnitDep,
     SessionUnitDep,
     SettingsDep,
@@ -78,7 +77,7 @@ async def get_group(group_id: UUID, context: GroupContextDep, db: SessionDep) ->
 )
 async def create_group_lobby(
     context: GroupContextDep,
-    db: LobbySessionDep,
+    db: SessionDep,
     settings: SettingsDep,
     hub: LobbyHubDep,
 ) -> LobbyStateEnvelope:

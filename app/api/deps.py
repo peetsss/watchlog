@@ -4,7 +4,6 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Request
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.tmdb import TMDBClient
 from app.core.config import Settings
@@ -45,13 +44,6 @@ def get_lobby_hub(request: Request) -> LobbyHub:
 LobbyHubDep = Annotated[LobbyHub, Depends(get_lobby_hub)]
 
 
-async def get_lobby_session(db: SessionDep, hub: LobbyHubDep) -> AsyncSession:
-    return db
-
-
-LobbySessionDep = Annotated[AsyncSession, Depends(get_lobby_session)]
-
-
 async def get_session_unit(db: SessionDep) -> SessionUnit:
     return SessionUnit(db)
 
@@ -59,7 +51,7 @@ async def get_session_unit(db: SessionDep) -> SessionUnit:
 SessionUnitDep = Annotated[SessionUnit, Depends(get_session_unit)]
 
 
-def get_lobby_unit(db: LobbySessionDep, hub: LobbyHubDep) -> LobbyUnit:
+def get_lobby_unit(db: SessionDep, hub: LobbyHubDep) -> LobbyUnit:
     return LobbyUnit(db, hub.publish)
 
 
