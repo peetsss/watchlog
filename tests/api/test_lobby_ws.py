@@ -346,6 +346,27 @@ def test_leave_sends_left_and_closes(
         assert exc_info.value.code == 4000
 
 
+def test_failed_leave_keeps_the_socket_open(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    alice_session = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], alice_session) as alice_ws:
+        alice_ws.receive_json()
+        alice_ws.send_json({"action": "leave"})
+        error = alice_ws.receive_json()
+
+        assert error["type"] == "lobby.error"
+        assert error["code"] == "not_a_member"
+
+        alice_ws.send_json({"action": "state.get"})
+        state = alice_ws.receive_json()
+        assert state["type"] == "lobby.state"
+
+
 def test_restart_sends_restarted_and_closes(
     ws_client: TestClient,
     movie_factory: Callable[..., int],

@@ -34,7 +34,7 @@ async def test_join_publishes_after_commit(db_session: AsyncSession, test_settin
     assert published[0].lobby_id == lobby.id
 
 
-async def test_unknown_outcome_is_not_possible_for_a_leave(
+async def test_leave_returns_a_left_outcome(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -78,8 +78,10 @@ async def test_commit_failure_rolls_back_and_discards_events(
     async def fail() -> None:
         raise RuntimeError("commit failed")
 
+    published: list[object] = []
+
     async def publisher(event: object) -> None:
-        return None
+        published.append(event)
 
     monkeypatch.setattr(db_session, "commit", fail)
 
@@ -92,6 +94,7 @@ async def test_commit_failure_rolls_back_and_discards_events(
             test_settings,
         )
 
+    assert published == []
     remaining = await db_session.scalar(
         select(func.count()).select_from(LobbyParticipant).where(LobbyParticipant.lobby_id == lobby_id)
     )
