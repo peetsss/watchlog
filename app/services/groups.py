@@ -19,7 +19,7 @@ from app.schemas.groups import (
     MemberScore,
     MemberScoreStats,
 )
-from app.services import group_access, lobby_store
+from app.services import group_access, lobby_eviction
 from app.services.get_or_create import get_or_create
 from app.services.group_reads import build_films, build_group_detail, build_group_details, group_films, load_groups
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
@@ -106,7 +106,7 @@ async def leave_group(db: AsyncSession, group: Group, user: User) -> list[LobbyC
     await db.delete(membership)
     await db.flush()
     await recompute_watched_statuses(db, group.id)
-    return await lobby_store.remove_group_member_from_lobbies(db, group.id, user.id)
+    return await lobby_eviction.remove_group_member_from_lobbies(db, group.id, user.id)
 
 
 async def add_film(
