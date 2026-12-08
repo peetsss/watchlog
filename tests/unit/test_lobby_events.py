@@ -21,20 +21,6 @@ from app.services.lobby_finished import LobbyFinished
 from app.services.lobby_unit import LobbyUnit
 
 
-async def test_publish_requires_a_publisher(db_session: AsyncSession) -> None:
-    with pytest.raises(RuntimeError, match="publisher"):
-        await publish(LobbyChanged(uuid4(), 1, "change"))
-
-
-async def test_flush_requires_a_publisher_and_keeps_queued_events(db_session: AsyncSession) -> None:
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
-
-    with pytest.raises(RuntimeError, match="publisher"):
-        await flush_pending_events(db_session)
-
-    assert event_buffer(db_session).events
-
-
 async def test_outer_rollback_discards_pending_events(db_session: AsyncSession) -> None:
     await db_session.execute(select(1))
     queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))

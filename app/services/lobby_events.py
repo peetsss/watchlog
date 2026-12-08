@@ -89,7 +89,7 @@ def discard_pending_events(db: AsyncSession) -> None:
     db.info.pop(BUFFER_KEY, None)
 
 
-async def flush_pending_events(db: AsyncSession, publisher: Publisher | None = None) -> None:
+async def flush_pending_events(db: AsyncSession, publisher: Publisher) -> None:
     buffer = event_buffer(db)
     events = list(buffer.events)
     for lobby_event in events:
