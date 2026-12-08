@@ -76,10 +76,11 @@ async def execute_action(
     payload: Mapping[str, object],
     settings: Settings,
 ) -> LobbyOutcome:
-    effect = lobby_actions.effect_for(action)
+    command = lobby_actions.command_for(action)
+    effect = command.spec.effect
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        outcome = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
+        outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
         unit.record(outcome)
         prefetch_lobby_id = outcome.lobby.id if lobby_actions.should_prefetch(outcome.lobby, action) else None
         if effect is lobby_actions.ActionEffect.LEAVE:
