@@ -18,6 +18,7 @@ from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_events import bind_publisher
 from app.services.lobby_unit import LobbyUnit
+from app.services.session_unit import SessionUnit
 from app.services.viewer_session import resolve_member, resolve_viewer
 
 
@@ -56,15 +57,15 @@ async def get_lobby_session(
 LobbySessionDep = Annotated[AsyncSession, Depends(get_lobby_session)]
 
 
-async def get_session_unit(db: SessionDep) -> LobbyUnit:
-    return LobbyUnit(db)
+async def get_session_unit(db: SessionDep) -> SessionUnit:
+    return SessionUnit(db)
 
 
-SessionUnitDep = Annotated[LobbyUnit, Depends(get_session_unit)]
+SessionUnitDep = Annotated[SessionUnit, Depends(get_session_unit)]
 
 
-def get_lobby_unit(db: LobbySessionDep) -> LobbyUnit:
-    return LobbyUnit(db)
+def get_lobby_unit(db: LobbySessionDep, hub: LobbyHubDep) -> LobbyUnit:
+    return LobbyUnit(db, hub.publish)
 
 
 LobbyUnitDep = Annotated[LobbyUnit, Depends(get_lobby_unit)]
@@ -140,7 +141,7 @@ async def get_lobby_viewer(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Viewer:
-    viewer = await resolve_viewer(db, data, settings, sessionmaker=request.app.state.sessionmaker)
+    viewer = await resolve_viewer(db, data, settings)
     if viewer is None:
         await _revoke_invalid_session(request, data, store, allow_guest=True)
         raise AppError("Authentication is required.", code="unauthorized", status_code=401)
@@ -157,7 +158,7 @@ async def get_optional_lobby_viewer(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Viewer | None:
-    viewer = await resolve_viewer(db, data, settings, sessionmaker=request.app.state.sessionmaker)
+    viewer = await resolve_viewer(db, data, settings)
     if viewer is None:
         await _revoke_invalid_session(request, data, store, allow_guest=True)
     return viewer
