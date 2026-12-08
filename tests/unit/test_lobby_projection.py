@@ -2,9 +2,13 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
+from app.models.lobby import Lobby
+from app.models.movie import Movie
 from app.services.lobby_projection import (
+    LobbySnapshot,
     _pick_counts,
     _pick_map,
     _submitted_count,
@@ -115,3 +119,75 @@ def test_submitted_count_follows_the_phase() -> None:
     assert _submitted_count(SimpleNamespace(status=rules.PLAYING), None, 3, {"a": 7}) == 0
     assert _submitted_count(SimpleNamespace(status=rules.FINAL_ROUND), None, 3, {"a": 7}) == 1
     assert _submitted_count(SimpleNamespace(status=rules.READY), None, 3, {"a": 7}) == 0
+
+
+async def test_load_many_batches_watch_availability_and_slices_per_lobby(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    movies = [Movie(tmdb_id=300000 + index, title=f"Movie {index}", media_type="movie") for index in range(4)]
+    db_session.add_all(movies)
+    await db_session.flush()
+    current, first_finalist, second_finalist, winner = (movie.id for movie in movies)
+    first = Lobby(
+        type="open",
+        status="playing",
+        pool=[current],
+        pool_index=0,
+        finalists=[first_finalist, second_finalist],
+        winner_movie_id=winner,
+        version=0,
+    )
+    second = Lobby(type="open", status="ready", pool=[], finalists=[second_finalist], version=0)
+    db_session.add_all([first, second])
+    await db_session.flush()
+    calls: list[set[int]] = []
+
+    async def fake(
+        db: AsyncSession,
+        movie_ids: set[int],
+        region: str,
+        ttl_seconds: int,
+    ) -> dict[int, object]:
+        calls.append(set(movie_ids))
+        return {movie_id: SimpleNamespace(region=region) for movie_id in movie_ids}
+
+    monkeypatch.setattr("app.services.lobby_projection.load_cached_availability", fake)
+
+    snapshots = await LobbySnapshot.load_many(
+        db_session,
+        [first, second],
+        watch_region="US",
+        watch_ttl_seconds=60,
+    )
+
+    assert calls == [{first_finalist, second_finalist, winner}]
+    assert set(snapshots[first.id].watch_by_movie) == {first_finalist, second_finalist, winner}
+    assert set(snapshots[second.id].watch_by_movie) == {second_finalist}
+    assert current not in snapshots[first.id].watch_by_movie
+
+
+async def test_load_without_a_region_skips_watch_availability(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lobby = Lobby(type="open", status="ready", pool=[], finalists=[201], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    calls: list[set[int]] = []
+
+    async def fake(
+        db: AsyncSession,
+        movie_ids: set[int],
+        region: str,
+        ttl_seconds: int,
+    ) -> dict[int, object]:
+        calls.append(set(movie_ids))
+        return {}
+
+    monkeypatch.setattr("app.services.lobby_projection.load_cached_availability", fake)
+
+    snapshot = await LobbySnapshot.load(db_session, lobby)
+
+    assert calls == []
+    assert dict(snapshot.watch_by_movie) == {}

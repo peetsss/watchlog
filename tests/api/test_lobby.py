@@ -310,6 +310,7 @@ async def test_join_preview_and_join(client: AsyncClient, app: FastAPI, movie_fa
 
         again = await join_open_lobby(bob_client, lobby["uuid"])
         assert again["player_count"] == 2
+        assert again["version"] == joined["version"]
 
         member_preview = await bob_client.get(f"/api/lobby/{lobby['uuid']}/preview/")
         assert member_preview.json()["preview"]["is_participant"] is True
