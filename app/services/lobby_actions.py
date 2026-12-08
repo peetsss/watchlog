@@ -42,7 +42,6 @@ ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[SaveOu
 __all__ = [
     "LOBBY_COMMANDS",
     "ActionEffect",
-    "ActionResult",
     "effect_for",
     "perform_action",
     "resolve_action",
@@ -344,20 +343,6 @@ _COMMANDS_BY_NAME: Final[Mapping[str, LobbyCommand]] = MappingProxyType(
 )
 
 
-@dataclass(frozen=True)
-class ActionResult:
-    outcome: SaveOutcome
-    effect: ActionEffect
-
-    @property
-    def lobby(self) -> Lobby:
-        return self.outcome.lobby
-
-    @property
-    def changed(self) -> bool:
-        return self.outcome.changed
-
-
 def _command(action: str) -> LobbyCommand:
     command = _COMMANDS_BY_NAME.get(action)
     if command is None:
@@ -375,10 +360,8 @@ async def perform_action(
     viewer: Viewer,
     action: str,
     payload: Payload,
-) -> ActionResult:
-    command = _command(action)
-    outcome = await command.handler(db, lobby_id, viewer, payload)
-    return ActionResult(outcome=outcome, effect=command.spec.effect)
+) -> SaveOutcome:
+    return await _command(action).handler(db, lobby_id, viewer, payload)
 
 
 def should_prefetch(lobby: Lobby, action_name: str) -> bool:

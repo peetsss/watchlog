@@ -245,8 +245,8 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await connection.send_error("invalid_action", f"Unknown lobby action: {action!r}")
                 continue
 
-            effect = lobby_actions.effect_for(action_name)
-            if effect is lobby_actions.ActionEffect.LEAVE:
+            is_leave = action_name == "leave"
+            if is_leave:
                 connection.state.closing = True
             try:
                 async with websocket.app.state.sessionmaker() as session:
@@ -260,13 +260,13 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                         settings,
                     )
             except LobbyError as exc:
-                if effect is lobby_actions.ActionEffect.LEAVE:
+                if is_leave:
                     connection.state.closing = False
                 _, code = error_details(exc)
                 await connection.send_error(code, str(exc))
                 continue
             except Exception:
-                if effect is lobby_actions.ActionEffect.LEAVE:
+                if is_leave:
                     connection.state.closing = False
                 logger.exception("Unexpected lobby websocket action failure")
                 await connection.send_error("server_error", "The action could not be completed.")
