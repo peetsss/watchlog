@@ -52,7 +52,7 @@ async def test_set_score_does_not_let_inactive_scores_promote(db_session: AsyncS
 async def test_group_reads_ignore_inactive_scores(db_session: AsyncSession) -> None:
     group, active, _inactive, group_movie = await _group_fixture(db_session, active_review=True)
 
-    stats = await get_group_stats(db_session, group)
+    stats = await get_group_stats(db_session, group, active[0])
     scores = await get_film_scores(db_session, group, group_movie.id)
     watchlist = await get_watchlist(db_session, group, active[0])
 
