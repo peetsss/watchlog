@@ -307,6 +307,20 @@ describe("useLobbyRoom", () => {
     expect(result.current.pendingAction).toBeNull();
   });
 
+  it("surfaces restart errors through the shared runner", async () => {
+    performLobbyActionMock.mockRejectedValue(new ApiError("Restart failed.", "nope", 400));
+    const { result } = renderRoom();
+
+    let restarted: string | null = "unexpected";
+    await act(async () => {
+      restarted = await result.current.restart();
+    });
+
+    expect(restarted).toBeNull();
+    expect(result.current.actionMessage).toBe("Restart failed.");
+    expect(result.current.pendingAction).toBeNull();
+  });
+
   it("leaves the room and invalidates active-lobby queries", async () => {
     leaveLobbyMock.mockResolvedValue();
     const { result, queryClient } = renderRoom();
