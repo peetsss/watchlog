@@ -703,6 +703,69 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** AccountExport */
+        AccountExport: {
+            /**
+             * Exported At
+             * Format: date-time
+             */
+            exported_at: string;
+            /** Film Scores */
+            film_scores: components["schemas"]["AccountExportScore"][];
+            /** Groups */
+            groups: components["schemas"]["AccountExportGroup"][];
+            profile: components["schemas"]["ExportProfile"];
+        };
+        /** AccountExportGroup */
+        AccountExportGroup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Joined At
+             * Format: date-time
+             */
+            joined_at: string;
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "admin" | "member";
+        };
+        /** AccountExportScore */
+        AccountExportScore: {
+            /** Comment */
+            comment: string | null;
+            /** Contains Spoilers */
+            contains_spoilers: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Film Id */
+            film_id: number;
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+            /** Group Name */
+            group_name: string;
+            /** Movie Title */
+            movie_title: string;
+            /** Score */
+            score: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** ActiveEnvelope */
         ActiveEnvelope: {
             active: components["schemas"]["LobbySummary"] | null;
@@ -787,6 +850,24 @@ export interface components {
              * Format: email
              */
             email: string;
+        };
+        /** ExportProfile */
+        ExportProfile: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string | null;
+            /** Email Verified */
+            email_verified: boolean;
+            /** Pending Email */
+            pending_email: string | null;
+            /** Region */
+            region: string;
+            /** Username */
+            username: string;
         };
         /** FilmStatusRequest */
         FilmStatusRequest: {
@@ -1615,7 +1696,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AccountExport"];
                 };
             };
         };
