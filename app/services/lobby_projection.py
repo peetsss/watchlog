@@ -214,24 +214,8 @@ def _join_preview(
 
 
 async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
-    snapshot = await LobbySnapshot.load(db, lobby, include_votes=False)
-    participants = snapshot.participants
-    host = host_participant(participants, lobby)
-    group = snapshot.group
-    current_id = current_movie_id(lobby)
-    current_movie = snapshot.movies.get(current_id) if current_id is not None else None
-    current_title = current_movie.title if current_movie is not None else None
-    return LobbySummary(
-        uuid=lobby.id,
-        type=lobby.type,
-        status=lobby.status,
-        group_uuid=group.id if group is not None else None,
-        group_name=group.name if group is not None else None,
-        host_username=host.display_name if host is not None else None,
-        player_count=len(participants),
-        current_movie_title=current_title,
-        created_at=lobby.created_at,
-    )
+    view = await LobbyView.for_lobby(db, lobby, None, None)
+    return view.summary()
 
 
 async def get_join_preview(db: AsyncSession, lobby_id: UUID, viewer: Viewer | None) -> JoinPreview:
@@ -387,87 +371,151 @@ def _submitted_count(lobby: Lobby, current_id: int | None, total_votes: int, pic
 
 
 async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: Settings) -> LobbyState:
-    snapshot = await load_snapshot(db, lobby_id)
-    lobby = snapshot.lobby
-    participants = snapshot.participants
-    viewer_participant = participant_for_viewer(participants, viewer)
-    group = snapshot.group
+    view = await LobbyView.load(db, lobby_id, viewer, settings)
+    return await view.state()
 
-    picks = _pick_map(participants, snapshot.picks)
-    vote_map = _vote_map(participants, snapshot.votes)
 
-    current_id = current_movie_id(lobby)
-    current_votes = vote_map.get(current_id, {}) if current_id is not None else {}
-    finalist_ids = tuple(int(movie_id) for movie_id in (lobby.finalists or []))
-    movies = snapshot.movies
+class LobbyView:
+    def __init__(
+        self,
+        db: AsyncSession,
+        snapshot: LobbySnapshot,
+        viewer: Viewer | None,
+        settings: Settings | None,
+    ) -> None:
+        self.db = db
+        self.snapshot = snapshot
+        self.viewer = viewer
+        self.settings = settings
 
-    watch_region = viewer_region(viewer, settings)
-    watch_movie_ids = set(finalist_ids)
-    if lobby.winner_movie_id is not None:
-        watch_movie_ids.add(lobby.winner_movie_id)
-    watch_by_movie = await load_cached_availability(
-        db,
-        watch_movie_ids,
-        watch_region,
-        settings.watch_provider_ttl_seconds,
-    )
+    @classmethod
+    async def load(
+        cls,
+        db: AsyncSession,
+        lobby_id: UUID,
+        viewer: Viewer,
+        settings: Settings,
+    ) -> LobbyView:
+        return cls(db, await load_snapshot(db, lobby_id), viewer, settings)
 
-    ordered = _ordered_participants(lobby, participants)
-    players = _player_refs(lobby, ordered)
-    pick_counts = _pick_counts(lobby, picks)
-    finalists = _finalist_refs(
-        lobby,
-        finalist_ids,
-        movies,
-        watch_by_movie,
-        picks,
-        pick_counts,
-        str(viewer_participant.id),
-    )
-    total_votes, vote_tally, ballot = _vote_section(lobby, ordered, current_id, current_votes)
-    submitted_count = _submitted_count(lobby, current_id, total_votes, picks)
-    round_number, remaining_count = _round_progress(lobby)
-    viewer_is_host = viewer_participant.id == lobby.host_participant_id
-    shortlisted, tie = reveal_flags(
-        revealed=lobby.revealed,
-        picks_revealed=lobby.picks_revealed,
-        current_id=current_id,
-        finalist_ids=finalist_ids,
-        pick_counts=pick_counts,
-    )
-    return LobbyState(
-        uuid=lobby.id,
-        type=lobby.type,
-        status=lobby.status,
-        version=lobby.version,
-        host_id=str(lobby.host_participant_id) if lobby.host_participant_id is not None else None,
-        group_uuid=group.id if group is not None else None,
-        group_name=group.name if group is not None else None,
-        created_at=lobby.created_at,
-        started_at=lobby.started_at,
-        finished_at=lobby.finished_at,
-        viewer_id=str(viewer_participant.id),
-        viewer_is_host=viewer_is_host,
-        viewer_ready=viewer_participant.is_ready,
-        players=players,
-        player_count=len(players),
-        ready_count=sum(1 for player in players if player.is_ready),
-        pool_size=len(lobby.pool or []),
-        pool_index=lobby.pool_index,
-        round_number=round_number,
-        remaining_count=remaining_count,
-        current_movie=_movie_ref(movies.get(current_id)) if current_id is not None else None,
-        submitted_count=submitted_count,
-        viewer_vote=current_votes.get(str(viewer_participant.id)),
-        revealed=lobby.revealed,
-        shortlisted=shortlisted,
-        vote_tally=vote_tally,
-        ballot=ballot,
-        finalists=finalists,
-        picks_revealed=lobby.picks_revealed,
-        tie=tie,
-        viewer_pick=picks.get(str(viewer_participant.id)),
-        winner=_movie_ref(movies.get(lobby.winner_movie_id)) if lobby.winner_movie_id is not None else None,
-        winner_watch=watch_by_movie.get(lobby.winner_movie_id) if lobby.winner_movie_id is not None else None,
-        capabilities=capabilities(lobby, viewer_is_host, viewer_participant.is_ready),
-    )
+    @classmethod
+    async def for_lobby(
+        cls,
+        db: AsyncSession,
+        lobby: Lobby,
+        viewer: Viewer | None,
+        settings: Settings | None,
+    ) -> LobbyView:
+        return cls(
+            db,
+            await LobbySnapshot.load(db, lobby, include_votes=False),
+            viewer,
+            settings,
+        )
+
+    def summary(self) -> LobbySummary:
+        lobby = self.snapshot.lobby
+        participants = self.snapshot.participants
+        host = host_participant(participants, lobby)
+        group = self.snapshot.group
+        current_id = current_movie_id(lobby)
+        current_movie = self.snapshot.movies.get(current_id) if current_id is not None else None
+        return LobbySummary(
+            uuid=lobby.id,
+            type=lobby.type,
+            status=lobby.status,
+            group_uuid=group.id if group is not None else None,
+            group_name=group.name if group is not None else None,
+            host_username=host.display_name if host is not None else None,
+            player_count=len(participants),
+            current_movie_title=current_movie.title if current_movie is not None else None,
+            created_at=lobby.created_at,
+        )
+
+    async def state(self) -> LobbyState:
+        if self.viewer is None or self.settings is None:
+            raise ValueError("Lobby state requires a viewer and settings")
+        snapshot = self.snapshot
+        lobby = snapshot.lobby
+        participants = snapshot.participants
+        viewer_participant = participant_for_viewer(participants, self.viewer)
+        group = snapshot.group
+
+        picks = _pick_map(participants, snapshot.picks)
+        vote_map = _vote_map(participants, snapshot.votes)
+
+        current_id = current_movie_id(lobby)
+        current_votes = vote_map.get(current_id, {}) if current_id is not None else {}
+        finalist_ids = tuple(int(movie_id) for movie_id in (lobby.finalists or []))
+        movies = snapshot.movies
+
+        watch_region = viewer_region(self.viewer, self.settings)
+        watch_movie_ids = set(finalist_ids)
+        if lobby.winner_movie_id is not None:
+            watch_movie_ids.add(lobby.winner_movie_id)
+        watch_by_movie = await load_cached_availability(
+            self.db,
+            watch_movie_ids,
+            watch_region,
+            self.settings.watch_provider_ttl_seconds,
+        )
+
+        ordered = _ordered_participants(lobby, participants)
+        players = _player_refs(lobby, ordered)
+        pick_counts = _pick_counts(lobby, picks)
+        finalists = _finalist_refs(
+            lobby,
+            finalist_ids,
+            movies,
+            watch_by_movie,
+            picks,
+            pick_counts,
+            str(viewer_participant.id),
+        )
+        total_votes, vote_tally, ballot = _vote_section(lobby, ordered, current_id, current_votes)
+        submitted_count = _submitted_count(lobby, current_id, total_votes, picks)
+        round_number, remaining_count = _round_progress(lobby)
+        viewer_is_host = viewer_participant.id == lobby.host_participant_id
+        shortlisted, tie = reveal_flags(
+            revealed=lobby.revealed,
+            picks_revealed=lobby.picks_revealed,
+            current_id=current_id,
+            finalist_ids=finalist_ids,
+            pick_counts=pick_counts,
+        )
+        return LobbyState(
+            uuid=lobby.id,
+            type=lobby.type,
+            status=lobby.status,
+            version=lobby.version,
+            host_id=str(lobby.host_participant_id) if lobby.host_participant_id is not None else None,
+            group_uuid=group.id if group is not None else None,
+            group_name=group.name if group is not None else None,
+            created_at=lobby.created_at,
+            started_at=lobby.started_at,
+            finished_at=lobby.finished_at,
+            viewer_id=str(viewer_participant.id),
+            viewer_is_host=viewer_is_host,
+            viewer_ready=viewer_participant.is_ready,
+            players=players,
+            player_count=len(players),
+            ready_count=sum(1 for player in players if player.is_ready),
+            pool_size=len(lobby.pool or []),
+            pool_index=lobby.pool_index,
+            round_number=round_number,
+            remaining_count=remaining_count,
+            current_movie=_movie_ref(movies.get(current_id)) if current_id is not None else None,
+            submitted_count=submitted_count,
+            viewer_vote=current_votes.get(str(viewer_participant.id)),
+            revealed=lobby.revealed,
+            shortlisted=shortlisted,
+            vote_tally=vote_tally,
+            ballot=ballot,
+            finalists=finalists,
+            picks_revealed=lobby.picks_revealed,
+            tie=tie,
+            viewer_pick=picks.get(str(viewer_participant.id)),
+            winner=_movie_ref(movies.get(lobby.winner_movie_id)) if lobby.winner_movie_id is not None else None,
+            winner_watch=watch_by_movie.get(lobby.winner_movie_id) if lobby.winner_movie_id is not None else None,
+            capabilities=capabilities(lobby, viewer_is_host, viewer_participant.is_ready),
+        )
