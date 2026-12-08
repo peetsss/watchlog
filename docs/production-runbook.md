@@ -140,6 +140,7 @@ source .env
 set +a
 docker compose exec api python scripts/admin.py user disable alice
 docker compose exec api python scripts/admin.py user enable alice
+docker compose exec api python scripts/admin.py user delete alice
 docker compose exec api python scripts/admin.py user revoke-sessions alice
 docker compose exec api python scripts/admin.py group delete <group-uuid>
 docker compose exec api python scripts/admin.py group revoke-invites <group-uuid>
@@ -209,9 +210,16 @@ just watch-providers --scope popular --limit 500
 ## Account deletion
 
 For the first release, account deletion is support-assisted. Ask the user to
-export their data from Account settings, then use a reviewed SQL transaction to
-remove memberships, reviews and the user row. Do not delete a group owned solely
-by the account without transferring or deleting the group first.
+export their data from Account settings, then run:
+
+```sh
+docker compose exec api python scripts/admin.py user delete alice
+```
+
+The command removes the account from active rooms and publishes the resulting
+Lobby events, deletes memberships and reviews, recomputes watched statuses and
+deletes the user. It refuses when the account is the last member of a group;
+transfer or delete that group first.
 
 ## Logging
 
