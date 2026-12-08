@@ -81,6 +81,20 @@ async def test_save_game_bumps_the_version_and_returns_an_event(db_session: Asyn
     assert outcome.event.reason == "reveal"
 
 
+async def test_save_game_replaces_vote_rows_through_the_plan(db_session: AsyncSession) -> None:
+    lobby, players, _ = await _playing_lobby(db_session)
+    before = await load_game(db_session, lobby, players)
+    other = Movie(tmdb_id=900010, title="Arrival", media_type="movie")
+    db_session.add(other)
+    await db_session.flush()
+    after = replace(before, votes={other.id: {str(players[1].id): "interested"}}, picks={})
+
+    await save_game(db_session, lobby, players, before, after, "revote")
+
+    rows = list(await db_session.scalars(select(LobbyVote).where(LobbyVote.lobby_id == lobby.id)))
+    assert [(row.movie_id, row.participant_id, row.choice) for row in rows] == [(other.id, players[1].id, "interested")]
+
+
 async def test_save_game_is_a_noop_without_force(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     game = await load_game(db_session, lobby, players)
