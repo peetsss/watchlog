@@ -4,7 +4,11 @@ import { type LobbyPreviewView, lobbyPreviewToView } from "./lobby-views";
 import { type MovieSummaryView, movieSummaryToView } from "./movie-views";
 
 type ApiGroupMember = components["schemas"]["GroupMember"];
-type ApiGroupSummary = components["schemas"]["GroupSummary"];
+type ApiGroupSummary = Pick<
+  components["schemas"]["GroupDetail"],
+  "id" | "name" | "description" | "member_count" | "film_count" | "members" | "active_lobby"
+>;
+type ApiGroupCard = components["schemas"]["GroupCard"];
 type ApiGroupFilm = components["schemas"]["GroupFilm"];
 type ApiPersonRef = components["schemas"]["PersonRef"];
 type ApiGroupPreview = components["schemas"]["GroupPreview"];
@@ -23,6 +27,11 @@ export type GroupSummaryView = {
   memberCount: number;
   filmCount: number;
   activeLobby: LobbyPreviewView | null;
+};
+
+export type GroupCardView = GroupSummaryView & {
+  posters: MovieSummaryView[];
+  lastWatched: MovieSummaryView | null;
 };
 
 export type GroupPreviewView = {
@@ -102,6 +111,14 @@ export function groupSummaryToView(group: ApiGroupSummary): GroupSummaryView {
     memberCount: group.member_count,
     filmCount: group.film_count,
     activeLobby: group.active_lobby ? lobbyPreviewToView(group.active_lobby) : null,
+  };
+}
+
+export function groupCardToView(group: ApiGroupCard): GroupCardView {
+  return {
+    ...groupSummaryToView(group),
+    posters: group.posters.map(movieSummaryToView),
+    lastWatched: group.last_watched ? movieSummaryToView(group.last_watched) : null,
   };
 }
 

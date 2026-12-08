@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { groupFilm } from "../../test/fixtures";
-import { groupFilmToView } from "./group";
+import { groupCard, groupFilm } from "../../test/fixtures";
+import { groupCardToView, groupFilmToView } from "./group";
 
 describe("groupFilmToView", () => {
   it("maps the suggester to a person without a roster lookup", () => {
@@ -19,5 +19,14 @@ describe("groupFilmToView", () => {
     const view = groupFilmToView(groupFilm({ added_by: null }));
 
     expect(view.addedBy).toBeNull();
+  });
+});
+
+describe("groupCardToView", () => {
+  it("maps the card posters and last watched movie", () => {
+    const view = groupCardToView(groupCard());
+
+    expect(view.posters.map((movie) => movie.title)).toEqual(["Inception"]);
+    expect(view.lastWatched?.title).toBe("Inception");
   });
 });

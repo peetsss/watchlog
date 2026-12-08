@@ -1,9 +1,11 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type GroupCardView,
   type GroupFilmView,
   type GroupPreviewView,
   type GroupStatsView,
   type GroupSummaryView,
+  groupCardToView,
   groupFilmToView,
   groupPreviewToView,
   groupStatsToView,
@@ -26,9 +28,9 @@ import { requiredValue } from "./required";
 type GroupDetail = components["schemas"]["GroupDetail"];
 type GroupFilmScores = components["schemas"]["GroupFilmScores"];
 
-async function fetchGroupList(): Promise<GroupSummaryView[]> {
+async function fetchGroupList(): Promise<GroupCardView[]> {
   const payload = await unwrap<components["schemas"]["GroupList"]>(api.GET("/api/groups"));
-  return payload.groups.map(groupSummaryToView);
+  return payload.groups.map(groupCardToView);
 }
 
 async function fetchGroup(groupId: string): Promise<GroupSummaryView> {
@@ -102,18 +104,7 @@ export function useGroupWatchlist(groupId: string | undefined) {
 }
 
 export function useGroupCards() {
-  const groupsQuery = useGroupList();
-  const groups = groupsQuery.data ?? [];
-  const watchlists = useQueries({
-    queries: groups.map((group) => groupWatchlistQueryOptions(group.id)),
-  });
-  return {
-    ...groupsQuery,
-    cards: groups.map((group, index) => ({
-      group,
-      films: watchlists[index]?.data ?? [],
-    })),
-  };
+  return useGroupList();
 }
 
 export function useGroupStats(groupId: string | undefined) {
