@@ -38,6 +38,13 @@ from app.services.viewer_session import viewer_region
 from app.services.watch_providers import load_cached_availability
 
 
+def _lobby_movie_ids(lobby: Lobby) -> set[int]:
+    ids = {int(movie_id) for movie_id in (lobby.finalists or [])}
+    if lobby.winner_movie_id is not None:
+        ids.add(lobby.winner_movie_id)
+    return ids
+
+
 @dataclass(frozen=True)
 class LobbySnapshot:
     lobby: Lobby
@@ -109,38 +116,27 @@ class LobbySnapshot:
             for pick in await db.scalars(select(LobbyPick).where(LobbyPick.lobby_id.in_(lobby_ids))):
                 picks_by_lobby.setdefault(pick.lobby_id, []).append(pick)
 
-        movie_ids: set[int] = set()
-        for lobby in lobbies:
-            current_id = current_movie_id(lobby)
-            if current_id is not None:
-                movie_ids.add(current_id)
-            movie_ids.update(int(movie_id) for movie_id in (lobby.finalists or []))
-            if lobby.winner_movie_id is not None:
-                movie_ids.add(lobby.winner_movie_id)
+        finalist_movies = {lobby.id: _lobby_movie_ids(lobby) for lobby in lobbies}
+        watch_ids: set[int] = set().union(*finalist_movies.values())
+        movie_ids = set(watch_ids)
+        movie_ids.update(current for lobby in lobbies if (current := current_movie_id(lobby)) is not None)
         movies = (
             {movie.id: movie for movie in await db.scalars(select(Movie).where(Movie.id.in_(movie_ids)))}
             if movie_ids and include_movies
             else {}
         )
         movie_map = MappingProxyType(movies)
-        watch_ids: set[int] = set()
-        for lobby in lobbies:
-            watch_ids.update(int(movie_id) for movie_id in (lobby.finalists or []))
-            if lobby.winner_movie_id is not None:
-                watch_ids.add(lobby.winner_movie_id)
         watch = (
             await load_cached_availability(db, watch_ids, watch_region, watch_ttl_seconds)
             if watch_region is not None and watch_ids
             else {}
         )
-        watch_by_lobby: dict[UUID, Mapping[int, WatchAvailability]] = {}
-        for lobby in lobbies:
-            lobby_ids = {int(movie_id) for movie_id in (lobby.finalists or [])}
-            if lobby.winner_movie_id is not None:
-                lobby_ids.add(lobby.winner_movie_id)
-            watch_by_lobby[lobby.id] = MappingProxyType(
-                {movie_id: watch[movie_id] for movie_id in lobby_ids if movie_id in watch}
+        watch_by_lobby: dict[UUID, Mapping[int, WatchAvailability]] = {
+            lobby.id: MappingProxyType(
+                {movie_id: watch[movie_id] for movie_id in finalist_movies[lobby.id] if movie_id in watch}
             )
+            for lobby in lobbies
+        }
         return {
             lobby.id: cls(
                 lobby=lobby,
@@ -453,9 +449,9 @@ def _vote_section(
 def _finalist_refs(
     lobby: Lobby,
     finalist_ids: tuple[int, ...],
-    movies: dict[int, Movie],
-    watch_by_movie: dict[int, WatchAvailability],
-    picks: dict[str, int],
+    movies: Mapping[int, Movie],
+    watch_by_movie: Mapping[int, WatchAvailability],
+    picks: Mapping[str, int],
     pick_counts: dict[int, int] | None,
     viewer_participant_id: str,
 ) -> list[FinalistRef]:
