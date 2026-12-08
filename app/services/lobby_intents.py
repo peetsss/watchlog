@@ -7,8 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.models.group import Group
 from app.schemas.lobby import LobbyState
-from app.services import lobby as lobby_service
-from app.services import lobby_actions, lobby_events, lobby_projection
+from app.services import lobby_actions, lobby_events, lobby_membership, lobby_projection
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby as create_lobby_service
 from app.services.lobby_unit import LobbyUnit
@@ -62,7 +61,7 @@ async def join_lobby(
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        outcome = await lobby_service.join_lobby(db, lobby_id, viewer)
+        outcome = await lobby_membership.join_lobby(db, lobby_id, viewer)
         unit.record(outcome)
         await unit.flush_changes()
         return await lobby_projection.get_state(db, outcome.lobby.id, viewer, settings)

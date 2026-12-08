@@ -321,6 +321,27 @@ async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
     return snapshot.summary()
 
 
+async def get_active_lobby_for_viewer(db: AsyncSession, viewer: Viewer) -> LobbySummary | None:
+    participant_identity = (
+        LobbyParticipant.user_id == viewer.user_id
+        if viewer.user_id is not None
+        else LobbyParticipant.guest_id == viewer.guest_id
+    )
+    lobby = await db.scalar(
+        select(Lobby)
+        .join(LobbyParticipant, LobbyParticipant.lobby_id == Lobby.id)
+        .where(
+            participant_identity,
+            Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
+        )
+        .order_by(Lobby.created_at.desc(), Lobby.id.desc())
+        .limit(1)
+    )
+    if lobby is None:
+        return None
+    return await get_summary(db, lobby)
+
+
 async def get_join_preview(db: AsyncSession, lobby_id: UUID, viewer: Viewer | None) -> JoinPreview:
     lobby = await get_lobby(db, lobby_id)
     if viewer is None:

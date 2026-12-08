@@ -6,8 +6,7 @@ from app.core.config import Settings
 from app.models.lobby import LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged
-from app.services import lobby as lobby_service
-from app.services import lobby_intents
+from app.services import lobby_intents, lobby_membership
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby
 
@@ -44,7 +43,7 @@ async def test_unknown_outcome_is_not_possible_for_a_leave(
     db_session.add_all([host, other])
     await db_session.flush()
     lobby = await create_lobby(db_session, Viewer.for_user(host))
-    await lobby_service.join_lobby(db_session, lobby.id, Viewer.for_user(other))
+    await lobby_membership.join_lobby(db_session, lobby.id, Viewer.for_user(other))
     await db_session.commit()
 
     async def publisher(event: object) -> None:
