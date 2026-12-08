@@ -44,3 +44,16 @@ def test_plan_eviction_hands_the_host_to_a_live_participant() -> None:
     )
 
     assert plan.removals[0].host_replacement_id == replacement.id
+
+
+def test_plan_eviction_skips_targets_with_no_matching_participant() -> None:
+    host = _participant(1)
+    lobby = SimpleNamespace(id=uuid4(), host_participant_id=host.id, version=1)
+
+    plan = plan_eviction(
+        [EvictionTarget(lobby=lobby, participants=[host], removed_ids={uuid4()})],
+        RosterPolicy(),
+    )
+
+    assert plan.deleted == ()
+    assert plan.removals == ()
