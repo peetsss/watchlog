@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -220,3 +221,23 @@ async def test_resolve_viewer_does_not_commit_pending_request_writes(
         count = await other.scalar(select(func.count()).select_from(User).where(User.username == "pending"))
     assert count == 0
     await db_session.rollback()
+
+
+async def test_resolve_viewer_survives_a_keepalive_failure(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(seconds=10))
+    db_session.add(guest)
+    await db_session.commit()
+
+    async def fail(self: object, guest: Guest, ttl_seconds: int) -> None:
+        raise RuntimeError("keepalive failed")
+
+    monkeypatch.setattr("app.services.viewer_session.GuestKeepalive.touch", fail)
+
+    viewer = await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings)
+
+    assert viewer is not None
+    assert viewer.guest_id == guest.id
