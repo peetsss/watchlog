@@ -85,6 +85,10 @@ Starlette runs the last-added middleware first:
   sessions are rejected on their next request even if Redis cleanup fails.
   Redis revocation remains the fast cleanup path; if it is unreachable the
   password change stays and the response is 503 `session_revocation_failed`.
+- `SessionGateway` owns load and refresh for both the HTTP middleware and the
+  WebSocket handshake. A store failure means no session over HTTP and an
+  internal-error close on the socket.
+- Session, login, registration and `/api/me` return the same `SessionEnvelope`.
 - `Viewer` is exactly one member or guest. Anonymous can read a join preview but
   cannot join, vote or hold a seat. `CurrentUser` needs a member;
   `LobbyViewer` accepts either; `VerifiedUser` adds the email gate.

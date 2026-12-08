@@ -6,7 +6,8 @@ from starlette.responses import Response
 
 from app.core.config import Settings
 from app.core.sessions import clear_auth_cookies, set_session_cookie
-from app.services.session_service import SessionRefresh, SessionService
+from app.services.session_gateway import SessionGateway, SessionState
+from app.services.session_service import SessionService
 
 logger = logging.getLogger(__name__)
 
@@ -41,32 +42,15 @@ class SessionMiddleware(BaseHTTPMiddleware):
         request.state.session_revoked = False
         request.state.session_refreshed = False
 
-        session_id = request.cookies.get(settings.session_cookie_name)
-        if session_id:
-            load_failed = False
-            try:
-                data = await service.load(session_id)
-            except Exception:
-                logger.warning("Failed to load the session", exc_info=True)
-                data = None
-                load_failed = True
-            if data is None and not load_failed:
-                request.state.session_revoked = True
-            elif data is not None:
-                request.state.session = data
-                request.state.session_id = session_id
-                try:
-                    result = await service.refresh(session_id, data)
-                except Exception:
-                    logger.warning("Failed to refresh the session", exc_info=True)
-                    result = SessionRefresh(data, False)
-                if result is None:
-                    request.state.session = None
-                    request.state.session_id = None
-                    request.state.session_revoked = True
-                else:
-                    request.state.session = result.data
-                    request.state.session_refreshed = result.refreshed
+        try:
+            state = await SessionGateway(service).open(request.cookies.get(settings.session_cookie_name))
+        except Exception:
+            logger.warning("Failed to load the session", exc_info=True)
+            state = SessionState(None, None, False, False)
+        request.state.session = state.data
+        request.state.session_id = state.session_id
+        request.state.session_revoked = state.revoked
+        request.state.session_refreshed = state.refreshed
 
         response = await call_next(request)
         if getattr(request.state, "session_revoked", False):

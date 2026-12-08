@@ -25,7 +25,7 @@ from app.realtime.lobby_connection import (
 from app.schemas.lobby import LobbyState
 from app.services import lobby_actions, lobby_intents, lobby_projection
 from app.services.identity import Viewer
-from app.services.session_service import SessionRefresh, SessionService
+from app.services.session_gateway import SessionGateway
 from app.services.viewer_session import resolve_viewer
 
 logger = logging.getLogger(__name__)
@@ -53,24 +53,14 @@ async def _authenticate(
     touch: bool = True,
 ) -> Viewer | None:
     settings: Settings = websocket.app.state.settings
-    service: SessionService = websocket.app.state.session_service
-    session_id = _cookie_value(websocket, settings.session_cookie_name)
-    if session_id is None:
+    state = await SessionGateway(websocket.app.state.session_service).open(
+        _cookie_value(websocket, settings.session_cookie_name),
+        refresh=refresh,
+    )
+    if state.data is None:
         return None
-    data = await service.load(session_id)
-    if data is None:
-        return None
-    if refresh:
-        try:
-            result = await service.refresh(session_id, data)
-        except Exception:
-            logger.warning("Failed to refresh the websocket session", exc_info=True)
-            result = SessionRefresh(data, False)
-        if result is None:
-            return None
-        data = result.data
     async with websocket.app.state.sessionmaker() as session:
-        return await resolve_viewer(session, data, settings, touch=touch)
+        return await resolve_viewer(session, state.data, settings, touch=touch)
 
 
 async def _load_state(
