@@ -7,18 +7,15 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.sessions import SessionData, SessionStore, new_session
 from app.models.user import User
+from app.services.email_identity import normalize_email
 from app.services.moderation import is_allowed_name
 from app.services.passwords import hash_password, verify_dummy_password, verify_password
 from app.services.session_service import SessionService
 from app.services.viewer_session import user_is_active
 
 
-def _normalize_email(email: str) -> str:
-    return email.strip().lower()
-
-
 async def create_user(db: AsyncSession, username: str, email: str, password: str) -> User:
-    normalized_email = _normalize_email(email)
+    normalized_email = normalize_email(email)
     if not is_allowed_name(username):
         raise AppError(
             "That username isn't allowed. Pick another one.",

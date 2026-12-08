@@ -43,7 +43,7 @@ from app.services import account as account_service
 from app.services.auth import authenticate, create_user, ensure_session, rotate_session, start_member_session
 from app.services.guest import claim_guest_for_session, create_guest
 from app.services.lobby_unit import LobbyUnit
-from app.services.session_service import SessionService
+from app.services.session_service import SessionRevocation, SessionService
 from app.services.viewer import anonymous_session_envelope, guest_session_envelope, session_envelope
 from app.services.viewer_session import guest_is_active, resolve_guest, resolve_member
 
@@ -59,15 +59,15 @@ def _guest_id_from_request(request: Request) -> UUID | None:
     return session.guest_id
 
 
-async def _revoke_after_password_change(
+async def _apply_revocation(
     store: SessionStore,
     settings: Settings,
-    user_id: int,
+    revocation: SessionRevocation,
 ) -> Response | None:
     try:
-        await SessionService(store, settings).revoke_user(user_id)
+        await SessionService(store, settings).revoke_user(revocation.user_id)
     except Exception:
-        logger.exception("Failed to revoke sessions for user %s", user_id)
+        logger.exception("Failed to revoke sessions for user %s", revocation.user_id)
         failed = JSONResponse(
             error_payload(
                 "session_revocation_failed",
@@ -323,8 +323,8 @@ async def reset_password(
     store: SessionStoreDep,
 ) -> Response:
     async with unit.transaction():
-        user = await account_service.reset_password(unit.db, payload.token, payload.new_password)
-    failed = await _revoke_after_password_change(store, settings, user.id)
+        revocation = await account_service.reset_password(unit.db, payload.token, payload.new_password)
+    failed = await _apply_revocation(store, settings, revocation)
     if failed is not None:
         return failed
     clear_auth_cookies(response, settings)
@@ -346,8 +346,13 @@ async def change_password(
     store: SessionStoreDep,
 ) -> Response:
     async with unit.transaction():
-        await account_service.change_password(unit.db, user, payload.current_password, payload.new_password)
-    failed = await _revoke_after_password_change(store, settings, user.id)
+        revocation = await account_service.change_password(
+            unit.db,
+            user,
+            payload.current_password,
+            payload.new_password,
+        )
+    failed = await _apply_revocation(store, settings, revocation)
     if failed is not None:
         return failed
     clear_auth_cookies(response, settings)
