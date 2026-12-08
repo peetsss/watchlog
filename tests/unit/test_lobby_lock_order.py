@@ -4,8 +4,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.group import Group, GroupMembership
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
-from app.realtime.events import LobbyEvent
-from app.services import lobby_events
 from app.services.identity import Viewer
 from app.services.lobby_actions import perform_action
 
@@ -34,11 +32,6 @@ async def test_finalize_locks_group_before_lobby(
     await db_session.flush()
     lobby.host_participant_id = participant.id
     await db_session.commit()
-
-    async def publisher(event: LobbyEvent) -> None:
-        return None
-
-    lobby_events.bind_publisher(db_session, publisher)
 
     order: list[str] = []
     original_execute = db_session.execute

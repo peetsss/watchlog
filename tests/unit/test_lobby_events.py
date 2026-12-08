@@ -11,7 +11,6 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.services.lobby_events import (
     BUFFER_KEY,
-    bind_publisher,
     event_buffer,
     flush_pending_events,
     publish,
@@ -46,15 +45,13 @@ async def test_outer_rollback_discards_pending_events(db_session: AsyncSession) 
     assert BUFFER_KEY not in db_session.info
 
 
-async def test_bind_publisher_marks_the_session_publishable(db_session: AsyncSession) -> None:
+async def test_publish_accepts_an_explicit_publisher(db_session: AsyncSession) -> None:
     published: list[object] = []
 
     async def publisher(event: object) -> None:
         published.append(event)
 
-    bind_publisher(db_session, publisher)
-
-    await publish(db_session, LobbyRestarted(uuid4(), uuid4()))
+    await publish(db_session, LobbyRestarted(uuid4(), uuid4()), publisher)
     assert len(published) == 1
 
 
@@ -156,7 +153,6 @@ async def test_savepoint_commit_keeps_its_events(db_session: AsyncSession) -> No
     async def publisher(event: object) -> None:
         published.append(event)
 
-    bind_publisher(db_session, publisher)
     nested = await db_session.begin_nested()
     event = LobbyChanged(uuid4(), 1, "kept")
     queue_event(db_session, event)
@@ -165,7 +161,7 @@ async def test_savepoint_commit_keeps_its_events(db_session: AsyncSession) -> No
     assert event_buffer(db_session).events == [event]
 
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
     assert published == [event]
 
 

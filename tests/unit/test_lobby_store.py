@@ -14,7 +14,6 @@ from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby import remove_group_member_from_lobbies
 from app.services.lobby_events import (
-    bind_publisher,
     event_buffer,
     flush_pending_events,
 )
@@ -130,12 +129,11 @@ async def test_queued_event_publishes_after_commit(db_session: AsyncSession) -> 
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    bind_publisher(db_session, publisher)
     await save_game(db_session, lobby, players, before, after, "reveal")
 
     assert published == []
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     assert lobby.version == 1
     assert len(published) == 1
@@ -196,10 +194,9 @@ async def test_remove_participants_queues_and_flushes_an_event(db_session: Async
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    db_session.info["lobby_publisher"] = publisher
     await remove_participants(db_session, lobby, {players[1].id}, "leave")
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     assert len(published) == 1
     assert published[0].lobby_id == lobby.id

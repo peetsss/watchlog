@@ -37,11 +37,9 @@ async def test_claim_guest_publishes_the_room_change(db_session: AsyncSession) -
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    db_session.info["lobby_publisher"] = publisher
-
     claimed = await claim_guest(db_session, guest.id, user)
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     assert claimed is not None
     assert len(published) == 1
@@ -72,11 +70,9 @@ async def test_claim_guest_converts_every_seat(db_session: AsyncSession) -> None
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    db_session.info["lobby_publisher"] = publisher
-
     claimed = await claim_guest(db_session, guest.id, user)
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     assert claimed is not None
     assert len(published) == 2
@@ -125,8 +121,6 @@ async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSessio
 
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
-
-    db_session.info["lobby_publisher"] = publisher
 
     claimed = await claim_guest(db_session, guest.id, user)
 
@@ -216,8 +210,6 @@ async def test_expired_guest_cannot_be_claimed(db_session: AsyncSession) -> None
 
     async def publisher(event: object) -> None:
         published.append(event)
-
-    db_session.info["lobby_publisher"] = publisher
 
     claimed = await claim_guest(db_session, guest.id, user)
 

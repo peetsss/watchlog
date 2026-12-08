@@ -102,11 +102,9 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     async def publisher(event: object) -> None:
         published.append(event)
 
-    db_session.info["lobby_publisher"] = publisher
-
     new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host))
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     new_seats = list(
         await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == new_lobby.id))
@@ -139,11 +137,9 @@ async def test_restart_publishes_after_the_successor_is_committed(db_session: As
         assert isinstance(event, LobbyRestarted)
         committed.append(await db_session.get(Lobby, event.new_lobby_id) is not None)
 
-    db_session.info["lobby_publisher"] = publisher
-
     await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     assert committed == [True]
 

@@ -12,7 +12,6 @@ from app.services.lobby_finished import LobbyFinished, record_group_winner, reco
 logger = logging.getLogger(__name__)
 
 BUFFER_KEY = "lobby_event_buffer"
-PUBLISHER_KEY = "lobby_publisher"
 LISTENER_KEY = "lobby_event_listener"
 
 Publisher = Callable[[LobbyEvent], Awaitable[None]]
@@ -48,15 +47,6 @@ def has_pending_events(db: AsyncSession) -> bool:
 def has_pending_effects(db: AsyncSession) -> bool:
     buffer = db.info.get(BUFFER_KEY)
     return isinstance(buffer, LobbyEventBuffer) and bool(buffer.events or buffer.finished)
-
-
-def bind_publisher(db: AsyncSession, publisher: Publisher) -> None:
-    db.info[PUBLISHER_KEY] = publisher
-    _install_listener(db)
-
-
-def bound_publisher(db: AsyncSession) -> Publisher | None:
-    return db.info.get(PUBLISHER_KEY)
 
 
 def queue_event(db: AsyncSession, lobby_event: LobbyEvent) -> None:
@@ -113,7 +103,6 @@ async def publish(
     lobby_event: LobbyEvent,
     publisher: Publisher | None = None,
 ) -> None:
-    publisher = publisher or db.info.get(PUBLISHER_KEY)
     if publisher is None:
         raise RuntimeError("No lobby publisher is bound to this session")
     try:
