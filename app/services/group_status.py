@@ -70,25 +70,7 @@ async def member_count(db: AsyncSession, group_id: UUID) -> int:
     )
 
 
-async def recompute_watched_statuses(db: AsyncSession, group_id: UUID) -> None:
-    await db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
-    total_members = await member_count(db, group_id)
-    active_reviews = active_review_rows(group_id=group_id).subquery()
-    score_counts = dict(
-        (
-            await db.execute(
-                select(active_reviews.c.group_movie_id, func.count(active_reviews.c.id))
-                .group_by(active_reviews.c.group_movie_id)
-                .order_by(active_reviews.c.group_movie_id)
-            )
-        ).all()
-    )
-    group_movies = await db.scalars(select(GroupMovie).where(GroupMovie.group_id == group_id))
-    for group_movie in group_movies:
-        group_movie.status = status_for(int(score_counts.get(group_movie.id, 0)), total_members)
-
-
-def recompute_watched_statuses_sync(session: Session, group_id: UUID) -> None:
+def _apply_watched_statuses(session: Session, group_id: UUID) -> None:
     session.execute(select(Group.id).where(Group.id == group_id).with_for_update())
     total_members = int(
         session.scalar(
@@ -110,3 +92,11 @@ def recompute_watched_statuses_sync(session: Session, group_id: UUID) -> None:
     group_movies = session.scalars(select(GroupMovie).where(GroupMovie.group_id == group_id))
     for group_movie in group_movies:
         group_movie.status = status_for(int(score_counts.get(group_movie.id, 0)), total_members)
+
+
+async def recompute_watched_statuses(db: AsyncSession, group_id: UUID) -> None:
+    await db.run_sync(lambda session: _apply_watched_statuses(session, group_id))
+
+
+def recompute_watched_statuses_sync(session: Session, group_id: UUID) -> None:
+    _apply_watched_statuses(session, group_id)

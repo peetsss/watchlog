@@ -326,3 +326,19 @@ def test_parse_retry_after_handles_seconds_and_dates() -> None:
     assert _parse_retry_after("") is None
     assert _parse_retry_after("not-a-date") is None
     assert _parse_retry_after("Tue, 01 Jan 2000 00:00:00 GMT") == 0.0
+
+
+async def test_async_client_retries_after_throttle_with_retry_after() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(429, headers={"Retry-After": "0"})
+        return httpx.Response(200, json={"results": []})
+
+    async with TMDBClient(api_key="key", transport=httpx.MockTransport(handler)) as client:
+        assert await client.search("Dune") == []
+
+    assert calls == 2
