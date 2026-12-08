@@ -12,7 +12,7 @@ from app.models.user import User
 from app.realtime.events import LobbyRestarted
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
-from app.services.lobby_actions import leave_lobby, mark_ready
+from app.services.lobby_actions import perform_action
 from app.services.lobby_events import flush_pending_events
 from app.services.lobby_lifecycle import create_lobby, restart_lobby
 from app.services.viewer_session import lock_active_guest
@@ -213,7 +213,7 @@ async def test_expired_guest_cannot_act(db_session: AsyncSession) -> None:
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await mark_ready(db_session, lobby.id, viewer)
+        await perform_action(db_session, lobby.id, viewer, "ready", {})
 
 
 async def test_claimed_guest_cannot_act(db_session: AsyncSession) -> None:
@@ -236,7 +236,7 @@ async def test_claimed_guest_cannot_act(db_session: AsyncSession) -> None:
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await mark_ready(db_session, lobby.id, viewer)
+        await perform_action(db_session, lobby.id, viewer, "ready", {})
 
 
 async def test_expired_guest_cannot_leave(db_session: AsyncSession) -> None:
@@ -259,7 +259,7 @@ async def test_expired_guest_cannot_leave(db_session: AsyncSession) -> None:
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await leave_lobby(db_session, lobby.id, viewer)
+        await perform_action(db_session, lobby.id, viewer, "leave", {})
 
 
 async def test_expired_guest_cannot_restart(db_session: AsyncSession) -> None:
@@ -290,4 +290,4 @@ async def test_expired_guest_is_rejected_before_a_missing_lobby(db_session: Asyn
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await mark_ready(db_session, uuid4(), viewer)
+        await perform_action(db_session, uuid4(), viewer, "ready", {})

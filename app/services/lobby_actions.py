@@ -39,7 +39,6 @@ from app.services.lobby_store import host_participant, load_game, participants
 
 Payload = Mapping[str, object]
 ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[Lobby]]
-PayloadValidator = Callable[[Payload], None]
 
 __all__ = [
     "LOBBY_COMMANDS",
@@ -66,20 +65,12 @@ def _choice(payload: Payload) -> str:
     return raw
 
 
-def _validate_vote(payload: Payload) -> None:
-    _movie_id(payload)
-    _choice(payload)
-
-
-def _validate_pick(payload: Payload) -> None:
-    _movie_id(payload)
-
-
-def _no_payload(_: Payload) -> None:
-    return None
-
-
-async def mark_ready(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def mark_ready(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> Lobby:
     return await perform_game_action(
         db,
         lobby_id,
@@ -90,7 +81,12 @@ async def mark_ready(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
     )
 
 
-async def unready(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def unready(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> Lobby:
     return await perform_game_action(
         db,
         lobby_id,
@@ -119,7 +115,12 @@ async def _prepare_start(
     return await participants(db, lobby.id)
 
 
-async def start_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def start_lobby(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> Lobby:
     return await perform_game_action(
         db,
         lobby_id,
@@ -131,7 +132,9 @@ async def start_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby
     )
 
 
-async def vote(db: AsyncSession, lobby_id: UUID, viewer: Viewer, movie_id: int, choice: str) -> Lobby:
+async def vote(db: AsyncSession, lobby_id: UUID, viewer: Viewer, payload: Payload) -> Lobby:
+    movie_id = _movie_id(payload)
+    choice = _choice(payload)
     if choice not in rules.VOTE_CHOICES:
         raise InvalidChoiceError("That vote is not valid.")
 
@@ -157,7 +160,12 @@ async def vote(db: AsyncSession, lobby_id: UUID, viewer: Viewer, movie_id: int, 
     )
 
 
-async def next_round(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def next_round(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> Lobby:
     def require_revealed(lobby: Lobby, _: LobbyParticipant) -> None:
         if not lobby.revealed:
             raise InvalidStateError("This movie has not been revealed yet.")
@@ -173,7 +181,9 @@ async def next_round(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
     )
 
 
-async def pick(db: AsyncSession, lobby_id: UUID, viewer: Viewer, movie_id: int) -> Lobby:
+async def pick(db: AsyncSession, lobby_id: UUID, viewer: Viewer, payload: Payload) -> Lobby:
+    movie_id = _movie_id(payload)
+
     def precondition(lobby: Lobby, _: LobbyParticipant) -> None:
         if lobby.picks_revealed:
             raise InvalidStateError("The final picks have already been revealed.")
@@ -194,7 +204,12 @@ async def pick(db: AsyncSession, lobby_id: UUID, viewer: Viewer, movie_id: int) 
     )
 
 
-async def advance(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def advance(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> Lobby:
     def require_hidden(lobby: Lobby, _: LobbyParticipant) -> None:
         if lobby.revealed:
             raise InvalidStateError("This movie has already been revealed.")
@@ -210,7 +225,12 @@ async def advance(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
     )
 
 
-async def finalize_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def finalize_lobby(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> Lobby:
     def require_host_before_reveal(lobby: Lobby, participant: LobbyParticipant) -> None:
         if not lobby.picks_revealed and participant.id != lobby.host_participant_id:
             raise NotHostError("Only the host can finalize before every pick is in.")
@@ -227,7 +247,12 @@ async def finalize_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lo
     )
 
 
-async def leave_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def leave_lobby(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> Lobby:
     return await perform_removal(
         db,
         lobby_id,
@@ -237,7 +262,12 @@ async def leave_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby
     )
 
 
-async def end_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def end_lobby(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> Lobby:
     return await perform_game_action(
         db,
         lobby_id,
@@ -252,7 +282,6 @@ async def end_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
 class LobbyCommand:
     spec: LobbyActionSpec
     handler: ActionHandler
-    validate: PayloadValidator = _no_payload
 
 
 async def _restart_lobby(
@@ -267,45 +296,43 @@ async def _restart_lobby(
 LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
     LobbyCommand(
         READY,
-        lambda db, lobby_id, viewer, payload: mark_ready(db, lobby_id, viewer),
+        mark_ready,
     ),
     LobbyCommand(
         UNREADY,
-        lambda db, lobby_id, viewer, payload: unready(db, lobby_id, viewer),
+        unready,
     ),
     LobbyCommand(
         START,
-        lambda db, lobby_id, viewer, payload: start_lobby(db, lobby_id, viewer),
+        start_lobby,
     ),
     LobbyCommand(
         VOTE,
-        lambda db, lobby_id, viewer, payload: vote(db, lobby_id, viewer, _movie_id(payload), _choice(payload)),
-        _validate_vote,
+        vote,
     ),
     LobbyCommand(
         PICK,
-        lambda db, lobby_id, viewer, payload: pick(db, lobby_id, viewer, _movie_id(payload)),
-        _validate_pick,
+        pick,
     ),
     LobbyCommand(
         ADVANCE,
-        lambda db, lobby_id, viewer, payload: advance(db, lobby_id, viewer),
+        advance,
     ),
     LobbyCommand(
         NEXT_ROUND,
-        lambda db, lobby_id, viewer, payload: next_round(db, lobby_id, viewer),
+        next_round,
     ),
     LobbyCommand(
         FINALIZE,
-        lambda db, lobby_id, viewer, payload: finalize_lobby(db, lobby_id, viewer),
+        finalize_lobby,
     ),
     LobbyCommand(
         LEAVE,
-        lambda db, lobby_id, viewer, payload: leave_lobby(db, lobby_id, viewer),
+        leave_lobby,
     ),
     LobbyCommand(
         END,
-        lambda db, lobby_id, viewer, payload: end_lobby(db, lobby_id, viewer),
+        end_lobby,
     ),
     LobbyCommand(
         RESTART,
@@ -344,8 +371,8 @@ async def perform_action(
     payload: Payload,
 ) -> ActionResult:
     command = _command(action)
-    command.validate(payload)
-    clear_save_changed(db)
+    if db is not None:
+        clear_save_changed(db)
     lobby = await command.handler(db, lobby_id, viewer, payload)
     return ActionResult(
         lobby=lobby,
