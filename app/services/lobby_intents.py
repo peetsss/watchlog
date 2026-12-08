@@ -77,19 +77,20 @@ async def execute_action(
     payload: Mapping[str, object],
     settings: Settings,
 ) -> LobbyOutcome:
+    effect = lobby_actions.effect_for(action)
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
-        unit.record(result.outcome)
-        prefetch_lobby_id = result.lobby.id if lobby_actions.should_prefetch(result.lobby, action) else None
-        if result.effect is lobby_actions.ActionEffect.LEAVE:
+        outcome = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
+        unit.record(outcome)
+        prefetch_lobby_id = outcome.lobby.id if lobby_actions.should_prefetch(outcome.lobby, action) else None
+        if effect is lobby_actions.ActionEffect.LEAVE:
             return LeftOutcome()
         await unit.flush_changes()
-        state = await lobby_projection.get_state(db, result.lobby.id, viewer, settings)
-        if result.effect is lobby_actions.ActionEffect.RESTART:
+        state = await lobby_projection.get_state(db, outcome.lobby.id, viewer, settings)
+        if effect is lobby_actions.ActionEffect.RESTART:
             return RestartedOutcome(
                 previous_lobby_id=lobby_id,
-                new_lobby_id=result.lobby.id,
+                new_lobby_id=outcome.lobby.id,
                 state=state,
             )
-        return StateOutcome(state=state, changed=result.changed, prefetch_lobby_id=prefetch_lobby_id)
+        return StateOutcome(state=state, changed=outcome.changed, prefetch_lobby_id=prefetch_lobby_id)
