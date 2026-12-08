@@ -126,7 +126,7 @@ export function GroupFilmSheet({
               <div className="detail-club-row">
                 {film.addedBy ? (
                   <span className="detail-muted">
-                    Added by {film.addedBy} · {formatDate(film.addedAt)}
+                    Added by {film.addedBy.name} · {formatDate(film.addedAt)}
                   </span>
                 ) : null}
                 <span className="detail-chip">{watched ? "Watched" : "Up next"}</span>

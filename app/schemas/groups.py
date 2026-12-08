@@ -64,12 +64,19 @@ class GroupRef(BaseModel):
     status: Literal["up_next", "watched"]
 
 
+class PersonRef(BaseModel):
+    id: int
+    username: str
+    initials: str
+    color: str
+
+
 class GroupFilm(BaseModel):
     id: int
     movie: MovieSummary
     status: Literal["up_next", "watched"]
     added_at: datetime
-    added_by: str | None
+    added_by: PersonRef | None
     club_score: float | None
     score_count: int
     your_score: float | None

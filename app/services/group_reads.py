@@ -9,7 +9,7 @@ from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.user import User
-from app.schemas.groups import GroupDetail, GroupFilm, GroupMember, GroupRef, JoinPreview, MovieSummary
+from app.schemas.groups import GroupDetail, GroupFilm, GroupMember, GroupRef, JoinPreview, MovieSummary, PersonRef
 from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.lobby_projection import get_join_previews
@@ -199,6 +199,17 @@ async def group_films(db: AsyncSession, group_id: UUID, viewer_id: int) -> list[
     return await build_films(db, group_movies, viewer_id)
 
 
+def person_ref(user: User | None) -> PersonRef | None:
+    if user is None:
+        return None
+    return PersonRef(
+        id=user.id,
+        username=user.username,
+        initials=initials_for(user.username),
+        color=color_for(user.id),
+    )
+
+
 async def build_films(
     db: AsyncSession,
     group_movies: list[GroupMovie],
@@ -223,8 +234,8 @@ async def build_films(
         ).all()
     )
     user_ids = {group_movie.suggested_by_id for group_movie in group_movies if group_movie.suggested_by_id is not None}
-    usernames = (
-        dict((await db.execute(select(User.id, User.username).where(User.id.in_(user_ids)))).all()) if user_ids else {}
+    suggesters = (
+        {user.id: user for user in await db.scalars(select(User).where(User.id.in_(user_ids)))} if user_ids else {}
     )
 
     films: list[GroupFilm] = []
@@ -240,7 +251,9 @@ async def build_films(
                 movie=MovieSummary.model_validate(movie),
                 status=group_movie.status,
                 added_at=group_movie.added_at,
-                added_by=usernames.get(group_movie.suggested_by_id) if group_movie.suggested_by_id else None,
+                added_by=person_ref(suggesters.get(group_movie.suggested_by_id))
+                if group_movie.suggested_by_id
+                else None,
                 club_score=round_score(summary.average),
                 score_count=summary.count,
                 your_score=float(your_score) if your_score is not None else None,
