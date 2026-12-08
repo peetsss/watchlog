@@ -222,42 +222,6 @@ async def load_cached_availability(
     return result
 
 
-async def _lock_region_async(db: AsyncSession, movie_id: int, region: str) -> MovieWatchRegion:
-    # A caller may already have a pending region row; flush it so the insert
-    # below conflicts with that row instead of creating a duplicate.
-    await db.flush()
-    await db.execute(_region_insert(movie_id, region))
-    row = await db.scalar(_region_select(movie_id, region))
-    if row is None:
-        raise RuntimeError(f"Could not lock watch region for movie {movie_id} and region {region}")
-    return row
-
-
-async def _upsert_async(
-    db: AsyncSession,
-    movie_id: int,
-    region: str,
-    parsed: ParsedWatchRegion,
-    attempt_started_at: datetime,
-) -> WatchAvailability | None:
-    row = await _lock_region_async(db, movie_id, region)
-    if row.fetched_at is not None and row.fetched_at >= attempt_started_at:
-        return None
-    now = datetime.now(UTC)
-    _apply_snapshot(row, parsed, now)
-    await db.flush()
-    await db.execute(_provider_delete(movie_id, region))
-    for provider in _provider_rows(movie_id, region, parsed):
-        db.add(provider)
-    return build_availability(
-        region=region,
-        link=parsed.link,
-        fetched_at=now,
-        offers=parsed.offers,
-        stale=False,
-    )
-
-
 async def refresh_watch_availability(
     db: AsyncSession,
     movie: Movie,
@@ -288,11 +252,16 @@ async def refresh_watch_availability(
     except Exception:
         logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region, exc_info=True)
         parsed = None
+
     if parsed is None:
-        row = await _lock_region_async(db, movie_id, region)
-        newer = row.fetched_at is not None and row.fetched_at >= moment
-        if not newer:
-            mark_region_failed(row, moment)
+        newer = await db.run_sync(
+            lambda session: mark_watch_region_failed_sync(
+                session,
+                movie_id,
+                region,
+                attempt_started_at=moment,
+            )
+        )
         if commit:
             await db.commit()
         availability = existing
@@ -300,12 +269,19 @@ async def refresh_watch_availability(
             availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
         return RefreshResult.for_outcome(availability, policy.failure_outcome(newer=newer))
 
-    availability = await _upsert_async(db, movie_id, region, parsed, moment)
+    applied_at = await db.run_sync(lambda session: upsert_watch_region_sync(session, movie_id, region, parsed, moment))
     if commit:
         await db.commit()
-    if availability is None:
+    if applied_at is None:
         availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
         return RefreshResult.for_outcome(availability, policy.success_outcome(updated=False))
+    availability = build_availability(
+        region=region,
+        link=parsed.link,
+        fetched_at=applied_at,
+        offers=parsed.offers,
+        stale=False,
+    )
     return RefreshResult.for_outcome(availability, policy.success_outcome(updated=True))
 
 
@@ -346,11 +322,12 @@ def mark_watch_region_failed_sync(
     region: str,
     *,
     attempt_started_at: datetime,
-) -> None:
+) -> bool:
     row = _lock_region_sync(session, movie_id, region)
     if row.fetched_at is not None and row.fetched_at >= attempt_started_at:
-        return
+        return True
     mark_region_failed(row, attempt_started_at)
+    return False
 
 
 def upsert_watch_region_sync(
@@ -359,16 +336,16 @@ def upsert_watch_region_sync(
     region: str,
     parsed: ParsedWatchRegion,
     attempt_started_at: datetime,
-) -> bool:
+) -> datetime | None:
     row = _lock_region_sync(session, movie_id, region)
     if row.fetched_at is not None and row.fetched_at >= attempt_started_at:
-        return False
+        return None
     now = datetime.now(UTC)
     _apply_snapshot(row, parsed, now)
     session.flush()
     session.execute(_provider_delete(movie_id, region))
     session.add_all(list(_provider_rows(movie_id, region, parsed)))
-    return True
+    return now
 
 
 def refresh_watch_availability_sync(
@@ -401,11 +378,10 @@ def refresh_watch_availability_sync(
         logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region, exc_info=True)
         parsed = None
     if parsed is None:
-        mark_watch_region_failed_sync(session, movie_id, region, attempt_started_at=moment)
-        return policy.failure_outcome(newer=False)
-    if not upsert_watch_region_sync(session, movie_id, region, parsed, moment):
-        return policy.success_outcome(updated=False)
-    return policy.success_outcome(updated=True)
+        newer = mark_watch_region_failed_sync(session, movie_id, region, attempt_started_at=moment)
+        return policy.failure_outcome(newer=newer)
+    applied_at = upsert_watch_region_sync(session, movie_id, region, parsed, moment)
+    return policy.success_outcome(updated=applied_at is not None)
 
 
 def stale_watch_movie_ids(
