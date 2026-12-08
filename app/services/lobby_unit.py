@@ -4,7 +4,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.lobby_events import (
     Publisher,
-    bind_publisher,
     discard_pending_events,
     flush_finished,
     flush_pending_events,
@@ -17,8 +16,6 @@ class LobbyUnit:
         self.db = db
         self._db = db
         self._publisher = publisher
-        if publisher is not None:
-            bind_publisher(db, publisher)
 
     async def flush_changes(self) -> None:
         await self._db.flush()
@@ -39,7 +36,7 @@ class LobbyUnit:
         await flush_finished(self._db)
         await self._db.commit()
         if self._publisher is not None:
-            await flush_pending_events(self._db)
+            await flush_pending_events(self._db, self._publisher)
 
     async def rollback(self) -> None:
         discard_pending_events(self._db)

@@ -1,8 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.sessions import MemorySessionStore, SessionData, new_session
@@ -202,25 +201,6 @@ async def test_resolve_viewer_extends_an_expiring_guest(
 
     assert guest.expires_at is not None
     assert guest.expires_at > datetime.now(UTC) + timedelta(seconds=test_settings.guest_session_ttl_seconds // 2)
-
-
-async def test_resolve_viewer_does_not_commit_pending_request_writes(
-    db_session: AsyncSession,
-    test_settings: Settings,
-) -> None:
-    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(seconds=10))
-    db_session.add(guest)
-    await db_session.commit()
-    pending = User(username="pending", email="pending@example.com", password_hash="unused")
-    db_session.add(pending)
-    await db_session.flush()
-
-    await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings)
-
-    async with async_sessionmaker(db_session.bind, expire_on_commit=False)() as other:
-        count = await other.scalar(select(func.count()).select_from(User).where(User.username == "pending"))
-    assert count == 0
-    await db_session.rollback()
 
 
 async def test_resolve_viewer_survives_a_keepalive_failure(

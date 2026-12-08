@@ -99,17 +99,21 @@ def discard_pending_events(db: AsyncSession) -> None:
     db.info.pop(BUFFER_KEY, None)
 
 
-async def flush_pending_events(db: AsyncSession) -> None:
+async def flush_pending_events(db: AsyncSession, publisher: Publisher | None = None) -> None:
     buffer = event_buffer(db)
     events = list(buffer.events)
     for lobby_event in events:
-        await publish(db, lobby_event)
+        await publish(db, lobby_event, publisher)
     buffer.events.clear()
     _maybe_drop(db, buffer)
 
 
-async def publish(db: AsyncSession, lobby_event: LobbyEvent) -> None:
-    publisher = db.info.get(PUBLISHER_KEY)
+async def publish(
+    db: AsyncSession,
+    lobby_event: LobbyEvent,
+    publisher: Publisher | None = None,
+) -> None:
+    publisher = publisher or db.info.get(PUBLISHER_KEY)
     if publisher is None:
         raise RuntimeError("No lobby publisher is bound to this session")
     try:

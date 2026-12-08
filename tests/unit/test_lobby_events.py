@@ -20,7 +20,6 @@ from app.services.lobby_events import (
 )
 from app.services.lobby_finished import LobbyFinished
 from app.services.lobby_unit import LobbyUnit
-from app.services.session_unit import SessionUnit
 
 
 async def test_publish_requires_a_bound_publisher(db_session: AsyncSession) -> None:
@@ -194,7 +193,7 @@ async def test_finished_events_are_recorded_inside_the_commit_transaction(
 
 async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession) -> None:
     queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
-    unit = SessionUnit(db_session)
+    unit = LobbyUnit(db_session)
 
     with pytest.raises(RuntimeError, match="publisher"):
         await unit.commit_and_publish()
