@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { MoviePoster } from "../components/MoviePoster";
+import { ScreenState } from "../components/ScreenState";
 import { SearchMovieDialog } from "../components/SearchMovieDialog";
 import type { MovieSearchView } from "../lib/adapters";
 import { ApiError } from "../lib/api";
@@ -183,18 +184,17 @@ export function SearchPage() {
       ) : null}
 
       {!debouncedQuery ? (
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Search size={24} />}
           title="Start with a title."
           body="Search the catalog for a movie or series, then add it to the watchlist you're planning for."
         />
       ) : search.isPending ? (
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Searching the catalog…</span>
-        </p>
+        <ScreenState state="loading" label="Searching the catalog…" />
       ) : search.isError ? (
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Search size={24} />}
           title={
             searchError?.code === "tmdb_unavailable"
@@ -206,15 +206,7 @@ export function SearchPage() {
               ? "The catalog service isn't configured or reachable right now. Add a TMDB API key to the API, then try again."
               : (searchError?.message ?? "Try again in a moment.")
           }
-          action={
-            <button
-              type="button"
-              className="btn btn-secondary btn-md"
-              onClick={() => void search.refetch()}
-            >
-              Try again
-            </button>
-          }
+          retry={() => void search.refetch()}
         />
       ) : filtered.length ? (
         <>

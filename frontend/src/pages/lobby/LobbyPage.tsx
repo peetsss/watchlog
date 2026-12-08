@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { MovieDetailSheet } from "../../components/MovieDetailSheet";
+import { ScreenState } from "../../components/ScreenState";
 import { SkipLink } from "../../components/SkipLink";
 import { Wordmark } from "../../components/Wordmark";
 import type { LobbyView } from "../../lib/adapters";
@@ -157,10 +158,7 @@ export function LobbyPage() {
           <Wordmark />
         </div>
         <main className="closed-room-main" id="main-content" tabIndex={-1}>
-          <p className="session-loading" role="status">
-            <Loader2 className="spin" size={17} aria-hidden="true" />
-            <span>Opening the room…</span>
-          </p>
+          <ScreenState state="loading" label="Opening the room…" />
         </main>
       </div>
     );

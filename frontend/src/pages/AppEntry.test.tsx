@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -78,11 +78,16 @@ function renderEntry(route = "/") {
             </>
           }
         />
+        <Route path="/broken" element={<BrokenRoute />} />
       </Route>
       <Route path="/auth" element={<LocationProbe />} />
     </Routes>,
     { route },
   );
+}
+
+function BrokenRoute(): ReactElement {
+  throw new Error("Route exploded");
 }
 
 function expectLanding() {
@@ -108,6 +113,18 @@ describe("AppEntry", () => {
       within(await screen.findByTestId("app-shell")).getByText("home page"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "The lobby is open." })).not.toBeInTheDocument();
+  });
+
+  it("keeps the app shell when a route fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    useSessionMock.mockReturnValue(session({ status: "member" }));
+
+    renderEntry("/broken");
+
+    expect(
+      within(await screen.findByTestId("app-shell")).getByText("This page didn't load."),
+    ).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it("keeps the shell mounted across member routes", async () => {
