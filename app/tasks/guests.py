@@ -4,19 +4,16 @@ from uuid import UUID
 
 from redis import Redis
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
 
 from app.celery_app import celery_app
 from app.core.config import get_settings
 from app.domain.lobby import rules
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
-from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.realtime.hub import publish_events_sync
 from app.services import lobby_store
-from app.services.lobby_roster import plan_removal
-from app.services.viewer_session import guest_is_active
+from app.services.lobby_roster import RosterPolicy, plan_removal
 from app.workers.runtime import get_worker_runtime
 
 logger = logging.getLogger(__name__)
@@ -40,23 +37,6 @@ def _publish(events: list[LobbyChanged]) -> None:
             client.close()
     except Exception:
         logger.exception("Failed to publish guest-cleanup lobby events")
-
-
-def _eligible_participant(
-    session: Session,
-    candidate: LobbyParticipant,
-    expired_ids: set[UUID],
-    now: datetime,
-) -> bool:
-    if candidate.guest_id is not None and candidate.guest_id in expired_ids:
-        return False
-    if candidate.user_id is not None:
-        user = session.get(User, candidate.user_id)
-        return user is not None and user.is_active
-    if candidate.guest_id is not None:
-        guest = session.get(Guest, candidate.guest_id)
-        return guest_is_active(guest, now)
-    return False
 
 
 @celery_app.task(name="watchlog.guests.cleanup_expired")
@@ -116,7 +96,8 @@ def cleanup_expired_guests() -> int:
                     lobby,
                     candidates,
                     {participant.id},
-                    lambda row: _eligible_participant(session, row, expired_ids, now),
+                    RosterPolicy(expired_guest_ids=frozenset(expired_ids), now=now),
+                    session,
                 )
                 if plan.delete_lobby:
                     deleted_lobbies.add(lobby.id)
