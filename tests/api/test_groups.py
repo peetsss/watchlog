@@ -362,7 +362,7 @@ async def test_create_and_list_group(client: AsyncClient) -> None:
     assert group["description"] == "Weekly picks"
     assert group["member_count"] == 1
     assert group["film_count"] == 0
-    assert group["members"][0]["id"] == viewer["id"]
+    assert group["members"][0]["id"] == int(viewer["id"])
     assert group["members"][0]["role"] == "admin"
 
     response = await client.get("/api/groups")

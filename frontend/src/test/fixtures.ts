@@ -208,14 +208,6 @@ export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
 
 export function homeResponse(overrides: Partial<HomeResponse> = {}): HomeResponse {
   return {
-    viewer: {
-      id: 1,
-      username: "alice",
-      initials: "AL",
-      color: "#123456",
-      email_verified: true,
-      mode: "member",
-    },
     active_lobby: null,
     crews: { count: 0, film_count: 0, watched_count: 0 },
     featured_group: null,

@@ -1027,7 +1027,6 @@ export interface components {
             featured_group: components["schemas"]["HomeFeaturedGroup"] | null;
             /** Log */
             log: components["schemas"]["HomeLogEntry"][];
-            viewer: components["schemas"]["Viewer"];
         };
         /** InviteLinkResponse */
         InviteLinkResponse: {
@@ -1184,13 +1183,6 @@ export interface components {
             identifier: string;
             /** Password */
             password: string;
-        };
-        /** MeEnvelope */
-        MeEnvelope: {
-            /** Email */
-            email: string | null;
-            stats: components["schemas"]["ViewerStats"];
-            viewer: components["schemas"]["Viewer"];
         };
         /** MemberScore */
         MemberScore: {
@@ -1495,28 +1487,6 @@ export interface components {
             /** Token */
             token: string;
         };
-        /** Viewer */
-        Viewer: {
-            /** Color */
-            color: string;
-            /** Email Verified */
-            email_verified: boolean;
-            /** Id */
-            id: number;
-            /** Initials */
-            initials: string;
-            /**
-             * Mode
-             * @constant
-             */
-            mode: "member";
-            /** Username */
-            username: string;
-        };
-        /** ViewerEnvelope */
-        ViewerEnvelope: {
-            viewer: components["schemas"]["Viewer"];
-        };
         /** ViewerStats */
         ViewerStats: {
             /** Average Score */
@@ -1809,7 +1779,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViewerEnvelope"];
+                    "application/json": components["schemas"]["SessionEnvelope"];
                 };
             };
             /** @description Validation Error */
@@ -1860,7 +1830,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViewerEnvelope"];
+                    "application/json": components["schemas"]["SessionEnvelope"];
                 };
             };
             /** @description Validation Error */
@@ -2740,7 +2710,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MeEnvelope"];
+                    "application/json": components["schemas"]["SessionEnvelope"];
                 };
             };
         };

@@ -268,18 +268,7 @@ describe("SessionProvider", () => {
 
   it("signs in and seeds a member session", async () => {
     get.mockResolvedValue(response(anonymous) as never);
-    post.mockResolvedValue(
-      response({
-        viewer: {
-          id: 1,
-          username: "alice",
-          initials: "AL",
-          color: "#123456",
-          email_verified: true,
-          mode: "member",
-        },
-      }) as never,
-    );
+    post.mockResolvedValue(response(member) as never);
 
     const { result, queryClient } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("anonymous"));
@@ -300,18 +289,7 @@ describe("SessionProvider", () => {
 
   it("registers and preserves the email in the cached session", async () => {
     get.mockResolvedValue(response(anonymous) as never);
-    post.mockResolvedValue(
-      response({
-        viewer: {
-          id: 1,
-          username: "alice",
-          initials: "AL",
-          color: "#123456",
-          email_verified: false,
-          mode: "member",
-        },
-      }) as never,
-    );
+    post.mockResolvedValue(response(member) as never);
 
     const { result, queryClient } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("anonymous"));

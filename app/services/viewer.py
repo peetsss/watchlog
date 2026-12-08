@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.group import GroupMembership, GroupMovie, Review
 from app.models.guest import Guest
 from app.models.user import User
-from app.schemas.auth import SessionViewer, Viewer, ViewerStats
+from app.schemas.auth import SessionEnvelope, SessionViewer, ViewerStats
 from app.services.scores import round_score
 
 VIEWER_TONES = ("#d09a83", "#9bb39a", "#8fa6bf", "#e7b45a", "#b79ac9")
@@ -30,14 +30,21 @@ def color_for(value: int | str) -> str:
     return VIEWER_TONES[index]
 
 
-def viewer_for(user: User) -> Viewer:
-    return Viewer(
+async def session_envelope(db: AsyncSession, user: User) -> SessionEnvelope:
+    return SessionEnvelope(
         mode="member",
-        id=user.id,
-        username=user.username,
-        initials=initials_for(user.username),
-        color=color_for(user.id),
-        email_verified=user.email_verified_at is not None,
+        viewer=session_viewer_for(user),
+        stats=await viewer_stats(db, user.id),
+        email=user.email,
+    )
+
+
+def guest_session_envelope(guest: Guest) -> SessionEnvelope:
+    return SessionEnvelope(
+        mode="guest",
+        viewer=session_viewer_for_guest(guest),
+        stats=None,
+        email=None,
     )
 
 

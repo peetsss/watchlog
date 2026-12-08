@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.movie import Movie
 from app.models.user import User
-from app.services.viewer import color_for, initials_for, viewer_for, viewer_stats
+from app.services.viewer import color_for, initials_for, session_viewer_for, viewer_stats
 
 
 def test_initials_for_usernames() -> None:
@@ -21,16 +21,17 @@ def test_color_is_deterministic() -> None:
     assert color_for("Maya Chen").startswith("#")
 
 
-def test_viewer_for_user() -> None:
+def test_session_viewer_for_user() -> None:
     user = User(id=1, username="alice", password_hash="unused", is_active=True)
 
-    viewer = viewer_for(user)
+    viewer = session_viewer_for(user)
 
     assert viewer.mode == "member"
-    assert viewer.id == 1
-    assert viewer.username == "alice"
+    assert viewer.id == "1"
+    assert viewer.name == "alice"
     assert viewer.initials == "AL"
     assert viewer.color.startswith("#")
+    assert viewer.is_guest is False
     assert viewer.email_verified is False
 
 

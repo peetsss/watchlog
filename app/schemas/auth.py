@@ -97,19 +97,6 @@ class ChangeEmailRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-class Viewer(BaseModel):
-    mode: Literal["member"]
-    id: int
-    username: str
-    initials: str
-    color: str
-    email_verified: bool
-
-
-class ViewerEnvelope(BaseModel):
-    viewer: Viewer
-
-
 class ViewerStats(BaseModel):
     titles_watched: int
     average_score: float | None
@@ -129,12 +116,6 @@ class SessionEnvelope(BaseModel):
     mode: Literal["member", "guest", "anonymous"]
     viewer: SessionViewer | None
     stats: ViewerStats | None
-    email: str | None
-
-
-class MeEnvelope(BaseModel):
-    viewer: Viewer
-    stats: ViewerStats
     email: str | None
 
 
