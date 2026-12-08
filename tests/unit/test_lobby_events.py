@@ -21,9 +21,9 @@ from app.services.lobby_finished import LobbyFinished
 from app.services.lobby_unit import LobbyUnit
 
 
-async def test_publish_requires_a_bound_publisher(db_session: AsyncSession) -> None:
+async def test_publish_requires_a_publisher(db_session: AsyncSession) -> None:
     with pytest.raises(RuntimeError, match="publisher"):
-        await publish(db_session, LobbyChanged(uuid4(), 1, "change"))
+        await publish(LobbyChanged(uuid4(), 1, "change"))
 
 
 async def test_flush_requires_a_publisher_and_keeps_queued_events(db_session: AsyncSession) -> None:
@@ -51,7 +51,7 @@ async def test_publish_accepts_an_explicit_publisher(db_session: AsyncSession) -
     async def publisher(event: object) -> None:
         published.append(event)
 
-    await publish(db_session, LobbyRestarted(uuid4(), uuid4()), publisher)
+    await publish(LobbyRestarted(uuid4(), uuid4()), publisher)
     assert len(published) == 1
 
 
