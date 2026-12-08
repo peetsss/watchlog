@@ -289,8 +289,7 @@ async def _restart_lobby(
     viewer: Viewer,
     payload: Payload,
 ) -> SaveOutcome:
-    lobby = await restart_lobby(db, lobby_id, viewer)
-    return SaveOutcome(lobby=lobby, changed=True)
+    return await restart_lobby(db, lobby_id, viewer)
 
 
 LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
@@ -347,9 +346,16 @@ _COMMANDS_BY_NAME: Final[Mapping[str, LobbyCommand]] = MappingProxyType(
 
 @dataclass(frozen=True)
 class ActionResult:
-    lobby: Lobby
-    changed: bool
+    outcome: SaveOutcome
     effect: ActionEffect
+
+    @property
+    def lobby(self) -> Lobby:
+        return self.outcome.lobby
+
+    @property
+    def changed(self) -> bool:
+        return self.outcome.changed
 
 
 def _command(action: str) -> LobbyCommand:
@@ -372,11 +378,7 @@ async def perform_action(
 ) -> ActionResult:
     command = _command(action)
     outcome = await command.handler(db, lobby_id, viewer, payload)
-    return ActionResult(
-        lobby=outcome.lobby,
-        changed=outcome.changed,
-        effect=command.spec.effect,
-    )
+    return ActionResult(outcome=outcome, effect=command.spec.effect)
 
 
 def should_prefetch(lobby: Lobby, action_name: str) -> bool:

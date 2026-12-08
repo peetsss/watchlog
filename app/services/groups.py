@@ -8,6 +8,7 @@ from app.clients.tmdb import AsyncMovieClient
 from app.core.errors import AppError
 from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.user import User
+from app.realtime.events import LobbyChanged
 from app.schemas.groups import (
     GroupDetail,
     GroupFilm,
@@ -101,7 +102,7 @@ async def join_group(
     return await build_group_detail(db, group, user)
 
 
-async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
+async def leave_group(db: AsyncSession, group: Group, user: User) -> list[LobbyChanged]:
     await group_access.lock(db, group.id)
     membership = await db.scalar(
         select(GroupMembership).where(
@@ -114,7 +115,7 @@ async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
     await db.delete(membership)
     await db.flush()
     await recompute_watched_statuses(db, group.id)
-    await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
+    return await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
 
 
 async def add_film(

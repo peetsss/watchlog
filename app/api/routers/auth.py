@@ -201,7 +201,9 @@ async def register(
         user = await create_user(db, payload.username, str(payload.email), payload.password)
         await account_service.queue_verification_email(db, settings, user)
         if guest_id is not None:
-            await claim_guest_for_session(db, guest_id, user)
+            _, outcomes = await claim_guest_for_session(db, guest_id, user)
+            for outcome in outcomes:
+                unit.record(outcome)
     session_id, data = await start_member_session(
         request,
         store,
@@ -235,7 +237,9 @@ async def login(
     if guest_id is not None:
         unit = LobbyUnit(db, hub.publish)
         async with unit.transaction():
-            await claim_guest_for_session(db, guest_id, user)
+            _, outcomes = await claim_guest_for_session(db, guest_id, user)
+            for outcome in outcomes:
+                unit.record(outcome)
     session_id, data = await start_member_session(
         request,
         store,

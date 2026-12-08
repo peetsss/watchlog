@@ -62,9 +62,10 @@ async def join_lobby(
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        lobby = await lobby_service.join_lobby(db, lobby_id, viewer)
+        outcome = await lobby_service.join_lobby(db, lobby_id, viewer)
+        unit.record(outcome)
         await unit.flush_changes()
-        return await lobby_projection.get_state(db, lobby.id, viewer, settings)
+        return await lobby_projection.get_state(db, outcome.lobby.id, viewer, settings)
 
 
 async def execute_action(
@@ -79,6 +80,7 @@ async def execute_action(
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
         result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
+        unit.record(result.outcome)
         prefetch_lobby_id = result.lobby.id if lobby_actions.should_prefetch(result.lobby, action) else None
         if result.effect is lobby_actions.ActionEffect.LEAVE:
             return LeftOutcome()
