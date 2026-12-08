@@ -24,8 +24,8 @@ export function GroupFilmSheet({
   onScore: () => void;
 }) {
   const { viewer } = useSession();
-  const scoresQuery = useFilmScores(group.id, film?.id ?? null, open);
-  const detailQuery = useMovieDetail(film?.movie.id ?? null, open);
+  const scoresQuery = useFilmScores(open ? group.id : undefined, open ? (film?.id ?? null) : null);
+  const detailQuery = useMovieDetail(open ? (film?.movie.id ?? null) : null);
 
   if (!film) return null;
 

@@ -52,11 +52,7 @@ export function HubPage() {
   const log = home?.log ?? [];
   const featureNight = log[0] ?? null;
   const archiveNights = log.slice(1);
-  const featuredScores = useFilmScores(
-    featureNight?.groupId ?? "",
-    featureNight?.filmId ?? null,
-    Boolean(featureNight),
-  );
+  const featuredScores = useFilmScores(featureNight?.groupId, featureNight?.filmId ?? null);
   const scored = featuredScores.scores;
 
   const today = new Intl.DateTimeFormat("en-GB", {

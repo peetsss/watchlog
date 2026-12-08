@@ -36,7 +36,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
   const [closed, setClosed] = useState<LobbyCloseReason | null>(null);
   const [restartedTo, setRestartedTo] = useState<string | null>(null);
 
-  const cacheKey = useMemo(() => lobbyKeys.state(lobbyId ?? ""), [lobbyId]);
+  const cacheKey = useMemo(() => lobbyKeys.state(lobbyId), [lobbyId]);
 
   const applyState = useCallback(
     (next: LobbyView) => {

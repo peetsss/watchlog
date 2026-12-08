@@ -47,7 +47,7 @@ export function PlayingRoom({
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
 }) {
   const movie = lobby.currentMovie;
-  const movieDetail = useMovieDetail(movie?.id ?? null, Boolean(movie));
+  const movieDetail = useMovieDetail(movie?.id ?? null);
   const overlayOpen = useOverlayOpen();
   const votingRef = useRef(false);
 

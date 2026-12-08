@@ -21,7 +21,7 @@ export function MovieDetailSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const detailQuery = useMovieDetail(movieId, open);
+  const detailQuery = useMovieDetail(open ? movieId : null);
 
   const finalist = lobby?.finalists.find((entry) => entry.movie.id === movieId);
   const summary: MovieSummaryView | null =

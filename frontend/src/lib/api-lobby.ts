@@ -11,6 +11,7 @@ import { api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { lobbyKeys } from "./query-keys";
 import { retryUnlessDenied } from "./query-policy";
+import { requiredValue } from "./required";
 
 export type LobbyAction =
   | "ready"
@@ -51,15 +52,15 @@ async function fetchLobbyPreview(lobbyId: string): Promise<LobbyPreviewView> {
 
 export function useLobbyState(lobbyId: string | undefined) {
   const queryClient = useQueryClient();
-  const queryKey = lobbyKeys.state(lobbyId ?? "");
+  const queryKey = lobbyKeys.state(lobbyId);
   return useQuery({
     queryKey,
     queryFn: async () => {
-      const next = await fetchLobbyState(lobbyId as string);
+      const next = await fetchLobbyState(requiredValue(lobbyId));
       const cached = queryClient.getQueryData<LobbyView>(queryKey);
       return cached && cached.version > next.version ? cached : next;
     },
-    enabled: Boolean(lobbyId),
+    enabled: lobbyId !== undefined,
     staleTime: 30_000,
     retry: retryUnlessDenied,
   });
@@ -78,9 +79,9 @@ export function useActiveLobby(enabled = true) {
 
 export function useLobbyPreview(lobbyId: string | undefined) {
   return useQuery({
-    queryKey: lobbyKeys.preview(lobbyId ?? ""),
-    queryFn: () => fetchLobbyPreview(lobbyId as string),
-    enabled: Boolean(lobbyId),
+    queryKey: lobbyKeys.preview(lobbyId),
+    queryFn: () => fetchLobbyPreview(requiredValue(lobbyId)),
+    enabled: lobbyId !== undefined,
     staleTime: 15_000,
     retry: retryUnlessDenied,
   });

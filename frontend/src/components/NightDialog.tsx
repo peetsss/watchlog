@@ -16,7 +16,10 @@ export function NightDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const scoresQuery = useFilmScores(entry?.groupId ?? "", entry?.filmId ?? null, open);
+  const scoresQuery = useFilmScores(
+    open ? entry?.groupId : undefined,
+    open ? (entry?.filmId ?? null) : null,
+  );
 
   if (!entry) return null;
 
