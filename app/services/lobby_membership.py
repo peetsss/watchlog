@@ -1,34 +1,19 @@
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
-from app.domain.lobby.exceptions import LobbyNotFoundError, NotJoinableError
-from app.models.lobby import Lobby
+from app.domain.lobby.exceptions import NotJoinableError
 from app.services import group_access
 from app.services.identity import Viewer
-from app.services.lobby_store import (
-    SaveOutcome,
-    add_participant,
-    find_participant,
-    get_lobby,
-    participants,
-)
-from app.services.viewer_session import lock_active_guest
+from app.services.lobby_lock import LockedLobby
+from app.services.lobby_store import SaveOutcome, add_participant, find_participant
 
 
 async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> SaveOutcome:
-    if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
-        raise NotJoinableError("This guest session is no longer active.")
-    row = (await db.execute(select(Lobby.type, Lobby.group_id).where(Lobby.id == lobby_id))).one_or_none()
-    if row is None:
-        raise LobbyNotFoundError("This room is no longer available.")
-    lobby_type, group_id = row
-    if lobby_type == rules.GROUP_LOBBY and group_id is not None:
-        await group_access.lock(db, group_id)
-    lobby = await get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
+    locked = await LockedLobby.open(db, lobby_id, viewer)
+    lobby = locked.lobby
+    current_participants = locked.participants
     if find_participant(current_participants, viewer) is not None:
         return SaveOutcome(lobby=lobby, changed=False)
     if lobby.status != rules.READY:
