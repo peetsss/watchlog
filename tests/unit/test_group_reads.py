@@ -94,6 +94,8 @@ async def test_group_snapshot_loads_detail_and_scoped_ordered_films(db_session: 
     assert detail.member_count == 1
     assert detail.film_count == 2
     assert [film.movie.title for film in films] == ["Arrival", "Dune"]
+    assert [movie.title for movie in snapshot.up_next] == ["Arrival", "Dune"]
+    assert [movie.title for movie in snapshot.posters] == ["Arrival", "Dune"]
 
 
 async def test_home_does_not_fetch_the_group_row(
@@ -145,3 +147,34 @@ async def test_group_cards_include_posters_and_last_watched(db_session: AsyncSes
     assert [movie.title for movie in cards[0].posters] == ["Film 3", "Film 2", "Film 1"]
     assert cards[0].last_watched is not None
     assert cards[0].last_watched.title == "Film 2"
+
+
+async def test_group_snapshot_projections_do_not_query(db_session: AsyncSession) -> None:
+    user = User(username="alice", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=930000, title="Dune", media_type="movie")
+    db_session.add_all([user, group, movie])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+    db_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
+    await db_session.flush()
+    snapshot = await GroupSnapshot.load(db_session, group, user)
+
+    statements: list[str] = []
+
+    def before_execute(*args: object) -> None:
+        statements.append(str(args[2]))
+
+    engine = db_session.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", before_execute)
+    try:
+        assert snapshot.film_count == 1
+        assert snapshot.posters[0].title == "Dune"
+        assert snapshot.last_watched is None
+        assert len(snapshot.up_next) == 1
+        snapshot.detail()
+        snapshot.card()
+    finally:
+        event.remove(engine, "before_cursor_execute", before_execute)
+
+    assert statements == []
