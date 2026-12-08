@@ -13,10 +13,10 @@ from app.realtime.events import LobbyChanged
 from app.schemas.lobby import LobbySummary
 from app.services import group_access
 from app.services.identity import Viewer
-from app.services.lobby_events import queue_event
 from app.services.lobby_projection import get_summary
 from app.services.lobby_roster import plan_removal
 from app.services.lobby_store import (
+    SaveOutcome,
     add_participant,
     find_participant,
     get_lobby,
@@ -30,7 +30,7 @@ async def _get_lobby(db: AsyncSession, lobby_id: UUID, *, lock: bool = False) ->
     return await get_lobby(db, lobby_id, lock=lock)
 
 
-async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> SaveOutcome:
     if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
         raise NotJoinableError("This guest session is no longer active.")
     row = (await db.execute(select(Lobby.type, Lobby.group_id).where(Lobby.id == lobby_id))).one_or_none()
@@ -42,7 +42,7 @@ async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
     lobby = await _get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
     if find_participant(current_participants, viewer) is not None:
-        return lobby
+        return SaveOutcome(lobby=lobby, changed=False)
     if lobby.status != rules.READY:
         raise NotJoinableError("The night has already started")
     if lobby.type == rules.GROUP_LOBBY:
@@ -58,7 +58,7 @@ async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
     return await add_participant(db, lobby, viewer)
 
 
-async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, user_id: int) -> None:
+async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, user_id: int) -> list[LobbyChanged]:
     lobbies = list(
         await db.scalars(
             select(Lobby)
@@ -72,6 +72,7 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
         )
     )
     active_user_ids = await group_access.active_member_ids(db, group_id)
+    events: list[LobbyChanged] = []
     for lobby in lobbies:
         current_participants = await participants(db, lobby.id)
         participant = next((row for row in current_participants if row.user_id == user_id), None)
@@ -84,16 +85,19 @@ async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, use
             lambda row: row.user_id in active_user_ids,
         )
         if plan.delete_lobby:
-            queue_event(db, LobbyChanged.deleted(lobby.id, lobby.version))
+            events.append(LobbyChanged.deleted(lobby.id, lobby.version))
             await db.delete(lobby)
             continue
-        await remove_participants(
+        outcome = await remove_participants(
             db,
             lobby,
             {participant.id},
             "member_left",
             host_replacement_id=plan.host_replacement_id,
         )
+        if outcome.event is not None:
+            events.append(outcome.event)
+    return events
 
 
 async def get_active_lobby_for_viewer(db: AsyncSession, viewer: Viewer) -> LobbySummary | None:

@@ -9,37 +9,19 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyRestarted
-from app.services.lobby_events import (
-    BUFFER_KEY,
-    event_buffer,
-    flush_pending_events,
-    publish,
-    queue_event,
-    queue_finished,
-)
 from app.services.lobby_finished import LobbyFinished
+from app.services.lobby_store import SaveOutcome
 from app.services.lobby_unit import LobbyUnit
 from app.services.session_unit import SessionUnit
 
 
-async def test_outer_rollback_discards_pending_events(db_session: AsyncSession) -> None:
-    await db_session.execute(select(1))
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
-    assert event_buffer(db_session).events
-
-    await db_session.rollback()
-
-    assert BUFFER_KEY not in db_session.info
-
-
-async def test_publish_accepts_an_explicit_publisher(db_session: AsyncSession) -> None:
-    published: list[object] = []
-
-    async def publisher(event: object) -> None:
-        published.append(event)
-
-    await publish(LobbyRestarted(uuid4(), uuid4()), publisher)
-    assert len(published) == 1
+def _outcome(event: LobbyChanged | LobbyRestarted | None = None, finished: LobbyFinished | None = None) -> SaveOutcome:
+    return SaveOutcome(
+        lobby=Lobby(type="open", status="ready", pool=[], finalists=[], version=0),
+        changed=event is not None,
+        event=event,
+        finished=finished,
+    )
 
 
 async def test_lobby_unit_publishes_only_after_commit(db_session: AsyncSession) -> None:
@@ -50,7 +32,7 @@ async def test_lobby_unit_publishes_only_after_commit(db_session: AsyncSession) 
         published.append(event)
 
     unit = LobbyUnit(db_session, publisher)
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+    unit.record(_outcome(LobbyChanged(uuid4(), 1, "change")))
 
     await unit.flush_changes()
     assert published == []
@@ -60,15 +42,18 @@ async def test_lobby_unit_publishes_only_after_commit(db_session: AsyncSession) 
 
 
 async def test_lobby_unit_rollback_discards_queued_events(db_session: AsyncSession) -> None:
+    published: list[object] = []
+
     async def publisher(event: object) -> None:
-        return None
+        published.append(event)
 
     unit = LobbyUnit(db_session, publisher)
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+    unit.record(_outcome(LobbyChanged(uuid4(), 1, "change")))
 
     await unit.rollback()
+    await unit.commit_and_publish()
 
-    assert BUFFER_KEY not in db_session.info
+    assert published == []
 
 
 async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSession) -> None:
@@ -98,9 +83,12 @@ async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSes
         return None
 
     unit = LobbyUnit(db_session, publisher)
-    queue_finished(
-        db_session,
-        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_id=movie.id),
+    unit.record(
+        SaveOutcome(
+            lobby=lobby,
+            changed=True,
+            finished=LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_id=movie.id),
+        )
     )
 
     await unit.commit_and_publish()
@@ -110,38 +98,21 @@ async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSes
     )
     assert group_movie is not None
     assert group_movie.suggested_by_id == user.id
-    assert BUFFER_KEY not in db_session.info
 
 
 async def test_lobby_unit_rollback_discards_finished_events(db_session: AsyncSession) -> None:
+    recorded: list[object] = []
+
     async def publisher(event: object) -> None:
-        return None
+        recorded.append(event)
 
     unit = LobbyUnit(db_session, publisher)
-    queue_finished(db_session, LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1))
+    unit.record(_outcome(finished=LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1)))
 
     await unit.rollback()
+    await unit.commit_and_publish()
 
-    assert BUFFER_KEY not in db_session.info
-
-
-async def test_savepoint_commit_keeps_its_events(db_session: AsyncSession) -> None:
-    await db_session.execute(select(1))
-    published: list[object] = []
-
-    async def publisher(event: object) -> None:
-        published.append(event)
-
-    nested = await db_session.begin_nested()
-    event = LobbyChanged(uuid4(), 1, "kept")
-    queue_event(db_session, event)
-
-    await nested.commit()
-    assert event_buffer(db_session).events == [event]
-
-    await db_session.commit()
-    await flush_pending_events(db_session, publisher)
-    assert published == [event]
+    assert recorded == []
 
 
 async def test_finished_events_are_recorded_inside_the_commit_transaction(
@@ -156,19 +127,19 @@ async def test_finished_events_are_recorded_inside_the_commit_transaction(
     async def spy(db: AsyncSession, event: object) -> None:
         calls.append(db.in_transaction())
 
-    monkeypatch.setattr("app.services.lobby_events.record_group_winner", spy)
+    monkeypatch.setattr("app.services.lobby_unit.record_group_winner", spy)
     await db_session.execute(select(1))
     unit = LobbyUnit(db_session, publisher)
-    queue_finished(db_session, LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1))
+    unit.record(_outcome(finished=LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1)))
 
     await unit.commit_and_publish()
 
     assert calls == [True]
 
 
-async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession) -> None:
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+async def test_session_unit_commits_without_lobby_effects(db_session: AsyncSession) -> None:
     unit = SessionUnit(db_session)
+    async with unit.transaction():
+        await db_session.execute(select(1))
 
-    with pytest.raises(RuntimeError, match="LobbyUnit"):
-        await unit.commit()
+    assert db_session.in_transaction() is False
