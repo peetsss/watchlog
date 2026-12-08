@@ -12,14 +12,10 @@ from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
-from app.realtime.events import LobbyChanged
+from app.realtime.events import LobbyChanged, LobbyEvent
 from app.services import group_access
 from app.services.identity import Viewer
-from app.services.lobby_events import (
-    flush_finished_sync,
-    queue_finished_sync,
-)
-from app.services.lobby_finished import LobbyFinished, finished_event
+from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner_sync
 from app.services.lobby_roster import plan_removal
 from app.services.lobby_state import prepare_update
 
@@ -209,7 +205,7 @@ def build_game_rows(lobby_id: UUID, after: engine.Game) -> GameRows:
 class SaveOutcome:
     lobby: Lobby
     changed: bool
-    event: LobbyChanged | None = None
+    event: LobbyEvent | None = None
     finished: LobbyFinished | None = None
 
 
@@ -273,14 +269,13 @@ def save_game_sync(
     plan = prepare_save(lobby, before, after, reason, force=force)
     if not plan.changed:
         return None
-    if plan.finished is not None:
-        queue_finished_sync(session, plan.finished)
     _apply_game_state(lobby, participants, after)
     session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
     session.add_all(plan.rows.votes)
     session.add_all(plan.rows.picks)
-    flush_finished_sync(session)
+    if plan.finished is not None:
+        record_group_winner_sync(session, plan.finished)
     session.flush()
     return plan.event
 
