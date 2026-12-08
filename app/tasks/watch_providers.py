@@ -13,7 +13,7 @@ from app.models.movie import Movie
 from app.models.user import User
 from app.services.watch_providers import (
     RefreshOutcome,
-    mark_watch_region_failed_sync,
+    mark_watch_region_failed_unless_newer_sync,
     refresh_watch_availability_sync,
     stale_watch_movie_ids,
 )
@@ -45,7 +45,7 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
         except Exception:
             logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region)
             session.rollback()
-            mark_watch_region_failed_sync(
+            mark_watch_region_failed_unless_newer_sync(
                 session,
                 movie_id,
                 region,
@@ -53,8 +53,7 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
             )
             outcome = RefreshOutcome.FAILED
 
-        if outcome in {RefreshOutcome.UPDATED, RefreshOutcome.FAILED}:
-            session.commit()
+        session.commit()
         return outcome is RefreshOutcome.UPDATED
 
 

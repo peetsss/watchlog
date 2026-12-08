@@ -2,10 +2,10 @@ import pytest
 
 from app.core.sessions import SessionData, new_session
 from app.services.session_gateway import SessionGateway
-from app.services.session_service import SessionRefresh
+from app.services.session_service import SessionRefresh, SessionService
 
 
-class FakeSessionService:
+class FakeSessionService(SessionService):
     def __init__(
         self,
         data: SessionData | None,
@@ -81,10 +81,13 @@ async def test_open_can_skip_refresh() -> None:
 
 
 @pytest.mark.parametrize("refreshed", [True, False])
-async def test_open_reports_whether_the_session_was_refreshed(refreshed: bool) -> None:
-    data = new_session("member", user_id=1, session_epoch=1)
-    service = FakeSessionService(data, refresh_result=SessionRefresh(data, refreshed))
+async def test_open_returns_the_refreshed_data_and_session_id(refreshed: bool) -> None:
+    loaded = new_session("member", user_id=1, session_epoch=1)
+    refreshed_data = new_session("member", user_id=2, session_epoch=1)
+    service = FakeSessionService(loaded, refresh_result=SessionRefresh(refreshed_data, refreshed))
 
     state = await SessionGateway(service).open("session")
 
+    assert state.data is refreshed_data
+    assert state.session_id == "session"
     assert state.refreshed is refreshed

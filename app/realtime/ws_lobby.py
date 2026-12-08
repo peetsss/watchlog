@@ -43,7 +43,7 @@ def _cookie_value(websocket: WebSocket, name: str) -> str | None:
     except CookieError:
         return None
     morsel = cookies.get(name)
-    return morsel.value if morsel is not None else None
+    return (morsel.value or None) if morsel is not None else None
 
 
 async def _authenticate(
