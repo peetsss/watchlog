@@ -69,6 +69,7 @@ async def get_tmdb_client(settings: SettingsDep) -> AsyncIterator[TMDBClient]:
     async with TMDBClient(
         api_key=settings.tmdb_api_key.get_secret_value(),
         access_token=settings.tmdb_access_token.get_secret_value(),
+        requests_per_second=settings.tmdb_rate_limit_per_second,
     ) as client:
         yield client
 
