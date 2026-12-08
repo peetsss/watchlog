@@ -123,7 +123,7 @@ export async function startGroupNight(page) {
   await page.getByRole("button", { name: /Start a movie night/i }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: /Start the room/i })
+    .getByRole("button", { name: /Start a night/i })
     .click();
   await page.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   return new URL(page.url()).pathname.split("/").pop();
@@ -134,7 +134,7 @@ export async function startOpenNight(page) {
   await page.getByRole("button", { name: /Start a movie night/i }).click();
   const dialog = page.getByRole("dialog");
   await dialog.locator(".choice-open").click();
-  await dialog.getByRole("button", { name: /Start the room/i }).click();
+  await dialog.getByRole("button", { name: /Start a night/i }).click();
   await page.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   return new URL(page.url()).pathname.split("/").pop();
 }
