@@ -33,6 +33,7 @@ from app.domain.lobby.exceptions import (
 from app.models.lobby import Lobby, LobbyParticipant
 from app.services.identity import Viewer
 from app.services.lobby_events import clear_save_changed, take_save_changed
+from app.services.lobby_lifecycle import restart_lobby
 from app.services.lobby_pipeline import perform_game_action, perform_removal
 from app.services.lobby_store import host_participant, load_game, participants
 
@@ -260,9 +261,7 @@ async def _restart_lobby(
     viewer: Viewer,
     payload: Payload,
 ) -> Lobby:
-    from app.services import lobby as lobby_service
-
-    return await lobby_service.restart_lobby(db, lobby_id, viewer)
+    return await restart_lobby(db, lobby_id, viewer)
 
 
 LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
