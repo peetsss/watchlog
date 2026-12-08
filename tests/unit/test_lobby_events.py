@@ -15,10 +15,14 @@ from app.services.lobby_unit import LobbyUnit
 from app.services.session_unit import SessionUnit
 
 
+async def _noop_publisher(event: object) -> None:
+    return None
+
+
 def _outcome(event: LobbyChanged | LobbyRestarted | None = None, finished: LobbyFinished | None = None) -> SaveOutcome:
     return SaveOutcome(
         lobby=Lobby(type="open", status="ready", pool=[], finalists=[], version=0),
-        changed=event is not None,
+        changed=event is not None or finished is not None,
         event=event,
         finished=finished,
     )
@@ -100,19 +104,23 @@ async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSes
     assert group_movie.suggested_by_id == user.id
 
 
-async def test_lobby_unit_rollback_discards_finished_events(db_session: AsyncSession) -> None:
-    recorded: list[object] = []
+async def test_lobby_unit_rollback_discards_finished_events(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[object] = []
 
-    async def publisher(event: object) -> None:
-        recorded.append(event)
+    async def spy(db: AsyncSession, event: object) -> None:
+        calls.append(event)
 
-    unit = LobbyUnit(db_session, publisher)
+    monkeypatch.setattr("app.services.lobby_unit.record_group_winner", spy)
+    unit = LobbyUnit(db_session, _noop_publisher)
     unit.record(_outcome(finished=LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1)))
 
     await unit.rollback()
     await unit.commit_and_publish()
 
-    assert recorded == []
+    assert calls == []
 
 
 async def test_finished_events_are_recorded_inside_the_commit_transaction(
@@ -137,9 +145,58 @@ async def test_finished_events_are_recorded_inside_the_commit_transaction(
     assert calls == [True]
 
 
-async def test_session_unit_commits_without_lobby_effects(db_session: AsyncSession) -> None:
-    unit = SessionUnit(db_session)
-    async with unit.transaction():
-        await db_session.execute(select(1))
+async def test_lobby_unit_publishes_events_in_record_order(db_session: AsyncSession) -> None:
+    published: list[str] = []
 
-    assert db_session.in_transaction() is False
+    async def publisher(event: LobbyChanged) -> None:
+        published.append(event.reason)
+
+    unit = LobbyUnit(db_session, publisher)
+    unit.record(_outcome(LobbyChanged(uuid4(), 1, "first")))
+    unit.record(_outcome(LobbyChanged(uuid4(), 2, "second")))
+
+    await unit.commit_and_publish()
+
+    assert published == ["first", "second"]
+
+
+async def test_lobby_unit_records_the_event_and_finished_effect_of_one_outcome(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    event = LobbyChanged(uuid4(), 1, "finish")
+    finished = LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1)
+    published: list[object] = []
+    winners: list[object] = []
+
+    async def publisher(candidate: object) -> None:
+        published.append(candidate)
+
+    async def spy(db: AsyncSession, candidate: object) -> None:
+        winners.append(candidate)
+
+    monkeypatch.setattr("app.services.lobby_unit.record_group_winner", spy)
+    unit = LobbyUnit(db_session, publisher)
+    unit.record(_outcome(event, finished))
+
+    await unit.commit_and_publish()
+
+    assert published == [event]
+    assert winners == [finished]
+
+
+async def test_session_unit_rejects_pending_effects(db_session: AsyncSession) -> None:
+    unit = LobbyUnit(db_session, _noop_publisher)
+    unit.record(_outcome(LobbyChanged(uuid4(), 1, "change")))
+
+    with pytest.raises(RuntimeError, match="publishes"):
+        await SessionUnit(db_session).commit()
+
+
+async def test_session_unit_rollback_clears_pending_effects(db_session: AsyncSession) -> None:
+    lobby_unit = LobbyUnit(db_session, _noop_publisher)
+    lobby_unit.record(_outcome(LobbyChanged(uuid4(), 1, "change")))
+    session_unit = SessionUnit(db_session)
+
+    await session_unit.rollback()
+    await session_unit.commit()
