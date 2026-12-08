@@ -479,7 +479,7 @@
       "FinalistRef": {
         "properties": {
           "movie": {
-            "$ref": "#/components/schemas/MovieRef"
+            "$ref": "#/components/schemas/MovieSummary"
           },
           "pick_count": {
             "anyOf": [
@@ -1312,7 +1312,7 @@
           "current_movie": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MovieRef"
+                "$ref": "#/components/schemas/MovieSummary"
               },
               {
                 "type": "null"
@@ -1499,7 +1499,7 @@
           "winner": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MovieRef"
+                "$ref": "#/components/schemas/MovieSummary"
               },
               {
                 "type": "null"
@@ -2218,130 +2218,6 @@
           "updated_at"
         ],
         "title": "MovieDetail",
-        "type": "object"
-      },
-      "MovieRef": {
-        "properties": {
-          "backdrop_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backdrop Path"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "director": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Director"
-          },
-          "genres": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Genres"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "media_type": {
-            "enum": [
-              "movie",
-              "series"
-            ],
-            "title": "Media Type",
-            "type": "string"
-          },
-          "poster_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Poster Path"
-          },
-          "release_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Release Date"
-          },
-          "runtime": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Runtime"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "tmdb_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tmdb Id"
-          }
-        },
-        "required": [
-          "id",
-          "tmdb_id",
-          "title",
-          "media_type",
-          "release_date",
-          "poster_path",
-          "backdrop_path",
-          "description",
-          "runtime",
-          "genres",
-          "director"
-        ],
-        "title": "MovieRef",
         "type": "object"
       },
       "MovieSearchEnvelope": {

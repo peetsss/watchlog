@@ -40,7 +40,6 @@ from app.schemas.lobby import (
     LobbyState,
     LobbyStateEnvelope,
     LobbySummary,
-    MovieRef,
     PlayerRef,
     VoteTally,
 )
@@ -226,19 +225,6 @@ def test_home_contract_fields() -> None:
 
 def test_lobby_contract_fields() -> None:
     assert _fields(PlayerRef) == {"id", "name", "initials", "color", "is_host", "is_guest", "is_ready"}
-    assert _fields(MovieRef) == {
-        "id",
-        "tmdb_id",
-        "title",
-        "media_type",
-        "release_date",
-        "poster_path",
-        "backdrop_path",
-        "description",
-        "runtime",
-        "genres",
-        "director",
-    }
     assert _fields(BallotEntry) == {"participant_id", "name", "choice"}
     assert _fields(VoteTally) == {"interested", "watched", "not_interested", "total"}
     assert _fields(FinalistRef) == {"movie", "pick_count", "viewer_picked", "watch"}

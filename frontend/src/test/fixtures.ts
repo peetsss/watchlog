@@ -2,7 +2,6 @@ import type { components } from "../lib/api-types";
 
 type Schemas = components["schemas"];
 type MovieSummary = Schemas["MovieSummary"];
-type MovieRef = Schemas["MovieRef"];
 type MovieDetail = Schemas["MovieDetail"];
 type LobbyState = Schemas["LobbyState"];
 type PlayerRef = Schemas["PlayerRef"];
@@ -19,23 +18,6 @@ type GroupMember = Schemas["GroupMember"];
 type HomeLogEntry = Schemas["HomeLogEntry"];
 
 export function movieSummary(overrides: Partial<MovieSummary> = {}): MovieSummary {
-  return {
-    id: 1,
-    tmdb_id: 27205,
-    title: "Inception",
-    media_type: "movie",
-    release_date: "2010-07-15",
-    runtime: 148,
-    genres: "Action, Science Fiction",
-    director: "Christopher Nolan",
-    description: "A thief steals secrets from dreams.",
-    poster_path: "https://image.tmdb.org/t/p/w500/inception.jpg",
-    backdrop_path: "https://image.tmdb.org/t/p/w780/inception.jpg",
-    ...overrides,
-  };
-}
-
-export function movieRef(overrides: Partial<MovieRef> = {}): MovieRef {
   return {
     id: 1,
     tmdb_id: 27205,
@@ -150,7 +132,7 @@ export function ballotEntry(overrides: Partial<BallotEntry> = {}): BallotEntry {
 
 export function finalistRef(overrides: Partial<FinalistRef> = {}): FinalistRef {
   return {
-    movie: movieRef(),
+    movie: movieSummary(),
     pick_count: 2,
     viewer_picked: false,
     watch: null,
@@ -180,7 +162,7 @@ export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
     pool_index: 1,
     round_number: 2,
     remaining_count: 1,
-    current_movie: movieRef(),
+    current_movie: movieSummary(),
     submitted_count: 1,
     viewer_vote: "interested",
     revealed: false,
