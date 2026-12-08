@@ -20,7 +20,6 @@ from app.services.lobby_events import (
 )
 from app.services.lobby_finished import LobbyFinished
 from app.services.lobby_unit import LobbyUnit
-from app.services.session_unit import SessionUnit
 
 
 async def test_publish_requires_a_bound_publisher(db_session: AsyncSession) -> None:
@@ -88,9 +87,12 @@ async def test_lobby_unit_rollback_discards_queued_events(db_session: AsyncSessi
     assert BUFFER_KEY not in db_session.info
 
 
-def test_lobby_unit_requires_a_publisher(db_session: AsyncSession) -> None:
+async def test_lobby_unit_rejects_events_without_a_publisher(db_session: AsyncSession) -> None:
+    unit = LobbyUnit(db_session)
+    queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
+
     with pytest.raises(RuntimeError, match="publisher"):
-        LobbyUnit(db_session)
+        await unit.commit_and_publish()
 
 
 async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSession) -> None:
@@ -191,12 +193,12 @@ async def test_finished_events_are_recorded_inside_the_commit_transaction(
 
 async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession) -> None:
     queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
-    unit = SessionUnit(db_session)
+    unit = LobbyUnit(db_session)
 
-    with pytest.raises(RuntimeError, match="LobbyUnit"):
-        await unit.commit()
+    with pytest.raises(RuntimeError, match="publisher"):
+        await unit.commit_and_publish()
 
     event_buffer(db_session).events.clear()
     queue_finished(db_session, LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1))
-    with pytest.raises(RuntimeError, match="LobbyUnit"):
-        await unit.commit()
+    with pytest.raises(RuntimeError, match="publisher"):
+        await unit.commit_and_publish()

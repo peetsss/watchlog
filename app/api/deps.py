@@ -18,7 +18,6 @@ from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_events import bind_publisher
 from app.services.lobby_unit import LobbyUnit
-from app.services.session_unit import SessionUnit
 from app.services.viewer_session import resolve_member, resolve_viewer
 
 
@@ -57,11 +56,11 @@ async def get_lobby_session(
 LobbySessionDep = Annotated[AsyncSession, Depends(get_lobby_session)]
 
 
-async def get_session_unit(db: SessionDep) -> SessionUnit:
-    return SessionUnit(db)
+async def get_session_unit(db: SessionDep) -> LobbyUnit:
+    return LobbyUnit(db)
 
 
-SessionUnitDep = Annotated[SessionUnit, Depends(get_session_unit)]
+SessionUnitDep = Annotated[LobbyUnit, Depends(get_session_unit)]
 
 
 def get_lobby_unit(db: LobbySessionDep) -> LobbyUnit:

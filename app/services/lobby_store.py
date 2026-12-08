@@ -374,7 +374,7 @@ async def remove_participants(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
-) -> Lobby:
+) -> SaveOutcome:
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = await load_game(db, lobby, before_participants)
