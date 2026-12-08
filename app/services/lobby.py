@@ -13,23 +13,7 @@ from app.realtime.events import LobbyChanged
 from app.schemas.lobby import LobbySummary
 from app.services import group_access
 from app.services.identity import Viewer
-from app.services.lobby_actions import (  # noqa: F401 - public action re-exports
-    advance,
-    end_lobby,
-    finalize_lobby,
-    leave_lobby,
-    mark_ready,
-    next_round,
-    pick,
-    start_lobby,
-    unready,
-    vote,
-)
 from app.services.lobby_events import queue_event
-from app.services.lobby_lifecycle import (  # noqa: F401 - public lifecycle re-exports
-    create_lobby,
-    restart_lobby,
-)
 from app.services.lobby_projection import get_summary
 from app.services.lobby_roster import plan_removal
 from app.services.lobby_store import (
