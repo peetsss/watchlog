@@ -1059,6 +1059,8 @@ async def test_account_export_returns_profile_and_attachment(client: AsyncClient
     payload = response.json()
     assert payload["profile"]["username"] == "alice"
     assert payload["profile"]["email"] == "alice@example.com"
+    assert payload["profile"]["pending_email"] is None
+    assert payload["exported_at"]
     assert payload["groups"] == []
     assert payload["film_scores"] == []
 

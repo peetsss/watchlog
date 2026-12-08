@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, ValidationInfo, field_validator
 
@@ -125,6 +127,36 @@ class AccountEnvelope(BaseModel):
     email_verified: bool
     pending_email: str | None
     region: str
+
+
+class AccountExportGroup(BaseModel):
+    id: UUID
+    name: str
+    role: Literal["admin", "member"]
+    joined_at: datetime
+
+
+class AccountExportScore(BaseModel):
+    film_id: int
+    group_id: UUID
+    group_name: str
+    movie_title: str
+    score: float
+    comment: str | None
+    contains_spoilers: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ExportProfile(AccountEnvelope):
+    created_at: datetime
+
+
+class AccountExport(BaseModel):
+    exported_at: datetime
+    profile: ExportProfile
+    groups: list[AccountExportGroup]
+    film_scores: list[AccountExportScore]
 
 
 class CSRFResponse(BaseModel):

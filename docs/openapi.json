@@ -48,6 +48,137 @@
         "title": "AccountEnvelope",
         "type": "object"
       },
+      "AccountExport": {
+        "properties": {
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "film_scores": {
+            "items": {
+              "$ref": "#/components/schemas/AccountExportScore"
+            },
+            "title": "Film Scores",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/AccountExportGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ExportProfile"
+          }
+        },
+        "required": [
+          "exported_at",
+          "profile",
+          "groups",
+          "film_scores"
+        ],
+        "title": "AccountExport",
+        "type": "object"
+      },
+      "AccountExportGroup": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "joined_at": {
+            "format": "date-time",
+            "title": "Joined At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "joined_at"
+        ],
+        "title": "AccountExportGroup",
+        "type": "object"
+      },
+      "AccountExportScore": {
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "contains_spoilers": {
+            "title": "Contains Spoilers",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "film_id": {
+            "title": "Film Id",
+            "type": "integer"
+          },
+          "group_id": {
+            "format": "uuid",
+            "title": "Group Id",
+            "type": "string"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "movie_title": {
+            "title": "Movie Title",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "film_id",
+          "group_id",
+          "group_name",
+          "movie_title",
+          "score",
+          "comment",
+          "contains_spoilers",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AccountExportScore",
+        "type": "object"
+      },
       "ActiveEnvelope": {
         "properties": {
           "active": {
@@ -273,6 +404,59 @@
           "email"
         ],
         "title": "EmailRequest",
+        "type": "object"
+      },
+      "ExportProfile": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "email_verified": {
+            "title": "Email Verified",
+            "type": "boolean"
+          },
+          "pending_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Email"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "email",
+          "email_verified",
+          "pending_email",
+          "region",
+          "created_at"
+        ],
+        "title": "ExportProfile",
         "type": "object"
       },
       "FilmStatusRequest": {
@@ -2913,7 +3097,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AccountExport"
+                }
               }
             },
             "description": "Successful Response"
