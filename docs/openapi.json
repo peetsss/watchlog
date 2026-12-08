@@ -963,13 +963,9 @@
             },
             "title": "Log",
             "type": "array"
-          },
-          "viewer": {
-            "$ref": "#/components/schemas/Viewer"
           }
         },
         "required": [
-          "viewer",
           "active_lobby",
           "crews",
           "featured_group",
@@ -1483,34 +1479,6 @@
           "password"
         ],
         "title": "LoginRequest",
-        "type": "object"
-      },
-      "MeEnvelope": {
-        "properties": {
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "stats": {
-            "$ref": "#/components/schemas/ViewerStats"
-          },
-          "viewer": {
-            "$ref": "#/components/schemas/Viewer"
-          }
-        },
-        "required": [
-          "viewer",
-          "stats",
-          "email"
-        ],
-        "title": "MeEnvelope",
         "type": "object"
       },
       "MemberScore": {
@@ -2685,57 +2653,6 @@
         "title": "VerifyEmailRequest",
         "type": "object"
       },
-      "Viewer": {
-        "properties": {
-          "color": {
-            "title": "Color",
-            "type": "string"
-          },
-          "email_verified": {
-            "title": "Email Verified",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "initials": {
-            "title": "Initials",
-            "type": "string"
-          },
-          "mode": {
-            "const": "member",
-            "title": "Mode",
-            "type": "string"
-          },
-          "username": {
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "required": [
-          "mode",
-          "id",
-          "username",
-          "initials",
-          "color",
-          "email_verified"
-        ],
-        "title": "Viewer",
-        "type": "object"
-      },
-      "ViewerEnvelope": {
-        "properties": {
-          "viewer": {
-            "$ref": "#/components/schemas/Viewer"
-          }
-        },
-        "required": [
-          "viewer"
-        ],
-        "title": "ViewerEnvelope",
-        "type": "object"
-      },
       "ViewerStats": {
         "properties": {
           "average_score": {
@@ -3173,7 +3090,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ViewerEnvelope"
+                  "$ref": "#/components/schemas/SessionEnvelope"
                 }
               }
             },
@@ -3228,7 +3145,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ViewerEnvelope"
+                  "$ref": "#/components/schemas/SessionEnvelope"
                 }
               }
             },
@@ -4440,7 +4357,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MeEnvelope"
+                  "$ref": "#/components/schemas/SessionEnvelope"
                 }
               }
             },

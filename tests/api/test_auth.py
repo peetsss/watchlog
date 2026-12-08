@@ -409,7 +409,7 @@ async def test_register_me_logout_and_login(client: AsyncClient) -> None:
     viewer = await register(client, token)
 
     assert viewer["mode"] == "member"
-    assert viewer["username"] == "alice"
+    assert viewer["name"] == "alice"
     assert viewer["initials"] == "AL"
     assert viewer["color"].startswith("#")
     assert viewer["email_verified"] is False
@@ -435,7 +435,7 @@ async def test_register_me_logout_and_login(client: AsyncClient) -> None:
     login = await client.post("/api/auth/login", json=LOGIN, headers=csrf_headers(token))
 
     assert login.status_code == 200
-    assert login.json()["viewer"]["username"] == "alice"
+    assert login.json()["viewer"]["name"] == "alice"
     assert client.cookies.get("wl_session") != member_session
 
 

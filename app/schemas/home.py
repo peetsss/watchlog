@@ -3,7 +3,6 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.schemas.auth import Viewer
 from app.schemas.groups import GroupSummary, MovieSummary
 from app.schemas.lobby import LobbySummary
 
@@ -31,7 +30,6 @@ class HomeFeaturedGroup(GroupSummary):
 
 
 class HomeResponse(BaseModel):
-    viewer: Viewer
     active_lobby: LobbySummary | None
     crews: HomeCrews
     featured_group: HomeFeaturedGroup | None

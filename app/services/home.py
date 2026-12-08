@@ -14,7 +14,6 @@ from app.services.group_reads import ReviewSummary, review_summaries
 from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.scores import round_score
-from app.services.viewer import viewer_for
 
 
 async def _log_entries(
@@ -100,7 +99,6 @@ async def get_home(db: AsyncSession, user: User) -> HomeResponse:
     active = await lobby_projection.get_active_lobby_for_viewer(db, Viewer.for_user(user))
 
     return HomeResponse(
-        viewer=viewer_for(user),
         active_lobby=active,
         crews=HomeCrews(
             count=len(summaries),

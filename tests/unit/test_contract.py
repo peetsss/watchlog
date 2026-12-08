@@ -5,10 +5,9 @@ from app.core.errors import ErrorBody, ErrorEnvelope
 from app.schemas.auth import (
     CSRFResponse,
     LoginRequest,
-    MeEnvelope,
     RegisterRequest,
-    Viewer,
-    ViewerEnvelope,
+    SessionEnvelope,
+    SessionViewer,
     ViewerStats,
 )
 from app.schemas.groups import (
@@ -112,10 +111,17 @@ def test_openapi_snapshot_matches_the_app() -> None:
 
 
 def test_auth_contract_fields() -> None:
-    assert _fields(Viewer) == {"mode", "id", "username", "initials", "color", "email_verified"}
+    assert _fields(SessionViewer) == {
+        "mode",
+        "id",
+        "name",
+        "initials",
+        "color",
+        "is_guest",
+        "email_verified",
+    }
     assert _fields(ViewerStats) == {"titles_watched", "average_score"}
-    assert _fields(ViewerEnvelope) == {"viewer"}
-    assert _fields(MeEnvelope) == {"viewer", "stats", "email"}
+    assert _fields(SessionEnvelope) == {"mode", "viewer", "stats", "email"}
     assert _fields(CSRFResponse) == {"csrf_token"}
     assert CSRFResponse.model_fields["csrf_token"].serialization_alias == "csrfToken"
     assert _fields(RegisterRequest) == {"username", "email", "password"}
@@ -209,7 +215,6 @@ def test_home_contract_fields() -> None:
         "last_watched",
     }
     assert _fields(HomeResponse) == {
-        "viewer",
         "active_lobby",
         "crews",
         "featured_group",
