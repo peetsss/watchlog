@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -6,8 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.group import Group, GroupMovie
 from app.models.movie import Movie
 from app.models.user import User
-from app.schemas.groups import MovieSummary
+from app.schemas.groups import GroupDetail, MovieSummary
 from app.schemas.home import HomeCrews, HomeFeaturedGroup, HomeLogEntry, HomeResponse
+from app.schemas.lobby import LobbySummary
 from app.services import lobby_projection
 from app.services.group_reads import GroupSnapshot, ReviewSummary, load_groups, review_summaries
 from app.services.group_status import active_review_rows
@@ -60,49 +62,66 @@ async def _log_entries(
     return entries
 
 
-async def get_home(db: AsyncSession, user: User) -> HomeResponse:
-    groups = await load_groups(db, user)
-    snapshots = await GroupSnapshot.load_many(db, groups, user)
-    summaries = [snapshots[group.id].detail() for group in groups]
-    group_ids = [summary.id for summary in summaries]
+@dataclass(frozen=True)
+class HomeSnapshot:
+    snapshots: list[GroupSnapshot]
+    log: list[HomeLogEntry]
+    featured_last_watched: HomeLogEntry | None
+    active_lobby: LobbySummary | None
 
-    watched_count = 0
-    if group_ids:
-        watched_count = int(
-            await db.scalar(
-                select(func.count())
-                .select_from(GroupMovie)
-                .where(
-                    GroupMovie.group_id.in_(group_ids),
-                    GroupMovie.status == "watched",
-                )
-            )
-            or 0
+    @property
+    def summaries(self) -> list[GroupDetail]:
+        return [snapshot.detail() for snapshot in self.snapshots]
+
+    @property
+    def watched_count(self) -> int:
+        return sum(
+            1 for snapshot in self.snapshots for group_movie in snapshot.group_movies if group_movie.status == "watched"
         )
 
-    featured: HomeFeaturedGroup | None = None
-    if summaries:
-        summary = summaries[0]
-        group = groups[0]
-        up_next = snapshots[group.id].up_next
-        last_watched = await _log_entries(db, group_ids, group_id=summary.id, limit=1)
-        featured = HomeFeaturedGroup(
-            **summary.model_dump(),
+    @property
+    def featured(self) -> HomeFeaturedGroup | None:
+        if not self.snapshots:
+            return None
+        snapshot = self.snapshots[0]
+        up_next = snapshot.up_next
+        return HomeFeaturedGroup(
+            **snapshot.detail().model_dump(),
             up_next_count=len(up_next),
             up_next=up_next[:4],
-            last_watched=last_watched[0] if last_watched else None,
+            last_watched=self.featured_last_watched,
         )
 
-    log = await _log_entries(db, group_ids, limit=8)
-    active = await lobby_projection.get_active_lobby_for_viewer(db, Viewer.for_user(user))
+    @classmethod
+    async def load(cls, db: AsyncSession, user: User) -> HomeSnapshot:
+        groups = await load_groups(db, user)
+        snapshots = await GroupSnapshot.load_many(db, groups, user)
+        ordered = [snapshots[group.id] for group in groups]
+        group_ids = [group.id for group in groups]
+        log = await _log_entries(db, group_ids, limit=8)
+        featured_last_watched = None
+        if ordered:
+            latest = await _log_entries(db, group_ids, group_id=groups[0].id, limit=1)
+            featured_last_watched = latest[0] if latest else None
+        active_lobby = await lobby_projection.get_active_lobby_for_viewer(db, Viewer.for_user(user))
+        return cls(
+            snapshots=ordered,
+            log=log,
+            featured_last_watched=featured_last_watched,
+            active_lobby=active_lobby,
+        )
 
+
+async def get_home(db: AsyncSession, user: User) -> HomeResponse:
+    snapshot = await HomeSnapshot.load(db, user)
+    summaries = snapshot.summaries
     return HomeResponse(
-        active_lobby=active,
+        active_lobby=snapshot.active_lobby,
         crews=HomeCrews(
             count=len(summaries),
             film_count=sum(summary.film_count for summary in summaries),
-            watched_count=watched_count,
+            watched_count=snapshot.watched_count,
         ),
-        featured_group=featured,
-        log=log,
+        featured_group=snapshot.featured,
+        log=snapshot.log,
     )
