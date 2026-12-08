@@ -2,7 +2,6 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from redis import Redis
 from sqlalchemy import delete, select
 
 from app.celery_app import celery_app
@@ -11,7 +10,7 @@ from app.domain.lobby import rules
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.realtime.events import LobbyChanged
-from app.realtime.hub import publish_events_sync
+from app.realtime.hub import SyncLobbyPublisher
 from app.services import lobby_store
 from app.services.lobby_roster import RosterPolicy, plan_removal
 from app.workers.runtime import get_worker_runtime
@@ -22,21 +21,7 @@ ABANDONED_LOBBY_HOURS = 24
 
 
 def _publish(events: list[LobbyChanged]) -> None:
-    if not events:
-        return
-    settings = get_settings()
-    try:
-        client = Redis.from_url(
-            settings.redis_url,
-            socket_timeout=2.0,
-            socket_connect_timeout=2.0,
-        )
-        try:
-            publish_events_sync(client, events)
-        finally:
-            client.close()
-    except Exception:
-        logger.exception("Failed to publish guest-cleanup lobby events")
+    SyncLobbyPublisher(get_settings().redis_url).publish(events)
 
 
 @celery_app.task(name="watchlog.guests.cleanup_expired")

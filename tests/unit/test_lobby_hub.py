@@ -6,6 +6,7 @@ from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.realtime.hub import (
     MemoryLobbyHub,
     RedisLobbyHub,
+    SyncLobbyPublisher,
     channel_for,
     deserialize_event,
     publish_events_sync,
@@ -100,3 +101,35 @@ async def test_redis_hub_delegates_callbacks_to_the_shared_registry() -> None:
     await hub._dispatch(LobbyChanged(lobby_id, 7, "vote"))
 
     assert len(received) == 1
+
+
+def test_sync_publisher_publishes_and_closes(monkeypatch: pytest.MonkeyPatch) -> None:
+    published: list[tuple[str, str]] = []
+    closed: list[bool] = []
+
+    class FakeRedis:
+        def publish(self, channel: str, payload: str) -> None:
+            published.append((channel, payload))
+
+        def close(self) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr("app.realtime.hub.SyncRedis.from_url", lambda url, **kwargs: FakeRedis())
+    event = LobbyChanged(uuid4(), 8, "vote")
+
+    SyncLobbyPublisher("redis://test").publish([event])
+
+    assert published[0][0] == channel_for(event.lobby_id)
+    assert deserialize_event(published[0][1]) == event
+    assert closed == [True]
+
+
+def test_sync_publisher_swallows_a_connection_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(url: str, **kwargs: object) -> None:
+        raise RuntimeError("redis unavailable")
+
+    monkeypatch.setattr("app.realtime.hub.SyncRedis.from_url", fail)
+
+    SyncLobbyPublisher("redis://test").publish([LobbyChanged(uuid4(), 9, "vote")])
