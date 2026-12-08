@@ -123,85 +123,83 @@ export function useLobbyRoom(lobbyId: string | undefined) {
     }
   }, [connection, stateQuery.error]);
 
-  const send = useCallback(
-    async (action: LobbyAction, payload: LobbyActionPayload = {}): Promise<boolean> => {
-      if (!lobbyId) return false;
-      setActionMessage(null);
-      setPendingAction(action);
+  const beginAction = useCallback((action: string) => {
+    setActionMessage(null);
+    setPendingAction(action);
+  }, []);
 
-      const socket = socketRef.current;
-      if (socket?.isOpen) {
-        if (socket.send(action, payload)) return true;
-        setActionMessage("The room connection dropped. Try again.");
-        setPendingAction(null);
-        return false;
-      }
+  const failAction = useCallback((message: string) => {
+    setActionMessage(message);
+    setPendingAction(null);
+  }, []);
 
+  const run = useCallback(
+    async <T>(action: string, task: () => Promise<T>): Promise<T | undefined> => {
+      beginAction(action);
       try {
-        const next = await performLobbyAction(lobbyId, action, payload);
-        if (next) applyState(next);
-        return true;
+        return await task();
       } catch (error) {
         setActionMessage(actionError(error));
-        return false;
+        return undefined;
       } finally {
         setPendingAction(null);
       }
     },
-    [applyState, lobbyId],
+    [beginAction],
+  );
+
+  const send = useCallback(
+    async (action: LobbyAction, payload: LobbyActionPayload = {}): Promise<boolean> => {
+      if (!lobbyId) return false;
+
+      const socket = socketRef.current;
+      if (socket?.isOpen) {
+        beginAction(action);
+        if (socket.send(action, payload)) return true;
+        failAction("The room connection dropped. Try again.");
+        return false;
+      }
+
+      const done = await run(action, async () => {
+        const next = await performLobbyAction(lobbyId, action, payload);
+        if (next) applyState(next);
+        return true;
+      });
+      return done ?? false;
+    },
+    [applyState, beginAction, failAction, lobbyId, run],
   );
 
   const leave = useCallback(async (): Promise<boolean> => {
     if (!lobbyId) return false;
-    setPendingAction("leave");
-    setActionMessage(null);
-    try {
+    const done = await run("leave", async () => {
       await leaveLobby(lobbyId);
-      setClosed("left");
-      invalidateNightLeft(queryClient);
       return true;
-    } catch (error) {
-      setActionMessage(actionError(error));
-      return false;
-    } finally {
-      setPendingAction(null);
-    }
-  }, [lobbyId, queryClient]);
+    });
+    if (!done) return false;
+    setClosed("left");
+    invalidateNightLeft(queryClient);
+    return true;
+  }, [lobbyId, queryClient, run]);
 
   const end = useCallback(async (): Promise<boolean> => {
     if (!lobbyId) return false;
-    setPendingAction("end");
-    setActionMessage(null);
-    try {
-      const next = await performLobbyAction(lobbyId, "end");
-      if (next) applyState(next);
-      return true;
-    } catch (error) {
-      setActionMessage(actionError(error));
-      return false;
-    } finally {
-      setPendingAction(null);
-    }
-  }, [applyState, lobbyId]);
+    const next = await run("end", () => performLobbyAction(lobbyId, "end"));
+    if (next === undefined) return false;
+    if (next) applyState(next);
+    return true;
+  }, [applyState, lobbyId, run]);
 
   const restart = useCallback(async (): Promise<string | null> => {
     if (!lobbyId) return null;
-    setPendingAction("restart");
-    setActionMessage(null);
-    try {
-      const next = await performLobbyAction(lobbyId, "restart");
-      if (next) {
-        queryClient.setQueryData(lobbyKeys.state(next.uuid), next);
-        setRestartedTo(next.uuid);
-      }
-      return next?.uuid ?? null;
-    } catch (error) {
-      setActionMessage(actionError(error));
-      return null;
-    } finally {
-      setPendingAction(null);
+    const next = await run("restart", () => performLobbyAction(lobbyId, "restart"));
+    if (next === undefined) return null;
+    if (next) {
+      queryClient.setQueryData(lobbyKeys.state(next.uuid), next);
+      setRestartedTo(next.uuid);
     }
-  }, [lobbyId, queryClient]);
+    return next?.uuid ?? null;
+  }, [lobbyId, queryClient, run]);
 
   return {
     lobby: stateQuery.data ?? null,
