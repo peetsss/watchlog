@@ -3,7 +3,6 @@ import type { components } from "../api-types";
 type ApiMovieSummary = components["schemas"]["MovieSummary"];
 type ApiMovieDetail = components["schemas"]["MovieDetail"];
 type ApiMovieSearchResult = components["schemas"]["MovieSearchResult"];
-type ApiMovieRef = components["schemas"]["MovieRef"];
 type ApiWatchAvailability = components["schemas"]["WatchAvailability"];
 type WatchOfferType = "flatrate" | "free" | "ads" | "rent" | "buy";
 
@@ -175,8 +174,4 @@ export function movieSearchToView(movie: ApiMovieSearchResult): MovieSearchView 
     overview: movie.overview ?? "",
     tmdbScore: movie.tmdb_score ?? null,
   };
-}
-
-export function movieRefToView(movie: ApiMovieRef): MovieSummaryView {
-  return movieFieldsToView(movie);
 }

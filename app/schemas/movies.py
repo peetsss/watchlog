@@ -6,6 +6,22 @@ from pydantic import BaseModel, ConfigDict
 from app.schemas.watch import WatchAvailability
 
 
+class MovieSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tmdb_id: int | None
+    title: str
+    media_type: Literal["movie", "series"]
+    release_date: date | None
+    runtime: int | None
+    genres: str | None
+    director: str | None
+    description: str | None
+    poster_path: str | None
+    backdrop_path: str | None
+
+
 class MovieSearchResult(BaseModel):
     tmdb_id: int
     title: str

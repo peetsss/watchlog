@@ -7,7 +7,6 @@ import {
   homeResponse,
   lobbyState,
   movieDetail,
-  movieRef,
   movieSearchResult,
   movieSummary,
   playerRef,
@@ -110,13 +109,13 @@ describe("lobbyToView", () => {
   });
 
   it("does not re-derive flags the server sent as false", () => {
-    const current = movieRef({ id: 7 });
+    const current = movieSummary({ id: 7 });
     const view = lobbyToView(
       lobbyState({
         current_movie: current,
         finalists: [
           finalistRef({ movie: current, pick_count: 2 }),
-          finalistRef({ movie: movieRef({ id: 8 }), pick_count: 2 }),
+          finalistRef({ movie: movieSummary({ id: 8 }), pick_count: 2 }),
         ],
         revealed: true,
         picks_revealed: true,
@@ -132,7 +131,7 @@ describe("lobbyToView", () => {
   it("maps winner watch availability and capabilities", () => {
     const view = lobbyToView(
       lobbyState({
-        winner: movieRef({ title: "The Winner" }),
+        winner: movieSummary({ title: "The Winner" }),
         winner_watch: watchAvailability(),
       }),
     );
@@ -215,7 +214,7 @@ describe("movie summary media type", () => {
   });
 
   it("preserves a series through lobby movie refs", () => {
-    const series = movieRef({ media_type: "series", title: "Shared Series" });
+    const series = movieSummary({ media_type: "series", title: "Shared Series" });
     const view = lobbyToView(
       lobbyState({
         current_movie: series,

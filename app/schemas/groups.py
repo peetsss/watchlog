@@ -1,10 +1,11 @@
-from datetime import date, datetime
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.lobby import JoinPreview
+from app.schemas.movies import MovieSummary
 
 
 class GroupMember(BaseModel):
@@ -36,22 +37,6 @@ class GroupPreview(BaseModel):
 
 class GroupDetail(GroupSummary):
     created_at: datetime
-
-
-class MovieSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    tmdb_id: int | None
-    title: str
-    media_type: Literal["movie", "series"]
-    release_date: date | None
-    runtime: int | None
-    genres: str | None
-    director: str | None
-    description: str | None
-    poster_path: str | None
-    backdrop_path: str | None
 
 
 class GroupCard(GroupDetail):
