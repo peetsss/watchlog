@@ -63,11 +63,13 @@ async def test_group_preview_does_not_load_the_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = User(username="alice", password_hash="unused")
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
     group = Group(name="Friday Film Club")
     movie = Movie(tmdb_id=910000, title="Dune", media_type="movie")
-    db_session.add_all([user, group, movie])
+    db_session.add_all([user, inactive, group, movie])
     await db_session.flush()
     db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+    db_session.add(GroupMembership(group_id=group.id, user_id=inactive.id))
     db_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
     await db_session.flush()
 
