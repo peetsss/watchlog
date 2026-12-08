@@ -21,6 +21,7 @@ import {
   invalidateGroupJoined,
   retryUnlessDenied,
 } from "./query-policy";
+import { requiredValue } from "./required";
 
 type GroupDetail = components["schemas"]["GroupDetail"];
 type GroupFilmScores = components["schemas"]["GroupFilmScores"];
@@ -67,10 +68,11 @@ async function fetchFilmScores(groupId: string, filmId: number): Promise<MemberS
   return payload.scores.map((score) => ({ person: scoreToPerson(score), score: score.score }));
 }
 
-export function groupWatchlistQueryOptions(groupId: string) {
+export function groupWatchlistQueryOptions(groupId: string | undefined) {
   return {
     queryKey: groupKeys.watchlist(groupId),
-    queryFn: () => fetchGroupWatchlist(groupId),
+    queryFn: () => fetchGroupWatchlist(requiredValue(groupId)),
+    enabled: groupId !== undefined,
     staleTime: 15_000,
     retry: retryUnlessDenied,
   };
@@ -87,19 +89,16 @@ export function useGroupList() {
 
 export function useGroup(groupId: string | undefined) {
   return useQuery({
-    queryKey: groupKeys.detail(groupId ?? ""),
-    queryFn: () => fetchGroup(groupId as string),
-    enabled: Boolean(groupId),
+    queryKey: groupKeys.detail(groupId),
+    queryFn: () => fetchGroup(requiredValue(groupId)),
+    enabled: groupId !== undefined,
     staleTime: 30_000,
     retry: retryUnlessDenied,
   });
 }
 
 export function useGroupWatchlist(groupId: string | undefined) {
-  return useQuery({
-    ...groupWatchlistQueryOptions(groupId ?? ""),
-    enabled: Boolean(groupId),
-  });
+  return useQuery(groupWatchlistQueryOptions(groupId));
 }
 
 export function useGroupCards() {
@@ -119,9 +118,9 @@ export function useGroupCards() {
 
 export function useGroupStats(groupId: string | undefined) {
   return useQuery({
-    queryKey: groupKeys.stats(groupId ?? ""),
-    queryFn: () => fetchGroupStats(groupId as string),
-    enabled: Boolean(groupId),
+    queryKey: groupKeys.stats(groupId),
+    queryFn: () => fetchGroupStats(requiredValue(groupId)),
+    enabled: groupId !== undefined,
     staleTime: 15_000,
     retry: retryUnlessDenied,
   });
@@ -129,26 +128,26 @@ export function useGroupStats(groupId: string | undefined) {
 
 export function useGroupInvitePreview(token: string | undefined) {
   return useQuery({
-    queryKey: groupKeys.preview(token ?? ""),
-    queryFn: () => fetchGroupInvitePreview(token as string),
-    enabled: Boolean(token),
+    queryKey: groupKeys.preview(token),
+    queryFn: () => fetchGroupInvitePreview(requiredValue(token)),
+    enabled: token !== undefined,
     staleTime: 30_000,
     retry: retryUnlessDenied,
   });
 }
 
-export function useGroupFilmScores(groupId: string, filmId: number | null, enabled: boolean) {
+export function useGroupFilmScores(groupId: string | undefined, filmId: number | null) {
   return useQuery({
-    queryKey: groupKeys.scores(groupId, filmId ?? 0),
-    queryFn: () => fetchFilmScores(groupId, filmId as number),
-    enabled: enabled && filmId !== null,
+    queryKey: groupKeys.scores(groupId, filmId),
+    queryFn: () => fetchFilmScores(requiredValue(groupId), requiredValue(filmId)),
+    enabled: groupId !== undefined && filmId !== null,
     staleTime: 15_000,
     retry: retryUnlessDenied,
   });
 }
 
-export function useFilmScores(groupId: string, filmId: number | null, enabled: boolean) {
-  const query = useGroupFilmScores(groupId, filmId, enabled);
+export function useFilmScores(groupId: string | undefined, filmId: number | null) {
+  const query = useGroupFilmScores(groupId, filmId);
   const scores = [...(query.data ?? [])].sort(
     (a, b) => b.score - a.score || a.person.name.localeCompare(b.person.name),
   );
