@@ -515,6 +515,90 @@
         "title": "FinalistRef",
         "type": "object"
       },
+      "GroupCard": {
+        "properties": {
+          "active_lobby": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JoinPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "film_count": {
+            "title": "Film Count",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_watched": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovieSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/GroupMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "posters": {
+            "items": {
+              "$ref": "#/components/schemas/MovieSummary"
+            },
+            "title": "Posters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "member_count",
+          "film_count",
+          "members",
+          "created_at",
+          "posters",
+          "last_watched"
+        ],
+        "title": "GroupCard",
+        "type": "object"
+      },
       "GroupDetail": {
         "properties": {
           "active_lobby": {
@@ -700,7 +784,7 @@
         "properties": {
           "groups": {
             "items": {
-              "$ref": "#/components/schemas/GroupSummary"
+              "$ref": "#/components/schemas/GroupCard"
             },
             "title": "Groups",
             "type": "array"
@@ -869,65 +953,6 @@
           "member_scores"
         ],
         "title": "GroupStats",
-        "type": "object"
-      },
-      "GroupSummary": {
-        "properties": {
-          "active_lobby": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/JoinPreview"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "film_count": {
-            "title": "Film Count",
-            "type": "integer"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "member_count": {
-            "title": "Member Count",
-            "type": "integer"
-          },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/GroupMember"
-            },
-            "title": "Members",
-            "type": "array"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "member_count",
-          "film_count",
-          "members"
-        ],
-        "title": "GroupSummary",
         "type": "object"
       },
       "GuestCreateRequest": {

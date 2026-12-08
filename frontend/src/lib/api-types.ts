@@ -886,6 +886,33 @@ export interface components {
             viewer_picked: boolean;
             watch?: components["schemas"]["WatchAvailability"] | null;
         };
+        /** GroupCard */
+        GroupCard: {
+            active_lobby?: components["schemas"]["JoinPreview"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string | null;
+            /** Film Count */
+            film_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            last_watched: components["schemas"]["MovieSummary"] | null;
+            /** Member Count */
+            member_count: number;
+            /** Members */
+            members: components["schemas"]["GroupMember"][];
+            /** Name */
+            name: string;
+            /** Posters */
+            posters: components["schemas"]["MovieSummary"][];
+        };
         /** GroupDetail */
         GroupDetail: {
             active_lobby?: components["schemas"]["JoinPreview"] | null;
@@ -950,7 +977,7 @@ export interface components {
         /** GroupList */
         GroupList: {
             /** Groups */
-            groups: components["schemas"]["GroupSummary"][];
+            groups: components["schemas"]["GroupCard"][];
         };
         /** GroupMember */
         GroupMember: {
@@ -1015,25 +1042,6 @@ export interface components {
             up_next_count: number;
             /** Watched Count */
             watched_count: number;
-        };
-        /** GroupSummary */
-        GroupSummary: {
-            active_lobby?: components["schemas"]["JoinPreview"] | null;
-            /** Description */
-            description: string | null;
-            /** Film Count */
-            film_count: number;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Member Count */
-            member_count: number;
-            /** Members */
-            members: components["schemas"]["GroupMember"][];
-            /** Name */
-            name: string;
         };
         /** GuestCreateRequest */
         GuestCreateRequest: {

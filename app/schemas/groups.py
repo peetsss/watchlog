@@ -25,10 +25,6 @@ class GroupSummary(BaseModel):
     active_lobby: JoinPreview | None = None
 
 
-class GroupList(BaseModel):
-    groups: list[GroupSummary]
-
-
 class GroupPreview(BaseModel):
     id: UUID
     name: str
@@ -56,6 +52,15 @@ class MovieSummary(BaseModel):
     description: str | None
     poster_path: str | None
     backdrop_path: str | None
+
+
+class GroupCard(GroupDetail):
+    posters: list[MovieSummary]
+    last_watched: MovieSummary | None
+
+
+class GroupList(BaseModel):
+    groups: list[GroupCard]
 
 
 class GroupRef(BaseModel):

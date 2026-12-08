@@ -9,7 +9,16 @@ from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.user import User
-from app.schemas.groups import GroupDetail, GroupFilm, GroupMember, GroupRef, JoinPreview, MovieSummary, PersonRef
+from app.schemas.groups import (
+    GroupCard,
+    GroupDetail,
+    GroupFilm,
+    GroupMember,
+    GroupRef,
+    JoinPreview,
+    MovieSummary,
+    PersonRef,
+)
 from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.lobby_projection import get_join_previews
@@ -110,6 +119,35 @@ async def build_group_details(db: AsyncSession, groups: list[Group], user: User)
 
 async def build_group_detail(db: AsyncSession, group: Group, user: User) -> GroupDetail:
     return (await GroupSnapshot.load(db, group, user)).detail()
+
+
+async def build_group_cards(db: AsyncSession, groups: list[Group], user: User) -> list[GroupCard]:
+    if not groups:
+        return []
+    snapshots = await GroupSnapshot.load_many(db, groups, user)
+    group_ids = [group.id for group in groups]
+    rows = await db.execute(
+        select(GroupMovie.group_id, GroupMovie.status, Movie)
+        .join(Movie, Movie.id == GroupMovie.movie_id)
+        .where(GroupMovie.group_id.in_(group_ids))
+        .order_by(GroupMovie.group_id, GroupMovie.added_at.desc(), GroupMovie.id.desc())
+    )
+    posters: dict[UUID, list[MovieSummary]] = {}
+    last_watched: dict[UUID, MovieSummary] = {}
+    for group_id, status, movie in rows:
+        bucket = posters.setdefault(group_id, [])
+        if len(bucket) < 3:
+            bucket.append(MovieSummary.model_validate(movie))
+        if status == "watched" and group_id not in last_watched:
+            last_watched[group_id] = MovieSummary.model_validate(movie)
+    return [
+        GroupCard(
+            **snapshots[group.id].detail().model_dump(),
+            posters=posters.get(group.id, []),
+            last_watched=last_watched.get(group.id),
+        )
+        for group in groups
+    ]
 
 
 async def load_groups(db: AsyncSession, user: User) -> list[Group]:
