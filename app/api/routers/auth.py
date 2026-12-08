@@ -80,6 +80,20 @@ async def _apply_revocation(
     return None
 
 
+async def _finish_password_change(
+    store: SessionStore,
+    settings: Settings,
+    response: Response,
+    revocation: SessionRevocation,
+) -> Response:
+    failed = await _apply_revocation(store, settings, revocation)
+    if failed is not None:
+        return failed
+    clear_auth_cookies(response, settings)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
+
+
 async def _claim_request_guest(
     db: AsyncSession,
     unit: LobbyUnit,
@@ -324,12 +338,7 @@ async def reset_password(
 ) -> Response:
     async with unit.transaction():
         revocation = await account_service.reset_password(unit.db, payload.token, payload.new_password)
-    failed = await _apply_revocation(store, settings, revocation)
-    if failed is not None:
-        return failed
-    clear_auth_cookies(response, settings)
-    response.status_code = status.HTTP_204_NO_CONTENT
-    return response
+    return await _finish_password_change(store, settings, response, revocation)
 
 
 @router.post(
@@ -352,12 +361,7 @@ async def change_password(
             payload.current_password,
             payload.new_password,
         )
-    failed = await _apply_revocation(store, settings, revocation)
-    if failed is not None:
-        return failed
-    clear_auth_cookies(response, settings)
-    response.status_code = status.HTTP_204_NO_CONTENT
-    return response
+    return await _finish_password_change(store, settings, response, revocation)
 
 
 @router.post(

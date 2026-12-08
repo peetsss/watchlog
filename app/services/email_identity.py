@@ -1,11 +1,15 @@
+from typing import Literal
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.user import User
-from app.services.email_tokens import EmailPurpose, issue_email_token
+from app.services.email_tokens import issue_email_token
 from app.services.mail import queue_email
 from app.services.viewer_session import user_is_active
+
+VerificationPurpose = Literal["verify_email", "change_email"]
 
 
 def normalize_email(value: str) -> str:
@@ -34,7 +38,7 @@ async def queue_verification(
     user: User,
     email: str,
     *,
-    purpose: EmailPurpose = "verify_email",
+    purpose: VerificationPurpose = "verify_email",
     target_email: str | None = None,
 ) -> None:
     token = await issue_email_token(db, user, purpose, target_email)
