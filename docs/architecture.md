@@ -150,12 +150,13 @@ a vote, reveal or winner.
   Inactive members keep membership but do not count toward threshold, seating or
   reads. Membership changes can promote or demote; scoring only promotes.
 - Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
-  (`lock_active_guest`). `lobby_intents.py` binds the publisher, runs one
-  transition, projects state, commits once and publishes queued events.
-- `LobbyRestarted` is queued in the restart commit. Outer rollback discards
-  queued events; savepoints are not event-scoped because no production path
-  queues inside one. `LobbyUnit` requires a publisher at construction. Clients
-  get full state, not patches.
+  (`lock_active_guest`). `lobby_intents.py` opens one `LobbyUnit`, runs one
+  transition, projects state and commits once; the unit publishes recorded
+  outcomes after the commit.
+- Writers return their events on `SaveOutcome`; `LobbyUnit.record()` owns them,
+  so an outer rollback discards them with the transaction. `LobbyRestarted` is
+  returned by the restart outcome and recorded the same way. `LobbyUnit`
+  requires a publisher at construction. Clients get full state, not patches.
 
 ## 7. Realtime
 
