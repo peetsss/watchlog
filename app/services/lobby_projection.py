@@ -133,7 +133,14 @@ class LobbySnapshot:
             if watch_region is not None and watch_ids
             else {}
         )
-        watch_map = MappingProxyType(watch)
+        watch_by_lobby: dict[UUID, Mapping[int, WatchAvailability]] = {}
+        for lobby in lobbies:
+            lobby_ids = {int(movie_id) for movie_id in (lobby.finalists or [])}
+            if lobby.winner_movie_id is not None:
+                lobby_ids.add(lobby.winner_movie_id)
+            watch_by_lobby[lobby.id] = MappingProxyType(
+                {movie_id: watch[movie_id] for movie_id in lobby_ids if movie_id in watch}
+            )
         return {
             lobby.id: cls(
                 lobby=lobby,
@@ -142,7 +149,7 @@ class LobbySnapshot:
                 votes=votes_by_lobby.get(lobby.id, []),
                 picks=picks_by_lobby.get(lobby.id, []),
                 movies=movie_map,
-                watch_by_movie=watch_map,
+                watch_by_movie=watch_by_lobby[lobby.id],
             )
             for lobby in lobbies
         }

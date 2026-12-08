@@ -39,11 +39,6 @@ def event_buffer_sync(session: Session) -> LobbyEventBuffer:
     return buffer
 
 
-def has_pending_events(db: AsyncSession) -> bool:
-    buffer = db.info.get(BUFFER_KEY)
-    return isinstance(buffer, LobbyEventBuffer) and bool(buffer.events)
-
-
 def has_pending_effects(db: AsyncSession) -> bool:
     buffer = db.info.get(BUFFER_KEY)
     return isinstance(buffer, LobbyEventBuffer) and bool(buffer.events or buffer.finished)
