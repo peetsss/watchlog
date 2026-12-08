@@ -126,20 +126,52 @@ async def build_group_cards(db: AsyncSession, groups: list[Group], user: User) -
         return []
     snapshots = await GroupSnapshot.load_many(db, groups, user)
     group_ids = [group.id for group in groups]
-    rows = await db.execute(
-        select(GroupMovie.group_id, GroupMovie.status, Movie)
-        .join(Movie, Movie.id == GroupMovie.movie_id)
+    poster_rank = (
+        select(
+            GroupMovie.group_id,
+            GroupMovie.id.label("group_movie_id"),
+            func.row_number()
+            .over(
+                partition_by=GroupMovie.group_id,
+                order_by=(GroupMovie.added_at.desc(), GroupMovie.id.desc()),
+            )
+            .label("rank"),
+        )
         .where(GroupMovie.group_id.in_(group_ids))
-        .order_by(GroupMovie.group_id, GroupMovie.added_at.desc(), GroupMovie.id.desc())
+        .subquery()
+    )
+    poster_rows = await db.execute(
+        select(poster_rank.c.group_id, Movie)
+        .join(GroupMovie, GroupMovie.id == poster_rank.c.group_movie_id)
+        .join(Movie, Movie.id == GroupMovie.movie_id)
+        .where(poster_rank.c.rank <= 3)
+        .order_by(poster_rank.c.group_id, poster_rank.c.rank)
     )
     posters: dict[UUID, list[MovieSummary]] = {}
-    last_watched: dict[UUID, MovieSummary] = {}
-    for group_id, status, movie in rows:
-        bucket = posters.setdefault(group_id, [])
-        if len(bucket) < 3:
-            bucket.append(MovieSummary.model_validate(movie))
-        if status == "watched" and group_id not in last_watched:
-            last_watched[group_id] = MovieSummary.model_validate(movie)
+    for group_id, movie in poster_rows:
+        posters.setdefault(group_id, []).append(MovieSummary.model_validate(movie))
+
+    watched_rank = (
+        select(
+            GroupMovie.group_id,
+            GroupMovie.id.label("group_movie_id"),
+            func.row_number()
+            .over(
+                partition_by=GroupMovie.group_id,
+                order_by=(GroupMovie.added_at.desc(), GroupMovie.id.desc()),
+            )
+            .label("rank"),
+        )
+        .where(GroupMovie.group_id.in_(group_ids), GroupMovie.status == "watched")
+        .subquery()
+    )
+    watched_rows = await db.execute(
+        select(watched_rank.c.group_id, Movie)
+        .join(GroupMovie, GroupMovie.id == watched_rank.c.group_movie_id)
+        .join(Movie, Movie.id == GroupMovie.movie_id)
+        .where(watched_rank.c.rank == 1)
+    )
+    last_watched = {group_id: MovieSummary.model_validate(movie) for group_id, movie in watched_rows}
     return [
         GroupCard(
             **snapshots[group.id].detail().model_dump(),
