@@ -123,6 +123,14 @@ describe("JoinPage", () => {
     expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
   });
 
+  it("shows the expired message for a 422", async () => {
+    respondWithError(new ApiError("invalid", "unprocessable", 422));
+
+    renderJoin();
+
+    expect(await screen.findByText("This invite has expired.")).toBeInTheDocument();
+  });
+
   it("gives the pending invite the public shell", () => {
     useLobbyPreviewMock.mockReturnValue({
       data: null,

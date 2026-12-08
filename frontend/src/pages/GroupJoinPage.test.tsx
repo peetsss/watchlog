@@ -75,6 +75,12 @@ describe("GroupJoinPage", () => {
     expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
   });
 
+  it("shows the expired message for a 422", async () => {
+    respondWithError(new ApiError("invalid", "unprocessable", 422));
+    renderJoin();
+    expect(await screen.findByText("This invite has expired.")).toBeInTheDocument();
+  });
+
   it("shows the generic error with retry", async () => {
     respondWithError(new ApiError("API is down", "server_error", 500));
     renderJoin();
