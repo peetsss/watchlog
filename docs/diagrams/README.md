@@ -50,7 +50,7 @@ paths listed below are the authority if a diagram and the code disagree.
 - Data model: `app/models/`, `alembic/versions/`.
 - Lobby: `app/realtime/ws_lobby.py`, `app/realtime/hub.py`,
   `app/domain/lobby/engine.py`, `app/domain/lobby/actions.py`,
-  `app/services/lobby.py`, `app/services/lobby_actions.py`,
+  `app/services/lobby_membership.py`, `app/services/lobby_actions.py`,
   `app/services/lobby_unit.py`, `app/services/lobby_events.py`,
   `app/services/lobby_store.py`, `app/services/lobby_projection.py`.
 - Group watchlist: `app/api/routers/groups.py`, `app/services/groups.py`,
