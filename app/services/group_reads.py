@@ -122,7 +122,11 @@ async def build_group_cards(db: AsyncSession, groups: list[Group], user: User) -
 
 async def load_group_preview(db: AsyncSession, group: Group, user: User) -> GroupPreview:
     member_count = (
-        select(func.count()).select_from(GroupMembership).where(GroupMembership.group_id == group.id).scalar_subquery()
+        select(func.count())
+        .select_from(GroupMembership)
+        .join(User, User.id == GroupMembership.user_id)
+        .where(GroupMembership.group_id == group.id, User.is_active.is_(True))
+        .scalar_subquery()
     )
     film_count = select(func.count()).select_from(GroupMovie).where(GroupMovie.group_id == group.id).scalar_subquery()
     is_member = exists(
