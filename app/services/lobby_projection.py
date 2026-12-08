@@ -148,11 +148,23 @@ class LobbySnapshot:
         )
 
     def join_preview(self, *, viewer: Viewer | None, is_group_member: bool) -> JoinPreview:
-        return _join_preview(
-            self.lobby,
-            self.participants,
-            self.group,
-            is_participant=viewer is not None and find_participant(self.participants, viewer) is not None,
+        is_participant = viewer is not None and find_participant(self.participants, viewer) is not None
+        host = host_participant(self.participants, self.lobby)
+        can_join = (
+            not is_participant
+            and self.lobby.status == rules.READY
+            and (self.lobby.type == rules.OPEN_LOBBY or is_group_member)
+        )
+        return JoinPreview(
+            uuid=self.lobby.id,
+            type=self.lobby.type,
+            status=self.lobby.status,
+            group_uuid=self.group.id if self.group is not None else None,
+            group_name=self.group.name if self.group is not None else None,
+            host_username=host.display_name if host is not None else None,
+            player_count=len(self.participants),
+            can_join=can_join,
+            is_participant=is_participant,
             is_group_member=is_group_member,
         )
 
@@ -200,32 +212,6 @@ def reveal_flags(
         counts = sorted(((pick_counts or {}).get(movie_id, 0) for movie_id in finalist_ids), reverse=True)
         tie = counts[0] > 0 and counts[0] == counts[1]
     return shortlisted, tie
-
-
-def _join_preview(
-    lobby: Lobby,
-    participants: list[LobbyParticipant],
-    group: Group | None,
-    *,
-    is_participant: bool,
-    is_group_member: bool,
-) -> JoinPreview:
-    host = host_participant(participants, lobby)
-    can_join = (
-        not is_participant and lobby.status == rules.READY and (lobby.type == rules.OPEN_LOBBY or is_group_member)
-    )
-    return JoinPreview(
-        uuid=lobby.id,
-        type=lobby.type,
-        status=lobby.status,
-        group_uuid=group.id if group is not None else None,
-        group_name=group.name if group is not None else None,
-        host_username=host.display_name if host is not None else None,
-        player_count=len(participants),
-        can_join=can_join,
-        is_participant=is_participant,
-        is_group_member=is_group_member,
-    )
 
 
 async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
@@ -406,9 +392,6 @@ class LobbyView:
             viewer,
             settings,
         )
-
-    def summary(self) -> LobbySummary:
-        return self.snapshot.summary()
 
     async def state(self) -> LobbyState:
         snapshot = self.snapshot
