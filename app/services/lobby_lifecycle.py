@@ -129,11 +129,19 @@ async def create_lobby(
     return lobby
 
 
+def _require_restartable(
+    lobby: Lobby,
+    participants: list[LobbyParticipant],
+    viewer: Viewer,
+) -> None:
+    require_host(participants, lobby, viewer)
+    require_status(lobby, *action_specs.RESTART.statuses)
+
+
 async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> SaveOutcome:
     lobby = await get_lobby(db, lobby_id)
     snapshot = await participants(db, lobby_id)
-    require_host(snapshot, lobby, viewer)
-    require_status(lobby, *action_specs.RESTART.statuses)
+    _require_restartable(lobby, snapshot, viewer)
     await lock_guest(db, viewer)
     # group_id is immutable for a lobby; read it once before taking the group lock.
     group_row = (await db.execute(select(Lobby.group_id).where(Lobby.id == lobby_id))).first()
@@ -144,8 +152,7 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Sav
         await group_access.lock(db, group_id)
     lobby = await get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
-    require_host(current_participants, lobby, viewer)
-    require_status(lobby, *action_specs.RESTART.statuses)
+    _require_restartable(lobby, current_participants, viewer)
     if lobby.group_id is not None:
         group = await db.get(Group, lobby.group_id)
         if group is None:
