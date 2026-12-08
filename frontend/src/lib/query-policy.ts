@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-
+import type { LobbyView } from "./adapters";
 import { ApiError } from "./api";
 import { accountKeys, groupKeys, homeKeys, lobbyKeys, movieKeys, sessionKeys } from "./query-keys";
 
@@ -11,10 +11,7 @@ const USER_QUERY_ROOTS = [
   accountKeys.all[0],
 ] as const;
 
-type LobbySnapshot = {
-  status: string;
-  groupId: string | null;
-};
+type LobbySnapshot = Pick<LobbyView, "status" | "groupId">;
 
 export function retryUnlessDenied(failureCount: number, error: Error): boolean {
   if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
