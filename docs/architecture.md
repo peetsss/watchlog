@@ -55,7 +55,8 @@ Starlette runs the last-added middleware first:
   `LobbyUnit.commit_and_publish()`; group, invite and account routes use
   `SessionUnit.commit()`. Their services flush and leave the commit boundary to
   the route. Recording an effect marks the session, and `SessionUnit.commit()`
-  raises rather than commit it unpublished.
+  raises rather than commit it unpublished. Batch jobs (catalogue import,
+  embedding backfill) own their commit cadence through `BatchWriter`.
 - Most reads do not write. Exceptions: movie-detail availability refresh, guest
   touch, `/api/auth/csrf` bootstrap and `/api/auth/session` cleanup.
 - Errors use `{"error": {"code": "...", "message": "..."}}`. Unexpected errors
