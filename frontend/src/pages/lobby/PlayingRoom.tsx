@@ -5,10 +5,10 @@ import { Button } from "../../components/Button";
 import { MovieRatings } from "../../components/MovieRatings";
 import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView, LobbyVote } from "../../lib/adapters";
+import { VOTE_TO_API } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
-import { VOTE_TO_API } from "../../lib/model/lobby";
 import { useOverlayOpen } from "../../state/Overlay";
 import "./reel.css";
 

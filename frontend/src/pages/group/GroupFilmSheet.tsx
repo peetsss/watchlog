@@ -4,10 +4,10 @@ import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import { MovieDetailBody } from "../../components/MovieDetailBody";
 import type { GroupFilmView, GroupSummaryView } from "../../lib/adapters";
+import { formatDate } from "../../lib/adapters";
 import { useFilmScores } from "../../lib/api-groups";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
-import { formatDate } from "../../lib/model/movie";
 import { useSession } from "../../state/Session";
 
 export function GroupFilmSheet({
