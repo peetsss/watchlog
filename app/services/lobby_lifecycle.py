@@ -8,7 +8,6 @@ from app.domain.lobby import actions as action_specs
 from app.domain.lobby import rules
 from app.domain.lobby.exceptions import (
     AlreadyActiveLobbyError,
-    InvalidStateError,
     LobbyNotFoundError,
     NotAMemberError,
     NotJoinableError,
@@ -132,21 +131,17 @@ async def create_lobby(
 
 
 async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
-    lobby = await get_lobby(db, lobby_id)
-    if lobby.status != rules.FINISHED:
-        raise InvalidStateError("That action is not available right now.")
-    snapshot = await participants(db, lobby_id)
-    require_host(snapshot, lobby, viewer)
-    require_status(lobby, *action_specs.RESTART.statuses)
     await lock_guest(db, viewer)
-    for guest_id in sorted({row.guest_id for row in snapshot if row.guest_id is not None}, key=str):
-        await lock_active_guest(db, guest_id)
-    if lobby.group_id is not None:
-        await group_access.lock(db, lobby.group_id)
+    group_row = (await db.execute(select(Lobby.group_id).where(Lobby.id == lobby_id))).first()
+    if group_row is None:
+        raise LobbyNotFoundError("This room is no longer available.")
+    group_id = group_row[0]
+    if group_id is not None:
+        await group_access.lock(db, group_id)
     lobby = await get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
     require_host(current_participants, lobby, viewer)
-    require_status(lobby, rules.FINISHED)
+    require_status(lobby, *action_specs.RESTART.statuses)
     if lobby.group_id is not None:
         group = await db.get(Group, lobby.group_id)
         if group is None:
