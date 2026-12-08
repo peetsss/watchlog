@@ -98,9 +98,7 @@ async def flush_pending_events(db: AsyncSession, publisher: Publisher) -> None:
     _maybe_drop(db, buffer)
 
 
-async def publish(lobby_event: LobbyEvent, publisher: Publisher | None = None) -> None:
-    if publisher is None:
-        raise RuntimeError("No lobby publisher is bound to this session")
+async def publish(lobby_event: LobbyEvent, publisher: Publisher) -> None:
     try:
         await publisher(lobby_event)
     except Exception:
