@@ -222,6 +222,54 @@ async def load_cached_availability(
     return result
 
 
+@dataclass(frozen=True)
+class FinishResult:
+    outcome: RefreshOutcome
+    applied_at: datetime | None
+    newer: bool
+
+
+def begin_refresh(
+    row: MovieWatchRegion | None,
+    *,
+    tmdb_id: int | None,
+    ttl_seconds: int,
+    force: bool,
+    now: datetime,
+) -> tuple[WatchRefreshPolicy, RefreshOutcome | None]:
+    policy = WatchRefreshPolicy(tmdb_id, ttl_seconds, force, now)
+    return policy, policy.decision(row)
+
+
+def finish_refresh(
+    session: Session,
+    *,
+    movie_id: int,
+    region: str,
+    policy: WatchRefreshPolicy,
+    parsed: ParsedWatchRegion | None,
+    attempt_started_at: datetime,
+) -> FinishResult:
+    if parsed is None:
+        newer = mark_watch_region_failed_unless_newer_sync(
+            session,
+            movie_id,
+            region,
+            attempt_started_at=attempt_started_at,
+        )
+        return FinishResult(
+            outcome=policy.failure_outcome(newer=newer),
+            applied_at=None,
+            newer=newer,
+        )
+    applied_at = upsert_watch_region_sync(session, movie_id, region, parsed, attempt_started_at)
+    return FinishResult(
+        outcome=policy.success_outcome(updated=applied_at is not None),
+        applied_at=applied_at,
+        newer=False,
+    )
+
+
 async def refresh_watch_availability(
     db: AsyncSession,
     movie: Movie,
@@ -239,10 +287,15 @@ async def refresh_watch_availability(
     media_type = movie.media_type
     existing = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
     row = await db.get(MovieWatchRegion, (movie_id, region))
-    policy = WatchRefreshPolicy(tmdb_id, ttl_seconds, force, moment)
-    outcome = policy.decision(row)
-    if outcome is not None:
-        return RefreshResult.for_outcome(existing, outcome)
+    policy, decision = begin_refresh(
+        row,
+        tmdb_id=tmdb_id,
+        ttl_seconds=ttl_seconds,
+        force=force,
+        now=moment,
+    )
+    if decision is not None:
+        return RefreshResult.for_outcome(existing, decision)
 
     if commit:
         await db.commit()
@@ -253,36 +306,34 @@ async def refresh_watch_availability(
         logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region, exc_info=True)
         parsed = None
 
-    if parsed is None:
-        newer = await db.run_sync(
-            lambda session: mark_watch_region_failed_unless_newer_sync(
-                session,
-                movie_id,
-                region,
-                attempt_started_at=moment,
-            )
+    finished = await db.run_sync(
+        lambda session: finish_refresh(
+            session,
+            movie_id=movie_id,
+            region=region,
+            policy=policy,
+            parsed=parsed,
+            attempt_started_at=moment,
         )
-        if commit:
-            await db.commit()
-        availability = existing
-        if newer:
-            availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
-        return RefreshResult.for_outcome(availability, policy.failure_outcome(newer=newer))
-
-    applied_at = await db.run_sync(lambda session: upsert_watch_region_sync(session, movie_id, region, parsed, moment))
+    )
     if commit:
         await db.commit()
-    if applied_at is None:
+    if finished.applied_at is not None:
+        availability = build_availability(
+            region=region,
+            link=parsed.link if parsed is not None else None,
+            fetched_at=finished.applied_at,
+            offers=parsed.offers if parsed is not None else {},
+            stale=False,
+        )
+        return RefreshResult.for_outcome(availability, finished.outcome)
+    availability = existing
+    if parsed is None:
+        if finished.newer:
+            availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
+    else:
         availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
-        return RefreshResult.for_outcome(availability, policy.success_outcome(updated=False))
-    availability = build_availability(
-        region=region,
-        link=parsed.link,
-        fetched_at=applied_at,
-        offers=parsed.offers,
-        stale=False,
-    )
-    return RefreshResult.for_outcome(availability, policy.success_outcome(updated=True))
+    return RefreshResult.for_outcome(availability, finished.outcome)
 
 
 async def get_watch_availability(
@@ -364,10 +415,15 @@ def refresh_watch_availability_sync(
     media_type = movie.media_type
     moment = now or datetime.now(UTC)
     row = session.get(MovieWatchRegion, (movie_id, region))
-    policy = WatchRefreshPolicy(tmdb_id, ttl_seconds, force, moment)
-    outcome = policy.decision(row)
-    if outcome is not None:
-        return outcome
+    policy, decision = begin_refresh(
+        row,
+        tmdb_id=tmdb_id,
+        ttl_seconds=ttl_seconds,
+        force=force,
+        now=moment,
+    )
+    if decision is not None:
+        return decision
 
     if commit:
         session.commit()
@@ -377,11 +433,14 @@ def refresh_watch_availability_sync(
     except Exception:
         logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region, exc_info=True)
         parsed = None
-    if parsed is None:
-        newer = mark_watch_region_failed_unless_newer_sync(session, movie_id, region, attempt_started_at=moment)
-        return policy.failure_outcome(newer=newer)
-    applied_at = upsert_watch_region_sync(session, movie_id, region, parsed, moment)
-    return policy.success_outcome(updated=applied_at is not None)
+    return finish_refresh(
+        session,
+        movie_id=movie_id,
+        region=region,
+        policy=policy,
+        parsed=parsed,
+        attempt_started_at=moment,
+    ).outcome
 
 
 def stale_watch_movie_ids(
