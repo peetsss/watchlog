@@ -280,7 +280,9 @@ try {
   await alice.goto(`${base}/`, { waitUntil: "networkidle" });
   await alice.getByRole("button", { name: /Start a movie night/i }).click();
   const reopenDialog = alice.getByRole("dialog");
-  await reopenDialog.getByRole("button", { name: /Reopen the night/i }).waitFor({ timeout: 10_000 });
+  await reopenDialog
+    .getByRole("button", { name: /Reopen the night/i })
+    .waitFor({ timeout: 10_000 });
   check(
     "existing group room is offered as reopen",
     await reopenDialog.getByRole("button", { name: /Reopen the night/i }).isVisible(),
