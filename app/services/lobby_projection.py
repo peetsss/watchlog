@@ -46,6 +46,7 @@ class LobbySnapshot:
     votes: list[LobbyVote]
     picks: list[LobbyPick]
     movies: Mapping[int, Movie]
+    watch_by_movie: Mapping[int, WatchAvailability]
 
     @classmethod
     async def load(
@@ -55,6 +56,8 @@ class LobbySnapshot:
         *,
         include_votes: bool = True,
         include_movies: bool = True,
+        watch_region: str | None = None,
+        watch_ttl_seconds: int = 0,
     ) -> LobbySnapshot:
         return (
             await cls.load_many(
@@ -62,6 +65,8 @@ class LobbySnapshot:
                 [lobby],
                 include_votes=include_votes,
                 include_movies=include_movies,
+                watch_region=watch_region,
+                watch_ttl_seconds=watch_ttl_seconds,
             )
         )[lobby.id]
 
@@ -73,6 +78,8 @@ class LobbySnapshot:
         *,
         include_votes: bool = True,
         include_movies: bool = True,
+        watch_region: str | None = None,
+        watch_ttl_seconds: int = 0,
     ) -> dict[UUID, LobbySnapshot]:
         if not lobbies:
             return {}
@@ -116,6 +123,17 @@ class LobbySnapshot:
             else {}
         )
         movie_map = MappingProxyType(movies)
+        watch_ids: set[int] = set()
+        for lobby in lobbies:
+            watch_ids.update(int(movie_id) for movie_id in (lobby.finalists or []))
+            if lobby.winner_movie_id is not None:
+                watch_ids.add(lobby.winner_movie_id)
+        watch = (
+            await load_cached_availability(db, watch_ids, watch_region, watch_ttl_seconds)
+            if watch_region is not None and watch_ids
+            else {}
+        )
+        watch_map = MappingProxyType(watch)
         return {
             lobby.id: cls(
                 lobby=lobby,
@@ -124,6 +142,7 @@ class LobbySnapshot:
                 votes=votes_by_lobby.get(lobby.id, []),
                 picks=picks_by_lobby.get(lobby.id, []),
                 movies=movie_map,
+                watch_by_movie=watch_map,
             )
             for lobby in lobbies
         }
@@ -168,12 +187,7 @@ class LobbySnapshot:
             is_group_member=is_group_member,
         )
 
-    async def state(
-        self,
-        db: AsyncSession,
-        viewer: Viewer,
-        settings: Settings,
-    ) -> LobbyState:
+    def state(self, viewer: Viewer) -> LobbyState:
         lobby = self.lobby
         participants = self.participants
         viewer_participant = participant_for_viewer(participants, viewer)
@@ -187,16 +201,7 @@ class LobbySnapshot:
         finalist_ids = tuple(int(movie_id) for movie_id in (lobby.finalists or []))
         movies = self.movies
 
-        watch_region = viewer_region(viewer, settings)
-        watch_movie_ids = set(finalist_ids)
-        if lobby.winner_movie_id is not None:
-            watch_movie_ids.add(lobby.winner_movie_id)
-        watch_by_movie = await load_cached_availability(
-            db,
-            watch_movie_ids,
-            watch_region,
-            settings.watch_provider_ttl_seconds,
-        )
+        watch_by_movie = self.watch_by_movie
 
         ordered = _ordered_participants(lobby, participants)
         players = _player_refs(lobby, ordered)
@@ -451,5 +456,10 @@ def _submitted_count(lobby: Lobby, current_id: int | None, total_votes: int, pic
 
 
 async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: Settings) -> LobbyState:
-    snapshot = await LobbySnapshot.load(db, await get_lobby(db, lobby_id))
-    return await snapshot.state(db, viewer, settings)
+    snapshot = await LobbySnapshot.load(
+        db,
+        await get_lobby(db, lobby_id),
+        watch_region=viewer_region(viewer, settings),
+        watch_ttl_seconds=settings.watch_provider_ttl_seconds,
+    )
+    return snapshot.state(viewer)
