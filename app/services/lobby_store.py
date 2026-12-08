@@ -15,7 +15,6 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby_events import (
-    event_buffer,
     flush_finished_sync,
     queue_event,
     queue_finished,
@@ -208,6 +207,12 @@ def build_game_rows(lobby_id: UUID, after: engine.Game) -> GameRows:
 
 
 @dataclass(frozen=True)
+class SaveOutcome:
+    lobby: Lobby
+    changed: bool
+
+
+@dataclass(frozen=True)
 class SavePlan:
     changed: bool
     finished: LobbyFinished | None
@@ -241,11 +246,10 @@ async def save_game(
     reason: str = "change",
     *,
     force: bool = False,
-) -> Lobby:
+) -> SaveOutcome:
     plan = prepare_save(lobby, before, after, reason, force=force)
-    event_buffer(db).changed = plan.changed
     if not plan.changed:
-        return lobby
+        return SaveOutcome(lobby=lobby, changed=False)
     if plan.finished is not None:
         queue_finished(db, plan.finished)
 
@@ -255,7 +259,7 @@ async def save_game(
     db.add_all(plan.rows.votes)
     db.add_all(plan.rows.picks)
     queue_event(db, plan.event)
-    return lobby
+    return SaveOutcome(lobby=lobby, changed=True)
 
 
 def save_game_sync(
@@ -335,7 +339,7 @@ async def add_participant(
     await db.flush()
     after_participants = await participants(db, lobby.id)
     after = engine.reconcile(await load_game(db, lobby, after_participants))
-    return await save_game(
+    outcome = await save_game(
         db,
         lobby,
         after_participants,
@@ -344,6 +348,7 @@ async def add_participant(
         "join",
         force=True,
     )
+    return outcome.lobby
 
 
 def _validate_host_removal(

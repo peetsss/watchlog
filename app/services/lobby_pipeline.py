@@ -16,6 +16,7 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_store import (
+    SaveOutcome,
     get_lobby,
     host_participant,
     load_game,
@@ -64,7 +65,7 @@ async def perform_game_action(
     ]
     | None = None,
     lock_group: bool = False,
-) -> Lobby:
+) -> SaveOutcome:
     await lock_guest(db, viewer)
     if lock_group:
         group_id = await db.scalar(select(Lobby.group_id).where(Lobby.id == lobby_id))
@@ -74,7 +75,7 @@ async def perform_game_action(
     current_participants = await participants(db, lobby.id)
     participant = participant_for_viewer(current_participants, viewer)
     if lobby.status in spec.noop_statuses:
-        return lobby
+        return SaveOutcome(lobby=lobby, changed=False)
     if spec.require_host:
         require_host(current_participants, lobby, viewer)
     require_status(lobby, *spec.statuses)
@@ -85,7 +86,7 @@ async def perform_game_action(
     before = await load_game(db, lobby, current_participants)
     after = apply(before, participant)
     if after is None:
-        return lobby
+        return SaveOutcome(lobby=lobby, changed=False)
     return await save_game(db, lobby, current_participants, before, after, reason=reason)
 
 
@@ -96,7 +97,7 @@ async def perform_removal(
     *,
     spec: action_specs.LobbyActionSpec,
     reason: str,
-) -> Lobby:
+) -> SaveOutcome:
     await lock_guest(db, viewer)
     lobby = await get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)

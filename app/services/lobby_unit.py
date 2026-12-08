@@ -6,7 +6,6 @@ from app.services.lobby_events import (
     Publisher,
     bind_publisher,
     bound_publisher,
-    clear_save_changed,
     discard_pending_events,
     flush_finished,
     flush_pending_events,
@@ -39,7 +38,6 @@ class LobbyUnit:
         await flush_finished(self._db)
         await self._db.commit()
         await flush_pending_events(self._db)
-        clear_save_changed(self._db)
 
     async def rollback(self) -> None:
         discard_pending_events(self._db)

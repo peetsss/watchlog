@@ -12,7 +12,6 @@ from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.services.lobby_events import (
     BUFFER_KEY,
     bind_publisher,
-    discard_pending_events,
     event_buffer,
     flush_pending_events,
     publish,
@@ -190,14 +189,6 @@ async def test_finished_events_are_recorded_inside_the_commit_transaction(
     assert calls == [True]
 
 
-async def test_discard_pending_events_clears_save_changed(db_session: AsyncSession) -> None:
-    event_buffer(db_session).changed = True
-
-    discard_pending_events(db_session)
-
-    assert BUFFER_KEY not in db_session.info
-
-
 async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession) -> None:
     queue_event(db_session, LobbyChanged(uuid4(), 1, "change"))
     unit = SessionUnit(db_session)
@@ -206,6 +197,6 @@ async def test_session_unit_rejects_queued_lobby_events(db_session: AsyncSession
         await unit.commit()
 
     event_buffer(db_session).events.clear()
-    event_buffer(db_session).changed = True
+    queue_finished(db_session, LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1))
     with pytest.raises(RuntimeError, match="LobbyUnit"):
         await unit.commit()

@@ -22,7 +22,6 @@ Publisher = Callable[[LobbyEvent], Awaitable[None]]
 class LobbyEventBuffer:
     events: list[LobbyEvent] = field(default_factory=list)
     finished: list[LobbyFinished] = field(default_factory=list)
-    changed: bool = False
 
 
 def event_buffer(db: AsyncSession) -> LobbyEventBuffer:
@@ -43,7 +42,7 @@ def event_buffer_sync(session: Session) -> LobbyEventBuffer:
 
 def has_pending_effects(db: AsyncSession) -> bool:
     buffer = db.info.get(BUFFER_KEY)
-    return isinstance(buffer, LobbyEventBuffer) and bool(buffer.events or buffer.finished or buffer.changed)
+    return isinstance(buffer, LobbyEventBuffer) and bool(buffer.events or buffer.finished)
 
 
 def bind_publisher(db: AsyncSession, publisher: Publisher) -> None:
@@ -70,24 +69,8 @@ def queue_finished_sync(session: Session, finished_event: LobbyFinished) -> None
 
 
 def _maybe_drop(db: AsyncSession, buffer: LobbyEventBuffer) -> None:
-    if not buffer.events and not buffer.finished and not buffer.changed:
+    if not buffer.events and not buffer.finished:
         db.info.pop(BUFFER_KEY, None)
-
-
-def take_save_changed(db: AsyncSession) -> bool:
-    buffer = db.info.get(BUFFER_KEY)
-    if not isinstance(buffer, LobbyEventBuffer):
-        return False
-    changed = buffer.changed
-    buffer.changed = False
-    _maybe_drop(db, buffer)
-    return changed
-
-
-def clear_save_changed(db: AsyncSession) -> None:
-    buffer = event_buffer(db)
-    buffer.changed = False
-    _maybe_drop(db, buffer)
 
 
 async def flush_finished(db: AsyncSession) -> None:
