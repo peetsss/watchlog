@@ -131,7 +131,12 @@ async def create_lobby(
 
 
 async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+    lobby = await get_lobby(db, lobby_id)
+    snapshot = await participants(db, lobby_id)
+    require_host(snapshot, lobby, viewer)
+    require_status(lobby, *action_specs.RESTART.statuses)
     await lock_guest(db, viewer)
+    # group_id is immutable for a lobby; read it once before taking the group lock.
     group_row = (await db.execute(select(Lobby.group_id).where(Lobby.id == lobby_id))).first()
     if group_row is None:
         raise LobbyNotFoundError("This room is no longer available.")
