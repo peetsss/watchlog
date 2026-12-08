@@ -5,6 +5,7 @@ from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.user import User
+from app.services.group_reads import GroupSnapshot
 from app.services.groups import list_groups
 
 
@@ -51,3 +52,23 @@ async def test_list_groups_bulk_loads_summaries(db_session: AsyncSession) -> Non
     assert result.groups[0].active_lobby is not None
     assert result.groups[0].active_lobby.player_count == 1
     assert len(statements) <= 9
+
+
+async def test_group_snapshot_loads_detail_and_films(db_session: AsyncSession) -> None:
+    user = User(username="alice", password_hash="unused")
+    group = Group(name="Friday Film Club", description="Weekly picks")
+    movie = Movie(tmdb_id=900100, title="Dune", media_type="movie")
+    db_session.add_all([user, group, movie])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+    db_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
+    await db_session.flush()
+
+    snapshot = await GroupSnapshot.load(db_session, group, user)
+    films = await snapshot.films(db_session, user.id)
+
+    detail = snapshot.detail()
+    assert detail.id == group.id
+    assert detail.member_count == 1
+    assert detail.film_count == 1
+    assert [film.movie.title for film in films] == ["Dune"]
