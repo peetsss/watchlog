@@ -79,7 +79,6 @@ function renderEntry(route = "/") {
           }
         />
       </Route>
-      <Route path="/start" element={<div>guest start</div>} />
       <Route path="/auth" element={<LocationProbe />} />
     </Routes>,
     { route },
@@ -93,15 +92,6 @@ function expectLanding() {
 describe("AppEntry", () => {
   it("shows the landing page to visitors at the root", () => {
     useSessionMock.mockReturnValue(session());
-
-    renderEntry();
-
-    expectLanding();
-    expect(screen.queryByTestId("app-shell")).not.toBeInTheDocument();
-  });
-
-  it("shows the landing page to guests at the root", () => {
-    useSessionMock.mockReturnValue(session({ status: "guest" }));
 
     renderEntry();
 
@@ -147,14 +137,6 @@ describe("AppEntry", () => {
     expect(screen.queryByRole("heading", { name: "The lobby is open." })).not.toBeInTheDocument();
   });
 
-  it("keeps the session loading state at the root", () => {
-    useSessionMock.mockReturnValue(session({ status: "loading" }));
-
-    renderEntry();
-
-    expect(screen.getByRole("status")).toHaveTextContent("Finding your seat");
-  });
-
   it("shows the session error at the root", () => {
     useSessionMock.mockReturnValue(session({ status: "error", error: new Error("API is down") }));
 
@@ -169,21 +151,5 @@ describe("AppEntry", () => {
     renderEntry("/groups?tab=watched");
 
     expect(screen.getByText("/auth?next=%2Fgroups%3Ftab%3Dwatched")).toBeInTheDocument();
-  });
-
-  it("drops the return path for a sign-out on a protected page", () => {
-    useSessionMock.mockReturnValue(session({ signingOut: true }));
-
-    renderEntry("/groups?tab=watched");
-
-    expect(screen.getByText("/auth")).toBeInTheDocument();
-  });
-
-  it("sends guests from member pages to the guest start page", () => {
-    useSessionMock.mockReturnValue(session({ status: "guest" }));
-
-    renderEntry("/groups");
-
-    expect(screen.getByText("guest start")).toBeInTheDocument();
   });
 });

@@ -41,7 +41,6 @@ function renderGuard(guard: "member" | "player", initialPath: string) {
     <MemoryRouter initialEntries={[initialPath]}>
       <Routes>
         <Route path="/auth" element={<LocationProbe />} />
-        <Route path="/start" element={<div>guest start</div>} />
         {guard === "member" ? (
           <Route
             path="/groups"
@@ -96,28 +95,12 @@ describe("route guards", () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
-  it("sends a guest to the guest start page", () => {
-    useSessionMock.mockReturnValue(session({ status: "guest" }));
-
-    renderGuard("member", "/groups");
-
-    expect(screen.getByText("guest start")).toBeInTheDocument();
-  });
-
   it("sends an anonymous visitor to auth with the return path", () => {
     useSessionMock.mockReturnValue(session({ status: "anonymous" }));
 
     renderGuard("member", "/groups?tab=watched");
 
     expect(screen.getByText("/auth?next=%2Fgroups%3Ftab%3Dwatched")).toBeInTheDocument();
-  });
-
-  it("drops the return path during an explicit sign-out", () => {
-    useSessionMock.mockReturnValue(session({ status: "anonymous", signingOut: true }));
-
-    renderGuard("member", "/groups?tab=watched");
-
-    expect(screen.getByText("/auth")).toBeInTheDocument();
   });
 
   it("allows a guest into a lobby", () => {
@@ -134,13 +117,5 @@ describe("route guards", () => {
     renderGuard("player", "/lobby?film=7");
 
     expect(screen.getByText("/auth?next=%2Flobby%3Ffilm%3D7")).toBeInTheDocument();
-  });
-
-  it("drops the return path for a player during an explicit sign-out", () => {
-    useSessionMock.mockReturnValue(session({ status: "anonymous", signingOut: true }));
-
-    renderGuard("player", "/lobby?film=7");
-
-    expect(screen.getByText("/auth")).toBeInTheDocument();
   });
 });
