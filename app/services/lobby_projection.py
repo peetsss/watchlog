@@ -128,18 +128,33 @@ class LobbySnapshot:
             for lobby in lobbies
         }
 
+    def summary(self) -> LobbySummary:
+        lobby = self.lobby
+        participants = self.participants
+        host = host_participant(participants, lobby)
+        group = self.group
+        current_id = current_movie_id(lobby)
+        current_movie = self.movies.get(current_id) if current_id is not None else None
+        return LobbySummary(
+            uuid=lobby.id,
+            type=lobby.type,
+            status=lobby.status,
+            group_uuid=group.id if group is not None else None,
+            group_name=group.name if group is not None else None,
+            host_username=host.display_name if host is not None else None,
+            player_count=len(participants),
+            current_movie_title=current_movie.title if current_movie is not None else None,
+            created_at=lobby.created_at,
+        )
 
-async def load_snapshot(
-    db: AsyncSession,
-    lobby_id: UUID,
-    *,
-    include_votes: bool = True,
-) -> LobbySnapshot:
-    return await LobbySnapshot.load(
-        db,
-        await get_lobby(db, lobby_id),
-        include_votes=include_votes,
-    )
+    def join_preview(self, *, viewer: Viewer | None, is_group_member: bool) -> JoinPreview:
+        return _join_preview(
+            self.lobby,
+            self.participants,
+            self.group,
+            is_participant=viewer is not None and find_participant(self.participants, viewer) is not None,
+            is_group_member=is_group_member,
+        )
 
 
 def _movie_ref(movie: Movie | None) -> MovieRef | None:
@@ -214,21 +229,15 @@ def _join_preview(
 
 
 async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
-    view = await LobbyView.for_lobby(db, lobby, None, None)
-    return view.summary()
+    snapshot = await LobbySnapshot.load(db, lobby, include_votes=False)
+    return snapshot.summary()
 
 
 async def get_join_preview(db: AsyncSession, lobby_id: UUID, viewer: Viewer | None) -> JoinPreview:
     lobby = await get_lobby(db, lobby_id)
     if viewer is None:
         snapshot = await LobbySnapshot.load(db, lobby, include_votes=False, include_movies=False)
-        return _join_preview(
-            lobby,
-            snapshot.participants,
-            snapshot.group,
-            is_participant=False,
-            is_group_member=False,
-        )
+        return snapshot.join_preview(viewer=None, is_group_member=False)
     return (await get_join_previews(db, [lobby], viewer))[lobby.id]
 
 
@@ -240,18 +249,13 @@ async def get_join_previews(db: AsyncSession, lobbies: list[Lobby], viewer: View
     memberships: set[UUID] = set()
     if viewer.user_id is not None and group_ids:
         memberships = await group_access.member_group_ids(db, viewer.user_id, list(group_ids))
-
-    previews: dict[UUID, JoinPreview] = {}
-    for lobby in lobbies:
-        snapshot = snapshots[lobby.id]
-        previews[lobby.id] = _join_preview(
-            lobby,
-            snapshot.participants,
-            snapshot.group,
-            is_participant=find_participant(snapshot.participants, viewer) is not None,
+    return {
+        lobby.id: snapshots[lobby.id].join_preview(
+            viewer=viewer,
             is_group_member=lobby.group_id in memberships,
         )
-    return previews
+        for lobby in lobbies
+    }
 
 
 def _ordered_participants(lobby: Lobby, participants: list[LobbyParticipant]) -> list[LobbyParticipant]:
@@ -380,8 +384,8 @@ class LobbyView:
         self,
         db: AsyncSession,
         snapshot: LobbySnapshot,
-        viewer: Viewer | None,
-        settings: Settings | None,
+        viewer: Viewer,
+        settings: Settings,
     ) -> None:
         self.db = db
         self.snapshot = snapshot
@@ -396,45 +400,17 @@ class LobbyView:
         viewer: Viewer,
         settings: Settings,
     ) -> LobbyView:
-        return cls(db, await load_snapshot(db, lobby_id), viewer, settings)
-
-    @classmethod
-    async def for_lobby(
-        cls,
-        db: AsyncSession,
-        lobby: Lobby,
-        viewer: Viewer | None,
-        settings: Settings | None,
-    ) -> LobbyView:
         return cls(
             db,
-            await LobbySnapshot.load(db, lobby, include_votes=False),
+            await LobbySnapshot.load(db, await get_lobby(db, lobby_id)),
             viewer,
             settings,
         )
 
     def summary(self) -> LobbySummary:
-        lobby = self.snapshot.lobby
-        participants = self.snapshot.participants
-        host = host_participant(participants, lobby)
-        group = self.snapshot.group
-        current_id = current_movie_id(lobby)
-        current_movie = self.snapshot.movies.get(current_id) if current_id is not None else None
-        return LobbySummary(
-            uuid=lobby.id,
-            type=lobby.type,
-            status=lobby.status,
-            group_uuid=group.id if group is not None else None,
-            group_name=group.name if group is not None else None,
-            host_username=host.display_name if host is not None else None,
-            player_count=len(participants),
-            current_movie_title=current_movie.title if current_movie is not None else None,
-            created_at=lobby.created_at,
-        )
+        return self.snapshot.summary()
 
     async def state(self) -> LobbyState:
-        if self.viewer is None or self.settings is None:
-            raise ValueError("Lobby state requires a viewer and settings")
         snapshot = self.snapshot
         lobby = snapshot.lobby
         participants = snapshot.participants
