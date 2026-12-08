@@ -7,6 +7,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.core.config import Settings
 from app.core.rate_limit import rate_limit_key
+from app.domain.lobby import actions as action_specs
 from app.domain.lobby.errors import error_details
 from app.domain.lobby.exceptions import LobbyError, LobbyNotFoundError, NotAMemberError
 from app.realtime.events import LobbyEvent, LobbyRestarted
@@ -245,7 +246,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await connection.send_error("invalid_action", f"Unknown lobby action: {action!r}")
                 continue
 
-            is_leave = action_name == "leave"
+            is_leave = action_name == action_specs.LEAVE.name
             if is_leave:
                 connection.state.closing = True
             try:

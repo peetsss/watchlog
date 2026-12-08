@@ -42,8 +42,10 @@ ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[SaveOu
 __all__ = [
     "LOBBY_COMMANDS",
     "ActionEffect",
+    "command_for",
     "effect_for",
     "perform_action",
+    "perform_command",
     "resolve_action",
     "should_prefetch",
 ]
@@ -350,8 +352,22 @@ def _command(action: str) -> LobbyCommand:
     return command
 
 
+def command_for(action: str) -> LobbyCommand:
+    return _command(action)
+
+
 def effect_for(action: str) -> ActionEffect:
     return _command(action).spec.effect
+
+
+async def perform_command(
+    command: LobbyCommand,
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> SaveOutcome:
+    return await command.handler(db, lobby_id, viewer, payload)
 
 
 async def perform_action(
@@ -361,7 +377,7 @@ async def perform_action(
     action: str,
     payload: Payload,
 ) -> SaveOutcome:
-    return await _command(action).handler(db, lobby_id, viewer, payload)
+    return await perform_command(command_for(action), db, lobby_id, viewer, payload)
 
 
 def should_prefetch(lobby: Lobby, action_name: str) -> bool:
