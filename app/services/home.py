@@ -84,7 +84,7 @@ async def get_home(db: AsyncSession, user: User) -> HomeResponse:
     if summaries:
         summary = summaries[0]
         group = groups[0]
-        up_next = [film.movie for film in await snapshots[group.id].films(db, user.id) if film.status == "up_next"]
+        up_next = snapshots[group.id].up_next
         last_watched = await _log_entries(db, group_ids, group_id=summary.id, limit=1)
         featured = HomeFeaturedGroup(
             **summary.model_dump(),
