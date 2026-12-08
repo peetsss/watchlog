@@ -24,7 +24,6 @@ from app.core.sessions import (
     set_auth_cookies,
     set_csrf_cookie,
     set_session_cookie,
-    ttl_for,
 )
 from app.models.guest import Guest
 from app.models.user import User
@@ -42,7 +41,7 @@ from app.schemas.auth import (
     ViewerEnvelope,
 )
 from app.services import account as account_service
-from app.services.auth import authenticate, create_user, ensure_session, start_member_session
+from app.services.auth import authenticate, create_user, ensure_session, rotate_session, start_member_session
 from app.services.guest import claim_guest_for_session, create_guest
 from app.services.lobby_unit import LobbyUnit
 from app.services.session_service import SessionService
@@ -98,6 +97,40 @@ def _guest_session(guest: Guest) -> SessionEnvelope:
         stats=None,
         email=None,
     )
+
+
+async def _claim_request_guest(
+    db: AsyncSession,
+    unit: LobbyUnit,
+    request: Request,
+    user: User,
+) -> None:
+    guest_id = _guest_id_from_request(request)
+    if guest_id is None:
+        return
+    _, outcomes = await claim_guest_for_session(db, guest_id, user)
+    for outcome in outcomes:
+        unit.record(outcome)
+
+
+async def _finish_member_sign_in(
+    request: Request,
+    response: Response,
+    settings: Settings,
+    store: SessionStore,
+    user: User,
+    *,
+    session_epoch: int,
+) -> ViewerEnvelope:
+    session_id, data = await start_member_session(
+        request,
+        store,
+        settings,
+        user,
+        session_epoch=session_epoch,
+    )
+    set_auth_cookies(response, session_id, data, settings)
+    return ViewerEnvelope(viewer=viewer_for(user))
 
 
 @router.get(
@@ -166,15 +199,12 @@ async def guest(
 
     async with unit.transaction():
         created = await create_guest(unit.db, payload.display_name, settings.guest_session_ttl_seconds)
-    data = new_session("guest", guest_id=created.id)
-    ttl = ttl_for("guest", settings)
-    old_session_id = getattr(request.state, "session_id", None)
-    if old_session_id is not None:
-        session_id = await store.rotate(old_session_id, data, ttl)
-    else:
-        session_id = await store.create(data, ttl)
-    request.state.session = data
-    request.state.session_id = session_id
+    session_id, data = await rotate_session(
+        request,
+        store,
+        settings,
+        new_session("guest", guest_id=created.id),
+    )
     set_auth_cookies(response, session_id, data, settings)
     return _guest_session(created)
 
@@ -194,24 +224,19 @@ async def register(
     store: SessionStoreDep,
     hub: LobbyHubDep,
 ) -> ViewerEnvelope:
-    guest_id = _guest_id_from_request(request)
     unit = LobbyUnit(db, hub.publish)
     async with unit.transaction():
         user = await create_user(db, payload.username, str(payload.email), payload.password)
         await account_service.queue_verification_email(db, settings, user)
-        if guest_id is not None:
-            _, outcomes = await claim_guest_for_session(db, guest_id, user)
-            for outcome in outcomes:
-                unit.record(outcome)
-    session_id, data = await start_member_session(
+        await _claim_request_guest(db, unit, request, user)
+    return await _finish_member_sign_in(
         request,
-        store,
+        response,
         settings,
+        store,
         user,
         session_epoch=user.session_epoch,
     )
-    set_auth_cookies(response, session_id, data, settings)
-    return ViewerEnvelope(viewer=viewer_for(user))
 
 
 @router.post(
@@ -236,18 +261,15 @@ async def login(
     if guest_id is not None:
         unit = LobbyUnit(db, hub.publish)
         async with unit.transaction():
-            _, outcomes = await claim_guest_for_session(db, guest_id, user)
-            for outcome in outcomes:
-                unit.record(outcome)
-    session_id, data = await start_member_session(
+            await _claim_request_guest(db, unit, request, user)
+    return await _finish_member_sign_in(
         request,
-        store,
+        response,
         settings,
+        store,
         user,
         session_epoch=session_epoch,
     )
-    set_auth_cookies(response, session_id, data, settings)
-    return ViewerEnvelope(viewer=viewer_for(user))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
