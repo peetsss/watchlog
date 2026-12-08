@@ -44,8 +44,9 @@ async def create_lobby(
     settings: Settings,
     *,
     group: Group | None = None,
+    publisher: Publisher | None = None,
 ) -> LobbyState:
-    unit = LobbyUnit(db)
+    unit = LobbyUnit(db, publisher)
     async with unit.transaction():
         lobby = await create_lobby_service(db, host, group=group)
         await unit.flush_changes()
