@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.movie import Movie
+from app.services.batch import BatchWriter
 
 OLLAMA_URL: Final[str] = "http://127.0.0.1:11434"
 EMBED_MODEL: Final[str] = "qwen3-embedding:latest"
@@ -173,6 +174,7 @@ def backfill_embeddings(
 
     processed = 0
     embedded = 0
+    writer = BatchWriter(session, commit_every=batch_size)
     while True:
         remaining = None if limit is None else limit - processed
         if remaining is not None and remaining <= 0:
@@ -193,9 +195,10 @@ def backfill_embeddings(
         )
         for movie, vector in zip(movies, vectors, strict=True):
             movie.embeddings = vector
-        session.commit()
+        writer.advance(len(movies))
         processed += len(movies)
         embedded += len(movies)
         if progress is not None:
             progress(f"embedded {embedded} movies...")
+    writer.finish()
     return {"processed": processed, "embedded": embedded}

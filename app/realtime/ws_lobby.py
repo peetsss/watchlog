@@ -185,17 +185,6 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await connection.send_error("invalid_action", "Message must be valid JSON")
                 continue
 
-            try:
-                refreshed = await _authenticate(websocket)
-            except Exception:
-                logger.exception("Failed to revalidate the websocket viewer")
-                await connection.close(CLOSE_INTERNAL_ERROR)
-                break
-            if refreshed is None:
-                await connection.close(CLOSE_UNAUTHORIZED)
-                break
-            viewer = refreshed
-
             if not isinstance(message, dict):
                 if guard.invalid():
                     await connection.close(CLOSE_POLICY)
@@ -209,6 +198,17 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                     break
                 await connection.send_error("invalid_action", "action must be a string")
                 continue
+
+            try:
+                refreshed = await _authenticate(websocket)
+            except Exception:
+                logger.exception("Failed to revalidate the websocket viewer")
+                await connection.close(CLOSE_INTERNAL_ERROR)
+                break
+            if refreshed is None:
+                await connection.close(CLOSE_UNAUTHORIZED)
+                break
+            viewer = refreshed
 
             action_name = lobby_actions.resolve_action(action)
             if action == "state.get" or action_name is not None:
