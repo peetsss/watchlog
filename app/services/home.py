@@ -65,13 +65,10 @@ async def _log_entries(
 @dataclass(frozen=True)
 class HomeSnapshot:
     snapshots: list[GroupSnapshot]
+    summaries: list[GroupDetail]
     log: list[HomeLogEntry]
     featured_last_watched: HomeLogEntry | None
     active_lobby: LobbySummary | None
-
-    @property
-    def summaries(self) -> list[GroupDetail]:
-        return [snapshot.detail() for snapshot in self.snapshots]
 
     @property
     def watched_count(self) -> int:
@@ -83,10 +80,9 @@ class HomeSnapshot:
     def featured(self) -> HomeFeaturedGroup | None:
         if not self.snapshots:
             return None
-        snapshot = self.snapshots[0]
-        up_next = snapshot.up_next
+        up_next = self.snapshots[0].up_next
         return HomeFeaturedGroup(
-            **snapshot.detail().model_dump(),
+            **self.summaries[0].model_dump(),
             up_next_count=len(up_next),
             up_next=up_next[:4],
             last_watched=self.featured_last_watched,
@@ -106,6 +102,7 @@ class HomeSnapshot:
         active_lobby = await lobby_projection.get_active_lobby_for_viewer(db, Viewer.for_user(user))
         return cls(
             snapshots=ordered,
+            summaries=[snapshot.detail() for snapshot in ordered],
             log=log,
             featured_last_watched=featured_last_watched,
             active_lobby=active_lobby,
