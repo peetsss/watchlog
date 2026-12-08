@@ -21,7 +21,7 @@ from app.schemas.groups import (
     MemberScoreStats,
 )
 from app.services import group_access, lobby_store
-from app.services.group_reads import build_films, build_group_detail, build_group_details
+from app.services.group_reads import build_films, build_group_detail, build_group_details, load_groups
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
 from app.services.group_status import member_count as group_member_count
 from app.services.movies import get_or_create_movie
@@ -51,15 +51,7 @@ async def _member_score_count(db: AsyncSession, group_movie_id: int) -> int:
 
 
 async def list_groups(db: AsyncSession, user: User) -> GroupList:
-    groups = list(
-        await db.scalars(
-            select(Group)
-            .join(GroupMembership, GroupMembership.group_id == Group.id)
-            .where(GroupMembership.user_id == user.id)
-            .order_by(Group.name)
-        )
-    )
-    return GroupList(groups=await build_group_details(db, groups, user))
+    return GroupList(groups=await build_group_details(db, await load_groups(db, user), user))
 
 
 async def create_group(db: AsyncSession, user: User, name: str, description: str | None) -> GroupDetail:
