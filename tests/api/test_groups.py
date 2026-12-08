@@ -523,7 +523,7 @@ async def test_add_film_is_idempotent(
     assert film["club_score"] is None
     assert film["score_count"] == 0
     assert film["your_score"] is None
-    assert film["added_by"] == "alice"
+    assert film["added_by"]["username"] == "alice"
 
     again = await add_film(client, group["id"], 27205)
     assert again["id"] == film["id"]

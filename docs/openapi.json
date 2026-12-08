@@ -406,13 +406,12 @@
           "added_by": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/PersonRef"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Added By"
+            ]
           },
           "also_in_groups": {
             "items": {
@@ -2358,6 +2357,34 @@
           "backdrop_path"
         ],
         "title": "MovieSummary",
+        "type": "object"
+      },
+      "PersonRef": {
+        "properties": {
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "initials": {
+            "title": "Initials",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "initials",
+          "color"
+        ],
+        "title": "PersonRef",
         "type": "object"
       },
       "PlayerRef": {

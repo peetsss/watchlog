@@ -836,8 +836,7 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
-            /** Added By */
-            added_by: string | null;
+            added_by: components["schemas"]["PersonRef"] | null;
             /** Also In Groups */
             also_in_groups?: components["schemas"]["GroupRef"][];
             /** Club Score */
@@ -1383,6 +1382,17 @@ export interface components {
             title: string;
             /** Tmdb Id */
             tmdb_id: number | null;
+        };
+        /** PersonRef */
+        PersonRef: {
+            /** Color */
+            color: string;
+            /** Id */
+            id: number;
+            /** Initials */
+            initials: string;
+            /** Username */
+            username: string;
         };
         /** PlayerRef */
         PlayerRef: {

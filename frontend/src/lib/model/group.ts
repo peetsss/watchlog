@@ -6,6 +6,7 @@ import { type MovieSummaryView, movieSummaryToView } from "./movie-views";
 type ApiGroupMember = components["schemas"]["GroupMember"];
 type ApiGroupSummary = components["schemas"]["GroupSummary"];
 type ApiGroupFilm = components["schemas"]["GroupFilm"];
+type ApiPersonRef = components["schemas"]["PersonRef"];
 type ApiGroupPreview = components["schemas"]["GroupPreview"];
 type ApiGroupStats = components["schemas"]["GroupStats"];
 type ApiMemberScore = components["schemas"]["MemberScore"];
@@ -44,7 +45,7 @@ export type GroupFilmView = {
   movie: MovieSummaryView;
   status: "up_next" | "watched";
   addedAt: string;
-  addedBy: string | null;
+  addedBy: Person | null;
   clubScore: number | null;
   scoreCount: number;
   yourScore: number | null;
@@ -63,6 +64,15 @@ export type GroupStatsView = {
   memberCount: number;
   averageScore: number | null;
 };
+
+function personRefToView(ref: ApiPersonRef): Person {
+  return {
+    id: String(ref.id),
+    name: ref.username,
+    short: ref.initials,
+    color: ref.color,
+  };
+}
 
 function memberToPerson(member: ApiGroupMember): GroupMemberView {
   return {
@@ -112,7 +122,7 @@ export function groupFilmToView(film: ApiGroupFilm): GroupFilmView {
     movie: movieSummaryToView(film.movie),
     status: film.status,
     addedAt: film.added_at,
-    addedBy: film.added_by,
+    addedBy: film.added_by ? personRefToView(film.added_by) : null,
     clubScore: film.club_score,
     scoreCount: film.score_count,
     yourScore: film.your_score,

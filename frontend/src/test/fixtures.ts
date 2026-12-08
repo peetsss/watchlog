@@ -222,7 +222,7 @@ export function groupFilm(overrides: Partial<GroupFilm> = {}): GroupFilm {
     movie: movieSummary(),
     status: "up_next",
     added_at: "2024-01-01T00:00:00Z",
-    added_by: "alice",
+    added_by: { id: 1, username: "alice", initials: "AL", color: "#123456" },
     club_score: null,
     score_count: 0,
     your_score: null,
