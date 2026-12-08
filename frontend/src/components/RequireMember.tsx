@@ -1,7 +1,7 @@
 import { Loader2, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { authPath } from "../lib/redirect";
+import { sessionGate } from "../lib/session-gate";
 import { useSession } from "../state/Session";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
@@ -60,13 +60,11 @@ export function SessionError() {
 export function RequireMember({ children }: { children: ReactNode }) {
   const { status, signingOut } = useSession();
   const location = useLocation();
+  const gate = sessionGate(status, signingOut, location, "member");
 
-  if (status === "loading") return <SessionLoading />;
-  if (status === "error") return <SessionError />;
-  if (status === "guest") return <Navigate to="/start" replace />;
-  if (status === "anonymous") {
-    return <Navigate to={authPath(location.pathname, location.search, signingOut)} replace />;
-  }
+  if (gate.kind === "loading") return <SessionLoading />;
+  if (gate.kind === "error") return <SessionError />;
+  if (gate.kind === "redirect") return <Navigate to={gate.to} replace />;
 
   return <>{children}</>;
 }
@@ -74,12 +72,11 @@ export function RequireMember({ children }: { children: ReactNode }) {
 export function RequirePlayer({ children }: { children: ReactNode }) {
   const { status, signingOut } = useSession();
   const location = useLocation();
+  const gate = sessionGate(status, signingOut, location, "player");
 
-  if (status === "loading") return <SessionLoading />;
-  if (status === "error") return <SessionError />;
-  if (status === "anonymous") {
-    return <Navigate to={authPath(location.pathname, location.search, signingOut)} replace />;
-  }
+  if (gate.kind === "loading") return <SessionLoading />;
+  if (gate.kind === "error") return <SessionError />;
+  if (gate.kind === "redirect") return <Navigate to={gate.to} replace />;
 
   return <>{children}</>;
 }
