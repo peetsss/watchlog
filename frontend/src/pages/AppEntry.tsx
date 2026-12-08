@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { SessionError, SessionLoading } from "../components/RequireMember";
 import { sessionGate } from "../lib/session-gate";
 import { useSession } from "../state/Session";
@@ -22,15 +23,17 @@ export function AppEntry() {
   return (
     <Suspense fallback={<SessionLoading />}>
       <AppShell>
-        <Suspense
-          fallback={
-            <p className="session-loading" role="status">
-              Loading…
-            </p>
-          }
-        >
-          <Outlet />
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <p className="session-loading" role="status">
+                Loading…
+              </p>
+            }
+          >
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </AppShell>
     </Suspense>
   );

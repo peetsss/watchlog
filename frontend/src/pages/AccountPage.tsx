@@ -1,8 +1,8 @@
 import { CheckCircle2, Download, Loader2, MailWarning } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Button } from "../components/Button";
-import { EmptyState } from "../components/EmptyState";
 import { LegalLinks } from "../components/LegalLinks";
+import { ScreenState } from "../components/ScreenState";
 import { ApiError } from "../lib/api";
 import {
   changeEmail,
@@ -41,10 +41,7 @@ export function AccountPage() {
   if (accountQuery.isPending) {
     return (
       <div className="page-inner account-page">
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening your account…</span>
-        </p>
+        <ScreenState state="loading" label="Opening your account…" />
       </div>
     );
   }
@@ -52,11 +49,12 @@ export function AccountPage() {
   if (accountQuery.isError || !account) {
     return (
       <div className="page-inner account-page">
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<MailWarning size={24} />}
           title="Account didn't load."
           body={accountQuery.error?.message ?? "Try again in a moment."}
-          action={<Button onClick={() => accountQuery.refetch()}>Try again</Button>}
+          retry={() => accountQuery.refetch()}
         />
       </div>
     );
