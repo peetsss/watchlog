@@ -131,6 +131,30 @@ def publish_events_sync(
         redis.publish(channel_for(event.lobby_id, prefix), serialize_event(event))
 
 
+class SyncLobbyPublisher:
+    def __init__(self, redis_url: str, prefix: str = LOBBY_CHANNEL_PREFIX) -> None:
+        self._redis_url = redis_url
+        self._prefix = prefix
+
+    def publish(self, events: Iterable[LobbyEvent]) -> None:
+        batch = list(events)
+        if not batch:
+            return
+        client: SyncRedis | None = None
+        try:
+            client = SyncRedis.from_url(
+                self._redis_url,
+                socket_timeout=2.0,
+                socket_connect_timeout=2.0,
+            )
+            publish_events_sync(client, batch, self._prefix)
+        except Exception:
+            logger.exception("Failed to publish lobby events")
+        finally:
+            if client is not None:
+                client.close()
+
+
 class RedisLobbyHub:
     def __init__(self, redis: Redis, prefix: str = LOBBY_CHANNEL_PREFIX) -> None:
         self._redis = redis
