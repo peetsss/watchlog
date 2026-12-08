@@ -51,7 +51,7 @@ async def authenticate(db: AsyncSession, identifier: str, password: str) -> tupl
         select(User).where(
             or_(
                 User.username == identifier,
-                func.lower(User.email) == identifier.lower(),
+                func.lower(User.email) == normalize_email(identifier),
             )
         )
     )
