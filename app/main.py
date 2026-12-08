@@ -26,6 +26,7 @@ from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.session_middleware import SessionMiddleware
 from app.core.sessions import RedisSessionStore, SessionStore
 from app.realtime.hub import LobbyHub, RedisLobbyHub
+from app.realtime.lobby_broadcast import LobbyBroadcast
 from app.realtime.ws_lobby import router as lobby_ws_router
 from app.services.prefetch import prefetch_finalists as default_prefetch_finalists
 from app.services.session_service import SessionService
@@ -65,6 +66,7 @@ def create_app(
         app.state.rate_limiter = (
             MemoryRateLimiter() if resolved_settings.env == "test" else RedisRateLimiter(app.state.redis)
         )
+        app.state.lobby_broadcast = LobbyBroadcast(app.state.sessionmaker, resolved_settings)
         app.state.hub = hub or RedisLobbyHub(app.state.redis)
         app.state.prefetch_finalists = prefetch_finalists or default_prefetch_finalists()
         await app.state.hub.start()

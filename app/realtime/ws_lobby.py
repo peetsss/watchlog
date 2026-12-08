@@ -23,7 +23,7 @@ from app.realtime.lobby_connection import (
     LobbyConnection,
 )
 from app.schemas.lobby import LobbyState
-from app.services import lobby_actions, lobby_intents, lobby_projection
+from app.services import lobby_actions, lobby_intents
 from app.services.identity import Viewer
 from app.services.session_gateway import SessionGateway
 from app.services.viewer_session import resolve_viewer
@@ -67,17 +67,18 @@ async def _load_state(
     websocket: WebSocket,
     lobby_id: UUID,
     viewer: Viewer,
+    *,
+    version: int | None = None,
 ) -> tuple[LobbyState | None, str | None]:
-    async with websocket.app.state.sessionmaker() as session:
-        try:
-            return await lobby_projection.get_state(session, lobby_id, viewer, websocket.app.state.settings), None
-        except LobbyNotFoundError:
-            return None, "not_found"
-        except NotAMemberError:
-            return None, "not_member"
-        except LobbyError:
-            logger.exception("Failed to load the websocket lobby state")
-            return None, "error"
+    try:
+        return await websocket.app.state.lobby_broadcast.state(lobby_id, viewer, version=version), None
+    except LobbyNotFoundError:
+        return None, "not_found"
+    except NotAMemberError:
+        return None, "not_member"
+    except LobbyError:
+        logger.exception("Failed to load the websocket lobby state")
+        return None, "error"
 
 
 def _viewer_identity(viewer: Viewer) -> str:
@@ -150,7 +151,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
             await connection.send_restarted(event.lobby_id, event.new_lobby_id)
             await connection.close(CLOSE_RESTARTED)
             return
-        current, reason = await _load_state(websocket, lobby_uuid, current_viewer)
+        current, reason = await _load_state(websocket, lobby_uuid, current_viewer, version=event.version)
         if current is None:
             connection.state.closing = True
             await connection.send_removed(reason or "not_member")
