@@ -1,7 +1,6 @@
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.tmdb import AsyncMovieClient
@@ -21,6 +20,7 @@ from app.schemas.groups import (
     MemberScoreStats,
 )
 from app.services import group_access, lobby_store
+from app.services.get_or_create import get_or_create
 from app.services.group_reads import build_films, build_group_detail, build_group_details, group_films, load_groups
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
 from app.services.group_status import member_count as group_member_count
@@ -120,27 +120,12 @@ async def add_film(
     group_id = group.id
     user_id = user.id
     movie = await get_or_create_movie(db, tmdb_id, media_type, client)
-    group_movie = await db.scalar(
-        select(GroupMovie).where(
-            GroupMovie.group_id == group_id,
-            GroupMovie.movie_id == movie.id,
-        )
+    group_movie = await get_or_create(
+        db,
+        GroupMovie,
+        (GroupMovie.group_id == group_id, GroupMovie.movie_id == movie.id),
+        lambda: GroupMovie(group_id=group_id, movie_id=movie.id, suggested_by_id=user_id),
     )
-    if group_movie is None:
-        group_movie = GroupMovie(group_id=group_id, movie_id=movie.id, suggested_by_id=user_id)
-        try:
-            async with db.begin_nested():
-                db.add(group_movie)
-                await db.flush()
-        except IntegrityError:
-            group_movie = await db.scalar(
-                select(GroupMovie).where(
-                    GroupMovie.group_id == group_id,
-                    GroupMovie.movie_id == movie.id,
-                )
-            )
-            if group_movie is None:
-                raise
     await db.flush()
     return await _build_film(db, group_movie, user_id)
 

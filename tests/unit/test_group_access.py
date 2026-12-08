@@ -102,6 +102,14 @@ async def test_try_join_recovers_from_a_concurrent_membership(
     user = await _unverified_user(db_session)
     user_id = user.id
     original_flush = db_session.flush
+    recomputed: list[object] = []
+    original_recompute = group_access.recompute_watched_statuses
+
+    async def recompute(db: AsyncSession, group_id: object) -> None:
+        recomputed.append(group_id)
+        await original_recompute(db, group_id)
+
+    monkeypatch.setattr(group_access, "recompute_watched_statuses", recompute)
 
     async def racing_flush(*args: object, **kwargs: object) -> None:
         async with app.state.sessionmaker() as other:
@@ -114,6 +122,7 @@ async def test_try_join_recovers_from_a_concurrent_membership(
     await group_access.try_join(db_session, group, user, require_verified=False)
 
     assert await _membership_count(db_session, user_id) == 1
+    assert recomputed == [group.id]
 
 
 async def test_try_join_does_not_commit(db_session: AsyncSession) -> None:

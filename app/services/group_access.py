@@ -2,12 +2,12 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.models.group import Group, GroupMembership
 from app.models.user import User
+from app.services.get_or_create import get_or_create
 from app.services.group_status import recompute_watched_statuses
 
 
@@ -98,18 +98,10 @@ async def try_join(
     )
     if membership is not None:
         return
-    try:
-        async with db.begin_nested():
-            db.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
-            await db.flush()
-    except IntegrityError:
-        membership = await db.scalar(
-            select(GroupMembership).where(
-                GroupMembership.group_id == group.id,
-                GroupMembership.user_id == user.id,
-            )
-        )
-        if membership is None:
-            raise
-        return
+    await get_or_create(
+        db,
+        GroupMembership,
+        (GroupMembership.group_id == group.id, GroupMembership.user_id == user.id),
+        lambda: GroupMembership(group_id=group.id, user_id=user.id, role="member"),
+    )
     await recompute_watched_statuses(db, group.id)
