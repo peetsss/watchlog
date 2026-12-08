@@ -1,6 +1,5 @@
 import logging
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
 
 from sqlalchemy import delete, select
 
@@ -11,8 +10,8 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.realtime.events import LobbyChanged
 from app.realtime.hub import SyncLobbyPublisher
-from app.services import lobby_store
-from app.services.lobby_roster import RosterPolicy, plan_removal
+from app.services.lobby_eviction import EvictionTarget, apply_eviction_sync, plan_eviction
+from app.services.lobby_roster import RosterPolicy
 from app.workers.runtime import get_worker_runtime
 
 logger = logging.getLogger(__name__)
@@ -55,9 +54,7 @@ def cleanup_expired_guests() -> int:
                 session.scalars(select(LobbyParticipant).where(LobbyParticipant.guest_id == guest.id)),
                 key=lambda participant: str(participant.lobby_id),
             )
-            removals: dict[UUID, list[UUID]] = {}
-            replacements: dict[UUID, UUID] = {}
-            deleted_lobbies: set[UUID] = set()
+            targets: list[EvictionTarget] = []
             for participant in participants:
                 lobby = session.get(
                     Lobby,
@@ -67,9 +64,6 @@ def cleanup_expired_guests() -> int:
                 )
                 if lobby is None:
                     continue
-                removals.setdefault(lobby.id, []).append(participant.id)
-                if lobby.host_participant_id != participant.id:
-                    continue
                 candidates = list(
                     session.scalars(
                         select(LobbyParticipant)
@@ -77,35 +71,21 @@ def cleanup_expired_guests() -> int:
                         .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
                     )
                 )
-                plan = plan_removal(
-                    lobby,
-                    candidates,
-                    {participant.id},
-                    RosterPolicy(expired_guest_ids=frozenset(expired_ids), now=now),
-                    session,
+                targets.append(
+                    EvictionTarget(
+                        lobby=lobby,
+                        participants=candidates,
+                        removed_ids={row.id for row in candidates if row.guest_id == guest.id},
+                    )
                 )
-                if plan.delete_lobby:
-                    deleted_lobbies.add(lobby.id)
-                elif plan.host_replacement_id is not None:
-                    replacements[lobby.id] = plan.host_replacement_id
-
-            for lobby_id in sorted(removals, key=str):
-                lobby = session.get(Lobby, lobby_id, with_for_update=True, populate_existing=True)
-                if lobby is None:
-                    continue
-                if lobby_id in deleted_lobbies:
-                    events.append(LobbyChanged.deleted(lobby.id, lobby.version))
-                    session.delete(lobby)
-                    continue
-                event = lobby_store.remove_participants_sync(
+            policy = RosterPolicy(expired_guest_ids=frozenset(expired_ids), now=now)
+            events.extend(
+                apply_eviction_sync(
                     session,
-                    lobby,
-                    set(removals[lobby_id]),
+                    plan_eviction(targets, policy, session),
                     "guest_cleanup",
-                    host_replacement_id=replacements.get(lobby_id),
                 )
-                if event is not None:
-                    events.append(event)
+            )
             session.delete(guest)
             session.commit()
         _publish(events)
