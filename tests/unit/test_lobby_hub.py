@@ -5,6 +5,7 @@ import pytest
 from app.realtime.events import LobbyChanged, LobbyRestarted
 from app.realtime.hub import (
     MemoryLobbyHub,
+    RedisLobbyHub,
     channel_for,
     deserialize_event,
     publish_events_sync,
@@ -79,3 +80,23 @@ def test_sync_publisher_uses_the_same_channel_and_codec() -> None:
     assert redis.published[0][0] == f"test:lobby:{lobby_id}"
     assert channel_for(lobby_id) == f"watchlog:lobby:{lobby_id}"
     assert deserialize_event(redis.published[0][1]) == event
+
+
+async def test_redis_hub_delegates_callbacks_to_the_shared_registry() -> None:
+    hub = RedisLobbyHub(None)
+    lobby_id = uuid4()
+    received = []
+
+    async def callback(event: object) -> None:
+        received.append(event)
+
+    event = LobbyChanged(lobby_id, 6, "vote")
+    await hub.register(lobby_id, callback)
+    await hub._dispatch(event)
+
+    assert received == [event]
+
+    await hub.unregister(lobby_id, callback)
+    await hub._dispatch(LobbyChanged(lobby_id, 7, "vote"))
+
+    assert len(received) == 1

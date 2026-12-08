@@ -439,6 +439,33 @@ async def test_register_me_logout_and_login(client: AsyncClient) -> None:
     assert client.cookies.get("wl_session") != member_session
 
 
+async def test_register_and_login_return_a_session_envelope(client: AsyncClient) -> None:
+    token = await csrf_token(client)
+    registered = await client.post("/api/auth/register", json=REGISTER, headers=csrf_headers(token))
+
+    assert registered.status_code == 201
+    payload = registered.json()
+    assert payload["mode"] == "member"
+    assert payload["email"] == "alice@example.com"
+    assert payload["stats"] == {"titles_watched": 0, "average_score": None}
+
+    member_token = client.cookies.get("wl_csrf")
+    assert member_token
+    await client.post("/api/auth/logout", headers=csrf_headers(member_token))
+    login = await client.post(
+        "/api/auth/login",
+        json=LOGIN,
+        headers=csrf_headers(await csrf_token(client)),
+    )
+
+    assert login.status_code == 200
+    body = login.json()
+    assert body["mode"] == "member"
+    assert body["email"] == payload["email"]
+    assert body["stats"] == payload["stats"]
+    assert body["viewer"] == payload["viewer"]
+
+
 async def test_register_without_csrf_is_rejected(client: AsyncClient) -> None:
     response = await client.post("/api/auth/register", json=REGISTER)
 

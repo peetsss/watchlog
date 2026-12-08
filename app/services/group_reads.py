@@ -143,14 +143,7 @@ class GroupSnapshot:
         )
 
     async def films(self, db: AsyncSession, viewer_id: int) -> list[GroupFilm]:
-        group_movies = list(
-            await db.scalars(
-                select(GroupMovie)
-                .where(GroupMovie.group_id == self.group.id)
-                .order_by(GroupMovie.added_at.desc(), GroupMovie.id.desc())
-            )
-        )
-        return await build_films(db, group_movies, viewer_id)
+        return await group_films(db, self.group.id, viewer_id)
 
     @classmethod
     async def load_many(
@@ -193,6 +186,17 @@ async def review_summaries(db: AsyncSession, group_movie_ids: list[int]) -> dict
         ).group_by(active_reviews.c.group_movie_id)
     )
     return {int(movie_id): ReviewSummary(average=average, count=int(count)) for movie_id, average, count in rows}
+
+
+async def group_films(db: AsyncSession, group_id: UUID, viewer_id: int) -> list[GroupFilm]:
+    group_movies = list(
+        await db.scalars(
+            select(GroupMovie)
+            .where(GroupMovie.group_id == group_id)
+            .order_by(GroupMovie.added_at.desc(), GroupMovie.id.desc())
+        )
+    )
+    return await build_films(db, group_movies, viewer_id)
 
 
 async def build_films(

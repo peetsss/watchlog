@@ -44,7 +44,7 @@ from app.services.auth import authenticate, create_user, ensure_session, rotate_
 from app.services.guest import claim_guest_for_session, create_guest
 from app.services.lobby_unit import LobbyUnit
 from app.services.session_service import SessionService
-from app.services.viewer import guest_session_envelope, session_envelope
+from app.services.viewer import anonymous_session_envelope, guest_session_envelope, session_envelope
 from app.services.viewer_session import guest_is_active, resolve_guest, resolve_member
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -154,7 +154,7 @@ async def session(
         if session_id is not None:
             await store.delete(session_id)
         clear_auth_cookies(response, settings)
-    return SessionEnvelope(mode="anonymous", viewer=None, stats=None, email=None)
+    return anonymous_session_envelope()
 
 
 @router.post(

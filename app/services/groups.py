@@ -21,7 +21,7 @@ from app.schemas.groups import (
     MemberScoreStats,
 )
 from app.services import group_access, lobby_store
-from app.services.group_reads import build_films, build_group_detail, build_group_details, load_groups
+from app.services.group_reads import build_films, build_group_detail, build_group_details, group_films, load_groups
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
 from app.services.group_status import member_count as group_member_count
 from app.services.movies import get_or_create_movie
@@ -157,14 +157,7 @@ async def _build_film(
 
 
 async def get_watchlist(db: AsyncSession, group: Group, viewer: User) -> GroupFilmList:
-    group_movies = list(
-        await db.scalars(
-            select(GroupMovie)
-            .where(GroupMovie.group_id == group.id)
-            .order_by(GroupMovie.added_at.desc(), GroupMovie.id.desc())
-        )
-    )
-    return GroupFilmList(films=await build_films(db, group_movies, viewer.id))
+    return GroupFilmList(films=await group_films(db, group.id, viewer.id))
 
 
 async def set_score(db: AsyncSession, group: Group, user: User, film_id: int, score: float) -> GroupFilm:

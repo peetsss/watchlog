@@ -255,7 +255,7 @@ async def refresh_watch_availability(
 
     if parsed is None:
         newer = await db.run_sync(
-            lambda session: mark_watch_region_failed_sync(
+            lambda session: mark_watch_region_failed_unless_newer_sync(
                 session,
                 movie_id,
                 region,
@@ -316,7 +316,7 @@ def _lock_region_sync(session: Session, movie_id: int, region: str) -> MovieWatc
     return row
 
 
-def mark_watch_region_failed_sync(
+def mark_watch_region_failed_unless_newer_sync(
     session: Session,
     movie_id: int,
     region: str,
@@ -378,7 +378,7 @@ def refresh_watch_availability_sync(
         logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region, exc_info=True)
         parsed = None
     if parsed is None:
-        newer = mark_watch_region_failed_sync(session, movie_id, region, attempt_started_at=moment)
+        newer = mark_watch_region_failed_unless_newer_sync(session, movie_id, region, attempt_started_at=moment)
         return policy.failure_outcome(newer=newer)
     applied_at = upsert_watch_region_sync(session, movie_id, region, parsed, moment)
     return policy.success_outcome(updated=applied_at is not None)

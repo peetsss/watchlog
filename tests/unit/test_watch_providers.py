@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.movie import Movie
 from app.models.watch import MovieWatchProvider, MovieWatchRegion
@@ -15,10 +15,11 @@ from app.services.watch_providers import (
     get_watch_availability,
     is_fresh,
     mark_region_failed,
-    mark_watch_region_failed_sync,
+    mark_watch_region_failed_unless_newer_sync,
     parse_watch_providers,
     refresh_watch_availability,
     refresh_watch_availability_sync,
+    upsert_watch_region_sync,
 )
 
 PAYLOAD = {
@@ -276,8 +277,16 @@ async def test_failed_refresh_does_not_overwrite_a_newer_snapshot(db_session: As
             return None
 
     tmdb = RacingTMDB()
-    availability = await get_watch_availability(db_session, movie, "PL", 24 * 60 * 60, tmdb)  # type: ignore[arg-type]
+    result = await refresh_watch_availability(
+        db_session,
+        movie,
+        "PL",
+        tmdb,  # type: ignore[arg-type]
+        ttl_seconds=24 * 60 * 60,
+    )
+    availability = result.availability
 
+    assert result.outcome is RefreshOutcome.FRESH
     assert tmdb.calls == 1
     assert availability is not None
     assert availability.stale is False
@@ -523,13 +532,14 @@ def test_sync_failure_does_not_overwrite_a_newer_snapshot(sync_session: Session)
     )
     sync_session.commit()
 
-    mark_watch_region_failed_sync(
+    newer_found = mark_watch_region_failed_unless_newer_sync(
         sync_session,
         movie.id,
         "PL",
         attempt_started_at=datetime.now(UTC),
     )
 
+    assert newer_found is True
     sync_session.expire_all()
     row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
     assert row is not None
@@ -670,3 +680,77 @@ def test_failure_backoff_uses_a_fifteen_minute_window() -> None:
     row.last_error = "TMDB unavailable"
     row.last_attempt_at = None
     assert failure_backoff_active(row, now) is False
+
+
+def test_sync_failure_over_a_newer_snapshot_reports_fresh(sync_session: Session) -> None:
+    movie = Movie(tmdb_id=803, title="Dune", media_type="movie")
+    sync_session.add(movie)
+    sync_session.commit()
+    sync_session.refresh(movie)
+    newer = datetime.now(UTC) + timedelta(minutes=5)
+    maker = sessionmaker(bind=sync_session.bind, expire_on_commit=False)
+
+    class RacingClient:
+        def get_watch_providers(self, tmdb_id: int, media_type: str) -> None:
+            with maker() as other:
+                other.add(
+                    MovieWatchRegion(
+                        movie_id=movie.id,
+                        region="PL",
+                        fetched_at=newer,
+                        offer_count=1,
+                    )
+                )
+                other.commit()
+            return None
+
+    outcome = refresh_watch_availability_sync(
+        sync_session,
+        movie,
+        "PL",
+        RacingClient(),
+        ttl_seconds=3600,
+    )
+
+    assert outcome is RefreshOutcome.FRESH
+
+
+def test_mark_failure_returns_false_when_it_records_the_failure(sync_session: Session) -> None:
+    movie = Movie(tmdb_id=804, title="Dune", media_type="movie")
+    sync_session.add(movie)
+    sync_session.commit()
+
+    newer_found = mark_watch_region_failed_unless_newer_sync(
+        sync_session,
+        movie.id,
+        "PL",
+        attempt_started_at=datetime.now(UTC),
+    )
+    sync_session.commit()
+
+    assert newer_found is False
+    row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert row is not None
+    assert row.last_error == "TMDB unavailable"
+
+
+def test_upsert_returns_the_applied_timestamp(sync_session: Session) -> None:
+    movie = Movie(tmdb_id=805, title="Dune", media_type="movie")
+    sync_session.add(movie)
+    sync_session.commit()
+    parsed = parse_watch_providers(PAYLOAD, "PL")
+    assert parsed is not None
+
+    applied_at = upsert_watch_region_sync(
+        sync_session,
+        movie.id,
+        "PL",
+        parsed,
+        datetime.now(UTC),
+    )
+    sync_session.commit()
+
+    assert applied_at is not None
+    row = sync_session.get(MovieWatchRegion, (movie.id, "PL"))
+    assert row is not None
+    assert row.fetched_at == applied_at

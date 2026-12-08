@@ -43,10 +43,10 @@ class SessionMiddleware(BaseHTTPMiddleware):
         request.state.session_refreshed = False
 
         try:
-            state = await SessionGateway(service).open(request.cookies.get(settings.session_cookie_name))
+            state = await SessionGateway(service).open(request.cookies.get(settings.session_cookie_name) or None)
         except Exception:
             logger.warning("Failed to load the session", exc_info=True)
-            state = SessionState(None, None, False, False)
+            state = SessionState(data=None, session_id=None, refreshed=False, revoked=False)
         request.state.session = state.data
         request.state.session_id = state.session_id
         request.state.session_revoked = state.revoked
