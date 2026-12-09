@@ -1,10 +1,11 @@
-import { Loader2, WifiOff } from "lucide-react";
+import { WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { sessionGate } from "../lib/session-gate";
 import { useSession } from "../state/Session";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
+import { ScreenState } from "./ScreenState";
 import { SkipLink } from "./SkipLink";
 import { Wordmark } from "./Wordmark";
 
@@ -16,10 +17,7 @@ export function SessionLoading({ label = "Finding your seat…" }: { label?: str
         <Wordmark />
       </div>
       <main className="closed-room-main" id="main-content" tabIndex={-1}>
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>{label}</span>
-        </p>
+        <ScreenState state="loading" label={label} />
       </main>
     </div>
   );

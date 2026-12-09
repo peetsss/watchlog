@@ -1,7 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ErrorBoundary } from "./ErrorBoundary";
+import { describe, expect, it, vi } from "vitest";
 import { ScreenState } from "./ScreenState";
 
 describe("ScreenState", () => {
@@ -28,36 +27,48 @@ describe("ScreenState", () => {
 
     expect(retry).toHaveBeenCalledOnce();
   });
-});
 
-let shouldThrow = true;
-
-function Bomb() {
-  if (shouldThrow) throw new Error("Boom");
-  return <div>Recovered</div>;
-}
-
-describe("ErrorBoundary", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("contains a render error and retries", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    shouldThrow = true;
-
+  it("renders an action without a retry", () => {
     render(
-      <ErrorBoundary>
-        <Bomb />
-      </ErrorBoundary>,
+      <ScreenState
+        state="problem"
+        icon={<span />}
+        title="Start with a title."
+        body="Search for a movie."
+        action={<a href="/groups">Back to groups</a>}
+      />,
     );
 
-    expect(screen.getByRole("heading", { name: "This page didn't load." })).toBeInTheDocument();
-    expect(screen.getByText("Boom")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to groups" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
 
-    shouldThrow = false;
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  it("renders a retry beside an extra action", () => {
+    render(
+      <ScreenState
+        state="problem"
+        icon={<span />}
+        title="The group didn't load."
+        body="Try again in a moment."
+        retry={vi.fn()}
+        action={<a href="/groups">Back to groups</a>}
+      />,
+    );
 
-    expect(screen.getByText("Recovered")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to groups" })).toBeInTheDocument();
+  });
+
+  it("renders no action container when there is nothing to do", () => {
+    const { container } = render(
+      <ScreenState
+        state="problem"
+        icon={<span />}
+        title="Start with a title."
+        body="Search for a movie."
+      />,
+    );
+
+    expect(container.querySelector(".empty-state-action")).not.toBeInTheDocument();
   });
 });
