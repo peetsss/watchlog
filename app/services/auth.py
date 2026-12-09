@@ -5,10 +5,11 @@ from starlette.requests import Request
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.core.sessions import SessionData, SessionStore, new_session, ttl_for
+from app.core.sessions import SessionData, SessionStore, new_session
 from app.models.user import User
 from app.services.moderation import is_allowed_name
 from app.services.passwords import hash_password, verify_dummy_password, verify_password
+from app.services.session_service import SessionService
 from app.services.viewer_session import user_is_active
 
 
@@ -34,9 +35,9 @@ async def create_user(db: AsyncSession, username: str, email: str, password: str
         email=normalized_email,
         password_hash=await hash_password(password),
     )
-    db.add(user)
     try:
         async with db.begin_nested():
+            db.add(user)
             await db.flush()
     except IntegrityError as exc:
         if await db.scalar(select(User.id).where(User.username == username)) is not None:
@@ -48,7 +49,7 @@ async def create_user(db: AsyncSession, username: str, email: str, password: str
     return user
 
 
-async def authenticate(db: AsyncSession, identifier: str, password: str) -> User | None:
+async def authenticate(db: AsyncSession, identifier: str, password: str) -> tuple[User, int] | None:
     user = await db.scalar(
         select(User).where(
             or_(
@@ -64,7 +65,7 @@ async def authenticate(db: AsyncSession, identifier: str, password: str) -> User
         return None
     if not await verify_password(password, user.password_hash):
         return None
-    return user
+    return user, user.session_epoch
 
 
 async def set_password(db: AsyncSession, user: User, password: str) -> None:
@@ -77,14 +78,12 @@ async def start_member_session(
     store: SessionStore,
     settings: Settings,
     user: User,
+    *,
+    session_epoch: int,
 ) -> tuple[str, SessionData]:
-    data = new_session("member", user_id=user.id)
-    ttl = ttl_for("member", settings)
+    data = new_session("member", user_id=user.id, session_epoch=session_epoch)
     old_session_id = getattr(request.state, "session_id", None)
-    if old_session_id:
-        session_id = await store.rotate(old_session_id, data, ttl)
-    else:
-        session_id = await store.create(data, ttl)
+    session_id = await SessionService(store, settings).rotate_or_create(old_session_id, data)
     request.state.session = data
     request.state.session_id = session_id
     return session_id, data
@@ -96,7 +95,7 @@ async def ensure_session(request: Request, store: SessionStore, settings: Settin
     if existing is not None and existing_id is not None:
         return existing_id, existing
     data = new_session("anonymous")
-    session_id = await store.create(data, ttl_for("anonymous", settings))
+    session_id = await SessionService(store, settings).rotate_or_create(None, data)
     request.state.session = data
     request.state.session_id = session_id
     return session_id, data

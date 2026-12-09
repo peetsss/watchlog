@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.deps import CurrentUser, VerifiedUser
+from app.api.deps import CurrentUser, SessionUnitDep, SettingsDep, VerifiedUser
 from app.core.db import SessionDep
 from app.core.rate_limit import rate_limit
 from app.schemas.groups import GroupDetail, GroupPreview
@@ -25,6 +25,17 @@ async def preview_invite(token: str, user: CurrentUser, db: SessionDep) -> Group
     response_model=GroupDetail,
     dependencies=[Depends(rate_limit("group_invites.join", 20, 3600, scope="viewer"))],
 )
-async def join_invite(token: str, user: VerifiedUser, db: SessionDep) -> GroupDetail:
-    group = await invite_service.join_invite(db, token, user)
-    return await group_service.get_group_detail(db, group, user)
+async def join_invite(
+    token: str,
+    user: VerifiedUser,
+    unit: SessionUnitDep,
+    settings: SettingsDep,
+) -> GroupDetail:
+    async with unit.transaction():
+        group = await invite_service.join_invite(
+            unit.db,
+            token,
+            user,
+            require_verified=settings.require_verified_email,
+        )
+        return await group_service.get_group_detail(unit.db, group, user)

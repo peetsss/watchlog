@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type GroupFilmView,
   type GroupPreviewView,
@@ -11,17 +11,19 @@ import {
   type MemberScoreView,
   scoreToPerson,
 } from "./adapters";
-import { ApiError, api, unwrap } from "./api";
+import { api, unwrap } from "./api";
 import type { components } from "./api-types";
-import { groupKeys, homeKeys } from "./query-keys";
+import { groupKeys } from "./query-keys";
+import {
+  invalidateGroupCreated,
+  invalidateGroupFilmAdded,
+  invalidateGroupFilmScored,
+  invalidateGroupJoined,
+  retryUnlessDenied,
+} from "./query-policy";
 
 type GroupDetail = components["schemas"]["GroupDetail"];
 type GroupFilmScores = components["schemas"]["GroupFilmScores"];
-
-function retryUnlessDenied(failureCount: number, error: Error): boolean {
-  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
-  return failureCount < 1;
-}
 
 async function fetchGroupList(): Promise<GroupSummaryView[]> {
   const payload = await unwrap<components["schemas"]["GroupList"]>(api.GET("/api/groups"));
@@ -100,6 +102,21 @@ export function useGroupWatchlist(groupId: string | undefined) {
   });
 }
 
+export function useGroupCards() {
+  const groupsQuery = useGroupList();
+  const groups = groupsQuery.data ?? [];
+  const watchlists = useQueries({
+    queries: groups.map((group) => groupWatchlistQueryOptions(group.id)),
+  });
+  return {
+    ...groupsQuery,
+    cards: groups.map((group, index) => ({
+      group,
+      films: watchlists[index]?.data ?? [],
+    })),
+  };
+}
+
 export function useGroupStats(groupId: string | undefined) {
   return useQuery({
     queryKey: groupKeys.stats(groupId ?? ""),
@@ -130,6 +147,14 @@ export function useGroupFilmScores(groupId: string, filmId: number | null, enabl
   });
 }
 
+export function useFilmScores(groupId: string, filmId: number | null, enabled: boolean) {
+  const query = useGroupFilmScores(groupId, filmId, enabled);
+  const scores = [...(query.data ?? [])].sort(
+    (a, b) => b.score - a.score || a.person.name.localeCompare(b.person.name),
+  );
+  return { ...query, scores };
+}
+
 export function useCreateGroup() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -143,8 +168,7 @@ export function useCreateGroup() {
     },
     onSuccess: (group) => {
       queryClient.setQueryData(groupKeys.detail(group.id), group);
-      void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+      invalidateGroupCreated(queryClient);
     },
   });
 }
@@ -160,10 +184,7 @@ export function useAddFilm() {
         }),
       ),
     onSuccess: (_film, input) => {
-      void queryClient.invalidateQueries({ queryKey: groupKeys.watchlist(input.groupId) });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.stats(input.groupId) });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+      invalidateGroupFilmAdded(queryClient, input.groupId);
     },
   });
 }
@@ -179,12 +200,7 @@ export function useSetFilmScore() {
         }),
       ),
     onSuccess: (_film, input) => {
-      void queryClient.invalidateQueries({ queryKey: groupKeys.watchlist(input.groupId) });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.stats(input.groupId) });
-      void queryClient.invalidateQueries({
-        queryKey: groupKeys.scores(input.groupId, input.filmId),
-      });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+      invalidateGroupFilmScored(queryClient, input.groupId, input.filmId);
     },
   });
 }
@@ -202,15 +218,14 @@ export function useJoinGroupInvite() {
     },
     onSuccess: (group) => {
       queryClient.setQueryData(groupKeys.detail(group.id), group);
-      void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+      invalidateGroupJoined(queryClient);
     },
   });
 }
 
 export async function getGroupInviteLink(groupId: string): Promise<string> {
   const payload = await unwrap<components["schemas"]["InviteLinkResponse"]>(
-    api.GET("/api/groups/{group_id}/invite", { params: { path: { group_id: groupId } } }),
+    api.POST("/api/groups/{group_id}/invite", { params: { path: { group_id: groupId } } }),
   );
   const invite = new URL(payload.invite_link);
   return `${window.location.origin}${invite.pathname}`;

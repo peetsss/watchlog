@@ -158,9 +158,9 @@ def import_catalogue_items(
         if not should_import(details, media_type):
             skipped += 1
             continue
-        session.add(create_movie_from_details(details, media_type))
         try:
             with session.begin_nested():
+                session.add(create_movie_from_details(details, media_type))
                 session.flush()
         except IntegrityError:
             skipped += 1

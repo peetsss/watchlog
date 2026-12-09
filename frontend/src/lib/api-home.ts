@@ -1,13 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { type HomeView, homeToView } from "./adapters";
-import { ApiError, api, unwrap } from "./api";
+import { api, unwrap } from "./api";
 import type { components } from "./api-types";
+import { type HomeView, homeToView } from "./model/home";
 import { homeKeys } from "./query-keys";
-
-function retryUnlessDenied(failureCount: number, error: Error): boolean {
-  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
-  return failureCount < 1;
-}
+import { retryUnlessDenied } from "./query-policy";
 
 async function fetchHome(): Promise<HomeView> {
   const payload = await unwrap<components["schemas"]["HomeResponse"]>(api.GET("/api/home"));

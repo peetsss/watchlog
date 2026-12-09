@@ -5,7 +5,14 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, LobbySessionDep, SessionDataDep, SessionStoreDep, SettingsDep
+from app.api.deps import (
+    CurrentUser,
+    LobbySessionDep,
+    SessionDataDep,
+    SessionStoreDep,
+    SessionUnitDep,
+    SettingsDep,
+)
 from app.core.config import Settings
 from app.core.db import SessionDep
 from app.core.errors import AppError, error_payload
@@ -19,7 +26,6 @@ from app.core.sessions import (
     set_session_cookie,
     ttl_for,
 )
-from app.core.uow import unit_of_work
 from app.models.guest import Guest
 from app.models.user import User
 from app.schemas.auth import (
@@ -36,19 +42,16 @@ from app.schemas.auth import (
     ViewerEnvelope,
 )
 from app.services import account as account_service
-from app.services import lobby_events
 from app.services.auth import authenticate, create_user, ensure_session, start_member_session
-from app.services.guest import claim_guest, create_guest
+from app.services.guest import claim_guest_for_session, create_guest
+from app.services.lobby_unit import LobbyUnit
+from app.services.session_service import SessionService
 from app.services.viewer import session_viewer_for, session_viewer_for_guest, viewer_for, viewer_stats
 from app.services.viewer_session import guest_is_active, resolve_guest, resolve_member
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 logger = logging.getLogger(__name__)
-
-
-class GuestClaimFailed(Exception):
-    pass
 
 
 def _guest_id_from_request(request: Request) -> UUID | None:
@@ -64,7 +67,7 @@ async def _revoke_after_password_change(
     user_id: int,
 ) -> Response | None:
     try:
-        await store.revoke_user_sessions(user_id)
+        await SessionService(store, settings).revoke_user(user_id)
     except Exception:
         logger.exception("Failed to revoke sessions for user %s", user_id)
         failed = JSONResponse(
@@ -149,7 +152,7 @@ async def guest(
     payload: GuestCreateRequest,
     request: Request,
     response: Response,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> SessionEnvelope:
@@ -157,11 +160,12 @@ async def guest(
     if current is not None and current.kind == "member":
         raise AppError("You are already signed in.", code="already_member", status_code=409)
     if current is not None and current.kind == "guest" and current.guest_id is not None:
-        existing = await db.get(Guest, current.guest_id)
+        existing = await unit.db.get(Guest, current.guest_id)
         if guest_is_active(existing):
             return _guest_session(existing)
 
-    created = await create_guest(db, payload.display_name, settings.guest_session_ttl_seconds)
+    async with unit.transaction():
+        created = await create_guest(unit.db, payload.display_name, settings.guest_session_ttl_seconds)
     data = new_session("guest", guest_id=created.id)
     ttl = ttl_for("guest", settings)
     old_session_id = getattr(request.state, "session_id", None)
@@ -190,25 +194,19 @@ async def register(
     store: SessionStoreDep,
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
-    try:
-        async with unit_of_work(db):
-            user = await create_user(db, payload.username, str(payload.email), payload.password)
-            user_id = user.id
-            await account_service.queue_verification_email(db, settings, user)
-            if guest_id is not None:
-                try:
-                    await claim_guest(db, guest_id, user, commit=False)
-                except Exception as exc:
-                    raise GuestClaimFailed from exc
-    except GuestClaimFailed as exc:
-        logger.exception("Failed to claim guest %s during registration for user %s", guest_id, user_id)
-        raise AppError(
-            "We couldn't move your guest seat into the new account. Try again.",
-            code="guest_claim_failed",
-            status_code=503,
-        ) from exc
-    await lobby_events.flush_pending_events(db)
-    session_id, data = await start_member_session(request, store, settings, user)
+    unit = LobbyUnit(db)
+    async with unit.transaction():
+        user = await create_user(db, payload.username, str(payload.email), payload.password)
+        await account_service.queue_verification_email(db, settings, user)
+        if guest_id is not None:
+            await claim_guest_for_session(db, guest_id, user)
+    session_id, data = await start_member_session(
+        request,
+        store,
+        settings,
+        user,
+        session_epoch=user.session_epoch,
+    )
     set_auth_cookies(response, session_id, data, settings)
     return ViewerEnvelope(viewer=viewer_for(user))
 
@@ -227,26 +225,21 @@ async def login(
     store: SessionStoreDep,
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
-    user = await authenticate(db, payload.identifier, payload.password)
-    if user is None:
+    authenticated = await authenticate(db, payload.identifier, payload.password)
+    if authenticated is None:
         raise AppError("Invalid username or password.", code="invalid_credentials", status_code=401)
+    user, session_epoch = authenticated
     if guest_id is not None:
-        user_id = user.id
-        try:
-            async with unit_of_work(db):
-                try:
-                    await claim_guest(db, guest_id, user, commit=False)
-                except Exception as exc:
-                    raise GuestClaimFailed from exc
-        except GuestClaimFailed as exc:
-            logger.exception("Failed to claim guest %s during login for user %s", guest_id, user_id)
-            raise AppError(
-                "We couldn't move your guest seat into this account. Try again.",
-                code="guest_claim_failed",
-                status_code=503,
-            ) from exc
-        await lobby_events.flush_pending_events(db)
-    session_id, data = await start_member_session(request, store, settings, user)
+        unit = LobbyUnit(db)
+        async with unit.transaction():
+            await claim_guest_for_session(db, guest_id, user)
+    session_id, data = await start_member_session(
+        request,
+        store,
+        settings,
+        user,
+        session_epoch=session_epoch,
+    )
     set_auth_cookies(response, session_id, data, settings)
     return ViewerEnvelope(viewer=viewer_for(user))
 
@@ -269,8 +262,9 @@ async def logout(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(rate_limit("auth.verify_email", 20, 3600, scope="ip"))],
 )
-async def verify_email(payload: VerifyEmailRequest, db: SessionDep) -> Response:
-    await account_service.verify_email(db, payload.token)
+async def verify_email(payload: VerifyEmailRequest, unit: SessionUnitDep) -> Response:
+    async with unit.transaction():
+        await account_service.verify_email(unit.db, payload.token)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -281,10 +275,11 @@ async def verify_email(payload: VerifyEmailRequest, db: SessionDep) -> Response:
 )
 async def resend_verification(
     payload: EmailRequest,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.resend_verification(db, settings, str(payload.email))
+    async with unit.transaction():
+        await account_service.resend_verification(unit.db, settings, str(payload.email))
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -295,10 +290,11 @@ async def resend_verification(
 )
 async def forgot_password(
     payload: EmailRequest,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.request_password_reset(db, settings, str(payload.email))
+    async with unit.transaction():
+        await account_service.request_password_reset(unit.db, settings, str(payload.email))
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -310,11 +306,12 @@ async def forgot_password(
 async def reset_password(
     payload: ResetPasswordRequest,
     response: Response,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
-    user = await account_service.reset_password(db, payload.token, payload.new_password)
+    async with unit.transaction():
+        user = await account_service.reset_password(unit.db, payload.token, payload.new_password)
     failed = await _revoke_after_password_change(store, settings, user.id)
     if failed is not None:
         return failed
@@ -332,11 +329,12 @@ async def change_password(
     payload: ChangePasswordRequest,
     response: Response,
     user: CurrentUser,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
-    await account_service.change_password(db, user, payload.current_password, payload.new_password)
+    async with unit.transaction():
+        await account_service.change_password(unit.db, user, payload.current_password, payload.new_password)
     failed = await _revoke_after_password_change(store, settings, user.id)
     if failed is not None:
         return failed
@@ -353,8 +351,9 @@ async def change_password(
 async def change_email(
     payload: ChangeEmailRequest,
     user: CurrentUser,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.change_email(db, settings, user, str(payload.new_email), payload.password)
+    async with unit.transaction():
+        await account_service.change_email(unit.db, settings, user, str(payload.new_email), payload.password)
     return Response(status_code=status.HTTP_202_ACCEPTED)

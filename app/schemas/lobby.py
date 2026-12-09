@@ -89,10 +89,12 @@ class LobbyState(BaseModel):
     submitted_count: int
     viewer_vote: str | None
     revealed: bool
+    shortlisted: bool
     vote_tally: VoteTally | None
     ballot: list[BallotEntry]
     finalists: list[FinalistRef]
     picks_revealed: bool
+    tie: bool
     viewer_pick: int | None
     winner: MovieRef | None
     winner_watch: WatchAvailability | None = None

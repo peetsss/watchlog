@@ -1,5 +1,6 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -69,6 +70,35 @@ function renderDialog() {
   );
 }
 
+function GroupSwitchHarness() {
+  const [open, setOpen] = useState(false);
+  const [initialGroupId, setInitialGroupId] = useState("group-1");
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setInitialGroupId("group-1");
+          setOpen(true);
+        }}
+      >
+        open first
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setInitialGroupId("group-2");
+          setOpen(true);
+        }}
+      >
+        open second
+      </button>
+      <StartNightDialog open={open} onOpenChange={setOpen} initialGroupId={initialGroupId} />
+    </>
+  );
+}
+
 describe("StartNightDialog", () => {
   beforeEach(() => {
     useGroupListMock.mockReset();
@@ -81,7 +111,7 @@ describe("StartNightDialog", () => {
     createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
     expect(await screen.findByText("lobby room")).toBeInTheDocument();
     expect(createLobbyMock).toHaveBeenCalledWith("group-1");
@@ -92,17 +122,123 @@ describe("StartNightDialog", () => {
     createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
     expect(await screen.findByText("lobby room")).toBeInTheDocument();
     expect(createLobbyMock).toHaveBeenCalledWith(undefined);
+  });
+
+  it("reselects the requested group after closing and reopening", async () => {
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    renderWithProviders(<GroupSwitchHarness />);
+
+    await userEvent.click(screen.getByRole("button", { name: "open first" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "open second" }));
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+  });
+
+  it("keeps a manual group selection through a group-list refetch", async () => {
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    const view = renderWithProviders(
+      <StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-1" />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /Second Club/ }));
+    respondWithGroups([
+      group(),
+      group({ id: "group-2", name: "Second Club" }),
+      group({ id: "group-3", name: "Third Club" }),
+    ]);
+    view.rerender(<StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-1" />);
+
+    expect(screen.getByRole("button", { name: /Second Club/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+  });
+
+  it("falls back to the first group when initialGroupId is unknown", async () => {
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    renderWithProviders(
+      <StartNightDialog open onOpenChange={vi.fn()} initialGroupId="deleted-group" />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-1"));
+  });
+
+  it("selects initialGroupId when the group list loads after opening", async () => {
+    useGroupListMock.mockReturnValue({ data: undefined } as never);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    const view = renderWithProviders(
+      <StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-2" />,
+    );
+
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    view.rerender(<StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-2" />);
+
+    expect(screen.getByRole("button", { name: /Second Club/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+  });
+
+  it("replaces a stale fallback when initialGroupId arrives later", async () => {
+    respondWithGroups([group()]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    const view = renderWithProviders(
+      <StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-2" />,
+    );
+
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    view.rerender(<StartNightDialog open onOpenChange={vi.fn()} initialGroupId="group-2" />);
+
+    expect(screen.getByRole("button", { name: /Second Club/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+  });
+
+  it("resets a manual selection when reopened with the same initial group", async () => {
+    respondWithGroups([group(), group({ id: "group-2", name: "Second Club" })]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    renderWithProviders(<GroupSwitchHarness />);
+
+    await userEvent.click(screen.getByRole("button", { name: "open first" }));
+    await userEvent.click(screen.getByRole("button", { name: /Second Club/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "open first" }));
+
+    expect(screen.getByRole("button", { name: /Friday Film Club/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
+
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-1"));
   });
 
   it("reopens an active room the viewer is in", async () => {
     respondWithGroups([group({ activeLobby: activeLobby({ isParticipant: true }) })]);
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: /Reopen the room/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Reopen the night/ }));
 
     expect(await screen.findByText("lobby room")).toBeInTheDocument();
     expect(createLobbyMock).not.toHaveBeenCalled();
@@ -113,7 +249,7 @@ describe("StartNightDialog", () => {
     joinLobbyMock.mockResolvedValue({ uuid: "active-lobby" } as never);
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: /Join the room/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Join the night/ }));
 
     expect(await screen.findByText("lobby room")).toBeInTheDocument();
     expect(joinLobbyMock).toHaveBeenCalledWith("active-lobby");
@@ -134,7 +270,7 @@ describe("StartNightDialog", () => {
     createLobbyMock.mockRejectedValue(new ApiError("Too many", "rate_limited", 429, 120));
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: /Start the room/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Too many room attempts. Try again in 2 minutes.",
@@ -151,7 +287,7 @@ describe("StartNightDialog", () => {
     );
     renderDialog();
 
-    const start = screen.getByRole("button", { name: /Start the room/ });
+    const start = screen.getByRole("button", { name: /Start a night/ });
     await userEvent.click(start);
     await userEvent.click(start);
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }));
 
@@ -10,15 +10,25 @@ vi.mock("../state/Toast", () => ({
   useToast: () => ({ showToast: toastMock }),
 }));
 
+vi.mock("../state/Overlay", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../state/Overlay")>();
+  return {
+    ...actual,
+    useOverlayOpen: vi.fn(),
+  };
+});
+
 vi.mock("../state/Session", () => ({
   useSession: () => ({ person: { name: "bob" } }),
 }));
 
 import { useActiveLobby } from "../lib/api-lobby";
+import { useOverlayOpen } from "../state/Overlay";
 import { renderWithProviders } from "../test/render";
 import { ActiveLobbyNotifications } from "./ActiveLobbyNotifications";
 
 const useActiveLobbyMock = vi.mocked(useActiveLobby);
+const useOverlayOpenMock = vi.mocked(useOverlayOpen);
 
 function lobby(overrides: Record<string, unknown> = {}) {
   return {
@@ -38,6 +48,10 @@ function respondWith(value: ReturnType<typeof lobby> | null) {
 }
 
 describe("ActiveLobbyNotifications", () => {
+  beforeEach(() => {
+    useOverlayOpenMock.mockReturnValue(false);
+  });
+
   it("stays quiet without an active lobby", () => {
     respondWith(null);
     renderWithProviders(<ActiveLobbyNotifications />);
@@ -58,14 +72,11 @@ describe("ActiveLobbyNotifications", () => {
 
   it("stays quiet while a modal is open", () => {
     respondWith(lobby());
-    const dialog = document.createElement("div");
-    dialog.setAttribute("role", "dialog");
-    document.body.append(dialog);
+    useOverlayOpenMock.mockReturnValue(true);
 
     renderWithProviders(<ActiveLobbyNotifications />, { route: "/" });
 
     expect(toastMock).not.toHaveBeenCalled();
-    dialog.remove();
   });
 
   it("does not announce the host's own room", () => {

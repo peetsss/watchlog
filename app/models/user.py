@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, String, Text, func, true
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Integer, String, Text, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -17,6 +17,7 @@ class User(Base):
     pending_email: Mapped[str | None] = mapped_column(String(320))
     region: Mapped[str] = mapped_column(String(2), default="PL", server_default="PL", nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    session_epoch: Mapped[int] = mapped_column(Integer, server_default="1", default=1, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

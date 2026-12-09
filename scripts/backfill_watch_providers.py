@@ -63,6 +63,7 @@ def main() -> None:
             for index, movie in enumerate(movies, start=1):
                 if movie.tmdb_id is None:
                     continue
+                movie_id = movie.id
                 attempt_started_at = datetime.now(UTC)
                 try:
                     outcome = refresh_watch_availability_sync(
@@ -75,9 +76,10 @@ def main() -> None:
                         now=attempt_started_at,
                     )
                 except Exception:
+                    session.rollback()
                     mark_watch_region_failed_sync(
                         session,
-                        movie.id,
+                        movie_id,
                         region,
                         attempt_started_at=attempt_started_at,
                     )

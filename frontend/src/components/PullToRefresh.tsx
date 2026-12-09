@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx";
+import { useOverlayOpen } from "../state/Overlay";
 import { useToast } from "../state/Toast";
 
 const THRESHOLD = 64;
@@ -9,6 +10,7 @@ const THRESHOLD = 64;
 export function PullToRefresh() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const overlayOpen = useOverlayOpen();
   const [distance, setDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [settling, setSettling] = useState(false);
@@ -25,7 +27,7 @@ export function PullToRefresh() {
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1 || refreshing) return;
       if (window.scrollY > 0) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (overlayOpen) return;
       const target = event.target;
       if (target instanceof Element && target.closest("[data-no-pull]")) return;
       startY.current = event.touches[0].clientY;
@@ -86,7 +88,7 @@ export function PullToRefresh() {
       window.removeEventListener("touchend", finish);
       window.removeEventListener("touchcancel", finish);
     };
-  }, [queryClient, refreshing, showToast]);
+  }, [overlayOpen, queryClient, refreshing, showToast]);
 
   const visible = distance > 0 || refreshing;
 

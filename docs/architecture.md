@@ -51,8 +51,10 @@ Starlette runs the last-added middleware first:
    headers are allowed only when the double-submit token matches.
 
 - A request-scoped `AsyncSession` uses `expire_on_commit=False`,
-  `autoflush=False`. Mutating services own their commit; registration and guest
-  login use `app/core/uow.py`.
+  `autoflush=False`. Lobby writes and guest claims use
+  `LobbyUnit.commit_and_publish()`; group, invite and account routes use
+  `SessionUnit.commit()`. Their services flush and leave the commit boundary to
+  the route.
 - Most reads do not write. Exceptions: movie-detail availability refresh, guest
   touch, `/api/auth/csrf` bootstrap and `/api/auth/session` cleanup.
 - Errors use `{"error": {"code": "...", "message": "..."}}`. Unexpected errors
@@ -70,9 +72,17 @@ Starlette runs the last-added middleware first:
 
 - Sessions are random and server-side in Redis, in an HttpOnly `SameSite=Lax`
   cookie. Production adds `Secure` and `__Host-wl_session`; the CSRF cookie stays
-  readable.
+  readable. The browser cookie is reissued only after the periodic `last_seen`
+  refresh and only on HTML/JSON responses; static assets and 304s are skipped.
+  A cookie whose server-side session is gone is cleared, unless that same
+  response establishes a new session. An in-flight request from another tab
+  that still carries a superseded cookie can clear a newer cookie by name, so
+  the SPA re-bootstraps on its next session call.
 - Login, registration and guest creation rotate the session. Logout deletes the
-  current one. Password reset/change revoke all; if Redis is unreachable the
+  current one. Member sessions carry `users.session_epoch` captured at
+  authentication; password reset/change and admin disable bump it, so stale
+  sessions are rejected on their next request even if Redis cleanup fails.
+  Redis revocation remains the fast cleanup path; if it is unreachable the
   password change stays and the response is 503 `session_revocation_failed`.
 - `Viewer` is exactly one member or guest. Anonymous can read a join preview but
   cannot join, vote or hold a seat. `CurrentUser` needs a member;
@@ -140,11 +150,12 @@ a vote, reveal or winner.
   Inactive members keep membership but do not count toward threshold, seating or
   reads. Membership changes can promote or demote; scoring only promotes.
 - Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
-  (`lock_active_guest`). `lobby_intents.py` binds the publisher, defers commits,
-  runs one transition, commits, projects state and flushes events.
-- `LobbyRestarted` is queued in the restart commit. Rollback discards events;
-  publishing without a publisher is an error; deferred sessions turn `PUBLISH`
-  into `QUEUE`. Clients get full state, not patches.
+  (`lock_active_guest`). `lobby_intents.py` binds the publisher, runs one
+  transition, projects state, commits once and publishes queued events.
+- `LobbyRestarted` is queued in the restart commit. Outer rollback discards
+  queued events; savepoints are not event-scoped because no production path
+  queues inside one. `LobbyUnit` requires a publisher at construction. Clients
+  get full state, not patches.
 
 ## 7. Realtime
 
@@ -159,6 +170,7 @@ a vote, reveal or winner.
 | `4404` | Lobby not found |
 | `4000` | Viewer left |
 | `4001` | Restart moved the room |
+| `1008` | More than 20 consecutive malformed/binary frames |
 | `1011` | Transient revalidation failure; reconnect |
 
 - Connect and every change send full `lobby.state`. A changed action may be
@@ -194,7 +206,9 @@ runs. Pre-rendering or SSR is a known gap, not a serving bug.
 - Both claims enforce the ceiling; a recovered crash cannot become attempt 9 and
   is marked `failed` with `Retry limit reached`.
 - Completion is fenced on status and attempt. Pending retries skip until due, so
-  duplicate broker messages cannot bypass backoff.
+  duplicate broker messages cannot bypass backoff. A late success from the
+  original attempt is accepted from `pending`, `sending` or `queued` while its
+  attempt number still matches; a newer attempt rejects it.
 - Tokens are single-use and SHA-256 hashed; a new token invalidates the previous
   one. TTLs: verify 24 h, reset 1 h, email change 24 h. Email changes apply only
   after confirmation. Export is self-serve JSON; deletion is support-assisted.

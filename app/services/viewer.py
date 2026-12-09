@@ -4,7 +4,7 @@ import zlib
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.group import GroupMovie, Review
+from app.models.group import GroupMembership, GroupMovie, Review
 from app.models.guest import Guest
 from app.models.user import User
 from app.schemas.auth import SessionViewer, Viewer, ViewerStats
@@ -66,16 +66,34 @@ def session_viewer_for_guest(guest: Guest) -> SessionViewer:
 
 
 async def viewer_stats(db: AsyncSession, user_id: int) -> ViewerStats:
-    count, average = (
-        await db.execute(
-            select(
-                func.count(func.distinct(GroupMovie.movie_id)),
-                func.avg(Review.score),
-            )
-            .join(GroupMovie, GroupMovie.id == Review.group_movie_id)
-            .where(Review.user_id == user_id)
+    watched_titles = (
+        select(GroupMovie.movie_id)
+        .join(GroupMembership, GroupMembership.group_id == GroupMovie.group_id)
+        .where(
+            GroupMembership.user_id == user_id,
+            GroupMovie.status == "watched",
         )
-    ).one()
+        .distinct()
+        .subquery()
+    )
+    per_title = (
+        select(
+            GroupMovie.movie_id,
+            func.avg(Review.score).label("title_score"),
+        )
+        .join(Review, Review.group_movie_id == GroupMovie.id)
+        .join(GroupMembership, GroupMembership.group_id == GroupMovie.group_id)
+        .where(
+            Review.user_id == user_id,
+            GroupMembership.user_id == user_id,
+            GroupMovie.status == "watched",
+            GroupMovie.movie_id.in_(select(watched_titles.c.movie_id)),
+        )
+        .group_by(GroupMovie.movie_id)
+        .subquery()
+    )
+    count = await db.scalar(select(func.count()).select_from(watched_titles))
+    average = await db.scalar(select(func.avg(per_title.c.title_score)))
     return ViewerStats(
         titles_watched=int(count or 0),
         average_score=round_score(average),

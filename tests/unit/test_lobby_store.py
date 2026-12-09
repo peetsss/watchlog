@@ -2,7 +2,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -15,11 +15,8 @@ from app.services.identity import Viewer
 from app.services.lobby import remove_group_member_from_lobbies
 from app.services.lobby_events import (
     PENDING_EVENTS_KEY,
-    LobbyEventPolicy,
     bind_publisher,
-    discard_pending_events,
     flush_pending_events,
-    queue_event,
 )
 from app.services.lobby_store import (
     add_participant,
@@ -73,41 +70,38 @@ async def test_load_game_reads_participants_and_votes(db_session: AsyncSession) 
     assert game.votes == {movie.id: {str(players[0].id): "interested"}}
 
 
-async def test_save_game_bumps_the_version_and_flushes_queued_events(db_session: AsyncSession) -> None:
+async def test_save_game_bumps_the_version_and_queues_an_event(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     before = await load_game(db_session, lobby, players)
     after = replace(before, revealed=True)
-    published: list[LobbyChanged] = []
 
-    async def publisher(event: LobbyChanged) -> None:
-        published.append(event)
-
-    db_session.info["lobby_publisher"] = publisher
-    await save_game(
-        db_session,
-        lobby,
-        players,
-        before,
-        after,
-        "reveal",
-        policy=LobbyEventPolicy.QUEUE,
-    )
-    await db_session.commit()
-    await flush_pending_events(db_session)
+    await save_game(db_session, lobby, players, before, after, "reveal")
 
     assert lobby.version == 1
     assert lobby.revealed is True
-    assert len(published) == 1
-    assert published[0].reason == "reveal"
+    assert db_session.info[PENDING_EVENTS_KEY][-1].reason == "reveal"
 
 
 async def test_save_game_is_a_noop_without_force(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     game = await load_game(db_session, lobby, players)
 
-    await save_game(db_session, lobby, players, game, game, "noop", policy=LobbyEventPolicy.NONE)
+    await save_game(db_session, lobby, players, game, game, "noop")
 
     assert lobby.version == 0
+
+
+async def test_add_participant_queues_without_a_publisher(db_session: AsyncSession) -> None:
+    lobby, _, _ = await _playing_lobby(db_session)
+    user = User(username="newcomer", password_hash="unused")
+    db_session.add(user)
+    await db_session.flush()
+
+    await add_participant(db_session, lobby, Viewer.for_user(user))
+
+    assert lobby.version == 1
+    assert db_session.info[PENDING_EVENTS_KEY]
+    await db_session.rollback()
 
 
 async def test_force_saves_an_unchanged_game(db_session: AsyncSession) -> None:
@@ -122,41 +116,12 @@ async def test_force_saves_an_unchanged_game(db_session: AsyncSession) -> None:
         game,
         "participant_change",
         force=True,
-        policy=LobbyEventPolicy.NONE,
     )
 
     assert lobby.version == 1
 
 
-async def test_publish_policy_requires_a_publisher(db_session: AsyncSession) -> None:
-    lobby, players, _ = await _playing_lobby(db_session)
-    before = await load_game(db_session, lobby, players)
-    after = replace(before, revealed=True)
-
-    with pytest.raises(RuntimeError, match="publisher"):
-        await save_game(db_session, lobby, players, before, after, "reveal")
-
-    assert lobby.version == 0
-
-
-async def test_none_policy_writes_without_an_event(db_session: AsyncSession) -> None:
-    lobby, players, _ = await _playing_lobby(db_session)
-    before = await load_game(db_session, lobby, players)
-    after = replace(before, revealed=True)
-    published: list[object] = []
-
-    async def publisher(event: object) -> None:
-        published.append(event)
-
-    bind_publisher(db_session, publisher)
-    await save_game(db_session, lobby, players, before, after, "reveal", policy=LobbyEventPolicy.NONE)
-
-    assert lobby.version == 1
-    assert PENDING_EVENTS_KEY not in db_session.info
-    assert published == []
-
-
-async def test_publish_policy_commits_and_publishes(db_session: AsyncSession) -> None:
+async def test_queued_event_publishes_after_commit(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     before = await load_game(db_session, lobby, players)
     after = replace(before, revealed=True)
@@ -168,34 +133,23 @@ async def test_publish_policy_commits_and_publishes(db_session: AsyncSession) ->
     bind_publisher(db_session, publisher)
     await save_game(db_session, lobby, players, before, after, "reveal")
 
+    assert published == []
+    await db_session.commit()
+    await flush_pending_events(db_session)
+
     assert lobby.version == 1
     assert len(published) == 1
     assert published[0].version == 1
     assert PENDING_EVENTS_KEY not in db_session.info
 
 
-async def test_publish_guard_precedes_participant_inserts(db_session: AsyncSession) -> None:
-    lobby, players, _ = await _playing_lobby(db_session)
-    newcomer = User(username="newcomer", password_hash="unused")
-    db_session.add(newcomer)
-    await db_session.flush()
-
-    with pytest.raises(RuntimeError, match="publisher"):
-        await add_participant(db_session, lobby, Viewer.for_user(newcomer))
-
-    count = await db_session.scalar(
-        select(func.count()).select_from(LobbyParticipant).where(LobbyParticipant.lobby_id == lobby.id)
-    )
-    assert count == len(players)
-
-
-async def test_publish_guard_precedes_participant_removal(db_session: AsyncSession) -> None:
+async def test_remove_participants_queues_without_a_publisher(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
 
-    with pytest.raises(RuntimeError, match="publisher"):
-        await remove_participants(db_session, lobby, {players[1].id}, "leave", policy=LobbyEventPolicy.PUBLISH)
+    await remove_participants(db_session, lobby, {players[1].id}, "leave")
 
-    assert await db_session.get(LobbyParticipant, players[1].id) is not None
+    assert await db_session.get(LobbyParticipant, players[1].id) is None
+    assert db_session.info[PENDING_EVENTS_KEY][-1].reason == "leave"
 
 
 async def test_merge_participant_drops_duplicate_votes_and_picks(db_session: AsyncSession) -> None:
@@ -410,15 +364,3 @@ async def test_group_leave_replacement_skips_inactive_members(db_session: AsyncS
     host_seat = await db_session.get(LobbyParticipant, stored.host_participant_id)
     assert host_seat is not None
     assert host_seat.user_id == active.id
-
-
-async def test_discard_pending_events_keeps_only_the_requested_prefix(db_session: AsyncSession) -> None:
-    queue_event(db_session, LobbyChanged(uuid4(), 1, "first"))
-    queue_event(db_session, LobbyChanged(uuid4(), 2, "second"))
-    queue_event(db_session, LobbyChanged(uuid4(), 3, "third"))
-
-    discard_pending_events(db_session, keep=2)
-    assert [event.reason for event in db_session.info[PENDING_EVENTS_KEY]] == ["first", "second"]
-
-    discard_pending_events(db_session)
-    assert PENDING_EVENTS_KEY not in db_session.info

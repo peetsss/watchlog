@@ -3,6 +3,7 @@ import { Link, NavLink } from "react-router-dom";
 import { useGroupList } from "../lib/api-groups";
 import { useActiveLobby } from "../lib/api-lobby";
 import { cx } from "../lib/cx";
+import { lobbyStatusLabel } from "../lib/night-view";
 import { useSession } from "../state/Session";
 import { ActiveLobbyNotifications } from "./ActiveLobbyNotifications";
 import { Avatar } from "./Avatar";
@@ -18,13 +19,6 @@ const navItems = [
 ];
 
 const groupTones = ["#e7b45a", "#9bb39a", "#8fa6bf", "#d09a83"];
-
-function lobbyLabel(status: string): string {
-  if (status === "ready") return "Waiting room";
-  if (status === "playing") return "Voting";
-  if (status === "final_round") return "Final round";
-  return "Finished";
-}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const groups = useGroupList().data ?? [];
@@ -68,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="live-dot" aria-hidden="true" />
             <span className="side-live-copy">
               <strong>Movie night in progress</strong>
-              <span>{lobbyLabel(activeLobby.status)}</span>
+              <span>{lobbyStatusLabel(activeLobby.status)}</span>
             </span>
           </Link>
         ) : null}

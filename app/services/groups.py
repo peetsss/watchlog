@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,26 +15,18 @@ from app.schemas.groups import (
     GroupFilmScores,
     GroupList,
     GroupPreview,
-    GroupRef,
     GroupStats,
     MemberScore,
     MemberScoreStats,
 )
+from app.services import group_access
 from app.services import lobby as lobby_service
 from app.services.group_reads import build_films, build_group_detail, build_group_details
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
 from app.services.group_status import member_count as group_member_count
-from app.services.lobby_events import flush_pending_events, publish
 from app.services.movies import get_or_create_movie
 from app.services.scores import round_score, score_decimal
 from app.services.viewer import color_for, initials_for
-
-
-async def _get_group(db: AsyncSession, group_id: UUID) -> Group:
-    group = await db.get(Group, group_id)
-    if group is None:
-        raise AppError("Group not found.", code="not_found", status_code=404)
-    return group
 
 
 async def _get_group_movie(db: AsyncSession, group_id: UUID, film_id: int, *, lock: bool = False) -> GroupMovie:
@@ -51,32 +43,6 @@ async def _film_count(db: AsyncSession, group_id: UUID) -> int:
     return int(
         await db.scalar(select(func.count()).select_from(GroupMovie).where(GroupMovie.group_id == group_id)) or 0
     )
-
-
-async def _groups_with_movie(
-    db: AsyncSession,
-    viewer_id: int,
-    movie_ids: list[int],
-) -> dict[int, list[GroupRef]]:
-    if not movie_ids:
-        return {}
-    rows = await db.execute(
-        select(GroupMovie.movie_id, Group.id, Group.name, GroupMovie.status)
-        .join(Group, Group.id == GroupMovie.group_id)
-        .join(
-            GroupMembership,
-            and_(
-                GroupMembership.group_id == GroupMovie.group_id,
-                GroupMembership.user_id == viewer_id,
-            ),
-        )
-        .where(GroupMovie.movie_id.in_(movie_ids))
-        .order_by(Group.name)
-    )
-    grouped: dict[int, list[GroupRef]] = {}
-    for movie_id, group_id, group_name, status in rows:
-        grouped.setdefault(int(movie_id), []).append(GroupRef(id=group_id, name=group_name, status=status))
-    return grouped
 
 
 async def _member_score_count(db: AsyncSession, group_movie_id: int) -> int:
@@ -101,8 +67,7 @@ async def create_group(db: AsyncSession, user: User, name: str, description: str
     db.add(group)
     await db.flush()
     db.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
-    await db.commit()
-    await db.refresh(group)
+    await db.flush()
     return await build_group_detail(db, group, user)
 
 
@@ -111,54 +76,33 @@ async def get_group_detail(db: AsyncSession, group: Group, user: User) -> GroupD
 
 
 async def get_group_preview(db: AsyncSession, user: User, group_id: UUID) -> GroupPreview:
-    group = await _get_group(db, group_id)
-    membership = await db.scalar(
-        select(GroupMembership.user_id).where(
-            GroupMembership.group_id == group.id,
-            GroupMembership.user_id == user.id,
-        )
-    )
+    group = await group_access.get(db, group_id)
     return GroupPreview(
         id=group.id,
         name=group.name,
         description=group.description,
         member_count=await group_member_count(db, group.id),
         film_count=await _film_count(db, group.id),
-        is_member=membership is not None,
+        is_member=await group_access.is_member(db, group.id, user.id),
     )
 
 
-async def join_group(db: AsyncSession, user: User, group_id: UUID) -> GroupDetail:
-    group = await _get_group(db, group_id)
-    await db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
-    membership = await db.scalar(
-        select(GroupMembership).where(
-            GroupMembership.group_id == group.id,
-            GroupMembership.user_id == user.id,
-        )
-    )
-    if membership is None:
-        db.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
-        try:
-            async with db.begin_nested():
-                await db.flush()
-        except IntegrityError:
-            membership = await db.scalar(
-                select(GroupMembership).where(
-                    GroupMembership.group_id == group.id,
-                    GroupMembership.user_id == user.id,
-                )
-            )
-            if membership is None:
-                raise
-        else:
-            await recompute_watched_statuses(db, group.id)
-    await db.commit()
+async def join_group(
+    db: AsyncSession,
+    user: User,
+    group_id: UUID,
+    *,
+    require_verified: bool,
+) -> GroupDetail:
+    group = await group_access.get(db, group_id)
+    await group_access.lock(db, group.id)
+    await group_access.try_join(db, group, user, require_verified=require_verified)
+    await db.flush()
     return await build_group_detail(db, group, user)
 
 
 async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
-    await db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
+    await group_access.lock(db, group.id)
     membership = await db.scalar(
         select(GroupMembership).where(
             GroupMembership.group_id == group.id,
@@ -170,11 +114,7 @@ async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
     await db.delete(membership)
     await db.flush()
     await recompute_watched_statuses(db, group.id)
-    deleted_events = await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
-    await db.commit()
-    await flush_pending_events(db)
-    for event in deleted_events:
-        await publish(db, event)
+    await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
 
 
 async def add_film(
@@ -196,9 +136,9 @@ async def add_film(
     )
     if group_movie is None:
         group_movie = GroupMovie(group_id=group_id, movie_id=movie.id, suggested_by_id=user_id)
-        db.add(group_movie)
         try:
             async with db.begin_nested():
+                db.add(group_movie)
                 await db.flush()
         except IntegrityError:
             group_movie = await db.scalar(
@@ -209,28 +149,16 @@ async def add_film(
             )
             if group_movie is None:
                 raise
-    await db.commit()
-    groups_by_movie = await _groups_with_movie(db, user_id, [group_movie.movie_id])
-    return await _build_film(
-        db,
-        group_movie,
-        user_id,
-        groups_by_movie.get(group_movie.movie_id, []),
-    )
+    await db.flush()
+    return await _build_film(db, group_movie, user_id)
 
 
 async def _build_film(
     db: AsyncSession,
     group_movie: GroupMovie,
     viewer_id: int,
-    also_in_groups: list[GroupRef] | None = None,
 ) -> GroupFilm:
-    films = await build_films(
-        db,
-        [group_movie],
-        viewer_id,
-        {group_movie.movie_id: also_in_groups or []},
-    )
+    films = await build_films(db, [group_movie], viewer_id)
     if not films:
         raise AppError("Movie not found.", code="not_found", status_code=404)
     return films[0]
@@ -244,16 +172,11 @@ async def get_watchlist(db: AsyncSession, group: Group, viewer: User) -> GroupFi
             .order_by(GroupMovie.added_at.desc(), GroupMovie.id.desc())
         )
     )
-    groups_by_movie = await _groups_with_movie(
-        db,
-        viewer.id,
-        [group_movie.movie_id for group_movie in group_movies],
-    )
-    return GroupFilmList(films=await build_films(db, group_movies, viewer.id, groups_by_movie))
+    return GroupFilmList(films=await build_films(db, group_movies, viewer.id))
 
 
 async def set_score(db: AsyncSession, group: Group, user: User, film_id: int, score: float) -> GroupFilm:
-    await db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
+    await group_access.lock(db, group.id)
     group_movie = await _get_group_movie(db, group.id, film_id, lock=True)
     review = await db.scalar(
         select(Review).where(
@@ -272,29 +195,17 @@ async def set_score(db: AsyncSession, group: Group, user: User, film_id: int, sc
     member_count = await group_member_count(db, group.id)
     score_count = await _member_score_count(db, group_movie.id)
     group_movie.status = promote(group_movie.status, score_count, member_count)
-    groups_by_movie = await _groups_with_movie(db, user.id, [group_movie.movie_id])
-    film = await _build_film(
-        db,
-        group_movie,
-        user.id,
-        groups_by_movie.get(group_movie.movie_id, []),
-    )
-    await db.commit()
+    film = await _build_film(db, group_movie, user.id)
+    await db.flush()
     return film
 
 
 async def set_film_status(db: AsyncSession, group: Group, user: User, film_id: int, status: str) -> GroupFilm:
-    await db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
+    await group_access.lock(db, group.id)
     group_movie = await _get_group_movie(db, group.id, film_id, lock=True)
     group_movie.status = status
-    groups_by_movie = await _groups_with_movie(db, user.id, [group_movie.movie_id])
-    film = await _build_film(
-        db,
-        group_movie,
-        user.id,
-        groups_by_movie.get(group_movie.movie_id, []),
-    )
-    await db.commit()
+    film = await _build_film(db, group_movie, user.id)
+    await db.flush()
     return film
 
 

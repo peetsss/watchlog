@@ -13,24 +13,8 @@ import {
   playerRef,
   watchAvailability,
 } from "../test/fixtures";
-import {
-  formatDate,
-  groupFilmToView,
-  homeToView,
-  lobbyToView,
-  movieDetailToView,
-  movieSearchToView,
-} from "./adapters";
-
-describe("formatDate", () => {
-  it("formats a valid date", () => {
-    expect(formatDate("2024-01-01T12:00:00Z")).toBe("1 Jan 2024");
-  });
-
-  it("returns an empty string for an invalid date", () => {
-    expect(formatDate("not-a-date")).toBe("");
-  });
-});
+import { groupFilmToView, lobbyToView, movieDetailToView, movieSearchToView } from "./adapters";
+import { homeToView } from "./model/home";
 
 describe("movieDetailToView", () => {
   it("maps series, split lists and watch offers", () => {
@@ -115,50 +99,34 @@ describe("lobbyToView", () => {
     expect(view.ballot[0]?.choice).toBe("out");
   });
 
-  it("marks the current movie as shortlisted only after reveal", () => {
-    const current = movieRef({ id: 7 });
-    const hidden = lobbyToView(
-      lobbyState({
-        current_movie: current,
-        finalists: [finalistRef({ movie: current })],
-        revealed: false,
-      }),
-    );
-    const revealed = lobbyToView(
-      lobbyState({
-        current_movie: current,
-        finalists: [finalistRef({ movie: current })],
-        revealed: true,
-      }),
-    );
+  it.each([
+    { shortlisted: true, tie: false },
+    { shortlisted: false, tie: true },
+  ])("maps reveal-derived flags from the API: $shortlisted/$tie", (flags) => {
+    const view = lobbyToView(lobbyState(flags));
 
-    expect(hidden.shortlisted).toBe(false);
-    expect(revealed.shortlisted).toBe(true);
+    expect(view.shortlisted).toBe(flags.shortlisted);
+    expect(view.tie).toBe(flags.tie);
   });
 
-  it("detects a tie between the top two revealed pick counts", () => {
-    const tied = lobbyToView(
+  it("does not re-derive flags the server sent as false", () => {
+    const current = movieRef({ id: 7 });
+    const view = lobbyToView(
       lobbyState({
-        finalists: [finalistRef({ pick_count: 2 }), finalistRef({ pick_count: 2 })],
+        current_movie: current,
+        finalists: [
+          finalistRef({ movie: current, pick_count: 2 }),
+          finalistRef({ movie: movieRef({ id: 8 }), pick_count: 2 }),
+        ],
+        revealed: true,
         picks_revealed: true,
-      }),
-    );
-    const notTied = lobbyToView(
-      lobbyState({
-        finalists: [finalistRef({ pick_count: 2 }), finalistRef({ pick_count: 1 })],
-        picks_revealed: true,
-      }),
-    );
-    const noPicks = lobbyToView(
-      lobbyState({
-        finalists: [finalistRef({ pick_count: 0 }), finalistRef({ pick_count: 0 })],
-        picks_revealed: true,
+        shortlisted: false,
+        tie: false,
       }),
     );
 
-    expect(tied.tie).toBe(true);
-    expect(notTied.tie).toBe(false);
-    expect(noPicks.tie).toBe(false);
+    expect(view.shortlisted).toBe(false);
+    expect(view.tie).toBe(false);
   });
 
   it("maps winner watch availability and capabilities", () => {

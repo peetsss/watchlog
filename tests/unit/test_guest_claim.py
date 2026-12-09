@@ -1,5 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 import time_machine
@@ -12,8 +13,9 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services import lobby as lobby_service
-from app.services.guest import claim_guest
+from app.services.guest import GuestClaimError, claim_guest, claim_guest_for_session
 from app.services.identity import Viewer
+from app.services.lobby_events import flush_pending_events
 from app.services.viewer_session import guest_is_active
 
 
@@ -38,6 +40,8 @@ async def test_claim_guest_publishes_the_room_change(db_session: AsyncSession) -
     db_session.info["lobby_publisher"] = publisher
 
     claimed = await claim_guest(db_session, guest.id, user)
+    await db_session.commit()
+    await flush_pending_events(db_session)
 
     assert claimed is not None
     assert len(published) == 1
@@ -71,6 +75,8 @@ async def test_claim_guest_converts_every_seat(db_session: AsyncSession) -> None
     db_session.info["lobby_publisher"] = publisher
 
     claimed = await claim_guest(db_session, guest.id, user)
+    await db_session.commit()
+    await flush_pending_events(db_session)
 
     assert claimed is not None
     assert len(published) == 2
@@ -93,10 +99,11 @@ async def test_claimed_guest_cannot_join_another_room(db_session: AsyncSession) 
     await db_session.flush()
     lobby.host_participant_id = seat.id
     await db_session.commit()
+    viewer = Viewer.for_guest(guest)
     await claim_guest(db_session, guest.id, host)
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.join_lobby(db_session, lobby.id, Viewer.for_guest(guest))
+        await lobby_service.join_lobby(db_session, lobby.id, viewer)
 
 
 async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSession) -> None:
@@ -130,14 +137,14 @@ async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSessio
     assert published == []
 
 
-async def test_claim_guest_commit_false_rolls_back(db_session: AsyncSession) -> None:
+async def test_claim_guest_flushes_without_committing(db_session: AsyncSession) -> None:
     user = User(username="alice", email="alice@example.com", password_hash="unused")
     guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(hours=1))
     db_session.add_all([user, guest])
     await db_session.commit()
     guest_id = guest.id
 
-    claimed = await claim_guest(db_session, guest_id, user, commit=False)
+    claimed = await claim_guest(db_session, guest_id, user)
     assert claimed is not None
     await db_session.rollback()
 
@@ -177,7 +184,7 @@ async def test_failed_claim_rolls_back_seat_and_events(
     monkeypatch.setattr("app.services.guest.lobby_store.save_game", fail)
 
     with pytest.raises(RuntimeError):
-        await claim_guest(db_session, guest_id, user, commit=False)
+        await claim_guest(db_session, guest_id, user)
 
     await db_session.rollback()
     seat = await db_session.get(LobbyParticipant, participant_id)
@@ -278,3 +285,43 @@ async def test_claimed_guest_stays_inactive_after_user_deletion(db_session: Asyn
     await db_session.flush()
 
     assert guest_is_active(claimed) is False
+
+
+async def test_claim_guest_for_session_maps_failure(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    db_session.add(user)
+    await db_session.flush()
+
+    async def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("claim failed")
+
+    monkeypatch.setattr("app.services.guest.claim_guest", fail)
+
+    with pytest.raises(GuestClaimError) as exc_info:
+        await claim_guest_for_session(db_session, uuid4(), user)
+
+    assert exc_info.value.code == "guest_claim_failed"
+    assert exc_info.value.status_code == 503
+
+
+async def test_claim_guest_for_session_survives_a_rollback_during_claim(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    db_session.add(user)
+    await db_session.flush()
+
+    async def fail(db: AsyncSession, guest_id: object, user: object) -> None:
+        await db.rollback()
+        raise RuntimeError("flush failed")
+
+    monkeypatch.setattr("app.services.guest.claim_guest", fail)
+
+    with pytest.raises(GuestClaimError) as exc_info:
+        await claim_guest_for_session(db_session, uuid4(), user)
+
+    assert exc_info.value.code == "guest_claim_failed"

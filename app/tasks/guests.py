@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from redis import Redis
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.celery_app import celery_app
@@ -15,6 +15,8 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.realtime.hub import publish_events_sync
 from app.services import lobby_store
+from app.services.lobby_roster import plan_removal
+from app.services.viewer_session import guest_is_active
 from app.workers.runtime import get_worker_runtime
 
 logger = logging.getLogger(__name__)
@@ -40,39 +42,21 @@ def _publish(events: list[LobbyChanged]) -> None:
         logger.exception("Failed to publish guest-cleanup lobby events")
 
 
-def _active_replacement(
+def _eligible_participant(
     session: Session,
-    lobby: Lobby,
-    participant: LobbyParticipant,
+    candidate: LobbyParticipant,
     expired_ids: set[UUID],
     now: datetime,
-) -> LobbyParticipant | None:
-    candidates = session.scalars(
-        select(LobbyParticipant)
-        .where(
-            LobbyParticipant.lobby_id == lobby.id,
-            LobbyParticipant.id != participant.id,
-            or_(
-                LobbyParticipant.guest_id.is_(None),
-                LobbyParticipant.guest_id.not_in(expired_ids),
-            ),
-        )
-        .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
-    )
-    for candidate in candidates:
-        if candidate.user_id is not None:
-            user = session.get(User, candidate.user_id)
-            if user is not None and user.is_active:
-                return candidate
-        elif candidate.guest_id is not None:
-            guest = session.get(Guest, candidate.guest_id)
-            if (
-                guest is not None
-                and guest.claimed_by_user_id is None
-                and (guest.expires_at is None or guest.expires_at >= now)
-            ):
-                return candidate
-    return None
+) -> bool:
+    if candidate.guest_id is not None and candidate.guest_id in expired_ids:
+        return False
+    if candidate.user_id is not None:
+        user = session.get(User, candidate.user_id)
+        return user is not None and user.is_active
+    if candidate.guest_id is not None:
+        guest = session.get(Guest, candidate.guest_id)
+        return guest_is_active(guest, now)
+    return False
 
 
 @celery_app.task(name="watchlog.guests.cleanup_expired")
@@ -121,18 +105,30 @@ def cleanup_expired_guests() -> int:
                 removals.setdefault(lobby.id, []).append(participant.id)
                 if lobby.host_participant_id != participant.id:
                     continue
-                replacement = _active_replacement(session, lobby, participant, expired_ids, now)
-                if replacement is None:
+                candidates = list(
+                    session.scalars(
+                        select(LobbyParticipant)
+                        .where(LobbyParticipant.lobby_id == lobby.id)
+                        .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
+                    )
+                )
+                plan = plan_removal(
+                    lobby,
+                    candidates,
+                    {participant.id},
+                    lambda row: _eligible_participant(session, row, expired_ids, now),
+                )
+                if plan.delete_lobby:
                     deleted_lobbies.add(lobby.id)
-                else:
-                    replacements[lobby.id] = replacement.id
+                elif plan.host_replacement_id is not None:
+                    replacements[lobby.id] = plan.host_replacement_id
 
             for lobby_id in sorted(removals, key=str):
                 lobby = session.get(Lobby, lobby_id, with_for_update=True, populate_existing=True)
                 if lobby is None:
                     continue
                 if lobby_id in deleted_lobbies:
-                    events.append(LobbyChanged(lobby.id, lobby.version + 1, "lobby_deleted"))
+                    events.append(LobbyChanged.deleted(lobby.id, lobby.version))
                     session.delete(lobby)
                     continue
                 event = lobby_store.remove_participants_sync(
@@ -168,5 +164,5 @@ def cleanup_abandoned_lobbies() -> int:
             )
         )
         session.commit()
-    _publish([LobbyChanged(lobby_id, version + 1, "lobby_deleted") for lobby_id, version in stale])
+    _publish([LobbyChanged.deleted(lobby_id, version) for lobby_id, version in stale])
     return len(stale)

@@ -5,11 +5,24 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.sessions import SessionData, SessionStore, ttl_for
+from app.core.sessions import SessionData
 from app.models.guest import Guest
 from app.models.user import User
 from app.services.guest import touch_guest
 from app.services.identity import Viewer
+from app.services.session_service import SessionRefresh, refresh_session
+
+__all__ = [
+    "SessionRefresh",
+    "guest_is_active",
+    "lock_active_guest",
+    "refresh_session",
+    "resolve_guest",
+    "resolve_member",
+    "resolve_viewer",
+    "user_is_active",
+    "viewer_region",
+]
 
 
 def guest_is_active(guest: Guest | None, now: datetime | None = None) -> bool:
@@ -32,24 +45,6 @@ async def lock_active_guest(db: AsyncSession, guest_id: UUID) -> Guest | None:
     return guest
 
 
-async def refresh_session(
-    store: SessionStore,
-    session_id: str,
-    data: SessionData,
-    settings: Settings,
-    *,
-    now: datetime | None = None,
-) -> SessionData:
-    ttl = ttl_for(data.kind, settings)
-    moment = now or datetime.now(UTC)
-    if (moment - data.last_seen).total_seconds() >= settings.session_touch_interval_seconds:
-        refreshed = data.model_copy(update={"last_seen": moment})
-        await store.save(session_id, refreshed, ttl)
-        return refreshed
-    await store.touch(session_id, ttl)
-    return data
-
-
 def viewer_region(viewer: Viewer, settings: Settings) -> str:
     return viewer.user.region if viewer.user is not None else settings.default_region
 
@@ -58,7 +53,11 @@ async def resolve_member(db: AsyncSession, data: SessionData | None) -> User | N
     if data is None or data.kind != "member" or data.user_id is None:
         return None
     user = await db.get(User, data.user_id)
-    return user if user_is_active(user) else None
+    if not user_is_active(user):
+        return None
+    if data.session_epoch is None or data.session_epoch != user.session_epoch:
+        return None
+    return user
 
 
 async def resolve_guest(

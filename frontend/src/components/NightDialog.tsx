@@ -3,8 +3,9 @@ import { Link } from "react-router-dom";
 import { Button, buttonClass } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { MoviePoster } from "../components/MoviePoster";
-import { formatDate, type HomeLogEntryView } from "../lib/adapters";
-import { useGroupFilmScores } from "../lib/api-groups";
+import { useFilmScores } from "../lib/api-groups";
+import type { HomeLogEntryView } from "../lib/model/home";
+import { formatDate } from "../lib/model/movie";
 
 export function NightDialog({
   entry,
@@ -15,14 +16,12 @@ export function NightDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const scoresQuery = useGroupFilmScores(entry?.groupId ?? "", entry?.filmId ?? null, open);
+  const scoresQuery = useFilmScores(entry?.groupId ?? "", entry?.filmId ?? null, open);
 
   if (!entry) return null;
 
   const movie = entry.movie;
-  const scores = [...(scoresQuery.data ?? [])].sort(
-    (a, b) => b.score - a.score || a.person.name.localeCompare(b.person.name),
-  );
+  const scores = scoresQuery.scores;
   const average = entry.clubScore ?? 0;
   const count = entry.scoreCount;
   const credit = [

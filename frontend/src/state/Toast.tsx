@@ -1,8 +1,9 @@
 import { ArrowUpRight, Check, Clapperboard, X } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Toaster, toast } from "sonner";
+import { useOverlayOpen } from "./Overlay";
 
 type ToastAction = {
   label: string;
@@ -11,32 +12,11 @@ type ToastAction = {
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const overlayOpen = useRef(false);
+  const overlayOpen = useOverlayOpen();
 
   useEffect(() => {
-    const syncOverlay = () => {
-      const open = Boolean(
-        document.querySelector('[role="dialog"], .detail-sheet, .dialog-content, .dialog-overlay'),
-      );
-      if (open === overlayOpen.current) return;
-      overlayOpen.current = open;
-      document.body.classList.toggle("has-open-overlay", open);
-      if (open) toast.dismiss();
-    };
-
-    syncOverlay();
-    const observer = new MutationObserver(syncOverlay);
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["role", "class"],
-    });
-    return () => {
-      observer.disconnect();
-      document.body.classList.remove("has-open-overlay");
-    };
-  }, []);
+    if (overlayOpen) toast.dismiss();
+  }, [overlayOpen]);
 
   return (
     <>

@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, api, unwrap } from "./api";
 import type { components } from "./api-types";
-
-const ACCOUNT_QUERY_KEY = ["account"] as const;
+import { accountKeys } from "./query-keys";
 
 type AccountEnvelope = components["schemas"]["AccountEnvelope"];
 
@@ -12,7 +11,7 @@ async function fetchAccount(): Promise<AccountEnvelope> {
 
 export function useAccount() {
   return useQuery({
-    queryKey: ACCOUNT_QUERY_KEY,
+    queryKey: accountKeys.all,
     queryFn: fetchAccount,
     staleTime: 30_000,
   });

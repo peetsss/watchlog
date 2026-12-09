@@ -10,7 +10,9 @@ import { Wordmark } from "../../components/Wordmark";
 import type { LobbyView } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
 import { cx } from "../../lib/cx";
+import { CLOSED_ROOM_COPY, roomGate } from "../../lib/lobby-session";
 import { prefetchHome } from "../../lib/prefetch";
+import { invalidateSession } from "../../lib/query-policy";
 import { useLobbyRoom } from "../../lib/useLobbyRoom";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { useSession } from "../../state/Session";
@@ -58,7 +60,7 @@ export function LobbyPage() {
   const { showToast } = useToast();
   const lastTrigger = useRef<HTMLElement | null>(null);
   const room = useLobbyRoom(id);
-  const lobby = room.lobby;
+  const currentLobby = room.lobby;
 
   const rawMovie = params.get("film");
   const detailMovieId =
@@ -66,11 +68,11 @@ export function LobbyPage() {
 
   usePageTitle(
     detailMovieId
-      ? lobby?.currentMovie?.id === detailMovieId
-        ? lobby.currentMovie.title
+      ? currentLobby?.currentMovie?.id === detailMovieId
+        ? currentLobby.currentMovie.title
         : "Movie"
-      : lobby
-        ? lobby.stage === "winner"
+      : currentLobby
+        ? currentLobby.stage === "winner"
           ? "Tonight's pick"
           : "Movie night"
         : "Room closed",
@@ -79,7 +81,7 @@ export function LobbyPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the top whenever the night advances
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [lobby?.stage]);
+  }, [currentLobby?.stage]);
 
   useEffect(() => {
     if (room.restartedTo) {
@@ -106,7 +108,7 @@ export function LobbyPage() {
 
   useEffect(() => {
     if (room.error instanceof ApiError && room.error.status === 401) {
-      void queryClient.invalidateQueries({ queryKey: ["session", "me"] });
+      invalidateSession(queryClient);
     }
   }, [queryClient, room.error]);
 
@@ -129,73 +131,25 @@ export function LobbyPage() {
   };
 
   const exitRoom = async () => {
-    if (!lobby) {
+    if (!currentLobby) {
       navigate("/");
       return;
     }
-    if (lobby.status === "finished") {
+    if (currentLobby.status === "finished") {
       navigate("/");
       return;
     }
-    const ok = lobby.viewerIsHost ? await room.end() : await room.leave();
+    const ok = currentLobby.viewerIsHost ? await room.end() : await room.leave();
     if (ok) navigate("/");
   };
 
-  if (!lobby) {
-    if (room.error instanceof ApiError && [403, 404].includes(room.error.status)) {
-      return (
-        <ClosedRoom
-          title={room.error.status === 403 ? "This room is private." : "This room has closed."}
-          body={
-            room.error.status === 403
-              ? "Group rooms are only open to their members. Ask the host for a group invite."
-              : "The link may have expired, or the night already ended. The next one is never far away."
-          }
-          action={<Button onClick={() => navigate("/")}>Back home</Button>}
-        />
-      );
-    }
+  const gate = roomGate({
+    lobby: currentLobby,
+    error: room.error,
+    closed: room.closed,
+  });
 
-    if (room.closed === "removed") {
-      return (
-        <ClosedRoom
-          title="You're out of the room."
-          body="Everyone who wasn't ready was removed when the host started. The next one is still yours."
-          action={<Button onClick={() => navigate("/")}>Back home</Button>}
-        />
-      );
-    }
-
-    if (room.closed === "forbidden") {
-      return (
-        <ClosedRoom
-          title="This room is private."
-          body="Group rooms are only open to their members. Ask the host for a group invite."
-          action={<Button onClick={() => navigate("/")}>Back home</Button>}
-        />
-      );
-    }
-
-    if (room.closed === "not_found") {
-      return (
-        <ClosedRoom
-          title="This room has closed."
-          body="The link may have expired, or the night already ended."
-          action={<Button onClick={() => navigate("/")}>Back home</Button>}
-        />
-      );
-    }
-
-    if (room.error) {
-      return (
-        <ClosedRoom
-          title="The room didn't load."
-          body={room.error.message}
-          action={<Button onClick={() => void room.refetch()}>Try again</Button>}
-        />
-      );
-    }
-
+  if (gate.kind === "loading") {
     return (
       <div className="closed-room">
         <SkipLink />
@@ -212,35 +166,28 @@ export function LobbyPage() {
     );
   }
 
-  if (room.closed === "removed") {
+  if (gate.kind === "closed") {
+    const copy = CLOSED_ROOM_COPY[gate.reason];
     return (
       <ClosedRoom
-        title="You're out of the room."
-        body="Everyone who wasn't ready was removed when the host started. The next one is still yours."
+        title={copy.title}
+        body={copy.body}
         action={<Button onClick={() => navigate("/")}>Back home</Button>}
       />
     );
   }
 
-  if (room.closed === "forbidden") {
+  if (gate.kind === "error") {
     return (
       <ClosedRoom
-        title="This room is private."
-        body="Group rooms are only open to their members. Ask the host for a group invite."
-        action={<Button onClick={() => navigate("/")}>Back home</Button>}
+        title="The room didn't load."
+        body={gate.error.message}
+        action={<Button onClick={() => void room.refetch()}>Try again</Button>}
       />
     );
   }
 
-  if (room.closed === "not_found") {
-    return (
-      <ClosedRoom
-        title="This room has closed."
-        body="The link may have expired, or the night already ended."
-        action={<Button onClick={() => navigate("/")}>Back home</Button>}
-      />
-    );
-  }
+  const lobby = gate.lobby;
 
   return (
     <div className={cx("lobby-shell", `stage-${lobby.stage}`)}>

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.email import EmailOutbox, EmailToken
 
@@ -67,12 +67,12 @@ def claim_send(session: Session, outbox_id: int, now: datetime) -> SendClaim | N
     row = session.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id).with_for_update())
     if row is None or row.status in {"sent", "failed"}:
         return None
+    if row.status in {"pending", "sending"} and row.next_attempt_at > now:
+        return None
     if row.attempts >= MAX_SEND_ATTEMPTS:
         row.status = "failed"
         row.last_error = row.last_error or RETRY_LIMIT_ERROR
         session.commit()
-        return None
-    if row.status in {"pending", "sending"} and row.next_attempt_at > now:
         return None
     row.status = "sending"
     row.attempts += 1
@@ -98,7 +98,7 @@ def return_to_pending(session: Session, outbox_id: int, now: datetime, *, delay_
 
 def mark_sent(session: Session, outbox_id: int, attempts: int, now: datetime) -> None:
     row = session.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id).with_for_update())
-    if row is not None and row.status == "sending" and row.attempts == attempts:
+    if row is not None and row.status in {"pending", "sending", "queued"} and row.attempts == attempts:
         row.status = "sent"
         row.sent_at = now
         row.payload = {}
@@ -152,3 +152,43 @@ def cleanup_tokens(session: Session, now: datetime) -> int:
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+class EmailOutboxLifecycle:
+    def __init__(self, sessionmaker: sessionmaker[Session]) -> None:
+        self._sessionmaker = sessionmaker
+
+    def claim_batch(self, now: datetime, *, limit: int = DISPATCH_BATCH_SIZE) -> DispatchBatch:
+        with self._sessionmaker() as session:
+            return claim_dispatch(session, now, limit=limit)
+
+    def claim_one(self, outbox_id: int, now: datetime) -> SendClaim | None:
+        with self._sessionmaker() as session:
+            return claim_send(session, outbox_id, now)
+
+    def complete(self, claim: SendClaim, now: datetime) -> None:
+        with self._sessionmaker() as session:
+            mark_sent(session, claim.outbox_id, claim.attempts, now)
+
+    def fail(self, claim: SendClaim, error: str, *, retryable: bool, now: datetime) -> None:
+        with self._sessionmaker() as session:
+            mark_failed_or_retry(
+                session,
+                claim.outbox_id,
+                claim.attempts,
+                error,
+                retryable=retryable,
+                now=now,
+            )
+
+    def requeue(self, outbox_id: int, now: datetime, *, delay_seconds: int = 30) -> None:
+        with self._sessionmaker() as session:
+            return_to_pending(session, outbox_id, now, delay_seconds=delay_seconds)
+
+    def cleanup_outbox(self, now: datetime) -> int:
+        with self._sessionmaker() as session:
+            return cleanup_outbox(session, now)
+
+    def cleanup_tokens(self, now: datetime) -> int:
+        with self._sessionmaker() as session:
+            return cleanup_tokens(session, now)

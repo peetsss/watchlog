@@ -3,6 +3,7 @@ import {
   base,
   createGroupFromApi,
   createRecorder,
+  csrfHeaders,
   deleteGroups,
   deleteUsers,
   launchBrowser,
@@ -81,7 +82,9 @@ try {
   );
   await page.keyboard.press("Escape");
 
-  const inviteResponse = await context.request.get(`${base}/api/groups/${first.id}/invite`);
+  const inviteResponse = await context.request.post(`${base}/api/groups/${first.id}/invite`, {
+    headers: await csrfHeaders(context),
+  });
   check("group invite link is available", inviteResponse.ok(), `${inviteResponse.status()}`);
   const inviteLink = (await inviteResponse.json()).invite_link;
 

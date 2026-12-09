@@ -10,15 +10,31 @@ from app.schemas.lobby import LobbyState
 from app.services import lobby as lobby_service
 from app.services import lobby_actions, lobby_events, lobby_projection
 from app.services.identity import Viewer
-from app.services.lobby_actions import ActionResult
+from app.services.lobby_unit import LobbyUnit
 
 Publisher = lobby_events.Publisher
 
 
 @dataclass(frozen=True)
-class ActionIntent:
-    result: ActionResult
-    state: LobbyState | None
+class StateOutcome:
+    state: LobbyState
+    changed: bool
+    prefetch_lobby_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class LeftOutcome:
+    pass
+
+
+@dataclass(frozen=True)
+class RestartedOutcome:
+    previous_lobby_id: UUID
+    new_lobby_id: UUID
+    state: LobbyState
+
+
+LobbyOutcome = StateOutcome | LeftOutcome | RestartedOutcome
 
 
 async def create_lobby(
@@ -28,8 +44,11 @@ async def create_lobby(
     *,
     group: Group | None = None,
 ) -> LobbyState:
-    lobby = await lobby_service.create_lobby(db, host, group=group)
-    return await lobby_projection.get_state(db, lobby.id, host, settings)
+    unit = LobbyUnit(db)
+    async with unit.transaction():
+        lobby = await lobby_service.create_lobby(db, host, group=group)
+        await unit.flush_changes()
+        return await lobby_projection.get_state(db, lobby.id, host, settings)
 
 
 async def join_lobby(
@@ -39,14 +58,11 @@ async def join_lobby(
     viewer: Viewer,
     settings: Settings,
 ) -> LobbyState:
-    lobby_events.bind_publisher(db, publisher)
-    lobby_events.defer_commits(db)
-    lobby = await lobby_service.join_lobby(db, lobby_id, viewer)
-    state_lobby_id = lobby.id
-    await db.commit()
-    state = await lobby_projection.get_state(db, state_lobby_id, viewer, settings)
-    await lobby_events.flush_pending_events(db)
-    return state
+    unit = LobbyUnit(db, publisher)
+    async with unit.transaction():
+        lobby = await lobby_service.join_lobby(db, lobby_id, viewer)
+        await unit.flush_changes()
+        return await lobby_projection.get_state(db, lobby.id, viewer, settings)
 
 
 async def execute_action(
@@ -57,16 +73,19 @@ async def execute_action(
     action: str,
     payload: Mapping[str, object],
     settings: Settings,
-) -> ActionIntent:
-    lobby_events.bind_publisher(db, publisher)
-    lobby_events.defer_commits(db)
-    result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
-    state_lobby_id = result.lobby.id
-    await db.commit()
-    if result.effect is lobby_actions.ActionEffect.LEAVE:
-        await lobby_events.flush_pending_events(db)
-        return ActionIntent(result=result, state=None)
-    await db.refresh(result.lobby)
-    state = await lobby_projection.get_state(db, state_lobby_id, viewer, settings)
-    await lobby_events.flush_pending_events(db)
-    return ActionIntent(result=result, state=state)
+) -> LobbyOutcome:
+    unit = LobbyUnit(db, publisher)
+    async with unit.transaction():
+        result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
+        prefetch_lobby_id = result.lobby.id if lobby_actions.should_prefetch(result.lobby, action) else None
+        if result.effect is lobby_actions.ActionEffect.LEAVE:
+            return LeftOutcome()
+        await unit.flush_changes()
+        state = await lobby_projection.get_state(db, result.lobby.id, viewer, settings)
+        if result.effect is lobby_actions.ActionEffect.RESTART:
+            return RestartedOutcome(
+                previous_lobby_id=lobby_id,
+                new_lobby_id=result.lobby.id,
+                state=state,
+            )
+        return StateOutcome(state=state, changed=result.changed, prefetch_lobby_id=prefetch_lobby_id)

@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.movie import Movie
 from app.models.user import User
-from app.services.group_reads import review_stats
+from app.services.group_reads import ReviewSummary, review_summaries
 from app.services.groups import get_film_scores, get_group_stats, get_watchlist, set_score
 
 
@@ -77,9 +77,9 @@ async def test_bulk_review_stats_requires_membership_in_each_group(db_session: A
     db_session.add(Review(group_movie_id=other_group_movie.id, user_id=active[0].id, score=10))
     await db_session.flush()
 
-    stats = await review_stats(db_session, [group_movie.id, other_group_movie.id])
+    stats = await review_summaries(db_session, [group_movie.id, other_group_movie.id])
 
-    assert stats == {group_movie.id: (8.0, 1)}
+    assert stats == {group_movie.id: ReviewSummary(average=8.0, count=1)}
 
 
 async def test_only_active_scorer_promotes_the_movie(db_session: AsyncSession) -> None:

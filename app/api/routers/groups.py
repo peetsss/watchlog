@@ -3,7 +3,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Request, status
 
-from app.api.deps import CurrentUser, GroupContextDep, LobbySessionDep, SettingsDep, TMDBDep, VerifiedUser
+from app.api.deps import (
+    CurrentUser,
+    GroupContextDep,
+    LobbySessionDep,
+    LobbyUnitDep,
+    SessionUnitDep,
+    SettingsDep,
+    TMDBDep,
+    VerifiedUser,
+)
 from app.core.db import SessionDep
 from app.core.errors import AppError
 from app.core.rate_limit import rate_limit
@@ -41,8 +50,13 @@ async def list_groups(user: CurrentUser, db: SessionDep) -> GroupList:
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit("groups.create", 20, 3600, scope="viewer"))],
 )
-async def create_group(payload: CreateGroupRequest, user: VerifiedUser, db: SessionDep) -> GroupDetail:
-    return await group_service.create_group(db, user, payload.name, payload.description)
+async def create_group(
+    payload: CreateGroupRequest,
+    user: VerifiedUser,
+    unit: SessionUnitDep,
+) -> GroupDetail:
+    async with unit.transaction():
+        return await group_service.create_group(unit.db, user, payload.name, payload.description)
 
 
 @router.get("/{group_id}/preview", response_model=GroupPreview)
@@ -82,17 +96,18 @@ async def get_watchlist(context: GroupContextDep, db: SessionDep) -> GroupFilmLi
 async def add_film(
     payload: AddFilmRequest,
     context: GroupContextDep,
-    db: SessionDep,
+    unit: SessionUnitDep,
     tmdb: TMDBDep,
 ) -> GroupFilm:
-    return await group_service.add_film(
-        db,
-        context.user,
-        context.group,
-        payload.tmdb_id,
-        payload.media_type,
-        tmdb,
-    )
+    async with unit.transaction():
+        return await group_service.add_film(
+            unit.db,
+            context.user,
+            context.group,
+            payload.tmdb_id,
+            payload.media_type,
+            tmdb,
+        )
 
 
 @router.patch("/{group_id}/films/{film_id}", response_model=GroupFilm)
@@ -100,9 +115,10 @@ async def update_film_status(
     film_id: Annotated[int, Path(ge=1)],
     payload: FilmStatusRequest,
     context: GroupContextDep,
-    db: SessionDep,
+    unit: SessionUnitDep,
 ) -> GroupFilm:
-    return await group_service.set_film_status(db, context.group, context.user, film_id, payload.status)
+    async with unit.transaction():
+        return await group_service.set_film_status(unit.db, context.group, context.user, film_id, payload.status)
 
 
 @router.put("/{group_id}/films/{film_id}/score", response_model=GroupFilm)
@@ -110,9 +126,10 @@ async def set_film_score(
     film_id: Annotated[int, Path(ge=1)],
     payload: ScoreRequest,
     context: GroupContextDep,
-    db: SessionDep,
+    unit: SessionUnitDep,
 ) -> GroupFilm:
-    return await group_service.set_score(db, context.group, context.user, film_id, payload.score)
+    async with unit.transaction():
+        return await group_service.set_score(unit.db, context.group, context.user, film_id, payload.score)
 
 
 @router.get("/{group_id}/films/{film_id}/scores", response_model=GroupFilmScores)
@@ -129,19 +146,20 @@ async def get_group_stats(context: GroupContextDep, db: SessionDep) -> GroupStat
     return await group_service.get_group_stats(db, context.group)
 
 
-@router.get(
+@router.post(
     "/{group_id}/invite",
     response_model=InviteLinkResponse,
     dependencies=[Depends(rate_limit("groups.invite", 10, 3600, scope="viewer"))],
 )
-async def get_invite_link(
+async def create_invite_link(
     request: Request,
     context: GroupContextDep,
     _user: VerifiedUser,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> InviteLinkResponse:
-    raw_token = await invite_service.create_invite(db, context.group, context.user)
+    async with unit.transaction():
+        raw_token = await invite_service.create_invite(unit.db, context.group, context.user)
     base_url = (settings.public_url or str(request.base_url)).rstrip("/")
     return InviteLinkResponse(invite_link=f"{base_url}/join/group/{raw_token}")
 
@@ -151,8 +169,13 @@ async def get_invite_link(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(rate_limit("groups.invite_revoke", 10, 3600, scope="viewer"))],
 )
-async def revoke_invite_link(context: GroupContextDep, db: SessionDep) -> None:
-    await invite_service.revoke_invites(db, context.group)
+async def revoke_invite_link(
+    context: GroupContextDep,
+    _user: VerifiedUser,
+    unit: SessionUnitDep,
+) -> None:
+    async with unit.transaction():
+        await invite_service.revoke_invites(unit.db, context.group)
 
 
 @router.post(
@@ -163,7 +186,7 @@ async def revoke_invite_link(context: GroupContextDep, db: SessionDep) -> None:
 async def join_group(
     group_id: UUID,
     user: VerifiedUser,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> GroupDetail:
     if not settings.legacy_group_join_enabled:
@@ -172,9 +195,16 @@ async def join_group(
             code="legacy_join_disabled",
             status_code=403,
         )
-    return await group_service.join_group(db, user, group_id)
+    async with unit.transaction():
+        return await group_service.join_group(
+            unit.db,
+            user,
+            group_id,
+            require_verified=settings.require_verified_email,
+        )
 
 
 @router.delete("/{group_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
-async def leave_group(context: GroupContextDep, db: LobbySessionDep) -> None:
-    await group_service.leave_group(db, context.group, context.user)
+async def leave_group(context: GroupContextDep, unit: LobbyUnitDep) -> None:
+    async with unit.transaction():
+        await group_service.leave_group(unit.db, context.group, context.user)

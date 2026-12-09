@@ -4,7 +4,6 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Request
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.tmdb import TMDBClient
@@ -12,11 +11,14 @@ from app.core.config import Settings
 from app.core.db import SessionDep
 from app.core.errors import AppError
 from app.core.sessions import SessionData, SessionStore
-from app.models.group import Group, GroupMembership
+from app.models.group import Group
 from app.models.user import User
 from app.realtime.hub import LobbyHub
+from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_events import bind_publisher
+from app.services.lobby_unit import LobbyUnit
+from app.services.session_unit import SessionUnit
 from app.services.viewer_session import resolve_member, resolve_viewer
 
 
@@ -53,6 +55,20 @@ async def get_lobby_session(
 
 
 LobbySessionDep = Annotated[AsyncSession, Depends(get_lobby_session)]
+
+
+async def get_session_unit(db: SessionDep) -> SessionUnit:
+    return SessionUnit(db)
+
+
+SessionUnitDep = Annotated[SessionUnit, Depends(get_session_unit)]
+
+
+def get_lobby_unit(db: LobbySessionDep) -> LobbyUnit:
+    return LobbyUnit(db)
+
+
+LobbyUnitDep = Annotated[LobbyUnit, Depends(get_lobby_unit)]
 
 
 def get_prefetch_finalists(request: Request) -> Callable[[UUID], None]:
@@ -153,8 +169,15 @@ OptionalLobbyViewer = Annotated[Viewer | None, Depends(get_optional_lobby_viewer
 
 @dataclass(frozen=True)
 class GroupContext:
-    group: Group
-    user: User
+    access: group_access.Access
+
+    @property
+    def group(self) -> Group:
+        return self.access.group
+
+    @property
+    def user(self) -> User:
+        return self.access.user
 
 
 async def get_group_context(
@@ -162,18 +185,8 @@ async def get_group_context(
     user: CurrentUser,
     db: SessionDep,
 ) -> GroupContext:
-    group = await db.get(Group, group_id)
-    if group is None:
-        raise AppError("Group not found.", code="not_found", status_code=404)
-    membership = await db.scalar(
-        select(GroupMembership).where(
-            GroupMembership.group_id == group.id,
-            GroupMembership.user_id == user.id,
-        )
-    )
-    if membership is None:
-        raise AppError("You are not a member of this group.", code="not_a_member", status_code=403)
-    return GroupContext(group=group, user=user)
+    access = await group_access.require(db, group_id, user)
+    return GroupContext(access=access)
 
 
 GroupContextDep = Annotated[GroupContext, Depends(get_group_context)]

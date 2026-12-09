@@ -254,6 +254,187 @@ def test_send_fails_a_row_at_the_attempt_ceiling(
     assert mailer.messages == []
 
 
+def test_live_final_attempt_is_not_failed_by_a_duplicate_task(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "sending"
+    row.attempts = MAX_SEND_ATTEMPTS
+    row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=60)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        send_email.apply(args=[row.id]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sending"
+    assert stored.attempts == MAX_SEND_ATTEMPTS
+    assert stored.last_error is None
+
+
+def test_expired_final_sending_attempt_is_failed(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    mailer = FakeMailer()
+    monkeypatch.setattr("app.tasks.email.build_mailer", lambda _: mailer)
+    row = _outbox_row()
+    row.status = "sending"
+    row.attempts = MAX_SEND_ATTEMPTS
+    row.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        send_email.apply(args=[row.id]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "failed"
+    assert stored.last_error == "Retry limit reached"
+    assert mailer.messages == []
+
+
+def test_queued_live_lease_is_sent_immediately(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_worker_runtime(test_settings)
+    mailer = FakeMailer()
+    monkeypatch.setattr("app.tasks.email.build_mailer", lambda _: mailer)
+    row = _outbox_row()
+    row.status = "queued"
+    row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=QUEUED_LEASE_SECONDS)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        send_email.apply(args=[row.id]).get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sent"
+    assert len(mailer.messages) == 1
+
+
+def test_queued_late_success_is_recorded(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "queued"
+    row.attempts = 2
+    row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=QUEUED_LEASE_SECONDS)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        _mark_sent(get_worker_runtime().sessionmaker, row.id, 2)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sent"
+    assert stored.sent_at is not None
+    assert stored.payload == {}
+
+
+def test_pending_late_success_is_recorded(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "pending"
+    row.attempts = 2
+    row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=30)
+    sync_session.add(row)
+    sync_session.commit()
+
+    try:
+        _mark_sent(get_worker_runtime().sessionmaker, row.id, 2)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "sent"
+    assert stored.sent_at is not None
+
+
+def test_failed_row_ignores_late_success(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "failed"
+    row.attempts = 2
+    row.last_error = "provider rejected the message"
+    sync_session.add(row)
+    sync_session.commit()
+    payload = dict(row.payload)
+
+    try:
+        _mark_sent(get_worker_runtime().sessionmaker, row.id, 2)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "failed"
+    assert stored.sent_at is None
+    assert stored.payload == payload
+    assert stored.last_error == "provider rejected the message"
+
+
+def test_queued_late_success_with_a_newer_attempt_is_ignored(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    init_worker_runtime(test_settings)
+    row = _outbox_row()
+    row.status = "queued"
+    row.attempts = 3
+    row.next_attempt_at = datetime(2026, 1, 1, tzinfo=UTC)
+    sync_session.add(row)
+    sync_session.commit()
+    payload = dict(row.payload)
+
+    try:
+        _mark_sent(get_worker_runtime().sessionmaker, row.id, 2)
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    stored = sync_session.get(EmailOutbox, row.id)
+    assert stored is not None
+    assert stored.status == "queued"
+    assert stored.sent_at is None
+    assert stored.payload == payload
+
+
 def test_dispatch_skips_a_queued_row_with_a_live_lease(
     sync_session: Session,
     test_settings: Settings,

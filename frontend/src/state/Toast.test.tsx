@@ -13,6 +13,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { renderWithProviders } from "../test/render";
+import { useOverlayRegistration } from "./Overlay";
 import { ToastProvider, useToast } from "./Toast";
 
 function ToastTrigger() {
@@ -31,6 +32,11 @@ function ToastTrigger() {
       Show toast
     </button>
   );
+}
+
+function OverlayTrigger({ open }: { open: boolean }) {
+  useOverlayRegistration(open);
+  return null;
 }
 
 describe("Toast", () => {
@@ -52,17 +58,21 @@ describe("Toast", () => {
     expect(dismissMock).toHaveBeenCalledWith("toast-1");
   });
 
-  it("hides open toasts while a dialog is on screen", async () => {
-    renderWithProviders(<ToastProvider>{null}</ToastProvider>);
-
-    const dialog = document.createElement("div");
-    dialog.setAttribute("role", "dialog");
-    document.body.append(dialog);
+  it("hides open toasts while a dialog is registered", async () => {
+    const view = renderWithProviders(
+      <ToastProvider>
+        <OverlayTrigger open />
+      </ToastProvider>,
+    );
 
     await waitFor(() => expect(document.body).toHaveClass("has-open-overlay"));
     expect(dismissMock).toHaveBeenCalled();
 
-    dialog.remove();
+    view.rerender(
+      <ToastProvider>
+        <OverlayTrigger open={false} />
+      </ToastProvider>,
+    );
     await waitFor(() => expect(document.body).not.toHaveClass("has-open-overlay"));
   });
 });

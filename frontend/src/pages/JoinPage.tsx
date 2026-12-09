@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Clock, Link2, Loader2, Lock, Users } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -9,24 +8,16 @@ import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
-import { createGuest } from "../lib/api-session";
+import { joinStatusLabel } from "../lib/night-view";
 import { stills } from "../lib/stills";
 import { usePageTitle } from "../lib/usePageTitle";
-import { SESSION_QUERY_KEY, useSession } from "../state/Session";
-
-function statusLabel(status: string): string {
-  if (status === "ready") return "Waiting to start";
-  if (status === "playing") return "In progress";
-  if (status === "final_round") return "Final round";
-  return "Finished";
-}
+import { useSession } from "../state/Session";
 
 export function JoinPage() {
   const { lobbyId } = useParams<{ lobbyId: string }>();
   const preview = useLobbyPreview(lobbyId);
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const { status, person } = useSession();
+  const { status, person, signInAsGuest } = useSession();
   const [joining, setJoining] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -119,9 +110,7 @@ export function JoinPage() {
     setJoining(true);
     try {
       if (status === "anonymous") {
-        await createGuest(displayName.trim());
-        await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
-        await queryClient.refetchQueries({ queryKey: SESSION_QUERY_KEY });
+        await signInAsGuest(displayName.trim());
       }
       if (!room.isParticipant) await joinLobby(room.uuid);
       navigate(`/lobby/${room.uuid}`, { replace: true });
@@ -184,7 +173,7 @@ export function JoinPage() {
               <div className="join-row">
                 <Clock size={17} aria-hidden="true" />
                 <span>Status</span>
-                <strong>{statusLabel(room.status)}</strong>
+                <strong>{joinStatusLabel(room.status)}</strong>
               </div>
             </div>
 

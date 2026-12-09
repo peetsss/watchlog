@@ -4,6 +4,7 @@ import {
   apiGroups,
   base,
   createRecorder,
+  csrfHeaders,
   deleteLobbies,
   launchBrowser,
   login,
@@ -478,8 +479,9 @@ try {
     groups.some((group) => group.name === "Friday Film Club"),
   );
 
-  const inviteResponse = await aliceContext.request.get(
+  const inviteResponse = await aliceContext.request.post(
     `${base}/api/groups/${seedGroup.id}/invite`,
+    { headers: await csrfHeaders(aliceContext) },
   );
   check("group invite link is available", inviteResponse.ok(), `${inviteResponse.status()}`);
   const invitePath = new URL((await inviteResponse.json()).invite_link).pathname;

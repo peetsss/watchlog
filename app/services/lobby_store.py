@@ -1,25 +1,47 @@
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import delete, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.domain.lobby import engine, rules
-from app.domain.lobby.exceptions import NotAMemberError
-from app.models.group import GroupMovie
+from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
-from app.services.lobby_events import LobbyEventPolicy, effective_policy, has_publisher, publish, queue_event
+from app.services.lobby_events import (
+    SAVE_CHANGED_KEY,
+    flush_finished_sync,
+    queue_event,
+    queue_finished,
+    queue_finished_sync,
+)
+from app.services.lobby_finished import LobbyFinished, finished_event
+from app.services.lobby_roster import plan_removal
+from app.services.lobby_state import prepare_update
 
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+def take_save_changed(db: AsyncSession) -> bool:
+    return bool(db.info.pop(SAVE_CHANGED_KEY, False))
+
+
+async def get_lobby(db: AsyncSession, lobby_id: UUID, *, lock: bool = False) -> Lobby:
+    statement = select(Lobby).where(Lobby.id == lobby_id)
+    if lock:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    lobby = await db.scalar(statement)
+    if lobby is None:
+        raise LobbyNotFoundError("This room is no longer available.")
+    return lobby
 
 
 async def participants(db: AsyncSession, lobby_id: UUID) -> list[LobbyParticipant]:
@@ -131,76 +153,6 @@ def load_game_sync(
     return _game_from_rows(lobby, participants, votes, picks)
 
 
-async def _record_group_winner(db: AsyncSession, lobby: Lobby, game: engine.Game) -> None:
-    if lobby.type != rules.GROUP_LOBBY or lobby.group_id is None:
-        return
-    if game.status != rules.FINISHED or game.winner is None:
-        return
-    existing = await db.scalar(
-        select(GroupMovie).where(
-            GroupMovie.group_id == lobby.group_id,
-            GroupMovie.movie_id == game.winner,
-        )
-    )
-    if existing is not None:
-        return
-    host = await db.scalar(select(LobbyParticipant).where(LobbyParticipant.id == lobby.host_participant_id))
-    try:
-        async with db.begin_nested():
-            db.add(
-                GroupMovie(
-                    group_id=lobby.group_id,
-                    movie_id=game.winner,
-                    suggested_by_id=host.user_id if host is not None else None,
-                )
-            )
-            await db.flush()
-    except IntegrityError:
-        raced = await db.scalar(
-            select(GroupMovie).where(
-                GroupMovie.group_id == lobby.group_id,
-                GroupMovie.movie_id == game.winner,
-            )
-        )
-        if raced is None:
-            raise
-
-
-def _record_group_winner_sync(session: Session, lobby: Lobby, game: engine.Game) -> None:
-    if lobby.type != rules.GROUP_LOBBY or lobby.group_id is None:
-        return
-    if game.status != rules.FINISHED or game.winner is None:
-        return
-    existing = session.scalar(
-        select(GroupMovie).where(
-            GroupMovie.group_id == lobby.group_id,
-            GroupMovie.movie_id == game.winner,
-        )
-    )
-    if existing is not None:
-        return
-    host = session.get(LobbyParticipant, lobby.host_participant_id)
-    try:
-        with session.begin_nested():
-            session.add(
-                GroupMovie(
-                    group_id=lobby.group_id,
-                    movie_id=game.winner,
-                    suggested_by_id=host.user_id if host is not None else None,
-                )
-            )
-            session.flush()
-    except IntegrityError:
-        raced = session.scalar(
-            select(GroupMovie).where(
-                GroupMovie.group_id == lobby.group_id,
-                GroupMovie.movie_id == game.winner,
-            )
-        )
-        if raced is None:
-            raise
-
-
 def _apply_game_state(
     lobby: Lobby,
     participants: list[LobbyParticipant],
@@ -249,6 +201,41 @@ def _pick_rows(lobby_id: UUID, after: engine.Game) -> list[LobbyPick]:
     ]
 
 
+@dataclass(frozen=True)
+class GameRows:
+    votes: list[LobbyVote]
+    picks: list[LobbyPick]
+
+
+def build_game_rows(lobby_id: UUID, after: engine.Game) -> GameRows:
+    return GameRows(votes=_vote_rows(lobby_id, after), picks=_pick_rows(lobby_id, after))
+
+
+@dataclass(frozen=True)
+class SavePlan:
+    changed: bool
+    finished: LobbyFinished | None
+    rows: GameRows
+    event: LobbyChanged
+
+
+def prepare_save(
+    lobby: Lobby,
+    before: engine.Game,
+    after: engine.Game,
+    reason: str,
+    *,
+    force: bool,
+) -> SavePlan:
+    update = prepare_update(before, after, force=force)
+    return SavePlan(
+        changed=update.changed,
+        finished=finished_event(lobby, after) if update.finished else None,
+        rows=build_game_rows(lobby.id, after),
+        event=LobbyChanged.changed(lobby.id, lobby.version + 1, reason),
+    )
+
+
 async def save_game(
     db: AsyncSession,
     lobby: Lobby,
@@ -258,28 +245,20 @@ async def save_game(
     reason: str = "change",
     *,
     force: bool = False,
-    policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
 ) -> Lobby:
-    policy = effective_policy(db, policy)
-    if before == after and not force:
+    plan = prepare_save(lobby, before, after, reason, force=force)
+    db.info[SAVE_CHANGED_KEY] = plan.changed
+    if not plan.changed:
         return lobby
-    if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
-        raise RuntimeError("Lobby state cannot be committed without a publisher")
-    if after.status == rules.FINISHED:
-        await _record_group_winner(db, lobby, after)
+    if plan.finished is not None:
+        queue_finished(db, plan.finished)
 
     _apply_game_state(lobby, participants, after)
     await db.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     await db.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
-    db.add_all(_vote_rows(lobby.id, after))
-    db.add_all(_pick_rows(lobby.id, after))
-
-    event = LobbyChanged(lobby.id, lobby.version, reason)
-    if policy is LobbyEventPolicy.PUBLISH:
-        await db.commit()
-        await publish(db, event)
-    elif policy is LobbyEventPolicy.QUEUE:
-        queue_event(db, event)
+    db.add_all(plan.rows.votes)
+    db.add_all(plan.rows.picks)
+    queue_event(db, plan.event)
     return lobby
 
 
@@ -293,17 +272,19 @@ def save_game_sync(
     *,
     force: bool = False,
 ) -> LobbyChanged | None:
-    if before == after and not force:
+    plan = prepare_save(lobby, before, after, reason, force=force)
+    if not plan.changed:
         return None
-    if after.status == rules.FINISHED:
-        _record_group_winner_sync(session, lobby, after)
+    if plan.finished is not None:
+        queue_finished_sync(session, plan.finished)
     _apply_game_state(lobby, participants, after)
     session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
-    session.add_all(_vote_rows(lobby.id, after))
-    session.add_all(_pick_rows(lobby.id, after))
+    session.add_all(plan.rows.votes)
+    session.add_all(plan.rows.picks)
+    flush_finished_sync(session)
     session.flush()
-    return LobbyChanged(lobby.id, lobby.version, reason)
+    return plan.event
 
 
 def convert_guest_participant(participant: LobbyParticipant, user: User) -> None:
@@ -344,11 +325,7 @@ async def add_participant(
     db: AsyncSession,
     lobby: Lobby,
     viewer: Viewer,
-    *,
-    policy: LobbyEventPolicy = LobbyEventPolicy.PUBLISH,
 ) -> Lobby:
-    if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
-        raise RuntimeError("Lobby state cannot be committed without a publisher")
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
     db.add(
@@ -370,7 +347,6 @@ async def add_participant(
         after,
         "join",
         force=True,
-        policy=policy,
     )
 
 
@@ -397,10 +373,7 @@ async def remove_participants(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
-    policy: LobbyEventPolicy = LobbyEventPolicy.QUEUE,
 ) -> Lobby:
-    if policy is LobbyEventPolicy.PUBLISH and not has_publisher(db):
-        raise RuntimeError("Lobby state cannot be committed without a publisher")
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = await load_game(db, lobby, before_participants)
@@ -420,7 +393,6 @@ async def remove_participants(
         after,
         reason,
         force=True,
-        policy=policy,
     )
 
 
@@ -495,28 +467,23 @@ def remove_user_from_lobbies_sync(
         if participant is None:
             continue
 
-        replacement_id: UUID | None = None
-        if participant.id == lobby.host_participant_id:
-            replacement = next(
-                (
-                    row
-                    for row in current_participants
-                    if row.id != participant.id and _participant_is_active(session, row, now)
-                ),
-                None,
-            )
-            if replacement is None:
-                events.append(LobbyChanged(lobby.id, lobby.version + 1, "lobby_deleted"))
-                session.delete(lobby)
-                continue
-            replacement_id = replacement.id
+        plan = plan_removal(
+            lobby,
+            current_participants,
+            {participant.id},
+            lambda row: _participant_is_active(session, row, now),
+        )
+        if plan.delete_lobby:
+            events.append(LobbyChanged.deleted(lobby.id, lobby.version))
+            session.delete(lobby)
+            continue
 
         event = remove_participants_sync(
             session,
             lobby,
             {participant.id},
             reason,
-            host_replacement_id=replacement_id,
+            host_replacement_id=plan.host_replacement_id,
         )
         if event is not None:
             events.append(event)

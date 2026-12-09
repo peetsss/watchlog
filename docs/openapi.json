@@ -1207,6 +1207,10 @@
             "title": "Round Number",
             "type": "integer"
           },
+          "shortlisted": {
+            "title": "Shortlisted",
+            "type": "boolean"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -1226,6 +1230,10 @@
           "submitted_count": {
             "title": "Submitted Count",
             "type": "integer"
+          },
+          "tie": {
+            "title": "Tie",
+            "type": "boolean"
           },
           "type": {
             "title": "Type",
@@ -1330,10 +1338,12 @@
           "submitted_count",
           "viewer_vote",
           "revealed",
+          "shortlisted",
           "vote_tally",
           "ballot",
           "finalists",
           "picks_revealed",
+          "tie",
           "viewer_pick",
           "winner",
           "capabilities"
@@ -3823,8 +3833,8 @@
           "groups"
         ]
       },
-      "get": {
-        "operationId": "get_invite_link_api_groups__group_id__invite_get",
+      "post": {
+        "operationId": "create_invite_link_api_groups__group_id__invite_post",
         "parameters": [
           {
             "in": "path",
@@ -3859,7 +3869,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Invite Link",
+        "summary": "Create Invite Link",
         "tags": [
           "groups"
         ]
