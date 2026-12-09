@@ -94,7 +94,6 @@ describe("query policy", () => {
     expect(invalidatedKeys(client)).toEqual([
       groupKeys.detail("group-1"),
       groupKeys.watchlist("group-1"),
-      groupKeys.stats("group-1"),
       groupKeys.list(),
       homeKeys.all,
     ]);
@@ -108,7 +107,6 @@ describe("query policy", () => {
 
     expect(invalidatedKeys(client)).toEqual([
       groupKeys.watchlist("group-1"),
-      groupKeys.stats("group-1"),
       groupKeys.scores("group-1", 7),
       homeKeys.all,
     ]);
@@ -163,7 +161,6 @@ describe("query policy", () => {
       homeKeys.all,
       lobbyKeys.active(),
       groupKeys.watchlist("group-1"),
-      groupKeys.stats("group-1"),
       groupKeys.list(),
       groupKeys.detail("group-1"),
     ]);

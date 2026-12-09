@@ -26,7 +26,6 @@ from app.schemas.groups import (
     GroupFilmScores,
     GroupList,
     GroupPreview,
-    GroupStats,
     InviteLinkResponse,
     ScoreRequest,
 )
@@ -142,11 +141,6 @@ async def get_film_scores(
     db: SessionDep,
 ) -> GroupFilmScores:
     return await group_service.get_film_scores(db, context.group, film_id)
-
-
-@router.get("/{group_id}/stats", response_model=GroupStats)
-async def get_group_stats(context: GroupContextDep, db: SessionDep) -> GroupStats:
-    return await group_service.get_group_stats(db, context.group, context.user)
 
 
 @router.post(

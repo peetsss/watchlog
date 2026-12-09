@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useGroup, useGroupStats, useGroupWatchlist } from "../../lib/api-groups";
+import { useGroup, useGroupWatchlist } from "../../lib/api-groups";
 import {
   type GroupFilter,
   type GroupSort,
@@ -10,13 +10,15 @@ import {
 export function useGroupScreen(groupId: string | undefined) {
   const groupQuery = useGroup(groupId);
   const watchlistQuery = useGroupWatchlist(groupId);
-  const statsQuery = useGroupStats(groupId);
   const [filter, setFilter] = useState<GroupFilter>("all");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<GroupSort>("recent");
 
-  const films = watchlistQuery.data ?? [];
-  const stats = useMemo(() => groupStats(films, statsQuery.data), [films, statsQuery.data]);
+  const films = watchlistQuery.data?.films ?? [];
+  const stats = useMemo(
+    () => groupStats(films, watchlistQuery.data?.averageScore),
+    [films, watchlistQuery.data?.averageScore],
+  );
   const visibleFilms = useMemo(
     () => selectVisibleFilms(films, { filter, query, sort }),
     [films, filter, query, sort],

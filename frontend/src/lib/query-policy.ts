@@ -45,7 +45,6 @@ export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: stri
   for (const queryKey of [
     groupKeys.detail(groupId),
     groupKeys.watchlist(groupId),
-    groupKeys.stats(groupId),
     groupKeys.list(),
     homeKeys.all,
   ]) {
@@ -60,7 +59,6 @@ export function invalidateGroupFilmScored(
 ): void {
   for (const queryKey of [
     groupKeys.watchlist(groupId),
-    groupKeys.stats(groupId),
     groupKeys.scores(groupId, filmId),
     homeKeys.all,
   ]) {
@@ -104,7 +102,6 @@ export function invalidateNightChanged(
   if (next.status === "finished" && next.groupId) {
     for (const queryKey of [
       groupKeys.watchlist(next.groupId),
-      groupKeys.stats(next.groupId),
       groupKeys.list(),
       groupKeys.detail(next.groupId),
     ]) {
