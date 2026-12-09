@@ -269,7 +269,7 @@ try {
   await alice.unroute("**/api/groups*");
 
   await dialog.locator(".choice-list .choice").first().click();
-  await dialog.getByRole("button", { name: /Start the room/i }).click();
+  await dialog.getByRole("button", { name: /Start a night/i }).click();
   await alice.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   const lobbyId = new URL(alice.url()).pathname.split("/").pop();
   lobbyIds.push(lobbyId);
@@ -280,12 +280,14 @@ try {
   await alice.goto(`${base}/`, { waitUntil: "networkidle" });
   await alice.getByRole("button", { name: /Start a movie night/i }).click();
   const reopenDialog = alice.getByRole("dialog");
-  await reopenDialog.getByRole("button", { name: /Reopen the room/i }).waitFor({ timeout: 10_000 });
+  await reopenDialog
+    .getByRole("button", { name: /Reopen the night/i })
+    .waitFor({ timeout: 10_000 });
   check(
     "existing group room is offered as reopen",
-    await reopenDialog.getByRole("button", { name: /Reopen the room/i }).isVisible(),
+    await reopenDialog.getByRole("button", { name: /Reopen the night/i }).isVisible(),
   );
-  await reopenDialog.getByRole("button", { name: /Reopen the room/i }).click();
+  await reopenDialog.getByRole("button", { name: /Reopen the night/i }).click();
   await alice.waitForURL(roomUrl, { timeout: 10_000 });
   await alice.getByText("The room is filling up.").waitFor();
 

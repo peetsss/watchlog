@@ -29,6 +29,16 @@ class SendClaim:
     payload: dict[str, object]
     attempts: int
 
+    @property
+    def completion(self) -> Completion:
+        return Completion(self.outbox_id, self.attempts)
+
+
+@dataclass(frozen=True)
+class Completion:
+    outbox_id: int
+    attempts: int
+
 
 def _retry_delay(attempts: int) -> timedelta:
     return timedelta(seconds=min(30 * (2 ** max(attempts - 1, 0)), 3600))
@@ -166,16 +176,16 @@ class EmailOutboxLifecycle:
         with self._sessionmaker() as session:
             return claim_send(session, outbox_id, now)
 
-    def complete(self, claim: SendClaim, now: datetime) -> None:
+    def complete(self, completion: Completion, now: datetime) -> None:
         with self._sessionmaker() as session:
-            mark_sent(session, claim.outbox_id, claim.attempts, now)
+            mark_sent(session, completion.outbox_id, completion.attempts, now)
 
-    def fail(self, claim: SendClaim, error: str, *, retryable: bool, now: datetime) -> None:
+    def fail(self, completion: Completion, error: str, *, retryable: bool, now: datetime) -> None:
         with self._sessionmaker() as session:
             mark_failed_or_retry(
                 session,
-                claim.outbox_id,
-                claim.attempts,
+                completion.outbox_id,
+                completion.attempts,
                 error,
                 retryable=retryable,
                 now=now,

@@ -18,7 +18,7 @@ export function GroupsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [startGroupId, setStartGroupId] = useState<string | null>(null);
 
-  const groups = groupsQuery.cards;
+  const groups = groupsQuery.data ?? [];
 
   if (groupsQuery.isPending) {
     return (
@@ -63,20 +63,13 @@ export function GroupsPage() {
         <div>
           {groups.length ? (
             <div className="group-list">
-              {groups.map(({ group, films }) => {
-                const lastWatched = films.find((film) => film.status === "watched");
+              {groups.map((group) => {
+                const lastWatched = group.lastWatched;
                 const action = nightAction(group.activeLobby);
 
                 return (
                   <article className="group-row" key={group.id}>
-                    <PosterStack
-                      movies={films.slice(0, 3).map((film) => ({
-                        id: film.id,
-                        title: film.movie.title,
-                        poster: film.movie.poster,
-                      }))}
-                      className="group-row-posters"
-                    />
+                    <PosterStack movies={group.posters} className="group-row-posters" />
                     <div className="group-row-body">
                       <div className="group-row-top">
                         <div>
@@ -114,7 +107,7 @@ export function GroupsPage() {
                         </span>
                         <span className="meta-item">
                           {lastWatched
-                            ? `Last watched: ${lastWatched.movie.title}`
+                            ? `Last watched: ${lastWatched.title}`
                             : "No movies watched yet"}
                         </span>
                         <Link to={`/groups/${group.id}`} className="meta-item group-open-link">

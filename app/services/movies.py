@@ -1,5 +1,4 @@
 from sqlalchemy import select, tuple_
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.tmdb import BACKDROP_BASE_URL, POSTER_BASE_URL, AsyncMovieClient
@@ -8,6 +7,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.models.movie import Movie
 from app.schemas.movies import MovieDetail, MovieSearchResult
+from app.services.get_or_create import get_or_create
 from app.services.identity import Viewer
 from app.services.viewer_session import viewer_region
 from app.services.watch_providers import get_watch_availability
@@ -87,16 +87,12 @@ async def get_or_create_movie(
 
     # User-directed additions deliberately bypass the catalogue discovery policy:
     # the member chose this title, so release-status and overview gating would surprise them.
-    movie = create_movie_from_details(details, media_type)
-    try:
-        async with db.begin_nested():
-            db.add(movie)
-            await db.flush()
-    except IntegrityError:
-        existing = await db.scalar(select(Movie).where(Movie.tmdb_id == tmdb_id, Movie.media_type == media_type))
-        if existing is not None:
-            return existing
-        raise
+    movie = await get_or_create(
+        db,
+        Movie,
+        (Movie.tmdb_id == tmdb_id, Movie.media_type == media_type),
+        lambda: create_movie_from_details(details, media_type),
+    )
     await db.refresh(movie)
     return movie
 

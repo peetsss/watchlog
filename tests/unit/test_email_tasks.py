@@ -1,20 +1,39 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.clients.resend import EmailMessage, MailError
 from app.core.config import Settings
 from app.models.email import EmailOutbox
+from app.services.email_outbox import Completion, EmailOutboxLifecycle, utcnow
 from app.tasks.email import (
     MAX_SEND_ATTEMPTS,
     QUEUED_LEASE_SECONDS,
-    _mark_failed_or_retry,
-    _mark_sent,
     dispatch_email_outbox,
     send_email,
 )
 from app.workers.runtime import dispose_worker_runtime, get_worker_runtime, init_worker_runtime
+
+
+def _mark_sent(sessionmaker: sessionmaker[Session], outbox_id: int, attempts: int) -> None:
+    EmailOutboxLifecycle(sessionmaker).complete(Completion(outbox_id, attempts), utcnow())
+
+
+def _mark_failed_or_retry(
+    sessionmaker: sessionmaker[Session],
+    outbox_id: int,
+    attempts: int,
+    error: str,
+    *,
+    retryable: bool,
+) -> None:
+    EmailOutboxLifecycle(sessionmaker).fail(
+        Completion(outbox_id, attempts),
+        error,
+        retryable=retryable,
+        now=utcnow(),
+    )
 
 
 class FakeMailer:

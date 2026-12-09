@@ -12,6 +12,11 @@ class SessionRefresh:
     refreshed: bool
 
 
+@dataclass(frozen=True)
+class SessionRevocation:
+    user_id: int
+
+
 class SessionService:
     def __init__(self, store: SessionStore, settings: Settings) -> None:
         self._store = store

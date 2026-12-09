@@ -12,6 +12,7 @@ type WatchAvailability = Schemas["WatchAvailability"];
 type WatchProviderRef = Schemas["WatchProviderRef"];
 type HomeResponse = Schemas["HomeResponse"];
 type GroupFilm = Schemas["GroupFilm"];
+type GroupCard = Schemas["GroupCard"];
 type MovieSearchResult = Schemas["MovieSearchResult"];
 type MemberScore = Schemas["MemberScore"];
 type GroupMember = Schemas["GroupMember"];
@@ -222,10 +223,26 @@ export function groupFilm(overrides: Partial<GroupFilm> = {}): GroupFilm {
     movie: movieSummary(),
     status: "up_next",
     added_at: "2024-01-01T00:00:00Z",
-    added_by: "alice",
+    added_by: { id: 1, username: "alice", initials: "AL", color: "#123456" },
     club_score: null,
     score_count: 0,
     your_score: null,
+    ...overrides,
+  };
+}
+
+export function groupCard(overrides: Partial<GroupCard> = {}): GroupCard {
+  return {
+    id: "group-1",
+    name: "Friday Film Club",
+    description: "Weekly picks",
+    member_count: 1,
+    film_count: 1,
+    members: [],
+    active_lobby: null,
+    created_at: "2024-01-01T00:00:00Z",
+    posters: [movieSummary()],
+    last_watched: movieSummary(),
     ...overrides,
   };
 }

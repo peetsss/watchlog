@@ -253,7 +253,6 @@ export function GroupPage() {
             {visible.map((film, index) => {
               const movie = film.movie;
               const watched = film.status === "watched";
-              const addedBy = group.members.find((member) => member.name === film.addedBy);
               const average = film.clubScore;
 
               return (
@@ -316,9 +315,9 @@ export function GroupPage() {
                     </div>
 
                     <div className="watch-card-added">
-                      {addedBy ? <Avatar person={addedBy} size={16} /> : null}
+                      {film.addedBy ? <Avatar person={film.addedBy} size={16} /> : null}
                       <span>
-                        {film.addedBy ? `${film.addedBy} · ` : ""}
+                        {film.addedBy ? `${film.addedBy.name} · ` : ""}
                         {formatDate(film.addedAt)}
                       </span>
                     </div>

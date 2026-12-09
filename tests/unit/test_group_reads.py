@@ -1,3 +1,6 @@
+from datetime import UTC, datetime
+
+import pytest
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -5,8 +8,9 @@ from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.user import User
-from app.services.group_reads import GroupSnapshot
+from app.services.group_reads import GroupSnapshot, build_group_cards
 from app.services.groups import list_groups
+from app.services.home import get_home
 
 
 async def test_list_groups_bulk_loads_summaries(db_session: AsyncSession) -> None:
@@ -54,14 +58,32 @@ async def test_list_groups_bulk_loads_summaries(db_session: AsyncSession) -> Non
     assert len(statements) <= 9
 
 
-async def test_group_snapshot_loads_detail_and_films(db_session: AsyncSession) -> None:
+async def test_group_snapshot_loads_detail_and_scoped_ordered_films(db_session: AsyncSession) -> None:
     user = User(username="alice", password_hash="unused")
     group = Group(name="Friday Film Club", description="Weekly picks")
-    movie = Movie(tmdb_id=900100, title="Dune", media_type="movie")
-    db_session.add_all([user, group, movie])
+    other_group = Group(name="Saturday Club")
+    older = Movie(tmdb_id=900100, title="Dune", media_type="movie")
+    newer = Movie(tmdb_id=900101, title="Arrival", media_type="movie")
+    foreign = Movie(tmdb_id=900102, title="Heat", media_type="movie")
+    db_session.add_all([user, group, other_group, older, newer, foreign])
     await db_session.flush()
     db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
-    db_session.add(GroupMovie(group_id=group.id, movie_id=movie.id))
+    db_session.add(GroupMembership(group_id=other_group.id, user_id=user.id, role="admin"))
+    db_session.add_all(
+        [
+            GroupMovie(
+                group_id=group.id,
+                movie_id=older.id,
+                added_at=datetime(2026, 1, 1, tzinfo=UTC),
+            ),
+            GroupMovie(
+                group_id=group.id,
+                movie_id=newer.id,
+                added_at=datetime(2026, 1, 2, tzinfo=UTC),
+            ),
+            GroupMovie(group_id=other_group.id, movie_id=foreign.id),
+        ]
+    )
     await db_session.flush()
 
     snapshot = await GroupSnapshot.load(db_session, group, user)
@@ -70,5 +92,56 @@ async def test_group_snapshot_loads_detail_and_films(db_session: AsyncSession) -
     detail = snapshot.detail()
     assert detail.id == group.id
     assert detail.member_count == 1
-    assert detail.film_count == 1
-    assert [film.movie.title for film in films] == ["Dune"]
+    assert detail.film_count == 2
+    assert [film.movie.title for film in films] == ["Arrival", "Dune"]
+
+
+async def test_home_does_not_fetch_the_group_row(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    db_session.add_all([user, group])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+    await db_session.commit()
+    fetched: list[type[object]] = []
+    original = AsyncSession.get
+
+    async def spy(self: AsyncSession, entity: type[object], ident: object, **kwargs: object) -> object:
+        fetched.append(entity)
+        return await original(self, entity, ident, **kwargs)
+
+    monkeypatch.setattr(AsyncSession, "get", spy)
+
+    await get_home(db_session, user)
+
+    assert Group not in fetched
+
+
+async def test_group_cards_include_posters_and_last_watched(db_session: AsyncSession) -> None:
+    user = User(username="alice", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    db_session.add_all([user, group])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+    movies = [Movie(tmdb_id=920000 + index, title=f"Film {index}", media_type="movie") for index in range(4)]
+    db_session.add_all(movies)
+    await db_session.flush()
+    for index, movie in enumerate(movies):
+        db_session.add(
+            GroupMovie(
+                group_id=group.id,
+                movie_id=movie.id,
+                status="watched" if index == 2 else "up_next",
+                added_at=datetime(2026, 1, index + 1, tzinfo=UTC),
+            )
+        )
+    await db_session.flush()
+
+    cards = await build_group_cards(db_session, [group], user)
+
+    assert [movie.title for movie in cards[0].posters] == ["Film 3", "Film 2", "Film 1"]
+    assert cards[0].last_watched is not None
+    assert cards[0].last_watched.title == "Film 2"

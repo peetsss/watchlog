@@ -25,10 +25,6 @@ class GroupSummary(BaseModel):
     active_lobby: JoinPreview | None = None
 
 
-class GroupList(BaseModel):
-    groups: list[GroupSummary]
-
-
 class GroupPreview(BaseModel):
     id: UUID
     name: str
@@ -58,10 +54,26 @@ class MovieSummary(BaseModel):
     backdrop_path: str | None
 
 
+class GroupCard(GroupDetail):
+    posters: list[MovieSummary]
+    last_watched: MovieSummary | None
+
+
+class GroupList(BaseModel):
+    groups: list[GroupCard]
+
+
 class GroupRef(BaseModel):
     id: UUID
     name: str
     status: Literal["up_next", "watched"]
+
+
+class PersonRef(BaseModel):
+    id: int
+    username: str
+    initials: str
+    color: str
 
 
 class GroupFilm(BaseModel):
@@ -69,7 +81,7 @@ class GroupFilm(BaseModel):
     movie: MovieSummary
     status: Literal["up_next", "watched"]
     added_at: datetime
-    added_by: str | None
+    added_by: PersonRef | None
     club_score: float | None
     score_count: int
     your_score: float | None

@@ -39,6 +39,10 @@ async def session_envelope(db: AsyncSession, user: User) -> SessionEnvelope:
     )
 
 
+def anonymous_session_envelope() -> SessionEnvelope:
+    return SessionEnvelope(mode="anonymous", viewer=None, stats=None, email=None)
+
+
 def guest_session_envelope(guest: Guest) -> SessionEnvelope:
     return SessionEnvelope(
         mode="guest",

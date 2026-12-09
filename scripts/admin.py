@@ -19,24 +19,13 @@ from app.models.invite import GroupInvite  # noqa: E402
 from app.models.lobby import Lobby  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.realtime.events import LobbyChanged  # noqa: E402
-from app.realtime.hub import publish_events_sync  # noqa: E402
-from app.services import lobby_store  # noqa: E402
+from app.realtime.hub import SyncLobbyPublisher  # noqa: E402
+from app.services import lobby_eviction  # noqa: E402
 from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
 
 
 def _publish(events: list[LobbyChanged]) -> None:
-    if not events:
-        return
-    client: Redis | None = None
-    try:
-        settings = Settings()
-        client = Redis.from_url(settings.redis_url, socket_timeout=2.0, socket_connect_timeout=2.0)
-        publish_events_sync(client, events)
-    except Exception:
-        print("warning: lobby events could not be published")
-    finally:
-        if client is not None:
-            client.close()
+    SyncLobbyPublisher(Settings().redis_url).publish(events)
 
 
 def _user(session: Session, username: str) -> User:
@@ -66,7 +55,7 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
         for group_id in group_ids:
             recompute_watched_statuses_sync(session, group_id)
-        events = lobby_store.remove_user_from_lobbies_sync(session, user.id)
+        events = lobby_eviction.remove_user_from_lobbies_sync(session, user.id)
         session.commit()
         _publish(events)
         print(f"disabled {user.username}")

@@ -9,6 +9,7 @@ import { api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { movieKeys } from "./query-keys";
 import { retryUnlessUnavailable } from "./query-policy";
+import { requiredValue } from "./required";
 
 async function fetchMovieSearch(query: string): Promise<MovieSearchView[]> {
   const payload = await unwrap<components["schemas"]["MovieSearchEnvelope"]>(
@@ -34,11 +35,11 @@ export function useMovieSearch(query: string) {
   });
 }
 
-export function useMovieDetail(movieId: number | null, enabled: boolean) {
+export function useMovieDetail(movieId: number | null) {
   return useQuery({
-    queryKey: movieKeys.detail(movieId ?? 0),
-    queryFn: () => fetchMovieDetail(movieId as number),
-    enabled: enabled && movieId !== null,
+    queryKey: movieKeys.detail(movieId),
+    queryFn: () => fetchMovieDetail(requiredValue(movieId)),
+    enabled: movieId !== null,
     staleTime: 5 * 60_000,
     retry: retryUnlessUnavailable,
   });

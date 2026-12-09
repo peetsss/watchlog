@@ -12,28 +12,22 @@ import { api, unwrap } from "../lib/api";
 import { createGuest } from "../lib/api-session";
 import type { components } from "../lib/api-types";
 import type { Person } from "../lib/person";
-import { sessionKeys } from "../lib/query-keys";
-import { clearUserQueries, invalidateSession } from "../lib/query-policy";
+import { invalidateSession } from "../lib/query-policy";
+import { clearSession, SESSION_QUERY_KEY, writeSession } from "../lib/session-cache";
 
 type ViewerStats = components["schemas"]["ViewerStats"];
 type SessionViewer = components["schemas"]["SessionViewer"];
-type SessionEnvelope = components["schemas"]["SessionEnvelope"];
 
-export const SESSION_QUERY_KEY = sessionKeys.me();
+import type { SessionEnvelope } from "../lib/session-cache";
+
+export { SESSION_QUERY_KEY } from "../lib/session-cache";
 
 type SessionStatus = "loading" | "member" | "guest" | "anonymous" | "error";
 
-const ANONYMOUS_SESSION: SessionEnvelope = {
-  mode: "anonymous",
-  viewer: null,
-  stats: null,
-  email: null,
-};
 const LOGOUT_TIMEOUT_MS = 10_000;
 
 export function clearSessionCache(queryClient: QueryClient) {
-  clearUserQueries(queryClient);
-  queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
+  clearSession(queryClient);
   void invalidateSession(queryClient);
 }
 
@@ -86,9 +80,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const payload = await unwrap<SessionEnvelope>(
         api.POST("/api/auth/login", { body: { identifier, password } }),
       );
-      clearUserQueries(queryClient);
-      queryClient.setQueryData(SESSION_QUERY_KEY, payload);
-      void invalidateSession(queryClient);
+      writeSession(queryClient, payload);
     },
     [queryClient],
   );
@@ -98,9 +90,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const payload = await unwrap<SessionEnvelope>(
         api.POST("/api/auth/register", { body: { username, email, password } }),
       );
-      clearUserQueries(queryClient);
-      queryClient.setQueryData(SESSION_QUERY_KEY, payload);
-      void invalidateSession(queryClient);
+      writeSession(queryClient, payload);
     },
     [queryClient],
   );
@@ -111,10 +101,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const payload = await createGuest(displayName);
       const person = toPerson(payload.viewer);
       if (!person) throw new Error("The guest session did not return a viewer.");
-      clearUserQueries(queryClient);
-      // The guest endpoint returns a full envelope, so seeding it is the
-      // session fetch. Do not invalidate here; that would reintroduce the GET.
-      queryClient.setQueryData(SESSION_QUERY_KEY, payload);
+      writeSession(queryClient, payload, { seedOnly: true });
       return person;
     },
     [queryClient],
@@ -125,8 +112,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const operation = (async () => {
       setSigningOut(true);
       void queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
-      clearUserQueries(queryClient);
-      queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
+      clearSession(queryClient);
       try {
         await unwrap(
           api.POST("/api/auth/logout", {
@@ -136,7 +122,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         );
       } finally {
         await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
-        queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
+        clearSession(queryClient);
         setSigningOut(false);
       }
     })();

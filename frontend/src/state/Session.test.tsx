@@ -267,14 +267,14 @@ describe("SessionProvider", () => {
   });
 
   it("signs in and seeds a member session", async () => {
-    get.mockResolvedValue(response(anonymous) as never);
+    get.mockResolvedValueOnce(response(anonymous) as never);
     post.mockResolvedValue(response(member) as never);
 
     const { result, queryClient } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("anonymous"));
+    get.mockReturnValue(new Promise(() => {}) as never);
     seedUserQueries(queryClient);
 
-    get.mockResolvedValue(response(member) as never);
     await act(async () => {
       await result.current.signIn("alice", "correct horse");
     });
@@ -283,19 +283,19 @@ describe("SessionProvider", () => {
       body: { identifier: "alice", password: "correct horse" },
     });
     expectUserQueriesCleared(queryClient);
-    await waitFor(() => expect(result.current.status).toBe("member"));
-    expect(result.current.person?.name).toBe("alice");
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(member);
+    await waitFor(() => expect(result.current.person?.name).toBe("alice"));
   });
 
   it("registers and preserves the email in the cached session", async () => {
-    get.mockResolvedValue(response(anonymous) as never);
+    get.mockResolvedValueOnce(response(anonymous) as never);
     post.mockResolvedValue(response(member) as never);
 
     const { result, queryClient } = renderSession();
     await waitFor(() => expect(result.current.status).toBe("anonymous"));
+    get.mockReturnValue(new Promise(() => {}) as never);
     seedUserQueries(queryClient);
 
-    get.mockResolvedValue(response(member) as never);
     await act(async () => {
       await result.current.register("alice", "alice@example.com", "correct horse");
     });
@@ -304,6 +304,7 @@ describe("SessionProvider", () => {
       body: { username: "alice", email: "alice@example.com", password: "correct horse" },
     });
     expectUserQueriesCleared(queryClient);
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(member);
     await waitFor(() => expect(result.current.email).toBe("alice@example.com"));
   });
 

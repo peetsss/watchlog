@@ -9,14 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.domain.lobby import engine, rules
 from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
-from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyEvent
-from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner_sync
-from app.services.lobby_roster import plan_removal
 from app.services.lobby_state import prepare_update
 
 
@@ -390,48 +387,6 @@ async def remove_participants(
     )
 
 
-async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, user_id: int) -> list[LobbyChanged]:
-    lobbies = list(
-        await db.scalars(
-            select(Lobby)
-            .where(
-                Lobby.group_id == group_id,
-                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
-            )
-            .order_by(Lobby.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    )
-    active_user_ids = await group_access.active_member_ids(db, group_id)
-    events: list[LobbyChanged] = []
-    for lobby in lobbies:
-        current_participants = await participants(db, lobby.id)
-        participant = next((row for row in current_participants if row.user_id == user_id), None)
-        if participant is None:
-            continue
-        plan = plan_removal(
-            lobby,
-            current_participants,
-            {participant.id},
-            lambda row: row.user_id in active_user_ids,
-        )
-        if plan.delete_lobby:
-            events.append(LobbyChanged.deleted(lobby.id, lobby.version))
-            await db.delete(lobby)
-            continue
-        outcome = await remove_participants(
-            db,
-            lobby,
-            {participant.id},
-            "member_left",
-            host_replacement_id=plan.host_replacement_id,
-        )
-        if outcome.event is not None:
-            events.append(outcome.event)
-    return events
-
-
 def remove_participants_sync(
     session: Session,
     lobby: Lobby,
@@ -452,75 +407,3 @@ def remove_participants_sync(
     after_participants = participants_sync(session, lobby.id)
     after = engine.reconcile(load_game_sync(session, lobby, after_participants))
     return save_game_sync(session, lobby, after_participants, before, after, reason, force=True)
-
-
-def _participant_is_active(session: Session, participant: LobbyParticipant, now: datetime) -> bool:
-    if participant.user_id is not None:
-        user = session.get(User, participant.user_id)
-        return user is not None and user.is_active
-    if participant.guest_id is not None:
-        guest = session.get(Guest, participant.guest_id)
-        return (
-            guest is not None
-            and guest.claimed_by_user_id is None
-            and (guest.expires_at is None or guest.expires_at > now)
-        )
-    return False
-
-
-def remove_user_from_lobbies_sync(
-    session: Session,
-    user_id: int,
-    reason: str = "member_disabled",
-) -> list[LobbyChanged]:
-    lobby_ids = list(
-        session.scalars(
-            select(LobbyParticipant.lobby_id)
-            .join(Lobby, Lobby.id == LobbyParticipant.lobby_id)
-            .where(
-                LobbyParticipant.user_id == user_id,
-                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
-            )
-        )
-    )
-    if not lobby_ids:
-        return []
-
-    lobbies = list(
-        session.scalars(
-            select(Lobby)
-            .where(Lobby.id.in_(lobby_ids))
-            .order_by(Lobby.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    )
-    events: list[LobbyChanged] = []
-    now = datetime.now(UTC)
-    for lobby in lobbies:
-        current_participants = participants_sync(session, lobby.id)
-        participant = next((row for row in current_participants if row.user_id == user_id), None)
-        if participant is None:
-            continue
-
-        plan = plan_removal(
-            lobby,
-            current_participants,
-            {participant.id},
-            lambda row: _participant_is_active(session, row, now),
-        )
-        if plan.delete_lobby:
-            events.append(LobbyChanged.deleted(lobby.id, lobby.version))
-            session.delete(lobby)
-            continue
-
-        event = remove_participants_sync(
-            session,
-            lobby,
-            {participant.id},
-            reason,
-            host_replacement_id=plan.host_replacement_id,
-        )
-        if event is not None:
-            events.append(event)
-    return events

@@ -4,8 +4,13 @@ import { type LobbyPreviewView, lobbyPreviewToView } from "./lobby-views";
 import { type MovieSummaryView, movieSummaryToView } from "./movie-views";
 
 type ApiGroupMember = components["schemas"]["GroupMember"];
-type ApiGroupSummary = components["schemas"]["GroupSummary"];
+type ApiGroupSummary = Pick<
+  components["schemas"]["GroupDetail"],
+  "id" | "name" | "description" | "member_count" | "film_count" | "members" | "active_lobby"
+>;
+type ApiGroupCard = components["schemas"]["GroupCard"];
 type ApiGroupFilm = components["schemas"]["GroupFilm"];
+type ApiPersonRef = components["schemas"]["PersonRef"];
 type ApiGroupPreview = components["schemas"]["GroupPreview"];
 type ApiGroupStats = components["schemas"]["GroupStats"];
 type ApiMemberScore = components["schemas"]["MemberScore"];
@@ -22,6 +27,11 @@ export type GroupSummaryView = {
   memberCount: number;
   filmCount: number;
   activeLobby: LobbyPreviewView | null;
+};
+
+export type GroupCardView = GroupSummaryView & {
+  posters: MovieSummaryView[];
+  lastWatched: MovieSummaryView | null;
 };
 
 export type GroupPreviewView = {
@@ -44,7 +54,7 @@ export type GroupFilmView = {
   movie: MovieSummaryView;
   status: "up_next" | "watched";
   addedAt: string;
-  addedBy: string | null;
+  addedBy: Person | null;
   clubScore: number | null;
   scoreCount: number;
   yourScore: number | null;
@@ -63,6 +73,15 @@ export type GroupStatsView = {
   memberCount: number;
   averageScore: number | null;
 };
+
+function personRefToView(ref: ApiPersonRef): Person {
+  return {
+    id: String(ref.id),
+    name: ref.username,
+    short: ref.initials,
+    color: ref.color,
+  };
+}
 
 function memberToPerson(member: ApiGroupMember): GroupMemberView {
   return {
@@ -95,6 +114,14 @@ export function groupSummaryToView(group: ApiGroupSummary): GroupSummaryView {
   };
 }
 
+export function groupCardToView(group: ApiGroupCard): GroupCardView {
+  return {
+    ...groupSummaryToView(group),
+    posters: group.posters.map(movieSummaryToView),
+    lastWatched: group.last_watched ? movieSummaryToView(group.last_watched) : null,
+  };
+}
+
 export function groupPreviewToView(preview: ApiGroupPreview): GroupPreviewView {
   return {
     id: preview.id,
@@ -112,7 +139,7 @@ export function groupFilmToView(film: ApiGroupFilm): GroupFilmView {
     movie: movieSummaryToView(film.movie),
     status: film.status,
     addedAt: film.added_at,
-    addedBy: film.added_by,
+    addedBy: film.added_by ? personRefToView(film.added_by) : null,
     clubScore: film.club_score,
     scoreCount: film.score_count,
     yourScore: film.your_score,

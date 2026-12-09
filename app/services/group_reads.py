@@ -9,7 +9,16 @@ from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.user import User
-from app.schemas.groups import GroupDetail, GroupFilm, GroupMember, GroupRef, JoinPreview, MovieSummary
+from app.schemas.groups import (
+    GroupCard,
+    GroupDetail,
+    GroupFilm,
+    GroupMember,
+    GroupRef,
+    JoinPreview,
+    MovieSummary,
+    PersonRef,
+)
 from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.lobby_projection import get_join_previews
@@ -112,6 +121,67 @@ async def build_group_detail(db: AsyncSession, group: Group, user: User) -> Grou
     return (await GroupSnapshot.load(db, group, user)).detail()
 
 
+async def build_group_cards(db: AsyncSession, groups: list[Group], user: User) -> list[GroupCard]:
+    if not groups:
+        return []
+    snapshots = await GroupSnapshot.load_many(db, groups, user)
+    group_ids = [group.id for group in groups]
+    poster_rank = (
+        select(
+            GroupMovie.group_id,
+            GroupMovie.id.label("group_movie_id"),
+            func.row_number()
+            .over(
+                partition_by=GroupMovie.group_id,
+                order_by=(GroupMovie.added_at.desc(), GroupMovie.id.desc()),
+            )
+            .label("rank"),
+        )
+        .where(GroupMovie.group_id.in_(group_ids))
+        .subquery()
+    )
+    poster_rows = await db.execute(
+        select(poster_rank.c.group_id, Movie)
+        .join(GroupMovie, GroupMovie.id == poster_rank.c.group_movie_id)
+        .join(Movie, Movie.id == GroupMovie.movie_id)
+        .where(poster_rank.c.rank <= 3)
+        .order_by(poster_rank.c.group_id, poster_rank.c.rank)
+    )
+    posters: dict[UUID, list[MovieSummary]] = {}
+    for group_id, movie in poster_rows:
+        posters.setdefault(group_id, []).append(MovieSummary.model_validate(movie))
+
+    watched_rank = (
+        select(
+            GroupMovie.group_id,
+            GroupMovie.id.label("group_movie_id"),
+            func.row_number()
+            .over(
+                partition_by=GroupMovie.group_id,
+                order_by=(GroupMovie.added_at.desc(), GroupMovie.id.desc()),
+            )
+            .label("rank"),
+        )
+        .where(GroupMovie.group_id.in_(group_ids), GroupMovie.status == "watched")
+        .subquery()
+    )
+    watched_rows = await db.execute(
+        select(watched_rank.c.group_id, Movie)
+        .join(GroupMovie, GroupMovie.id == watched_rank.c.group_movie_id)
+        .join(Movie, Movie.id == GroupMovie.movie_id)
+        .where(watched_rank.c.rank == 1)
+    )
+    last_watched = {group_id: MovieSummary.model_validate(movie) for group_id, movie in watched_rows}
+    return [
+        GroupCard(
+            **snapshots[group.id].detail().model_dump(),
+            posters=posters.get(group.id, []),
+            last_watched=last_watched.get(group.id),
+        )
+        for group in groups
+    ]
+
+
 async def load_groups(db: AsyncSession, user: User) -> list[Group]:
     return list(
         await db.scalars(
@@ -143,14 +213,7 @@ class GroupSnapshot:
         )
 
     async def films(self, db: AsyncSession, viewer_id: int) -> list[GroupFilm]:
-        group_movies = list(
-            await db.scalars(
-                select(GroupMovie)
-                .where(GroupMovie.group_id == self.group.id)
-                .order_by(GroupMovie.added_at.desc(), GroupMovie.id.desc())
-            )
-        )
-        return await build_films(db, group_movies, viewer_id)
+        return await group_films(db, self.group.id, viewer_id)
 
     @classmethod
     async def load_many(
@@ -195,6 +258,28 @@ async def review_summaries(db: AsyncSession, group_movie_ids: list[int]) -> dict
     return {int(movie_id): ReviewSummary(average=average, count=int(count)) for movie_id, average, count in rows}
 
 
+async def group_films(db: AsyncSession, group_id: UUID, viewer_id: int) -> list[GroupFilm]:
+    group_movies = list(
+        await db.scalars(
+            select(GroupMovie)
+            .where(GroupMovie.group_id == group_id)
+            .order_by(GroupMovie.added_at.desc(), GroupMovie.id.desc())
+        )
+    )
+    return await build_films(db, group_movies, viewer_id)
+
+
+def person_ref(user: User | None) -> PersonRef | None:
+    if user is None:
+        return None
+    return PersonRef(
+        id=user.id,
+        username=user.username,
+        initials=initials_for(user.username),
+        color=color_for(user.id),
+    )
+
+
 async def build_films(
     db: AsyncSession,
     group_movies: list[GroupMovie],
@@ -219,8 +304,8 @@ async def build_films(
         ).all()
     )
     user_ids = {group_movie.suggested_by_id for group_movie in group_movies if group_movie.suggested_by_id is not None}
-    usernames = (
-        dict((await db.execute(select(User.id, User.username).where(User.id.in_(user_ids)))).all()) if user_ids else {}
+    suggesters = (
+        {user.id: user for user in await db.scalars(select(User).where(User.id.in_(user_ids)))} if user_ids else {}
     )
 
     films: list[GroupFilm] = []
@@ -236,7 +321,9 @@ async def build_films(
                 movie=MovieSummary.model_validate(movie),
                 status=group_movie.status,
                 added_at=group_movie.added_at,
-                added_by=usernames.get(group_movie.suggested_by_id) if group_movie.suggested_by_id else None,
+                added_by=person_ref(suggesters.get(group_movie.suggested_by_id))
+                if group_movie.suggested_by_id
+                else None,
                 club_score=round_score(summary.average),
                 score_count=summary.count,
                 your_score=float(your_score) if your_score is not None else None,

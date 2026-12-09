@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.clients.tmdb import CatalogueClient
 from app.clients.tmdb_payload import as_float, as_int, as_list, as_str
 from app.models.movie import Movie
+from app.services.batch import BatchWriter
 from app.services.movies import create_movie_from_details
 
 logger = logging.getLogger(__name__)
@@ -142,6 +143,7 @@ def import_catalogue_items(
     tmdb_ids = [tmdb_id for item in items if (tmdb_id := as_int(item.get("id"))) is not None]
     discovered = len(tmdb_ids)
     known = existing_movies_by_tmdb_id(session, media_type, tmdb_ids)
+    writer = BatchWriter(session, commit_every=INSERT_BATCH_SIZE)
     for item in items:
         tmdb_id = as_int(item.get("id"))
         if tmdb_id is None:
@@ -166,9 +168,8 @@ def import_catalogue_items(
             skipped += 1
         else:
             inserted += 1
-            if inserted % INSERT_BATCH_SIZE == 0:
-                session.commit()
-    session.commit()
+            writer.advance()
+    writer.finish()
     return CatalogueImportStats(
         discovered=discovered,
         inserted=inserted,

@@ -1,8 +1,6 @@
 import logging
 from datetime import datetime
 
-from sqlalchemy.orm import Session, sessionmaker
-
 from app.celery_app import celery_app
 from app.clients.resend import EmailMessage, MailError, build_mailer
 from app.core.config import get_settings
@@ -29,8 +27,6 @@ __all__ = [
     "RETRY_LIMIT_ERROR",
     "SENDING_LEASE_SECONDS",
     "TOKEN_RETENTION_DAYS",
-    "_mark_failed_or_retry",
-    "_mark_sent",
     "cleanup_email_outbox",
     "cleanup_email_tokens",
     "dispatch_email_outbox",
@@ -72,42 +68,14 @@ def send_email(outbox_id: int) -> None:
         mailer.send(EmailMessage(to=claim.recipient, subject=subject, html=html, text=text))
     except MailError as exc:
         logger.exception("Email outbox row %s failed", outbox_id)
-        outbox.fail(claim, str(exc), retryable=exc.retryable, now=_now())
+        outbox.fail(claim.completion, str(exc), retryable=exc.retryable, now=_now())
         return
     except Exception as exc:
         logger.exception("Email outbox row %s could not be rendered or sent", outbox_id)
-        outbox.fail(claim, str(exc), retryable=True, now=_now())
+        outbox.fail(claim.completion, str(exc), retryable=True, now=_now())
         return
 
-    outbox.complete(claim, _now())
-
-
-def _mark_sent(
-    session_factory: sessionmaker[Session],
-    outbox_id: int,
-    attempts: int,
-) -> None:
-    with session_factory() as session:
-        email_outbox.mark_sent(session, outbox_id, attempts, _now())
-
-
-def _mark_failed_or_retry(
-    session_factory: sessionmaker[Session],
-    outbox_id: int,
-    attempts: int,
-    error: str,
-    *,
-    retryable: bool,
-) -> None:
-    with session_factory() as session:
-        email_outbox.mark_failed_or_retry(
-            session,
-            outbox_id,
-            attempts,
-            error,
-            retryable=retryable,
-            now=_now(),
-        )
+    outbox.complete(claim.completion, _now())
 
 
 @celery_app.task(name="watchlog.email.cleanup_tokens")
