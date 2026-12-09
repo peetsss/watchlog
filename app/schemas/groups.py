@@ -13,7 +13,6 @@ class GroupMember(BaseModel):
     username: str
     initials: str
     color: str
-    role: Literal["admin", "member"]
 
 
 class GroupSummary(BaseModel):

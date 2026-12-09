@@ -71,14 +71,13 @@ async def members_by_group(db: AsyncSession, group_ids: list[UUID]) -> dict[UUID
         .order_by(User.username)
     )
     grouped: dict[UUID, list[GroupMember]] = {}
-    for group_id, user, membership in rows:
+    for group_id, user, _membership in rows:
         grouped.setdefault(group_id, []).append(
             GroupMember(
                 id=user.id,
                 username=user.username,
                 initials=initials_for(user.username),
                 color=color_for(user.id),
-                role=membership.role,
             )
         )
     return grouped

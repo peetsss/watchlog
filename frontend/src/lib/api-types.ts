@@ -730,11 +730,6 @@ export interface components {
             joined_at: string;
             /** Name */
             name: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "admin" | "member";
         };
         /** AccountExportScore */
         AccountExportScore: {
@@ -987,11 +982,6 @@ export interface components {
             id: number;
             /** Initials */
             initials: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "admin" | "member";
             /** Username */
             username: string;
         };

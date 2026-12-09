@@ -59,7 +59,7 @@ async def create_group(db: AsyncSession, user: User, name: str, description: str
     group = Group(name=name, description=description or None)
     db.add(group)
     await db.flush()
-    db.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+    db.add(GroupMembership(group_id=group.id, user_id=user.id))
     await db.flush()
     return await build_group_detail(db, group, user)
 

@@ -42,7 +42,7 @@ async def test_viewer_stats_counts_only_watched_titles(db_session: AsyncSession)
     up_next_movie = Movie(tmdb_id=1002, title="Up next", media_type="movie")
     db_session.add_all([user, group, watched_movie, up_next_movie])
     await db_session.flush()
-    db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
+    db_session.add(GroupMembership(group_id=group.id, user_id=user.id))
     watched = GroupMovie(group_id=group.id, movie_id=watched_movie.id, status="watched")
     up_next = GroupMovie(group_id=group.id, movie_id=up_next_movie.id, status="up_next")
     db_session.add_all([watched, up_next])
@@ -71,8 +71,8 @@ async def test_viewer_stats_averages_per_title_across_groups(db_session: AsyncSe
     await db_session.flush()
     db_session.add_all(
         [
-            GroupMembership(group_id=first.id, user_id=user.id, role="member"),
-            GroupMembership(group_id=second.id, user_id=user.id, role="member"),
+            GroupMembership(group_id=first.id, user_id=user.id),
+            GroupMembership(group_id=second.id, user_id=user.id),
         ]
     )
     first_shared = GroupMovie(group_id=first.id, movie_id=shared_movie.id, status="watched")
@@ -103,7 +103,7 @@ async def test_viewer_stats_counts_a_watched_title_without_a_personal_score(
     movie = Movie(tmdb_id=3001, title="Watched", media_type="movie")
     db_session.add_all([user, group, movie])
     await db_session.flush()
-    db_session.add(GroupMembership(group_id=group.id, user_id=user.id, role="member"))
+    db_session.add(GroupMembership(group_id=group.id, user_id=user.id))
     db_session.add(GroupMovie(group_id=group.id, movie_id=movie.id, status="watched"))
     await db_session.commit()
 
@@ -137,8 +137,8 @@ async def test_viewer_stats_ignores_a_left_group_score(db_session: AsyncSession)
     movie = Movie(tmdb_id=5001, title="Shared", media_type="movie")
     db_session.add_all([user, current, old, movie])
     await db_session.flush()
-    current_membership = GroupMembership(group_id=current.id, user_id=user.id, role="member")
-    old_membership = GroupMembership(group_id=old.id, user_id=user.id, role="member")
+    current_membership = GroupMembership(group_id=current.id, user_id=user.id)
+    old_membership = GroupMembership(group_id=old.id, user_id=user.id)
     db_session.add_all([current_membership, old_membership])
     current_film = GroupMovie(group_id=current.id, movie_id=movie.id, status="watched")
     old_film = GroupMovie(group_id=old.id, movie_id=movie.id, status="watched")
@@ -169,8 +169,8 @@ async def test_viewer_stats_only_averages_the_viewers_scores(db_session: AsyncSe
     await db_session.flush()
     db_session.add_all(
         [
-            GroupMembership(group_id=group.id, user_id=alice.id, role="member"),
-            GroupMembership(group_id=group.id, user_id=bob.id, role="member"),
+            GroupMembership(group_id=group.id, user_id=alice.id),
+            GroupMembership(group_id=group.id, user_id=bob.id),
         ]
     )
     film = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
@@ -201,8 +201,8 @@ async def test_viewer_stats_excludes_up_next_scores_for_the_same_title(
     await db_session.flush()
     db_session.add_all(
         [
-            GroupMembership(group_id=first.id, user_id=user.id, role="member"),
-            GroupMembership(group_id=second.id, user_id=user.id, role="member"),
+            GroupMembership(group_id=first.id, user_id=user.id),
+            GroupMembership(group_id=second.id, user_id=user.id),
         ]
     )
     watched = GroupMovie(group_id=first.id, movie_id=movie.id, status="watched")

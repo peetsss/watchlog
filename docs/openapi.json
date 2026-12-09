@@ -97,20 +97,11 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "role": {
-            "enum": [
-              "admin",
-              "member"
-            ],
-            "title": "Role",
-            "type": "string"
           }
         },
         "required": [
           "id",
           "name",
-          "role",
           "joined_at"
         ],
         "title": "AccountExportGroup",
@@ -810,14 +801,6 @@
             "title": "Initials",
             "type": "string"
           },
-          "role": {
-            "enum": [
-              "admin",
-              "member"
-            ],
-            "title": "Role",
-            "type": "string"
-          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -827,8 +810,7 @@
           "id",
           "username",
           "initials",
-          "color",
-          "role"
+          "color"
         ],
         "title": "GroupMember",
         "type": "object"
