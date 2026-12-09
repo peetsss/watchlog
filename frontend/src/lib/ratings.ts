@@ -39,7 +39,7 @@ export function movieRatingSources(movie: MovieDetailView): RatingSource[] {
       value: movie.filmwebScore?.toFixed(1) ?? null,
       url:
         safeExternalUrl(movie.filmwebUrl) ??
-        searchUrl("https://www.filmweb.pl/search?q=", movie.title),
+        searchUrl("https://www.filmweb.pl/search#/all?query=", movie.title),
     },
   ].filter((source) => source.value || source.url);
 }

@@ -52,7 +52,7 @@ describe("movieRatingSources", () => {
     });
 
     expect(source(movie, "RT")?.url).toBe("https://www.rottentomatoes.com/search?search=A%20Film");
-    expect(source(movie, "Filmweb")?.url).toBe("https://www.filmweb.pl/search?q=A%20Film");
+    expect(source(movie, "Filmweb")?.url).toBe("https://www.filmweb.pl/search#/all?query=A%20Film");
   });
 
   it("uses the stored external URLs when they are safe", () => {
