@@ -1,31 +1,32 @@
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { renderWithProviders } from "../test/render";
 import { PublicFrame } from "./PublicFrame";
 
 describe("PublicFrame", () => {
   it("provides the skip link, wordmark, main landmark and footer", () => {
-    render(
-      <MemoryRouter>
-        <PublicFrame>
-          <p>Body</p>
-        </PublicFrame>
-      </MemoryRouter>,
+    renderWithProviders(
+      <PublicFrame>
+        <p>Body</p>
+      </PublicFrame>,
     );
 
-    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
-    expect(screen.getByText("Body")).toBeInTheDocument();
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).toContainElement(screen.getByText("Body"));
+    expect(screen.getByRole("link", { name: "watchlog home" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute(
+      "href",
+      "#main-content",
+    );
     expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
-    expect(screen.getByRole("link", { name: "Skip to content" })).toBeInTheDocument();
   });
 
   it("can omit the footer", () => {
-    render(
-      <MemoryRouter>
-        <PublicFrame footer={false}>
-          <p>Body</p>
-        </PublicFrame>
-      </MemoryRouter>,
+    renderWithProviders(
+      <PublicFrame footer={false}>
+        <p>Body</p>
+      </PublicFrame>,
     );
 
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();

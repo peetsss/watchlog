@@ -86,6 +86,7 @@ describe("ErrorBoundary", () => {
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("This page didn't load.");
     expect(screen.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
   });
 
   it("clears the error when the route changes", async () => {

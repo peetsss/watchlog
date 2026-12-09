@@ -1,6 +1,6 @@
 import logging
 
-from app.core.redaction import RedactSecretsFilter, redact_path, redact_text
+from app.core.redaction import RedactSecretsFilter, redact_path, redact_text, redact_value
 
 
 def test_redacts_query_tokens() -> None:
@@ -68,3 +68,34 @@ def test_filter_redacts_sensitive_named_arguments() -> None:
     assert RedactSecretsFilter().filter(record) is True
     assert "hunter2" not in record.getMessage()
     assert "[REDACTED]" in record.getMessage()
+
+
+def test_redact_value_recurses_into_nested_mappings() -> None:
+    redacted = redact_value("payload", {"auth": {"password": "hunter2"}, "user": {"name": "alice"}})
+
+    assert redacted == {"auth": {"password": "[REDACTED]"}, "user": {"name": "alice"}}
+
+
+def test_redact_value_recurses_into_lists_of_mappings() -> None:
+    redacted = redact_value("events", [{"token": "secret"}, {"name": "alice"}])
+
+    assert redacted == [{"token": "[REDACTED]"}, {"name": "alice"}]
+
+
+def test_redact_value_redacts_non_string_sensitive_values() -> None:
+    assert redact_value("token", 987654) == "[REDACTED]"
+
+
+def test_filter_redacts_a_mapping_inside_a_tuple_of_arguments() -> None:
+    record = logging.LogRecord(
+        name="watchlog.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="%s for %s",
+        args=({"password": "hunter2"}, "alice"),
+        exc_info=None,
+    )
+
+    assert RedactSecretsFilter().filter(record) is True
+    assert "hunter2" not in record.getMessage()
