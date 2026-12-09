@@ -4,6 +4,7 @@ from pathlib import Path
 from app.core.errors import ErrorBody, ErrorEnvelope
 from app.schemas.auth import (
     AccountExport,
+    AccountExportGroup,
     CSRFResponse,
     LoginRequest,
     RegisterRequest,
@@ -127,6 +128,10 @@ def test_auth_contract_fields() -> None:
     assert CSRFResponse.model_fields["csrf_token"].serialization_alias == "csrfToken"
     assert _fields(RegisterRequest) == {"username", "email", "password"}
     assert _fields(LoginRequest) == {"identifier", "password"}
+
+
+def test_account_export_group_has_no_role() -> None:
+    assert _fields(AccountExportGroup) == {"id", "name", "joined_at"}
 
 
 def test_group_contract_fields() -> None:

@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 
 from app.core.config import Settings
-from tests.api.helpers import new_client
+from tests.api.helpers import create_group, new_client
 from tests.conftest import _database_url
 
 REGISTER = {"username": "alice", "email": "alice@example.com", "password": "correct horse"}
@@ -637,6 +637,8 @@ async def test_logout_revokes_the_server_side_session(client: AsyncClient) -> No
 
     response = await client.get("/api/me", headers={"Cookie": f"wl_session={member_session}"})
     assert response.status_code == 401
+    assert client.cookies.get("wl_session") is None
+    assert client.cookies.get("wl_csrf") is None
 
 
 async def test_expired_session_is_rejected(client: AsyncClient) -> None:
@@ -1048,9 +1050,19 @@ async def test_change_password_revocation_failure_clears_cookies_and_keeps_the_n
     ).status_code == 200
 
 
-async def test_account_export_returns_profile_and_attachment(client: AsyncClient) -> None:
+async def test_account_export_returns_profile_and_attachment(
+    client: AsyncClient,
+    test_settings: Settings,
+) -> None:
     token = await csrf_token(client)
     await register(client, token)
+    verification = latest_outbox(test_settings, "verify_email")
+    await client.post(
+        "/api/auth/verify-email",
+        json={"token": verification["token"]},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    group = await create_group(client, "Friday Film Club", "Weekly picks")
 
     response = await client.get("/api/account/export")
 
@@ -1060,11 +1072,17 @@ async def test_account_export_returns_profile_and_attachment(client: AsyncClient
     assert payload["profile"]["username"] == "alice"
     assert payload["profile"]["email"] == "alice@example.com"
     assert payload["profile"]["pending_email"] is None
-    assert payload["profile"]["email_verified"] is False
+    assert payload["profile"]["email_verified"] is True
     assert payload["profile"]["region"]
     assert payload["profile"]["created_at"]
     assert payload["exported_at"]
-    assert payload["groups"] == []
+    assert payload["groups"] == [
+        {
+            "id": group["id"],
+            "name": "Friday Film Club",
+            "joined_at": payload["groups"][0]["joined_at"],
+        }
+    ]
     assert payload["film_scores"] == []
 
 
@@ -1122,3 +1140,23 @@ async def test_unverified_accounts_cannot_create_groups(
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "email_unverified"
+
+
+async def test_session_endpoint_clears_an_invalid_member_session(
+    client: AsyncClient,
+    test_settings: Settings,
+) -> None:
+    token = await csrf_token(client)
+    await register(client, token)
+    assert client.cookies.get("wl_session")
+    with psycopg.connect(_database_url(test_settings), autocommit=True) as connection:
+        connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
+
+    response = await client.get("/api/auth/session")
+
+    assert response.json()["mode"] == "anonymous"
+    assert client.cookies.get("wl_session") is None
+    assert client.cookies.get("wl_csrf") is None
+    set_cookies = [header.lower() for header in response.headers.get_list("set-cookie")]
+    assert any(header.startswith("wl_session=") and "max-age=0" in header for header in set_cookies)
+    assert any(header.startswith("wl_csrf=") and "max-age=0" in header for header in set_cookies)

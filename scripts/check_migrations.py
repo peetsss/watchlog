@@ -35,13 +35,43 @@ def _drop_database(settings: Settings) -> None:
         connection.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(CHECK_DATABASE)))
 
 
+def _assert_group_role_restored(database_url: str) -> None:
+    with psycopg.connect(database_url) as connection:
+        column = connection.execute(
+            """
+            SELECT column_default, is_nullable
+            FROM information_schema.columns
+            WHERE table_name = 'group_memberships' AND column_name = 'role'
+            """
+        ).fetchone()
+        assert column is not None, "role column was not restored"
+        default, nullable = column
+        assert default is not None and "member" in default, default
+        assert nullable == "NO", nullable
+        constraint = connection.execute(
+            """
+            SELECT pg_get_constraintdef(oid)
+            FROM pg_constraint
+            WHERE conrelid = 'group_memberships'::regclass
+              AND conname = 'ck_group_memberships_role'
+            """
+        ).fetchone()
+        assert constraint is not None, "role check constraint was not restored"
+        assert "admin" in constraint[0] and "member" in constraint[0], constraint[0]
+
+
 def main() -> None:
     settings = Settings()
     _create_database(settings)
     config = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", _database_url(settings, CHECK_DATABASE))
+    database_url = _database_url(settings, CHECK_DATABASE)
+    config.set_main_option("sqlalchemy.url", database_url)
     config.attributes["configure_logging"] = False
     try:
+        command.upgrade(config, "head")
+        command.check(config)
+        command.downgrade(config, "000b_users_session_epoch")
+        _assert_group_role_restored(database_url)
         command.upgrade(config, "head")
         command.check(config)
     finally:
