@@ -1,7 +1,7 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/api", async (importOriginal) => {
@@ -99,13 +99,19 @@ function expectUserQueriesCleared(queryClient: QueryClient) {
   ).toBe(true);
 }
 
-function renderSession() {
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+}
+
+function renderSession(pathname = "/account") {
   const queryClient = createTestQueryClient();
   const hook = renderHook(() => useSession(), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[pathname]}>
           <SessionProvider>{children}</SessionProvider>
+          <LocationProbe />
         </MemoryRouter>
       </QueryClientProvider>
     ),
@@ -309,6 +315,34 @@ describe("SessionProvider", () => {
     expectUserQueriesCleared(queryClient);
     expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(member);
     await waitFor(() => expect(result.current.email).toBe("alice@example.com"));
+  });
+
+  it("leaves a member page for auth after signing out", async () => {
+    get.mockResolvedValue(response(member) as never);
+    post.mockResolvedValue(response(anonymous) as never);
+
+    const { result } = renderSession();
+    await waitFor(() => expect(result.current.status).toBe("member"));
+
+    await act(async () => {
+      await result.current.signOut();
+    });
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/auth");
+  });
+
+  it("stays on the landing page when signing out from the root", async () => {
+    get.mockResolvedValue(response(member) as never);
+    post.mockResolvedValue(response(anonymous) as never);
+
+    const { result } = renderSession("/");
+    await waitFor(() => expect(result.current.status).toBe("member"));
+
+    await act(async () => {
+      await result.current.signOut();
+    });
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/");
   });
 
   it("clears non-session queries even when logout rejects", async () => {

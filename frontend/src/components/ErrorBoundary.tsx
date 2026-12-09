@@ -14,6 +14,11 @@ function isChunkError(error: Error): boolean {
   return CHUNK_ERROR.test(error.message);
 }
 
+function routeOf(pathname: string | undefined): string | undefined {
+  if (!pathname) return pathname;
+  return `/${pathname.split("/")[1] ?? ""}`;
+}
+
 type Props = {
   children: ReactNode;
   resetKey?: string;
@@ -41,7 +46,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("Unhandled screen error", {
-      pathname: this.props.pathname,
+      route: routeOf(this.props.pathname),
       message: error.message,
       componentStack: info.componentStack,
     });

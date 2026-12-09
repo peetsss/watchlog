@@ -31,7 +31,7 @@ describe("ErrorBoundary", () => {
   });
 
   it("contains a render error, keeps it out of the copy, and retries", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     shouldThrow = true;
 
     render(
@@ -42,6 +42,10 @@ describe("ErrorBoundary", () => {
 
     expect(screen.getByRole("heading", { name: "This page didn't load." })).toBeInTheDocument();
     expect(screen.queryByText("Boom")).not.toBeInTheDocument();
+    expect(log).toHaveBeenCalledWith(
+      "Unhandled screen error",
+      expect.objectContaining({ message: "Boom" }),
+    );
 
     shouldThrow = false;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
