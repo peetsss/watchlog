@@ -45,6 +45,36 @@ async def test_lobby_unit_publishes_only_after_commit(db_session: AsyncSession) 
     assert len(published) == 1
 
 
+async def test_lobby_unit_enqueues_prefetch_only_after_commit(db_session: AsyncSession) -> None:
+    prefetched: list[object] = []
+
+    def prefetch(lobby_id: object) -> None:
+        assert db_session.in_transaction() is False
+        prefetched.append(lobby_id)
+
+    unit = LobbyUnit(db_session, _noop_publisher, prefetch=prefetch)
+    lobby_id = uuid4()
+    unit.record_prefetch(lobby_id)
+
+    await unit.flush_changes()
+    assert prefetched == []
+
+    await unit.commit_and_publish()
+    assert prefetched == [lobby_id]
+
+
+async def test_lobby_unit_rollback_discards_queued_prefetch(db_session: AsyncSession) -> None:
+    prefetched: list[object] = []
+
+    unit = LobbyUnit(db_session, _noop_publisher, prefetch=prefetched.append)
+    unit.record_prefetch(uuid4())
+
+    await unit.rollback()
+    await unit.commit_and_publish()
+
+    assert prefetched == []
+
+
 async def test_lobby_unit_rollback_discards_queued_events(db_session: AsyncSession) -> None:
     published: list[object] = []
 

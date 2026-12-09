@@ -178,6 +178,7 @@ async def action(
         action_name,
         payload,
         settings,
+        prefetch=prefetch_finalists,
     )
     if isinstance(outcome, lobby_intents.LeftOutcome):
         return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -188,6 +189,4 @@ async def action(
             previous_uuid=str(outcome.previous_lobby_id),
         )
     assert isinstance(outcome, lobby_intents.StateOutcome)
-    if outcome.prefetch_lobby_id is not None:
-        prefetch_finalists(outcome.prefetch_lobby_id)
     return _state_response(outcome.state)

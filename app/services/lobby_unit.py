@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,11 +12,19 @@ from app.services.lobby_store import SaveOutcome
 
 
 class LobbyUnit:
-    def __init__(self, db: AsyncSession, publisher: Publisher) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        publisher: Publisher,
+        *,
+        prefetch: Callable[[UUID], None] | None = None,
+    ) -> None:
         self.db = db
         self._publisher = publisher
+        self._prefetch = prefetch
         self._events: list[LobbyEvent] = []
         self._finished: list[LobbyFinished] = []
+        self._prefetch_lobby_ids: list[UUID] = []
 
     def record(self, outcome: SaveOutcome) -> None:
         if outcome.event is not None:
@@ -27,6 +37,9 @@ class LobbyUnit:
     def record_event(self, event: LobbyEvent) -> None:
         self._events.append(event)
         mark_pending_effects(self.db)
+
+    def record_prefetch(self, lobby_id: UUID) -> None:
+        self._prefetch_lobby_ids.append(lobby_id)
 
     async def flush_changes(self) -> None:
         await self.db.flush()
@@ -47,12 +60,17 @@ class LobbyUnit:
         await self.db.commit()
         for event in self._events:
             await publish(event, self._publisher)
+        for lobby_id in self._prefetch_lobby_ids:
+            if self._prefetch is not None:
+                self._prefetch(lobby_id)
         self._events.clear()
         self._finished.clear()
+        self._prefetch_lobby_ids.clear()
         clear_pending_effects(self.db)
 
     async def rollback(self) -> None:
         self._events.clear()
         self._finished.clear()
+        self._prefetch_lobby_ids.clear()
         clear_pending_effects(self.db)
         await self.db.rollback()
