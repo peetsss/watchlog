@@ -10,6 +10,7 @@ from app.models.user import User
 from app.services.email_identity import normalize_email
 from app.services.moderation import is_allowed_name
 from app.services.passwords import hash_password, verify_dummy_password, verify_password
+from app.services.request_session import request_session
 from app.services.session_service import SessionService
 from app.services.viewer_session import user_is_active
 
@@ -88,20 +89,19 @@ async def rotate_session(
     settings: Settings,
     data: SessionData,
 ) -> tuple[str, SessionData]:
-    old_session_id = getattr(request.state, "session_id", None)
-    session_id = await SessionService(store, settings).rotate_or_create(old_session_id, data)
-    request.state.session = data
-    request.state.session_id = session_id
+    record = request_session(request)
+    session_id = await SessionService(store, settings).rotate_or_create(record.session_id, data)
+    record.data = data
+    record.session_id = session_id
     return session_id, data
 
 
 async def ensure_session(request: Request, store: SessionStore, settings: Settings) -> tuple[str, SessionData]:
-    existing = getattr(request.state, "session", None)
-    existing_id = getattr(request.state, "session_id", None)
-    if existing is not None and existing_id is not None:
-        return existing_id, existing
+    record = request_session(request)
+    if record.data is not None and record.session_id is not None:
+        return record.session_id, record.data
     data = new_session("anonymous")
     session_id = await SessionService(store, settings).rotate_or_create(None, data)
-    request.state.session = data
-    request.state.session_id = session_id
+    record.data = data
+    record.session_id = session_id
     return session_id, data

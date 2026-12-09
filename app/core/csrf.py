@@ -7,6 +7,7 @@ from starlette.responses import JSONResponse, Response
 
 from app.core.config import Settings
 from app.core.errors import error_payload
+from app.services.request_session import request_session
 
 CSRF_HEADER_NAME = "X-CSRF-Token"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
@@ -19,7 +20,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         settings: Settings = request.app.state.settings
-        session = getattr(request.state, "session", None)
+        session = request_session(request).data
         if session is None:
             return _csrf_failure()
 
