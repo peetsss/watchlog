@@ -43,7 +43,7 @@ def refresh_movie_watch_providers(movie_id: int, region: str, force: bool = Fals
                     now=attempt_started_at,
                 )
         except Exception:
-            logger.warning("TMDB watch-provider fetch failed for movie %s in %s", movie_id, region)
+            logger.warning("Watch refresh failed for movie %s in %s", movie_id, region)
             session.rollback()
             mark_watch_region_failed_unless_newer_sync(
                 session,
