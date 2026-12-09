@@ -249,7 +249,6 @@ export function groupMember(overrides: Partial<GroupMember> = {}): GroupMember {
     username: "alice",
     initials: "AL",
     color: "#123456",
-    role: "admin",
     ...overrides,
   };
 }

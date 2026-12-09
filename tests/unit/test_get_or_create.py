@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -15,7 +17,7 @@ async def _user_and_group(db: AsyncSession) -> tuple[User, Group]:
 
 
 def _membership(group: Group, user: User) -> GroupMembership:
-    return GroupMembership(group_id=group.id, user_id=user.id, role="member")
+    return GroupMembership(group_id=group.id, user_id=user.id)
 
 
 async def test_get_or_create_creates_a_missing_row(db_session: AsyncSession) -> None:
@@ -30,13 +32,12 @@ async def test_get_or_create_creates_a_missing_row(db_session: AsyncSession) -> 
 
     assert membership.group_id == group.id
     assert membership.user_id == user.id
-    assert membership.role == "member"
 
 
 async def test_get_or_create_returns_the_existing_row(db_session: AsyncSession) -> None:
     user, group = await _user_and_group(db_session)
     existing = _membership(group, user)
-    existing.role = "admin"
+    existing.joined_at = datetime(2020, 1, 1, tzinfo=UTC)
     db_session.add(existing)
     await db_session.flush()
 
@@ -49,7 +50,7 @@ async def test_get_or_create_returns_the_existing_row(db_session: AsyncSession) 
 
     assert membership.group_id == group.id
     assert membership.user_id == user.id
-    assert membership.role == "admin"
+    assert membership.joined_at == datetime(2020, 1, 1, tzinfo=UTC)
 
 
 async def test_get_or_create_recovers_from_a_concurrent_insert(

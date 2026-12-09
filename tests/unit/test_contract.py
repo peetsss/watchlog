@@ -130,7 +130,7 @@ def test_auth_contract_fields() -> None:
 
 
 def test_group_contract_fields() -> None:
-    assert _fields(GroupMember) == {"id", "username", "initials", "color", "role"}
+    assert _fields(GroupMember) == {"id", "username", "initials", "color"}
     assert _fields(GroupDetail) == {
         "id",
         "name",

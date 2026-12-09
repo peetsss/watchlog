@@ -15,7 +15,7 @@ def _account_with_group(session: Session, *, with_member: bool) -> tuple[User, U
     movie = Movie(tmdb_id=950001, title="Dune", media_type="movie")
     session.add_all([user, group, movie])
     session.flush()
-    session.add(GroupMembership(group_id=group.id, user_id=user.id, role="admin"))
+    session.add(GroupMembership(group_id=group.id, user_id=user.id))
     group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
     session.add(group_movie)
     session.flush()
@@ -30,7 +30,7 @@ def _account_with_group(session: Session, *, with_member: bool) -> tuple[User, U
         other = User(username="bob", password_hash="unused")
         session.add(other)
         session.flush()
-        session.add(GroupMembership(group_id=group.id, user_id=other.id, role="member"))
+        session.add(GroupMembership(group_id=group.id, user_id=other.id))
         session.add(LobbyParticipant(lobby_id=lobby.id, user_id=other.id, display_name=other.username))
     session.flush()
     lobby.host_participant_id = host_seat.id

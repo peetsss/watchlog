@@ -15,9 +15,7 @@ type ApiGroupPreview = components["schemas"]["GroupPreview"];
 type ApiGroupStats = components["schemas"]["GroupStats"];
 type ApiMemberScore = components["schemas"]["MemberScore"];
 
-export type GroupMemberView = Person & {
-  role: "admin" | "member";
-};
+export type GroupMemberView = Person & {};
 
 export type GroupSummaryView = {
   id: string;
@@ -89,7 +87,6 @@ function memberToPerson(member: ApiGroupMember): GroupMemberView {
     name: member.username,
     short: member.initials,
     color: member.color,
-    role: member.role,
   };
 }
 

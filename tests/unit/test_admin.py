@@ -22,7 +22,7 @@ def test_admin_disable_reassigns_the_lobby_host_and_publishes(
     sync_session.flush()
     sync_session.add_all(
         [
-            GroupMembership(group_id=group.id, user_id=host.id, role="admin"),
+            GroupMembership(group_id=group.id, user_id=host.id),
             GroupMembership(group_id=group.id, user_id=member.id),
         ]
     )

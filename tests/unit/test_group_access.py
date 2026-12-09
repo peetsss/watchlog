@@ -14,7 +14,7 @@ async def _group_with_admin(db_session: AsyncSession) -> tuple[Group, User]:
     group = Group(name="Friday Film Club")
     db_session.add_all([admin, group])
     await db_session.flush()
-    db_session.add(GroupMembership(group_id=group.id, user_id=admin.id, role="admin"))
+    db_session.add(GroupMembership(group_id=group.id, user_id=admin.id))
     await db_session.commit()
     return group, admin
 
@@ -113,7 +113,7 @@ async def test_try_join_recovers_from_a_concurrent_membership(
 
     async def racing_flush(*args: object, **kwargs: object) -> None:
         async with app.state.sessionmaker() as other:
-            other.add(GroupMembership(group_id=group.id, user_id=user_id, role="member"))
+            other.add(GroupMembership(group_id=group.id, user_id=user_id))
             await other.commit()
         await original_flush(*args, **kwargs)
 

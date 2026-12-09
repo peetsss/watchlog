@@ -42,7 +42,6 @@ async def build_export(db: AsyncSession, user: User) -> AccountExport:
             AccountExportGroup(
                 id=group.id,
                 name=group.name,
-                role=membership.role,
                 joined_at=membership.joined_at,
             )
             for group, membership in memberships
