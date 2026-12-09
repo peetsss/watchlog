@@ -147,15 +147,9 @@ export function LobbyPage() {
 
   if (gate.kind === "loading") {
     return (
-      <div className="closed-room">
-        <SkipLink />
-        <div className="closed-room-top">
-          <Wordmark />
-        </div>
-        <main className="closed-room-main" id="main-content" tabIndex={-1}>
-          <ScreenState state="loading" label="Opening the room…" />
-        </main>
-      </div>
+      <PublicFrame footer={false}>
+        <ScreenState state="loading" label="Opening the room…" />
+      </PublicFrame>
     );
   }
 
