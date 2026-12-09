@@ -107,7 +107,6 @@ async def _claim_request_guest(
 async def _finish_member_sign_in(
     db: AsyncSession,
     request: Request,
-    response: Response,
     settings: Settings,
     store: SessionStore,
     user: User,
@@ -175,7 +174,6 @@ async def session(
 async def guest(
     payload: GuestCreateRequest,
     request: Request,
-    response: Response,
     unit: SessionUnitDep,
     settings: SettingsDep,
     store: SessionStoreDep,
@@ -209,7 +207,6 @@ async def guest(
 async def register(
     payload: RegisterRequest,
     request: Request,
-    response: Response,
     db: SessionDep,
     settings: SettingsDep,
     store: SessionStoreDep,
@@ -223,7 +220,6 @@ async def register(
     return await _finish_member_sign_in(
         db,
         request,
-        response,
         settings,
         store,
         user,
@@ -239,7 +235,6 @@ async def register(
 async def login(
     payload: LoginRequest,
     request: Request,
-    response: Response,
     db: SessionDep,
     settings: SettingsDep,
     store: SessionStoreDep,
@@ -257,7 +252,6 @@ async def login(
     return await _finish_member_sign_in(
         db,
         request,
-        response,
         settings,
         store,
         user,

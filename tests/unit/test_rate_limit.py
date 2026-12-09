@@ -4,7 +4,16 @@ from typing import cast
 from redis.asyncio import Redis
 from starlette.requests import Request
 
-from app.core.rate_limit import MemoryRateLimiter, RedisRateLimiter, client_ip, rate_limit_key
+from app.core.identity import identity_key
+from app.core.rate_limit import (
+    MemoryRateLimiter,
+    RedisRateLimiter,
+    client_ip,
+    rate_limit_key,
+    request_identity,
+)
+from app.core.sessions import new_session
+from app.services.request_session import request_session
 
 
 class FakeClock:
@@ -117,3 +126,21 @@ async def test_redis_limiter_maps_the_script_result() -> None:
     assert result.allowed is True
     assert result.remaining == 2
     assert result.retry_after == 20
+
+
+def _request_with_session(data: object | None) -> Request:
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "client": ("10.0.0.2", 1)})
+    if data is not None:
+        request_session(request).data = data
+    return request
+
+
+def test_request_identity_uses_the_request_session_record() -> None:
+    member = _request_with_session(new_session("member", user_id=7, session_epoch=1))
+    guest = _request_with_session(new_session("guest", guest_id=__import__("uuid").uuid4()))
+    anonymous = _request_with_session(None)
+
+    assert request_identity(member, "viewer") == identity_key(7, None)
+    assert request_identity(guest, "viewer").startswith("guest:")
+    assert request_identity(anonymous, "viewer") == "ip:10.0.0.2"
+    assert request_identity(member, "viewer") != request_identity(guest, "viewer")

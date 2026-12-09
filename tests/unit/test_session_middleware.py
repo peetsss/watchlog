@@ -183,6 +183,7 @@ async def test_middleware_reissues_the_cookie_on_a_document(test_settings: Setti
 
     assert response.status_code == 200
     assert response.cookies.get(test_settings.session_cookie_name) == session_id
+    assert response.cookies.get(test_settings.csrf_cookie_name) is None
 
 
 async def test_middleware_applies_an_explicit_clear(test_settings: Settings) -> None:
@@ -203,9 +204,11 @@ async def test_middleware_applies_an_explicit_clear(test_settings: Settings) -> 
         response = await client.post("/api/logout")
 
     headers = [header.lower() for header in response.headers.get_list("set-cookie")]
-    assert any(header.startswith(f"{test_settings.session_cookie_name}=") for header in headers)
-    assert any(header.startswith(f"{test_settings.csrf_cookie_name}=") for header in headers)
-    assert all("max-age=0" in header for header in headers if header.startswith("wl_"))
+    session_headers = [header for header in headers if header.startswith(f"{test_settings.session_cookie_name}=")]
+    csrf_headers = [header for header in headers if header.startswith(f"{test_settings.csrf_cookie_name}=")]
+    assert len(session_headers) == 1
+    assert len(csrf_headers) == 1
+    assert all("max-age=0" in header for header in session_headers + csrf_headers)
 
 
 async def test_middleware_does_not_clear_on_a_304(test_settings: Settings) -> None:
@@ -222,6 +225,24 @@ async def test_middleware_does_not_clear_on_a_304(test_settings: Settings) -> No
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/api/thing")
+
+    assert "set-cookie" not in response.headers
+
+
+async def test_middleware_does_not_clear_on_an_asset(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/assets/app.js")
+    async def asset(request: Request) -> JSONResponse:
+        request_session(request).clear()
+        return JSONResponse({"ok": True})
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/assets/app.js")
 
     assert "set-cookie" not in response.headers
 
