@@ -1,10 +1,12 @@
-import { Link2, Loader2 } from "lucide-react";
+import { Link2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { stills } from "../lib/stills";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 import { PublicFooter } from "./PublicFooter";
+import { PublicFrame } from "./PublicFrame";
+import { ScreenState } from "./ScreenState";
 import { SkipLink } from "./SkipLink";
 import { Wordmark } from "./Wordmark";
 
@@ -32,20 +34,10 @@ export function InvitePage(props: InvitePageProps) {
 
 function PendingInvite() {
   return (
-    <div className="closed-room">
-      <SkipLink />
-      <div className="closed-room-top">
-        <Wordmark />
-      </div>
-      <main className="closed-room-main" id="main-content" tabIndex={-1}>
-        <h1 className="display closed-room-title">You're invited.</h1>
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening the invite…</span>
-        </p>
-      </main>
-      <PublicFooter className="closed-room-foot" />
-    </div>
+    <PublicFrame>
+      <h1 className="display closed-room-title">You're invited.</h1>
+      <ScreenState state="loading" label="Opening the invite…" />
+    </PublicFrame>
   );
 }
 

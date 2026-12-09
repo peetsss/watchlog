@@ -6,11 +6,9 @@ import { buttonClass } from "./components/Button";
 import { EmptyState } from "./components/EmptyState";
 import { RootBoundary } from "./components/ErrorBoundary";
 import { OfflineBanner } from "./components/OfflineBanner";
-import { PublicFooter } from "./components/PublicFooter";
+import { PublicFrame } from "./components/PublicFrame";
 import { PullToRefresh } from "./components/PullToRefresh";
 import { RequireMember, RequirePlayer, SessionLoading } from "./components/RequireMember";
-import { SkipLink } from "./components/SkipLink";
-import { Wordmark } from "./components/Wordmark";
 import { queryClient } from "./lib/query";
 import { usePageTitle } from "./lib/usePageTitle";
 import { AppEntry } from "./pages/AppEntry";
@@ -59,34 +57,27 @@ function ScrollToTop() {
 export function NotFoundPage() {
   usePageTitle("Page not found", undefined, { canonical: false });
   return (
-    <div className="closed-room">
-      <SkipLink />
-      <div className="closed-room-top">
-        <Wordmark />
-      </div>
-      <main className="closed-room-main" id="main-content" tabIndex={-1}>
-        <EmptyState
-          icon={<Film size={24} />}
-          title="This page isn't in the log."
-          body="The link may be old, or the page moved. The movies are still where you left them."
-          titleAs="h1"
-          action={
-            <div className="empty-actions">
-              <Link to="/" className={buttonClass("primary", "md")}>
-                Back home
-              </Link>
-              <Link to="/search" className={buttonClass("secondary", "md")}>
-                Search a title
-              </Link>
-              <Link to="/#the-room" className={buttonClass("ghost", "md")}>
-                The room
-              </Link>
-            </div>
-          }
-        />
-      </main>
-      <PublicFooter className="closed-room-foot" />
-    </div>
+    <PublicFrame>
+      <EmptyState
+        icon={<Film size={24} />}
+        title="This page isn't in the log."
+        body="The link may be old, or the page moved. The movies are still where you left them."
+        titleAs="h1"
+        action={
+          <div className="empty-actions">
+            <Link to="/" className={buttonClass("primary", "md")}>
+              Back home
+            </Link>
+            <Link to="/search" className={buttonClass("secondary", "md")}>
+              Search a title
+            </Link>
+            <Link to="/#the-room" className={buttonClass("ghost", "md")}>
+              The room
+            </Link>
+          </div>
+        }
+      />
+    </PublicFrame>
   );
 }
 
