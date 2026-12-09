@@ -212,6 +212,22 @@ class SavePlan:
     finished: LobbyFinished | None
     rows: GameRows
     event: LobbyChanged
+    after: engine.Game
+
+    def apply(
+        self,
+        session: Session,
+        lobby: Lobby,
+        participants: list[LobbyParticipant],
+    ) -> None:
+        if not self.changed:
+            return
+        _apply_game_state(lobby, participants, self.after)
+        session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
+        session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
+        session.add_all(self.rows.votes)
+        session.add_all(self.rows.picks)
+        session.flush()
 
 
 def prepare_save(
@@ -228,6 +244,7 @@ def prepare_save(
         finished=finished_event(lobby, after) if update.finished else None,
         rows=build_game_rows(lobby.id, after),
         event=LobbyChanged.changed(lobby.id, lobby.version + 1, reason),
+        after=after,
     )
 
 
@@ -245,11 +262,7 @@ async def save_game(
     if not plan.changed:
         return SaveOutcome(lobby=lobby, changed=False)
 
-    _apply_game_state(lobby, participants, after)
-    await db.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
-    await db.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
-    db.add_all(plan.rows.votes)
-    db.add_all(plan.rows.picks)
+    await db.run_sync(lambda session: plan.apply(session, lobby, participants))
     return SaveOutcome(lobby=lobby, changed=True, event=plan.event, finished=plan.finished)
 
 
@@ -266,14 +279,9 @@ def save_game_sync(
     plan = prepare_save(lobby, before, after, reason, force=force)
     if not plan.changed:
         return None
-    _apply_game_state(lobby, participants, after)
-    session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
-    session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
-    session.add_all(plan.rows.votes)
-    session.add_all(plan.rows.picks)
+    plan.apply(session, lobby, participants)
     if plan.finished is not None:
         record_group_winner_sync(session, plan.finished)
-    session.flush()
     return plan.event
 
 

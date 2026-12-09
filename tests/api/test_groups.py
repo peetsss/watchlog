@@ -363,7 +363,6 @@ async def test_create_and_list_group(client: AsyncClient) -> None:
     assert group["member_count"] == 1
     assert group["film_count"] == 0
     assert group["members"][0]["id"] == int(viewer["id"])
-    assert group["members"][0]["role"] == "admin"
 
     response = await client.get("/api/groups")
     groups = response.json()["groups"]
@@ -452,7 +451,6 @@ async def test_non_members_are_forbidden(client: AsyncClient, app: FastAPI) -> N
         for path in (
             f"/api/groups/{group['id']}",
             f"/api/groups/{group['id']}/watchlist",
-            f"/api/groups/{group['id']}/stats",
         ):
             response = await bob_client.get(path)
             assert response.status_code == 403, path
@@ -564,15 +562,9 @@ async def test_scores_and_the_watched_rule(
         assert [entry["username"] for entry in scores.json()["scores"]] == ["alice", "bob"]
         assert [entry["score"] for entry in scores.json()["scores"]] == [8.0, 7.0]
 
-        stats = await client.get(f"/api/groups/{group['id']}/stats")
-        assert stats.status_code == 200
-        body = stats.json()
-        assert body["film_count"] == 1
-        assert body["watched_count"] == 1
-        assert body["up_next_count"] == 0
-        assert body["member_count"] == 2
-        assert body["average_score"] == 7.5
-        assert len(body["member_scores"]) == 2
+        watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+        assert watchlist.status_code == 200
+        assert watchlist.json()["average_score"] == 7.5
 
         reset = await set_film_status(client, group["id"], film["id"], "up_next")
         assert reset["status"] == "up_next"
@@ -625,8 +617,8 @@ async def test_club_score_rounds_half_up(
 
     assert scored["club_score"] == 8.3
 
-    stats = await client.get(f"/api/groups/{group['id']}/stats")
-    assert stats.json()["average_score"] == 8.3
+    watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+    assert watchlist.json()["average_score"] == 8.3
 
 
 async def test_majority_of_members_must_score(
@@ -950,21 +942,14 @@ async def test_invite_link(client: AsyncClient) -> None:
     assert group["id"] not in link
 
 
-async def test_group_stats_when_empty(client: AsyncClient) -> None:
+async def test_group_watchlist_average_when_empty(client: AsyncClient) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
 
-    response = await client.get(f"/api/groups/{group['id']}/stats")
+    response = await client.get(f"/api/groups/{group['id']}/watchlist")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "film_count": 0,
-        "watched_count": 0,
-        "up_next_count": 0,
-        "member_count": 1,
-        "average_score": None,
-        "member_scores": [],
-    }
+    assert response.json() == {"films": [], "average_score": None}
 
 
 async def test_score_validation(client: AsyncClient, movie_factory: Callable[..., int]) -> None:

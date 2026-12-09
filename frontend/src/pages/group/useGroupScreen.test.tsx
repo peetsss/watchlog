@@ -4,17 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/api-groups", () => ({
   useGroup: vi.fn(),
   useGroupWatchlist: vi.fn(),
-  useGroupStats: vi.fn(),
 }));
 
 import { groupFilmToView } from "../../lib/adapters";
-import { useGroup, useGroupStats, useGroupWatchlist } from "../../lib/api-groups";
+import { useGroup, useGroupWatchlist } from "../../lib/api-groups";
 import { groupFilm } from "../../test/fixtures";
 import { useGroupScreen } from "./useGroupScreen";
 
 const useGroupMock = vi.mocked(useGroup);
 const useGroupWatchlistMock = vi.mocked(useGroupWatchlist);
-const useGroupStatsMock = vi.mocked(useGroupStats);
 
 const group = {
   id: "group-1",
@@ -45,17 +43,13 @@ function query(data: unknown, overrides: Record<string, unknown> = {}) {
 
 function respond() {
   useGroupMock.mockReturnValue(query(group));
-  useGroupWatchlistMock.mockReturnValue(query([upNext, watched]));
-  useGroupStatsMock.mockReturnValue(
-    query({ filmCount: 2, watchedCount: 1, upNextCount: 1, memberCount: 2, averageScore: 8 }),
-  );
+  useGroupWatchlistMock.mockReturnValue(query({ films: [upNext, watched], averageScore: 8 }));
 }
 
 describe("useGroupScreen", () => {
   beforeEach(() => {
     useGroupMock.mockReset();
     useGroupWatchlistMock.mockReset();
-    useGroupStatsMock.mockReset();
   });
 
   it("returns the group, films and derived view", () => {
@@ -87,7 +81,7 @@ describe("useGroupScreen", () => {
     expect(result.current.films).toEqual([upNext, watched]);
   });
 
-  it("treats group or watchlist loading as loading and ignores stats loading", () => {
+  it("treats group or watchlist loading as loading", () => {
     respond();
     useGroupMock.mockReturnValue(query(group, { isPending: true }));
 
@@ -95,18 +89,14 @@ describe("useGroupScreen", () => {
     expect(result.current.loading).toBe(true);
 
     useGroupMock.mockReturnValue(query(group));
-    useGroupWatchlistMock.mockReturnValue(query([], { isPending: true }));
+    useGroupWatchlistMock.mockReturnValue(
+      query({ films: [], averageScore: null }, { isPending: true }),
+    );
     const watchlistLoading = renderHook(() => useGroupScreen("group-1"));
     expect(watchlistLoading.result.current.loading).toBe(true);
-
-    useGroupMock.mockReturnValue(query(group));
-    useGroupWatchlistMock.mockReturnValue(query([upNext, watched]));
-    useGroupStatsMock.mockReturnValue(query(null, { isPending: true }));
-    const statsLoading = renderHook(() => useGroupScreen("group-1"));
-    expect(statsLoading.result.current.loading).toBe(false);
   });
 
-  it("surfaces group or watchlist errors and ignores stats errors", () => {
+  it("surfaces group or watchlist errors", () => {
     respond();
     const error = new Error("group failed");
     useGroupMock.mockReturnValue(query(null, { error }));
@@ -115,8 +105,9 @@ describe("useGroupScreen", () => {
     expect(result.current.error).toBe(error);
 
     useGroupMock.mockReturnValue(query(group));
-    useGroupWatchlistMock.mockReturnValue(query([], { error: new Error("watchlist failed") }));
-    useGroupStatsMock.mockReturnValue(query(null, { error: new Error("stats failed") }));
+    useGroupWatchlistMock.mockReturnValue(
+      query({ films: [], averageScore: null }, { error: new Error("watchlist failed") }),
+    );
     const watchlistError = renderHook(() => useGroupScreen("group-1"));
     expect(watchlistError.result.current.error?.message).toBe("watchlist failed");
   });
@@ -131,6 +122,5 @@ describe("useGroupScreen", () => {
 
     expect(useGroupMock.mock.results[0]?.value.refetch).toHaveBeenCalledOnce();
     expect(useGroupWatchlistMock.mock.results[0]?.value.refetch).toHaveBeenCalledOnce();
-    expect(useGroupStatsMock.mock.results[0]?.value.refetch).not.toHaveBeenCalled();
   });
 });

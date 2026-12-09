@@ -4,6 +4,7 @@ from pathlib import Path
 from app.core.errors import ErrorBody, ErrorEnvelope
 from app.schemas.auth import (
     AccountExport,
+    AccountExportGroup,
     CSRFResponse,
     LoginRequest,
     RegisterRequest,
@@ -22,9 +23,7 @@ from app.schemas.groups import (
     GroupList,
     GroupMember,
     GroupPreview,
-    GroupStats,
     MemberScore,
-    MemberScoreStats,
     MovieSummary,
     ScoreRequest,
 )
@@ -72,7 +71,6 @@ EXPECTED_PATHS = {
     "/api/groups/{group_id}/members",
     "/api/groups/{group_id}/members/me",
     "/api/groups/{group_id}/preview",
-    "/api/groups/{group_id}/stats",
     "/api/groups/{group_id}/watchlist",
     "/api/group-invites/{token}",
     "/api/group-invites/{token}/join",
@@ -129,8 +127,12 @@ def test_auth_contract_fields() -> None:
     assert _fields(LoginRequest) == {"identifier", "password"}
 
 
+def test_account_export_group_has_no_role() -> None:
+    assert _fields(AccountExportGroup) == {"id", "name", "joined_at"}
+
+
 def test_group_contract_fields() -> None:
-    assert _fields(GroupMember) == {"id", "username", "initials", "color", "role"}
+    assert _fields(GroupMember) == {"id", "username", "initials", "color"}
     assert _fields(GroupDetail) == {
         "id",
         "name",
@@ -174,18 +176,9 @@ def test_group_contract_fields() -> None:
         "your_score",
         "also_in_groups",
     }
-    assert _fields(GroupFilmList) == {"films"}
     assert _fields(GroupFilmScores) == {"film_id", "scores"}
     assert _fields(MemberScore) == {"user_id", "username", "initials", "color", "score"}
-    assert _fields(MemberScoreStats) == {"user_id", "username", "score_count", "average_score"}
-    assert _fields(GroupStats) == {
-        "film_count",
-        "watched_count",
-        "up_next_count",
-        "member_count",
-        "average_score",
-        "member_scores",
-    }
+    assert _fields(GroupFilmList) == {"films", "average_score"}
     assert _fields(CreateGroupRequest) == {"name", "description"}
     assert _fields(AddFilmRequest) == {"tmdb_id", "media_type"}
     assert _fields(ScoreRequest) == {"score"}

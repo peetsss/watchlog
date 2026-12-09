@@ -4,7 +4,7 @@ from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.movie import Movie
 from app.models.user import User
 from app.services.group_reads import ReviewSummary, review_summaries
-from app.services.groups import get_film_scores, get_group_stats, get_watchlist, set_score
+from app.services.groups import get_film_scores, get_watchlist, set_score
 
 
 async def _group_fixture(
@@ -52,12 +52,10 @@ async def test_set_score_does_not_let_inactive_scores_promote(db_session: AsyncS
 async def test_group_reads_ignore_inactive_scores(db_session: AsyncSession) -> None:
     group, active, _inactive, group_movie = await _group_fixture(db_session, active_review=True)
 
-    stats = await get_group_stats(db_session, group, active[0])
     scores = await get_film_scores(db_session, group, group_movie.id)
     watchlist = await get_watchlist(db_session, group, active[0])
 
-    assert stats.average_score == 8.0
-    assert [row.username for row in stats.member_scores] == ["active0"]
+    assert watchlist.average_score == 8.0
     assert [row.username for row in scores.scores] == ["active0"]
     assert watchlist.films[0].club_score == 8.0
     assert watchlist.films[0].score_count == 1

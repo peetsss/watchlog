@@ -36,7 +36,7 @@ async def add_group_lobby(db_session: AsyncSession, status: str = "final_round")
     group = Group(name="Friday Film Club")
     db_session.add_all([host, group])
     await db_session.flush()
-    db_session.add(GroupMembership(group_id=group.id, user_id=host.id, role="admin"))
+    db_session.add(GroupMembership(group_id=group.id, user_id=host.id))
     lobby = Lobby(
         type="group",
         group_id=group.id,
@@ -75,7 +75,7 @@ async def test_join_locks_group_before_lobby(
     joiner = User(username="joiner", password_hash="unused")
     db_session.add(joiner)
     await db_session.flush()
-    db_session.add(GroupMembership(group_id=lobby.group_id, user_id=joiner.id, role="member"))
+    db_session.add(GroupMembership(group_id=lobby.group_id, user_id=joiner.id))
     await db_session.commit()
     order = record_locks(db_session, monkeypatch)
 

@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUpRight, Film, Loader2, Plus, Users } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Film, Plus, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AvatarStack } from "../components/Avatar";
@@ -6,6 +6,7 @@ import { Button, buttonClass } from "../components/Button";
 import { CreateGroupDialog } from "../components/CreateGroupDialog";
 import { EmptyState } from "../components/EmptyState";
 import { PosterStack } from "../components/PosterStack";
+import { ScreenState } from "../components/ScreenState";
 import { StartNightDialog } from "../components/StartNightDialog";
 import { useGroupCards } from "../lib/api-groups";
 import { cx } from "../lib/cx";
@@ -23,10 +24,7 @@ export function GroupsPage() {
   if (groupsQuery.isPending) {
     return (
       <div className="page-inner groups-page">
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening your groups…</span>
-        </p>
+        <ScreenState state="loading" label="Opening your groups…" />
       </div>
     );
   }
@@ -34,11 +32,12 @@ export function GroupsPage() {
   if (groupsQuery.isError) {
     return (
       <div className="page-inner groups-page">
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Users size={24} />}
           title="Your groups didn't load."
           body={groupsQuery.error.message}
-          action={<Button onClick={() => groupsQuery.refetch()}>Try again</Button>}
+          retry={() => groupsQuery.refetch()}
         />
       </div>
     );

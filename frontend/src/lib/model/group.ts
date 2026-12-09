@@ -12,12 +12,9 @@ type ApiGroupCard = components["schemas"]["GroupCard"];
 type ApiGroupFilm = components["schemas"]["GroupFilm"];
 type ApiPersonRef = components["schemas"]["PersonRef"];
 type ApiGroupPreview = components["schemas"]["GroupPreview"];
-type ApiGroupStats = components["schemas"]["GroupStats"];
 type ApiMemberScore = components["schemas"]["MemberScore"];
 
-export type GroupMemberView = Person & {
-  role: "admin" | "member";
-};
+export type GroupMemberView = Person & {};
 
 export type GroupSummaryView = {
   id: string;
@@ -66,14 +63,6 @@ export type MemberScoreView = {
   score: number;
 };
 
-export type GroupStatsView = {
-  filmCount: number;
-  watchedCount: number;
-  upNextCount: number;
-  memberCount: number;
-  averageScore: number | null;
-};
-
 function personRefToView(ref: ApiPersonRef): Person {
   return {
     id: String(ref.id),
@@ -89,7 +78,6 @@ function memberToPerson(member: ApiGroupMember): GroupMemberView {
     name: member.username,
     short: member.initials,
     color: member.color,
-    role: member.role,
   };
 }
 
@@ -148,15 +136,5 @@ export function groupFilmToView(film: ApiGroupFilm): GroupFilmView {
       name: group.name,
       status: group.status,
     })),
-  };
-}
-
-export function groupStatsToView(stats: ApiGroupStats): GroupStatsView {
-  return {
-    filmCount: stats.film_count,
-    watchedCount: stats.watched_count,
-    upNextCount: stats.up_next_count,
-    memberCount: stats.member_count,
-    averageScore: stats.average_score,
   };
 }

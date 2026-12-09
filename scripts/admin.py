@@ -21,6 +21,7 @@ from app.models.user import User  # noqa: E402
 from app.realtime.events import LobbyChanged  # noqa: E402
 from app.realtime.hub import SyncLobbyPublisher  # noqa: E402
 from app.services import lobby_eviction  # noqa: E402
+from app.services.account_deletion import AccountDeletion  # noqa: E402
 from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
 
 
@@ -67,6 +68,11 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
             recompute_watched_statuses_sync(session, group_id)
         session.commit()
         print(f"enabled {user.username}")
+    elif args.action == "delete":
+        deletion = AccountDeletion.delete(session, user)
+        session.commit()
+        _publish(list(deletion.events))
+        print(f"deleted {user.username}")
     elif args.action == "revoke-sessions":
         user.session_epoch += 1
         session.commit()
@@ -125,7 +131,7 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     user_parser = subparsers.add_parser("user")
-    user_parser.add_argument("action", choices=("disable", "enable", "revoke-sessions"))
+    user_parser.add_argument("action", choices=("disable", "enable", "delete", "revoke-sessions"))
     user_parser.add_argument("username")
     user_parser.set_defaults(handler=cmd_user)
 

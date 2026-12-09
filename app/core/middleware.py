@@ -9,6 +9,7 @@ from starlette.responses import Response
 from app.core.logging import request_id_var
 from app.core.rate_limit import client_ip
 from app.core.redaction import redact_path
+from app.services.request_session import request_session
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             raise
         else:
             response.headers[REQUEST_ID_HEADER] = request_id
-            session = getattr(request.state, "session", None)
+            session = request_session(request).data
             if session is not None and request.url.path.startswith("/api/") and "cache-control" not in response.headers:
                 response.headers["Cache-Control"] = "no-store"
             duration_ms = (time.perf_counter() - started_at) * 1000

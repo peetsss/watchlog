@@ -97,20 +97,11 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "role": {
-            "enum": [
-              "admin",
-              "member"
-            ],
-            "title": "Role",
-            "type": "string"
           }
         },
         "required": [
           "id",
           "name",
-          "role",
           "joined_at"
         ],
         "title": "AccountExportGroup",
@@ -745,6 +736,17 @@
       },
       "GroupFilmList": {
         "properties": {
+          "average_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Score"
+          },
           "films": {
             "items": {
               "$ref": "#/components/schemas/GroupFilm"
@@ -754,7 +756,8 @@
           }
         },
         "required": [
-          "films"
+          "films",
+          "average_score"
         ],
         "title": "GroupFilmList",
         "type": "object"
@@ -810,14 +813,6 @@
             "title": "Initials",
             "type": "string"
           },
-          "role": {
-            "enum": [
-              "admin",
-              "member"
-            ],
-            "title": "Role",
-            "type": "string"
-          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -827,8 +822,7 @@
           "id",
           "username",
           "initials",
-          "color",
-          "role"
+          "color"
         ],
         "title": "GroupMember",
         "type": "object"
@@ -905,54 +899,6 @@
           "status"
         ],
         "title": "GroupRef",
-        "type": "object"
-      },
-      "GroupStats": {
-        "properties": {
-          "average_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Average Score"
-          },
-          "film_count": {
-            "title": "Film Count",
-            "type": "integer"
-          },
-          "member_count": {
-            "title": "Member Count",
-            "type": "integer"
-          },
-          "member_scores": {
-            "items": {
-              "$ref": "#/components/schemas/MemberScoreStats"
-            },
-            "title": "Member Scores",
-            "type": "array"
-          },
-          "up_next_count": {
-            "title": "Up Next Count",
-            "type": "integer"
-          },
-          "watched_count": {
-            "title": "Watched Count",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "film_count",
-          "watched_count",
-          "up_next_count",
-          "member_count",
-          "average_score",
-          "member_scores"
-        ],
-        "title": "GroupStats",
         "type": "object"
       },
       "GuestCreateRequest": {
@@ -1720,41 +1666,6 @@
           "score"
         ],
         "title": "MemberScore",
-        "type": "object"
-      },
-      "MemberScoreStats": {
-        "properties": {
-          "average_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Average Score"
-          },
-          "score_count": {
-            "title": "Score Count",
-            "type": "integer"
-          },
-          "user_id": {
-            "title": "User Id",
-            "type": "integer"
-          },
-          "username": {
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "required": [
-          "user_id",
-          "username",
-          "score_count",
-          "average_score"
-        ],
-        "title": "MemberScoreStats",
         "type": "object"
       },
       "MovieDetail": {
@@ -4066,49 +3977,6 @@
           }
         },
         "summary": "Preview Group",
-        "tags": [
-          "groups"
-        ]
-      }
-    },
-    "/api/groups/{group_id}/stats": {
-      "get": {
-        "operationId": "get_group_stats_api_groups__group_id__stats_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "group_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Group Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GroupStats"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Group Stats",
         "tags": [
           "groups"
         ]

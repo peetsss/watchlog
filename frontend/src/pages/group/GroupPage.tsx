@@ -15,6 +15,7 @@ import { Avatar, AvatarStack } from "../../components/Avatar";
 import { Button, buttonClass } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { MoviePoster } from "../../components/MoviePoster";
+import { ScreenState } from "../../components/ScreenState";
 import { StartNightDialog } from "../../components/StartNightDialog";
 import type { GroupFilmView } from "../../lib/adapters";
 import { formatDate, movieMeta } from "../../lib/adapters";
@@ -62,10 +63,7 @@ export function GroupPage() {
   if (screen.loading) {
     return (
       <div className="page-inner group-page">
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening the watchlist…</span>
-        </p>
+        <ScreenState state="loading" label="Opening the watchlist…" />
       </div>
     );
   }
@@ -75,7 +73,8 @@ export function GroupPage() {
     const denied = error instanceof ApiError && [403, 404].includes(error.status);
     return (
       <div className="page-inner group-page">
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Film size={24} />}
           title={denied ? "This group isn't here." : "The group didn't load."}
           body={
@@ -85,13 +84,11 @@ export function GroupPage() {
                 ? error.message
                 : "Try again in a moment."
           }
+          retry={denied ? undefined : () => void screen.retry()}
           action={
-            <div className="empty-actions">
-              {!denied ? <Button onClick={() => void screen.retry()}>Try again</Button> : null}
-              <Link to="/groups" className={buttonClass("primary", "md")}>
-                Back to groups
-              </Link>
-            </div>
+            <Link to="/groups" className={buttonClass("primary", "md")}>
+              Back to groups
+            </Link>
           }
         />
       </div>

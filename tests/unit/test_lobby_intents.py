@@ -57,6 +57,7 @@ async def test_leave_returns_a_left_outcome(
         "leave",
         {},
         test_settings,
+        prefetch=lambda _: None,
     )
 
     assert isinstance(outcome, lobby_intents.LeftOutcome)

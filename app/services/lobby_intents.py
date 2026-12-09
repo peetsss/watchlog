@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -19,7 +19,6 @@ Publisher = lobby_events.Publisher
 class StateOutcome:
     state: LobbyState
     changed: bool
-    prefetch_lobby_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -75,14 +74,17 @@ async def execute_action(
     action: str,
     payload: Mapping[str, object],
     settings: Settings,
+    *,
+    prefetch: Callable[[UUID], None],
 ) -> LobbyOutcome:
     command = lobby_actions.command_for(action)
     effect = command.spec.effect
-    unit = LobbyUnit(db, publisher)
+    unit = LobbyUnit(db, publisher, prefetch=prefetch)
     async with unit.transaction():
         outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
         unit.record(outcome)
-        prefetch_lobby_id = outcome.lobby.id if lobby_actions.should_prefetch(outcome.lobby, action) else None
+        if lobby_actions.should_prefetch(outcome.lobby, action):
+            unit.record_prefetch(outcome.lobby.id)
         if effect is lobby_actions.ActionEffect.LEAVE:
             return LeftOutcome()
         await unit.flush_changes()
@@ -93,4 +95,4 @@ async def execute_action(
                 new_lobby_id=outcome.lobby.id,
                 state=state,
             )
-        return StateOutcome(state=state, changed=outcome.changed, prefetch_lobby_id=prefetch_lobby_id)
+        return StateOutcome(state=state, changed=outcome.changed)

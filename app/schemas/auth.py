@@ -132,7 +132,6 @@ class AccountEnvelope(BaseModel):
 class AccountExportGroup(BaseModel):
     id: UUID
     name: str
-    role: Literal["admin", "member"]
     joined_at: datetime
 
 

@@ -1,4 +1,4 @@
-import type { GroupFilmView, GroupStatsView } from "./adapters";
+import type { GroupFilmView } from "./adapters";
 
 export type GroupFilter = "all" | "up_next" | "watched";
 export type GroupSort = "recent" | "score" | "title";
@@ -13,15 +13,15 @@ export type GroupScreenStats = {
 
 export function groupStats(
   films: GroupFilmView[],
-  apiStats: GroupStatsView | null | undefined,
+  averageScore: number | null | undefined,
 ): GroupScreenStats {
   const upNext = films.filter((film) => film.status === "up_next").length;
   const watched = films.filter((film) => film.status === "watched").length;
   return {
-    total: apiStats?.filmCount ?? films.length,
-    upNext: apiStats?.upNextCount ?? upNext,
-    watched: apiStats?.watchedCount ?? watched,
-    average: apiStats?.averageScore ?? null,
+    total: films.length,
+    upNext,
+    watched,
+    average: averageScore ?? null,
     scoreCount: films.reduce((sum, film) => sum + film.scoreCount, 0),
   };
 }

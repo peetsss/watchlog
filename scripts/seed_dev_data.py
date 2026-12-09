@@ -176,7 +176,7 @@ def _get_or_create_group(session: Session) -> Group:
     return group
 
 
-def _ensure_membership(session: Session, group: Group, user: User, role: str) -> None:
+def _ensure_membership(session: Session, group: Group, user: User) -> None:
     membership = session.scalar(
         select(GroupMembership).where(
             GroupMembership.group_id == group.id,
@@ -184,7 +184,7 @@ def _ensure_membership(session: Session, group: Group, user: User, role: str) ->
         )
     )
     if membership is None:
-        session.add(GroupMembership(group_id=group.id, user_id=user.id, role=role))
+        session.add(GroupMembership(group_id=group.id, user_id=user.id))
 
 
 def _get_or_create_group_movie(session: Session, group: Group, movie: Movie, suggested_by: User) -> GroupMovie:
@@ -228,9 +228,9 @@ def seed(session: Session, *, quiet: bool = False) -> None:
     password_hash = PasswordHash.recommended()
     users = [_get_or_create_user(session, username, USER_EMAILS[username], password_hash) for username in USERNAMES]
     group = _get_or_create_group(session)
-    _ensure_membership(session, group, users[0], "admin")
+    _ensure_membership(session, group, users[0])
     for user in users[1:]:
-        _ensure_membership(session, group, user, "member")
+        _ensure_membership(session, group, user)
 
     movies = [_get_or_create_movie(session, fixture) for fixture in MOVIE_FIXTURES]
 

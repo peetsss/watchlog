@@ -2,56 +2,9 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { addFilmMock } = vi.hoisted(() => ({ addFilmMock: vi.fn() }));
-
-vi.mock("../lib/api-groups", () => ({
-  useGroupList: () => ({
-    data: [
-      {
-        id: "group-1",
-        name: "Friday Film Club",
-        description: "",
-        members: [],
-        memberCount: 1,
-        filmCount: 2,
-        activeLobby: null,
-      },
-    ],
-    isPending: false,
-  }),
-  useGroupWatchlist: () => ({
-    data: [
-      {
-        id: 10,
-        movie: {
-          id: 1,
-          tmdbId: 27205,
-          title: "Inception",
-          mediaType: "movie",
-          year: 2010,
-          releaseDate: "2010-07-15",
-          runtime: 148,
-          genres: ["Action"],
-          director: "Christopher Nolan",
-          description: "",
-          poster: null,
-          backdrop: null,
-        },
-        status: "up_next",
-        addedAt: "2024-01-01T00:00:00Z",
-        addedBy: { id: "1", name: "alice", short: "AL", color: "#123456" },
-        clubScore: null,
-        scoreCount: 0,
-        yourScore: null,
-        alsoInGroups: [],
-      },
-    ],
-  }),
-  useAddFilm: () => ({ mutateAsync: addFilmMock }),
-}));
-
-vi.mock("../lib/api-movies", () => ({
-  useMovieSearch: () => ({
+const { addFilmMock, searchRefetch, searchState, defaultSearch } = vi.hoisted(() => {
+  const refetch = vi.fn();
+  const defaultSearch = () => ({
     data: [
       {
         key: "movie:27205",
@@ -89,9 +42,68 @@ vi.mock("../lib/api-movies", () => ({
     ],
     isPending: false,
     isError: false,
-    error: null,
-    refetch: vi.fn(),
+    error: null as Error | null,
+    refetch,
+  });
+  return {
+    addFilmMock: vi.fn(),
+    searchRefetch: refetch,
+    searchState: { current: defaultSearch() },
+    defaultSearch,
+  };
+});
+
+vi.mock("../lib/api-groups", () => ({
+  useGroupList: () => ({
+    data: [
+      {
+        id: "group-1",
+        name: "Friday Film Club",
+        description: "",
+        members: [],
+        memberCount: 1,
+        filmCount: 2,
+        activeLobby: null,
+      },
+    ],
+    isPending: false,
   }),
+  useGroupWatchlist: () => ({
+    data: {
+      films: [
+        {
+          id: 10,
+          movie: {
+            id: 1,
+            tmdbId: 27205,
+            title: "Inception",
+            mediaType: "movie",
+            year: 2010,
+            releaseDate: "2010-07-15",
+            runtime: 148,
+            genres: ["Action"],
+            director: "Christopher Nolan",
+            description: "",
+            poster: null,
+            backdrop: null,
+          },
+          status: "up_next",
+          addedAt: "2024-01-01T00:00:00Z",
+          addedBy: { id: "1", name: "alice", short: "AL", color: "#123456" },
+          clubScore: null,
+          scoreCount: 0,
+          yourScore: null,
+          alsoInGroups: [],
+        },
+      ],
+      averageScore: null,
+    },
+  }),
+  useAddFilm: () => ({ mutateAsync: addFilmMock }),
+}));
+
+vi.mock("../lib/api-movies", () => ({
+  useMovieSearch: () => searchState.current,
 }));
 
 vi.mock("../lib/useDebouncedValue", () => ({
@@ -113,6 +125,8 @@ async function search() {
 describe("SearchPage", () => {
   beforeEach(() => {
     addFilmMock.mockReset();
+    searchRefetch.mockReset();
+    searchState.current = defaultSearch();
   });
 
   it("distinguishes a movie and a series with the same TMDB id", async () => {
@@ -128,6 +142,37 @@ describe("SearchPage", () => {
     expect(
       screen.getByRole("button", { name: "Add Other Movie to Friday Film Club" }),
     ).toBeEnabled();
+  });
+
+  it("prompts for a title before searching", () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+
+    expect(screen.getByRole("heading", { name: "Start with a title." })).toBeInTheDocument();
+    expect(document.querySelector(".empty-state-action")).not.toBeInTheDocument();
+  });
+
+  it("shows the searching state", async () => {
+    searchState.current = { ...defaultSearch(), data: [], isPending: true };
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Searching the catalog…");
+  });
+
+  it("retries a failed search", async () => {
+    searchState.current = {
+      ...defaultSearch(),
+      data: [],
+      isError: true,
+      error: new ApiError("API is down.", "server_error", 500),
+    };
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    expect(screen.getByRole("heading", { name: "Search didn't answer." })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(searchRefetch).toHaveBeenCalledOnce();
   });
 
   it("filters results by media type", async () => {

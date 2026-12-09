@@ -1,23 +1,14 @@
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Clapperboard,
-  Film,
-  Link2,
-  Loader2,
-  Star,
-  Users,
-} from "lucide-react";
+import { ArrowRight, ArrowUpRight, Clapperboard, Film, Link2, Star, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Avatar, AvatarStack } from "../components/Avatar";
 import { Button } from "../components/Button";
-import { EmptyState } from "../components/EmptyState";
 import { JoinDialog } from "../components/JoinDialog";
 import { LegalLinks } from "../components/LegalLinks";
 import { MoviePoster } from "../components/MoviePoster";
 import { NightDialog } from "../components/NightDialog";
 import { PosterStack } from "../components/PosterStack";
+import { ScreenState } from "../components/ScreenState";
 import { StartNightDialog } from "../components/StartNightDialog";
 import type { HomeLogEntryView } from "../lib/adapters";
 import { formatDate, movieMeta } from "../lib/adapters";
@@ -64,10 +55,7 @@ export function HubPage() {
   if (homeQuery.isPending) {
     return (
       <div className="page-inner hub-page">
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening your home…</span>
-        </p>
+        <ScreenState state="loading" label="Opening your home…" />
       </div>
     );
   }
@@ -75,19 +63,12 @@ export function HubPage() {
   if (homeQuery.isError || !home) {
     return (
       <div className="page-inner hub-page">
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Film size={24} />}
           title="Home didn't load."
           body={homeQuery.error?.message ?? "Try again in a moment."}
-          action={
-            <button
-              type="button"
-              className="btn btn-secondary btn-md"
-              onClick={() => void homeQuery.refetch()}
-            >
-              Try again
-            </button>
-          }
+          retry={() => void homeQuery.refetch()}
         />
       </div>
     );

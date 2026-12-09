@@ -5,6 +5,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { MovieDetailSheet } from "../../components/MovieDetailSheet";
+import { PublicFrame } from "../../components/PublicFrame";
+import { ScreenState } from "../../components/ScreenState";
 import { SkipLink } from "../../components/SkipLink";
 import { Wordmark } from "../../components/Wordmark";
 import type { LobbyView } from "../../lib/adapters";
@@ -39,15 +41,9 @@ function ClosedRoom({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="closed-room">
-      <SkipLink />
-      <div className="closed-room-top">
-        <Wordmark />
-      </div>
-      <main className="closed-room-main" id="main-content" tabIndex={-1}>
-        <EmptyState icon={<Film size={24} />} title={title} body={body} action={action} />
-      </main>
-    </div>
+    <PublicFrame footer={false}>
+      <EmptyState icon={<Film size={24} />} title={title} body={body} action={action} />
+    </PublicFrame>
   );
 }
 
@@ -151,18 +147,9 @@ export function LobbyPage() {
 
   if (gate.kind === "loading") {
     return (
-      <div className="closed-room">
-        <SkipLink />
-        <div className="closed-room-top">
-          <Wordmark />
-        </div>
-        <main className="closed-room-main" id="main-content" tabIndex={-1}>
-          <p className="session-loading" role="status">
-            <Loader2 className="spin" size={17} aria-hidden="true" />
-            <span>Opening the room…</span>
-          </p>
-        </main>
-      </div>
+      <PublicFrame footer={false}>
+        <ScreenState state="loading" label="Opening the room…" />
+      </PublicFrame>
     );
   }
 

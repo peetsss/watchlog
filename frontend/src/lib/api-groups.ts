@@ -3,12 +3,10 @@ import {
   type GroupCardView,
   type GroupFilmView,
   type GroupPreviewView,
-  type GroupStatsView,
   type GroupSummaryView,
   groupCardToView,
   groupFilmToView,
   groupPreviewToView,
-  groupStatsToView,
   groupSummaryToView,
   type MemberScoreView,
   scoreToPerson,
@@ -40,18 +38,19 @@ async function fetchGroup(groupId: string): Promise<GroupSummaryView> {
   return groupSummaryToView(payload);
 }
 
-async function fetchGroupWatchlist(groupId: string): Promise<GroupFilmView[]> {
+export type GroupWatchlistView = {
+  films: GroupFilmView[];
+  averageScore: number | null;
+};
+
+async function fetchGroupWatchlist(groupId: string): Promise<GroupWatchlistView> {
   const payload = await unwrap<components["schemas"]["GroupFilmList"]>(
     api.GET("/api/groups/{group_id}/watchlist", { params: { path: { group_id: groupId } } }),
   );
-  return payload.films.map(groupFilmToView);
-}
-
-async function fetchGroupStats(groupId: string): Promise<GroupStatsView> {
-  const payload = await unwrap<components["schemas"]["GroupStats"]>(
-    api.GET("/api/groups/{group_id}/stats", { params: { path: { group_id: groupId } } }),
-  );
-  return groupStatsToView(payload);
+  return {
+    films: payload.films.map(groupFilmToView),
+    averageScore: payload.average_score,
+  };
 }
 
 async function fetchGroupInvitePreview(token: string): Promise<GroupPreviewView> {
@@ -105,16 +104,6 @@ export function useGroupWatchlist(groupId: string | undefined) {
 
 export function useGroupCards() {
   return useGroupList();
-}
-
-export function useGroupStats(groupId: string | undefined) {
-  return useQuery({
-    queryKey: groupKeys.stats(groupId),
-    queryFn: () => fetchGroupStats(requiredValue(groupId)),
-    enabled: groupId !== undefined,
-    staleTime: 15_000,
-    retry: retryUnlessDenied,
-  });
 }
 
 export function useGroupInvitePreview(token: string | undefined) {

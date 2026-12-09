@@ -1,8 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useSession } from "../state/Session";
 import { renderWithProviders } from "../test/render";
@@ -16,12 +16,20 @@ const shellState = vi.hoisted(() => ({ mounts: 0 }));
 
 vi.mock("../components/AppShell", async () => {
   const { useEffect } = await import("react");
+  const { Link } = await import("react-router-dom");
   return {
     AppShell: ({ children }: { children: ReactNode }) => {
       useEffect(() => {
         shellState.mounts += 1;
       }, []);
-      return <div data-testid="app-shell">{children}</div>;
+      return (
+        <div data-testid="app-shell">
+          <nav>
+            <Link to="/groups">Groups nav</Link>
+          </nav>
+          {children}
+        </div>
+      );
     },
   };
 });
@@ -30,6 +38,10 @@ const useSessionMock = vi.mocked(useSession);
 
 beforeEach(() => {
   shellState.mounts = 0;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
@@ -78,11 +90,16 @@ function renderEntry(route = "/") {
             </>
           }
         />
+        <Route path="/broken" element={<BrokenRoute />} />
       </Route>
       <Route path="/auth" element={<LocationProbe />} />
     </Routes>,
     { route },
   );
+}
+
+function BrokenRoute(): ReactElement {
+  throw new Error("Route exploded");
 }
 
 function expectLanding() {
@@ -108,6 +125,21 @@ describe("AppEntry", () => {
       within(await screen.findByTestId("app-shell")).getByText("home page"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "The lobby is open." })).not.toBeInTheDocument();
+  });
+
+  it("keeps the app shell and its navigation usable when a route fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    useSessionMock.mockReturnValue(session({ status: "member" }));
+
+    renderEntry("/broken");
+
+    expect(
+      within(await screen.findByTestId("app-shell")).getByText("This page didn't load."),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("link", { name: "Groups nav" }));
+
+    expect(await screen.findByText("groups page")).toBeInTheDocument();
   });
 
   it("keeps the shell mounted across member routes", async () => {

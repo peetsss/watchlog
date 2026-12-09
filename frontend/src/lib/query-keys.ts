@@ -3,7 +3,6 @@ export const groupKeys = {
   list: () => [...groupKeys.all, "list"] as const,
   detail: (groupId: string | undefined) => [...groupKeys.all, "detail", groupId] as const,
   watchlist: (groupId: string | undefined) => [...groupKeys.all, "watchlist", groupId] as const,
-  stats: (groupId: string | undefined) => [...groupKeys.all, "stats", groupId] as const,
   preview: (groupId: string | undefined) => [...groupKeys.all, "preview", groupId] as const,
   invite: (groupId: string | undefined) => [...groupKeys.all, "invite", groupId] as const,
   scores: (groupId: string | undefined, filmId: number | null) =>

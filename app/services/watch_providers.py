@@ -327,12 +327,7 @@ async def refresh_watch_availability(
             stale=False,
         )
         return RefreshResult.for_outcome(availability, finished.outcome)
-    availability = existing
-    if parsed is None:
-        if finished.newer:
-            availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
-    else:
-        availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
+    availability = (await load_cached_availability(db, {movie_id}, region, ttl_seconds)).get(movie_id)
     return RefreshResult.for_outcome(availability, finished.outcome)
 
 

@@ -250,6 +250,7 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                         action_name,
                         message,
                         settings,
+                        prefetch=websocket.app.state.prefetch_finalists,
                     )
             except LobbyError as exc:
                 if is_leave:
@@ -279,8 +280,6 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 break
 
             assert isinstance(outcome, lobby_intents.StateOutcome)
-            if outcome.prefetch_lobby_id is not None:
-                websocket.app.state.prefetch_finalists(outcome.prefetch_lobby_id)
             current = outcome.state
             if not outcome.changed or current.version > connection.state.last_version:
                 connection.state.last_version = max(connection.state.last_version, current.version)
