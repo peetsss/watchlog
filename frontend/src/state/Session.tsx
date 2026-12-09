@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, unwrap } from "../lib/api";
 import { createGuest } from "../lib/api-session";
 import type { components } from "../lib/api-types";
@@ -66,6 +67,8 @@ function toPerson(viewer: SessionViewer | null): Person | null {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [signingOut, setSigningOut] = useState(false);
   const signOutInFlight = useRef<Promise<void> | null>(null);
   const session = useQuery({
@@ -124,13 +127,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
         clearSession(queryClient);
         setSigningOut(false);
+        if (location.pathname !== "/") navigate("/auth", { replace: true });
       }
     })();
     signOutInFlight.current = operation.finally(() => {
       signOutInFlight.current = null;
     });
     return signOutInFlight.current;
-  }, [queryClient]);
+  }, [location.pathname, navigate, queryClient]);
 
   const retry = useCallback(() => {
     void session.refetch();

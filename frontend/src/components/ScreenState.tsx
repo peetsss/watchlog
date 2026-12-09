@@ -10,6 +10,7 @@ type ScreenStateProps =
       icon: ReactNode;
       title: string;
       body: string;
+      titleAs?: "h1" | "h2";
       retry?: () => void;
       action?: ReactNode;
     };
@@ -28,7 +29,12 @@ export function ScreenState(props: ScreenStateProps) {
       icon={props.icon}
       title={props.title}
       body={props.body}
-      action={<ScreenAction retry={props.retry} action={props.action} />}
+      titleAs={props.titleAs}
+      action={
+        props.retry || props.action ? (
+          <ScreenAction retry={props.retry} action={props.action} />
+        ) : undefined
+      }
     />
   );
 }

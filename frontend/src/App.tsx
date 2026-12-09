@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { buttonClass } from "./components/Button";
 import { EmptyState } from "./components/EmptyState";
-import { ErrorBoundary } from "./components/ErrorBoundary";
+import { RootBoundary } from "./components/ErrorBoundary";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { PublicFooter } from "./components/PublicFooter";
 import { PullToRefresh } from "./components/PullToRefresh";
@@ -100,7 +100,7 @@ export function App() {
               <OfflineBanner />
               <PullToRefresh />
               <ScrollToTop />
-              <ErrorBoundary>
+              <RootBoundary>
                 <Suspense fallback={<SessionLoading label="Loading…" />}>
                   <Routes>
                     <Route path="/auth" element={<AuthPage />} />
@@ -139,7 +139,7 @@ export function App() {
                     <Route path="*" element={<NotFoundPage />} />
                   </Routes>
                 </Suspense>
-              </ErrorBoundary>
+              </RootBoundary>
             </SessionProvider>
           </ToastProvider>
         </OverlayProvider>

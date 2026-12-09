@@ -2,7 +2,56 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { addFilmMock } = vi.hoisted(() => ({ addFilmMock: vi.fn() }));
+const { addFilmMock, searchRefetch, searchState, defaultSearch } = vi.hoisted(() => {
+  const refetch = vi.fn();
+  const defaultSearch = () => ({
+    data: [
+      {
+        key: "movie:27205",
+        tmdbId: 27205,
+        movieId: 1,
+        title: "Inception",
+        year: "2010",
+        poster: null,
+        mediaType: "movie",
+        overview: "",
+        tmdbScore: 8.4,
+      },
+      {
+        key: "series:27205",
+        tmdbId: 27205,
+        movieId: 2,
+        title: "Inception Series",
+        year: "2024",
+        poster: null,
+        mediaType: "series",
+        overview: "",
+        tmdbScore: null,
+      },
+      {
+        key: "movie:99999",
+        tmdbId: 99999,
+        movieId: 3,
+        title: "Other Movie",
+        year: "2022",
+        poster: null,
+        mediaType: "movie",
+        overview: "",
+        tmdbScore: null,
+      },
+    ],
+    isPending: false,
+    isError: false,
+    error: null as Error | null,
+    refetch,
+  });
+  return {
+    addFilmMock: vi.fn(),
+    searchRefetch: refetch,
+    searchState: { current: defaultSearch() },
+    defaultSearch,
+  };
+});
 
 vi.mock("../lib/api-groups", () => ({
   useGroupList: () => ({
@@ -51,47 +100,7 @@ vi.mock("../lib/api-groups", () => ({
 }));
 
 vi.mock("../lib/api-movies", () => ({
-  useMovieSearch: () => ({
-    data: [
-      {
-        key: "movie:27205",
-        tmdbId: 27205,
-        movieId: 1,
-        title: "Inception",
-        year: "2010",
-        poster: null,
-        mediaType: "movie",
-        overview: "",
-        tmdbScore: 8.4,
-      },
-      {
-        key: "series:27205",
-        tmdbId: 27205,
-        movieId: 2,
-        title: "Inception Series",
-        year: "2024",
-        poster: null,
-        mediaType: "series",
-        overview: "",
-        tmdbScore: null,
-      },
-      {
-        key: "movie:99999",
-        tmdbId: 99999,
-        movieId: 3,
-        title: "Other Movie",
-        year: "2022",
-        poster: null,
-        mediaType: "movie",
-        overview: "",
-        tmdbScore: null,
-      },
-    ],
-    isPending: false,
-    isError: false,
-    error: null,
-    refetch: vi.fn(),
-  }),
+  useMovieSearch: () => searchState.current,
 }));
 
 vi.mock("../lib/useDebouncedValue", () => ({
@@ -113,6 +122,8 @@ async function search() {
 describe("SearchPage", () => {
   beforeEach(() => {
     addFilmMock.mockReset();
+    searchRefetch.mockReset();
+    searchState.current = defaultSearch();
   });
 
   it("distinguishes a movie and a series with the same TMDB id", async () => {
@@ -128,6 +139,37 @@ describe("SearchPage", () => {
     expect(
       screen.getByRole("button", { name: "Add Other Movie to Friday Film Club" }),
     ).toBeEnabled();
+  });
+
+  it("prompts for a title before searching", () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+
+    expect(screen.getByRole("heading", { name: "Start with a title." })).toBeInTheDocument();
+    expect(document.querySelector(".empty-state-action")).not.toBeInTheDocument();
+  });
+
+  it("shows the searching state", async () => {
+    searchState.current = { ...defaultSearch(), data: [], isPending: true };
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Searching the catalog…");
+  });
+
+  it("retries a failed search", async () => {
+    searchState.current = {
+      ...defaultSearch(),
+      data: [],
+      isError: true,
+      error: new ApiError("API is down.", "server_error", 500),
+    };
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    expect(screen.getByRole("heading", { name: "Search didn't answer." })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(searchRefetch).toHaveBeenCalledOnce();
   });
 
   it("filters results by media type", async () => {
