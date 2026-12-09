@@ -41,6 +41,8 @@ class SessionMiddleware(BaseHTTPMiddleware):
         record.refreshed = state.refreshed
 
         response = await call_next(request)
+        if response.status_code == 304 or request.url.path.startswith("/assets/"):
+            return response
         if record.cookie_intent == "clear":
             clear_auth_cookies(response, settings)
             return response

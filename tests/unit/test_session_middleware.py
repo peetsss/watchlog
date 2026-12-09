@@ -8,6 +8,7 @@ from starlette.responses import JSONResponse, Response
 from app.core.config import Settings
 from app.core.session_middleware import SessionMiddleware, _should_write_auth_cookies
 from app.core.sessions import MemorySessionStore, new_session
+from app.services.request_session import request_session
 
 
 def _request(path: str) -> Request:
@@ -182,3 +183,68 @@ async def test_middleware_reissues_the_cookie_on_a_document(test_settings: Setti
 
     assert response.status_code == 200
     assert response.cookies.get(test_settings.session_cookie_name) == session_id
+
+
+async def test_middleware_applies_an_explicit_clear(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    session_id = await store.create(new_session("member", user_id=1, session_epoch=1), 3600)
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.post("/api/logout")
+    async def logout(request: Request) -> JSONResponse:
+        request_session(request).clear()
+        return JSONResponse({"ok": True}, status_code=204)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, session_id)
+        response = await client.post("/api/logout")
+
+    headers = [header.lower() for header in response.headers.get_list("set-cookie")]
+    assert any(header.startswith(f"{test_settings.session_cookie_name}=") for header in headers)
+    assert any(header.startswith(f"{test_settings.csrf_cookie_name}=") for header in headers)
+    assert all("max-age=0" in header for header in headers if header.startswith("wl_"))
+
+
+async def test_middleware_does_not_clear_on_a_304(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/api/thing")
+    async def thing(request: Request) -> Response:
+        request_session(request).clear()
+        return Response(status_code=304, media_type="application/json")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/thing")
+
+    assert "set-cookie" not in response.headers
+
+
+async def test_middleware_prefers_an_issued_session_over_a_stale_cookie(test_settings: Settings) -> None:
+    store = MemorySessionStore()
+    replacement_id = await store.create(new_session("anonymous"), 3600)
+    replacement = await store.get(replacement_id)
+    assert replacement is not None
+    app = FastAPI()
+    app.state.settings = test_settings
+    app.state.session_store = store
+    app.add_middleware(SessionMiddleware)
+
+    @app.get("/")
+    async def document(request: Request) -> Response:
+        request_session(request).issue(replacement_id, replacement)
+        return Response(content=b"<html></html>", media_type="text/html")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(test_settings.session_cookie_name, "missing-session")
+        response = await client.get("/")
+
+    cookies = response.headers.get_list("set-cookie")
+    assert any(header.startswith(f"{test_settings.session_cookie_name}={replacement_id}") for header in cookies)
+    assert not any(header.lower().startswith(f'{test_settings.session_cookie_name}="') for header in cookies)
