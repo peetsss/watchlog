@@ -16,6 +16,7 @@ from app.realtime.hub import LobbyHub
 from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_unit import LobbyUnit
+from app.services.request_session import request_session
 from app.services.session_unit import SessionUnit
 from app.services.viewer_session import resolve_member, resolve_viewer
 
@@ -29,7 +30,7 @@ def get_session_store(request: Request) -> SessionStore:
 
 
 def get_session_data(request: Request) -> SessionData | None:
-    return getattr(request.state, "session", None)
+    return request_session(request).data
 
 
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
@@ -87,10 +88,10 @@ async def _revoke_invalid_session(
     allowed_kinds = {"member", "guest"} if allow_guest else {"member"}
     if data is None or data.kind not in allowed_kinds:
         return
-    request.state.session_revoked = True
-    session_id = getattr(request.state, "session_id", None)
-    if session_id is not None:
-        await store.delete(session_id)
+    record = request_session(request)
+    record.revoke()
+    if record.session_id is not None:
+        await store.delete(record.session_id)
 
 
 async def get_current_user(

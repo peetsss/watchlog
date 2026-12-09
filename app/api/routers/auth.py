@@ -17,14 +17,7 @@ from app.core.config import Settings
 from app.core.db import SessionDep
 from app.core.errors import AppError, error_payload
 from app.core.rate_limit import rate_limit
-from app.core.sessions import (
-    SessionStore,
-    clear_auth_cookies,
-    new_session,
-    set_auth_cookies,
-    set_csrf_cookie,
-    set_session_cookie,
-)
+from app.core.sessions import SessionStore, new_session
 from app.models.guest import Guest
 from app.models.user import User
 from app.schemas.auth import (
@@ -43,6 +36,7 @@ from app.services import account as account_service
 from app.services.auth import authenticate, create_user, ensure_session, rotate_session, start_member_session
 from app.services.guest import claim_guest_for_session, create_guest
 from app.services.lobby_unit import LobbyUnit
+from app.services.request_session import request_session
 from app.services.session_service import SessionRevocation, SessionService
 from app.services.viewer import anonymous_session_envelope, guest_session_envelope, session_envelope
 from app.services.viewer_session import guest_is_active, resolve_guest, resolve_member
@@ -53,13 +47,14 @@ logger = logging.getLogger(__name__)
 
 
 def _guest_id_from_request(request: Request) -> UUID | None:
-    session = getattr(request.state, "session", None)
+    session = request_session(request).data
     if session is None or session.kind != "guest":
         return None
     return session.guest_id
 
 
 async def _apply_revocation(
+    request: Request,
     store: SessionStore,
     settings: Settings,
     revocation: SessionRevocation,
@@ -75,21 +70,22 @@ async def _apply_revocation(
             ),
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
-        clear_auth_cookies(failed, settings)
+        request_session(request).clear()
         return failed
     return None
 
 
 async def _finish_password_change(
+    request: Request,
     store: SessionStore,
     settings: Settings,
     response: Response,
     revocation: SessionRevocation,
 ) -> Response:
-    failed = await _apply_revocation(store, settings, revocation)
+    failed = await _apply_revocation(request, store, settings, revocation)
     if failed is not None:
         return failed
-    clear_auth_cookies(response, settings)
+    request_session(request).clear()
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 
@@ -125,7 +121,7 @@ async def _finish_member_sign_in(
         user,
         session_epoch=session_epoch,
     )
-    set_auth_cookies(response, session_id, data, settings)
+    request_session(request).issue(session_id, data)
     return await session_envelope(db, user)
 
 
@@ -141,8 +137,7 @@ async def csrf(
     store: SessionStoreDep,
 ) -> CSRFResponse:
     session_id, data = await ensure_session(request, store, settings)
-    set_session_cookie(response, session_id, data, settings)
-    set_csrf_cookie(response, data, settings)
+    request_session(request).issue(session_id, data)
     response.headers["Cache-Control"] = "no-store"
     return CSRFResponse(csrf_token=data.csrf)
 
@@ -164,10 +159,10 @@ async def session(
     if guest is not None:
         return guest_session_envelope(guest)
     if data is not None:
-        session_id = getattr(request.state, "session_id", None)
-        if session_id is not None:
-            await store.delete(session_id)
-        clear_auth_cookies(response, settings)
+        record = request_session(request)
+        if record.session_id is not None:
+            await store.delete(record.session_id)
+        record.clear()
     return anonymous_session_envelope()
 
 
@@ -185,7 +180,7 @@ async def guest(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> SessionEnvelope:
-    current = getattr(request.state, "session", None)
+    current = request_session(request).data
     if current is not None and current.kind == "member":
         raise AppError("You are already signed in.", code="already_member", status_code=409)
     if current is not None and current.kind == "guest" and current.guest_id is not None:
@@ -201,7 +196,7 @@ async def guest(
         settings,
         new_session("guest", guest_id=created.id),
     )
-    set_auth_cookies(response, session_id, data, settings)
+    request_session(request).issue(session_id, data)
     return guest_session_envelope(created)
 
 
@@ -277,10 +272,10 @@ async def logout(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> None:
-    session_id = getattr(request.state, "session_id", None)
-    if session_id is not None:
-        await store.delete(session_id)
-    clear_auth_cookies(response, settings)
+    record = request_session(request)
+    if record.session_id is not None:
+        await store.delete(record.session_id)
+    record.clear()
 
 
 @router.post(
@@ -331,6 +326,7 @@ async def forgot_password(
 )
 async def reset_password(
     payload: ResetPasswordRequest,
+    request: Request,
     response: Response,
     unit: SessionUnitDep,
     settings: SettingsDep,
@@ -338,7 +334,7 @@ async def reset_password(
 ) -> Response:
     async with unit.transaction():
         revocation = await account_service.reset_password(unit.db, payload.token, payload.new_password)
-    return await _finish_password_change(store, settings, response, revocation)
+    return await _finish_password_change(request, store, settings, response, revocation)
 
 
 @router.post(
@@ -348,6 +344,7 @@ async def reset_password(
 )
 async def change_password(
     payload: ChangePasswordRequest,
+    request: Request,
     response: Response,
     user: CurrentUser,
     unit: SessionUnitDep,
@@ -361,7 +358,7 @@ async def change_password(
             payload.current_password,
             payload.new_password,
         )
-    return await _finish_password_change(store, settings, response, revocation)
+    return await _finish_password_change(request, store, settings, response, revocation)
 
 
 @router.post(
