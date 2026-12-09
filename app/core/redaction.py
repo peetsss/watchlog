@@ -26,10 +26,25 @@ def is_sensitive(name: str) -> bool:
 
 
 def redact_value(name: str, value: object) -> object:
+    return _redact_value(name, value, set())
+
+
+def _redact_value(name: str, value: object, seen: set[int]) -> object:
     if is_sensitive(name):
         return "[REDACTED]"
     if isinstance(value, str):
         return redact_text(value)
+    if isinstance(value, Mapping):
+        if id(value) in seen:
+            return "[REDACTED]"
+        nested = seen | {id(value)}
+        return {str(key): _redact_value(str(key), item, nested) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        if id(value) in seen:
+            return "[REDACTED]"
+        nested = seen | {id(value)}
+        scrubbed = [_redact_value(name, item, nested) for item in value]
+        return tuple(scrubbed) if isinstance(value, tuple) else scrubbed
     return value
 
 
@@ -68,8 +83,11 @@ def redact_event(event: dict[str, object]) -> dict[str, object]:
         for field in ("message", "formatted"):
             if isinstance(logentry.get(field), str):
                 logentry[field] = redact_text(logentry[field])
-        if isinstance(logentry.get("params"), Mapping):
-            logentry["params"] = redact_mapping(logentry["params"])
+        params = logentry.get("params")
+        if isinstance(params, Mapping):
+            logentry["params"] = redact_mapping(params)
+        elif isinstance(params, (list, tuple)):
+            logentry["params"] = redact_value("params", params)
     exception = event.get("exception")
     if isinstance(exception, dict) and isinstance(exception.get("values"), list):
         for value in exception["values"]:

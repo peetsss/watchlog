@@ -80,6 +80,7 @@ describe("route guards", () => {
     renderGuard("member", "/groups");
 
     expect(screen.getByRole("status")).toHaveTextContent("Finding your seat");
+    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
   });
 
   it("shows the session error with a retry action", async () => {
@@ -92,6 +93,7 @@ describe("route guards", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(screen.getByText("watchlog is out of reach.")).toBeInTheDocument();
+    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
     expect(retry).toHaveBeenCalledOnce();
   });
 
