@@ -52,3 +52,19 @@ def test_filter_redacts_formatted_arguments() -> None:
     assert RedactSecretsFilter().filter(record) is True
     assert "secret-token" not in record.getMessage()
     assert "[REDACTED]" in record.getMessage()
+
+
+def test_filter_redacts_sensitive_named_arguments() -> None:
+    record = logging.LogRecord(
+        name="watchlog.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="login failed for %(password)s",
+        args=({"password": "hunter2"},),
+        exc_info=None,
+    )
+
+    assert RedactSecretsFilter().filter(record) is True
+    assert "hunter2" not in record.getMessage()
+    assert "[REDACTED]" in record.getMessage()
