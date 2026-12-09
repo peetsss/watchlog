@@ -15,9 +15,7 @@ from app.schemas.groups import (
     GroupFilmScores,
     GroupList,
     GroupPreview,
-    GroupStats,
     MemberScore,
-    MemberScoreStats,
 )
 from app.services import group_access, lobby_eviction
 from app.services.get_or_create import get_or_create
@@ -137,7 +135,12 @@ async def _build_film(
 
 async def get_watchlist(db: AsyncSession, group: Group, viewer: User) -> GroupFilmList:
     snapshot = await GroupSnapshot.load(db, group, viewer)
-    return GroupFilmList(films=await snapshot.films(db, viewer.id))
+    active_reviews = active_review_rows(group_id=group.id).subquery()
+    average = await db.scalar(select(func.avg(active_reviews.c.score)))
+    return GroupFilmList(
+        films=await snapshot.films(db, viewer.id),
+        average_score=round_score(average),
+    )
 
 
 async def set_score(db: AsyncSession, group: Group, user: User, film_id: int, score: float) -> GroupFilm:
@@ -193,35 +196,3 @@ async def get_film_scores(db: AsyncSession, group: Group, film_id: int) -> Group
         for user_id, score, username in rows
     ]
     return GroupFilmScores(film_id=group_movie.id, scores=scores)
-
-
-async def get_group_stats(db: AsyncSession, group: Group, user: User) -> GroupStats:
-    snapshot = await GroupSnapshot.load(db, group, user)
-    film_count = snapshot.film_count
-    watched_count = sum(1 for group_movie in snapshot.group_movies if group_movie.status == "watched")
-    member_count = len(snapshot.members)
-    active_reviews = active_review_rows(group_id=group.id).subquery()
-    average = await db.scalar(select(func.avg(active_reviews.c.score)))
-    rows = await db.execute(
-        select(User.id, User.username, func.count(active_reviews.c.id), func.avg(active_reviews.c.score))
-        .join(active_reviews, active_reviews.c.user_id == User.id)
-        .group_by(User.id, User.username)
-        .order_by(User.username)
-    )
-    member_scores = [
-        MemberScoreStats(
-            user_id=user_id,
-            username=username,
-            score_count=int(score_count),
-            average_score=round_score(average_score),
-        )
-        for user_id, username, score_count, average_score in rows
-    ]
-    return GroupStats(
-        film_count=film_count,
-        watched_count=watched_count,
-        up_next_count=film_count - watched_count,
-        member_count=member_count,
-        average_score=round_score(average),
-        member_scores=member_scores,
-    )

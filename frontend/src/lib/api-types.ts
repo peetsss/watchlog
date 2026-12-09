@@ -482,23 +482,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/groups/{group_id}/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Group Stats */
-        get: operations["get_group_stats_api_groups__group_id__stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/groups/{group_id}/watchlist": {
         parameters: {
             query?: never;
@@ -959,6 +942,8 @@ export interface components {
         };
         /** GroupFilmList */
         GroupFilmList: {
+            /** Average Score */
+            average_score: number | null;
             /** Films */
             films: components["schemas"]["GroupFilm"][];
         };
@@ -1017,21 +1002,6 @@ export interface components {
              * @enum {string}
              */
             status: "up_next" | "watched";
-        };
-        /** GroupStats */
-        GroupStats: {
-            /** Average Score */
-            average_score: number | null;
-            /** Film Count */
-            film_count: number;
-            /** Member Count */
-            member_count: number;
-            /** Member Scores */
-            member_scores: components["schemas"]["MemberScoreStats"][];
-            /** Up Next Count */
-            up_next_count: number;
-            /** Watched Count */
-            watched_count: number;
         };
         /** GuestCreateRequest */
         GuestCreateRequest: {
@@ -1270,17 +1240,6 @@ export interface components {
             initials: string;
             /** Score */
             score: number;
-            /** User Id */
-            user_id: number;
-            /** Username */
-            username: string;
-        };
-        /** MemberScoreStats */
-        MemberScoreStats: {
-            /** Average Score */
-            average_score: number | null;
-            /** Score Count */
-            score_count: number;
             /** User Id */
             user_id: number;
             /** Username */
@@ -2474,37 +2433,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupPreview"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_group_stats_api_groups__group_id__stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                group_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GroupStats"];
                 };
             };
             /** @description Validation Error */

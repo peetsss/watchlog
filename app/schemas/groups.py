@@ -74,6 +74,7 @@ class GroupFilm(BaseModel):
 
 class GroupFilmList(BaseModel):
     films: list[GroupFilm]
+    average_score: float | None
 
 
 class MemberScore(BaseModel):
@@ -87,22 +88,6 @@ class MemberScore(BaseModel):
 class GroupFilmScores(BaseModel):
     film_id: int
     scores: list[MemberScore]
-
-
-class MemberScoreStats(BaseModel):
-    user_id: int
-    username: str
-    score_count: int
-    average_score: float | None
-
-
-class GroupStats(BaseModel):
-    film_count: int
-    watched_count: int
-    up_next_count: int
-    member_count: int
-    average_score: float | None
-    member_scores: list[MemberScoreStats]
 
 
 class CreateGroupRequest(BaseModel):

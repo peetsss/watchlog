@@ -34,19 +34,17 @@ const watched = film(2, "Beta", "watched", 8, {
 const alsoNull = film(3, "Gamma", "watched", null, { director: "Nolan", scoreCount: 1 });
 
 describe("groupStats", () => {
-  it("prefers returned statistics and sums every film score count", () => {
-    expect(
-      groupStats([upNext, watched], {
-        filmCount: 10,
-        watchedCount: 6,
-        upNextCount: 4,
-        memberCount: 2,
-        averageScore: 7.5,
-      }),
-    ).toEqual({ total: 10, upNext: 4, watched: 6, average: 7.5, scoreCount: 5 });
+  it("derives the counts from the films and keeps the average", () => {
+    expect(groupStats([upNext, watched], 7.5)).toEqual({
+      total: 2,
+      upNext: 1,
+      watched: 1,
+      average: 7.5,
+      scoreCount: 5,
+    });
   });
 
-  it("falls back to the films when statistics are missing", () => {
+  it("keeps a missing average as null", () => {
     expect(groupStats([upNext, watched], null)).toEqual({
       total: 2,
       upNext: 1,
@@ -57,16 +55,14 @@ describe("groupStats", () => {
     expect(groupStats([upNext, watched], undefined)).toEqual(groupStats([upNext, watched], null));
   });
 
-  it("keeps zero returned statistics", () => {
-    expect(
-      groupStats([], {
-        filmCount: 0,
-        watchedCount: 0,
-        upNextCount: 0,
-        memberCount: 0,
-        averageScore: 0,
-      }),
-    ).toEqual({ total: 0, upNext: 0, watched: 0, average: 0, scoreCount: 0 });
+  it("keeps a zero average", () => {
+    expect(groupStats([], 0)).toEqual({
+      total: 0,
+      upNext: 0,
+      watched: 0,
+      average: 0,
+      scoreCount: 0,
+    });
   });
 });
 

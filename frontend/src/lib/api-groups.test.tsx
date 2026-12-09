@@ -57,7 +57,6 @@ describe("useAddFilm", () => {
     for (const queryKey of [
       groupKeys.detail("group-1"),
       groupKeys.watchlist("group-1"),
-      groupKeys.stats("group-1"),
       groupKeys.list(),
       homeKeys.all,
     ]) {
@@ -75,7 +74,6 @@ describe("useAddFilm", () => {
     for (const queryKey of [
       groupKeys.detail("group-1"),
       groupKeys.watchlist("group-1"),
-      groupKeys.stats("group-1"),
       groupKeys.list(),
       homeKeys.all,
     ]) {
