@@ -14,8 +14,7 @@ from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
 from app.services.lobby import remove_group_member_from_lobbies
 from app.services.lobby_events import (
-    PENDING_EVENTS_KEY,
-    bind_publisher,
+    event_buffer,
     flush_pending_events,
 )
 from app.services.lobby_store import (
@@ -79,7 +78,7 @@ async def test_save_game_bumps_the_version_and_queues_an_event(db_session: Async
 
     assert lobby.version == 1
     assert lobby.revealed is True
-    assert db_session.info[PENDING_EVENTS_KEY][-1].reason == "reveal"
+    assert event_buffer(db_session).events[-1].reason == "reveal"
 
 
 async def test_save_game_is_a_noop_without_force(db_session: AsyncSession) -> None:
@@ -100,7 +99,7 @@ async def test_add_participant_queues_without_a_publisher(db_session: AsyncSessi
     await add_participant(db_session, lobby, Viewer.for_user(user))
 
     assert lobby.version == 1
-    assert db_session.info[PENDING_EVENTS_KEY]
+    assert event_buffer(db_session).events
     await db_session.rollback()
 
 
@@ -130,17 +129,16 @@ async def test_queued_event_publishes_after_commit(db_session: AsyncSession) -> 
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    bind_publisher(db_session, publisher)
     await save_game(db_session, lobby, players, before, after, "reveal")
 
     assert published == []
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     assert lobby.version == 1
     assert len(published) == 1
     assert published[0].version == 1
-    assert PENDING_EVENTS_KEY not in db_session.info
+    assert event_buffer(db_session).events == []
 
 
 async def test_remove_participants_queues_without_a_publisher(db_session: AsyncSession) -> None:
@@ -149,7 +147,7 @@ async def test_remove_participants_queues_without_a_publisher(db_session: AsyncS
     await remove_participants(db_session, lobby, {players[1].id}, "leave")
 
     assert await db_session.get(LobbyParticipant, players[1].id) is None
-    assert db_session.info[PENDING_EVENTS_KEY][-1].reason == "leave"
+    assert event_buffer(db_session).events[-1].reason == "leave"
 
 
 async def test_merge_participant_drops_duplicate_votes_and_picks(db_session: AsyncSession) -> None:
@@ -196,10 +194,9 @@ async def test_remove_participants_queues_and_flushes_an_event(db_session: Async
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    db_session.info["lobby_publisher"] = publisher
     await remove_participants(db_session, lobby, {players[1].id}, "leave")
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     assert len(published) == 1
     assert published[0].lobby_id == lobby.id

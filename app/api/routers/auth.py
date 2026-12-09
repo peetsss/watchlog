@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     CurrentUser,
+    LobbyHubDep,
     LobbySessionDep,
     SessionDataDep,
     SessionStoreDep,
@@ -192,9 +193,10 @@ async def register(
     db: LobbySessionDep,
     settings: SettingsDep,
     store: SessionStoreDep,
+    hub: LobbyHubDep,
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
-    unit = LobbyUnit(db)
+    unit = LobbyUnit(db, hub.publish)
     async with unit.transaction():
         user = await create_user(db, payload.username, str(payload.email), payload.password)
         await account_service.queue_verification_email(db, settings, user)
@@ -223,6 +225,7 @@ async def login(
     db: LobbySessionDep,
     settings: SettingsDep,
     store: SessionStoreDep,
+    hub: LobbyHubDep,
 ) -> ViewerEnvelope:
     guest_id = _guest_id_from_request(request)
     authenticated = await authenticate(db, payload.identifier, payload.password)
@@ -230,7 +233,7 @@ async def login(
         raise AppError("Invalid username or password.", code="invalid_credentials", status_code=401)
     user, session_epoch = authenticated
     if guest_id is not None:
-        unit = LobbyUnit(db)
+        unit = LobbyUnit(db, hub.publish)
         async with unit.transaction():
             await claim_guest_for_session(db, guest_id, user)
     session_id, data = await start_member_session(

@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+import logging
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
@@ -8,9 +9,10 @@ from app.core.config import Settings
 from app.core.sessions import SessionData
 from app.models.guest import Guest
 from app.models.user import User
-from app.services.guest import touch_guest
 from app.services.identity import Viewer
 from app.services.session_service import SessionRefresh, refresh_session
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "SessionRefresh",
@@ -30,6 +32,19 @@ def guest_is_active(guest: Guest | None, now: datetime | None = None) -> bool:
         return False
     moment = now or datetime.now(UTC)
     return guest.expires_at is None or guest.expires_at > moment
+
+
+class GuestKeepalive:
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    async def touch(self, guest: Guest, ttl_seconds: int) -> None:
+        now = datetime.now(UTC)
+        expires_at = now + timedelta(seconds=ttl_seconds)
+        if guest.expires_at is not None and guest.expires_at > now + timedelta(seconds=ttl_seconds // 2):
+            return
+        guest.expires_at = expires_at
+        await self._db.commit()
 
 
 def user_is_active(user: User | None) -> bool:
@@ -73,7 +88,10 @@ async def resolve_guest(
     if guest is None or not guest_is_active(guest):
         return None
     if touch:
-        await touch_guest(db, guest, settings.guest_session_ttl_seconds)
+        try:
+            await GuestKeepalive(db).touch(guest, settings.guest_session_ttl_seconds)
+        except Exception:
+            logger.warning("Failed to extend guest session %s", guest.id, exc_info=True)
     return guest
 
 

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Path, Request, status
 from app.api.deps import (
     CurrentUser,
     GroupContextDep,
+    LobbyHubDep,
     LobbySessionDep,
     LobbyUnitDep,
     SessionUnitDep,
@@ -76,10 +77,13 @@ async def get_group(group_id: UUID, context: GroupContextDep, db: SessionDep) ->
     dependencies=[Depends(rate_limit("groups.lobby_create", 60, 3600, scope="viewer"))],
 )
 async def create_group_lobby(
-    context: GroupContextDep, db: LobbySessionDep, settings: SettingsDep
+    context: GroupContextDep,
+    db: LobbySessionDep,
+    settings: SettingsDep,
+    hub: LobbyHubDep,
 ) -> LobbyStateEnvelope:
     viewer = Viewer.for_user(context.user)
-    state = await lobby_intents.create_lobby(db, viewer, settings, group=context.group)
+    state = await lobby_intents.create_lobby(db, viewer, settings, group=context.group, publisher=hub.publish)
     return LobbyStateEnvelope(lobby=state)
 
 

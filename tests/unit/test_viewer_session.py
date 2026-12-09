@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -195,7 +196,28 @@ async def test_resolve_viewer_extends_an_expiring_guest(
     await db_session.commit()
 
     await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings)
+    assert guest not in db_session.dirty
     await db_session.refresh(guest)
 
     assert guest.expires_at is not None
     assert guest.expires_at > datetime.now(UTC) + timedelta(seconds=test_settings.guest_session_ttl_seconds // 2)
+
+
+async def test_resolve_viewer_survives_a_keepalive_failure(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(seconds=10))
+    db_session.add(guest)
+    await db_session.commit()
+
+    async def fail(self: object, guest: Guest, ttl_seconds: int) -> None:
+        raise RuntimeError("keepalive failed")
+
+    monkeypatch.setattr("app.services.viewer_session.GuestKeepalive.touch", fail)
+
+    viewer = await resolve_viewer(db_session, new_session("guest", guest_id=guest.id), test_settings)
+
+    assert viewer is not None
+    assert viewer.guest_id == guest.id

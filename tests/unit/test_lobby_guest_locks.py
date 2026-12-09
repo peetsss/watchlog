@@ -10,11 +10,11 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyRestarted
-from app.services import lobby as lobby_service
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
-from app.services.lobby import restart_lobby
+from app.services.lobby_actions import perform_action
 from app.services.lobby_events import flush_pending_events
+from app.services.lobby_lifecycle import create_lobby, restart_lobby
 from app.services.viewer_session import lock_active_guest
 
 
@@ -27,7 +27,7 @@ async def test_create_lobby_accepts_an_active_guest_host(db_session: AsyncSessio
     db_session.add(guest)
     await db_session.commit()
 
-    lobby = await lobby_service.create_lobby(db_session, Viewer.for_guest(guest))
+    lobby = await create_lobby(db_session, Viewer.for_guest(guest))
 
     assert lobby.type == "open"
     seats = list(await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == lobby.id)))
@@ -45,7 +45,7 @@ async def test_create_lobby_rejects_a_claimed_guest_host(db_session: AsyncSessio
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.create_lobby(db_session, viewer)
+        await create_lobby(db_session, viewer)
 
 
 async def test_create_lobby_rejects_an_expired_guest_host(db_session: AsyncSession) -> None:
@@ -57,7 +57,7 @@ async def test_create_lobby_rejects_an_expired_guest_host(db_session: AsyncSessi
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.create_lobby(db_session, viewer)
+        await create_lobby(db_session, viewer)
 
 
 async def test_create_lobby_rejects_an_inactive_guest_override(db_session: AsyncSession) -> None:
@@ -71,7 +71,7 @@ async def test_create_lobby_rejects_an_inactive_guest_override(db_session: Async
     lobbies_before = await db_session.scalar(select(func.count()).select_from(Lobby))
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.create_lobby(
+        await create_lobby(
             db_session,
             Viewer.for_user(host),
             participants_override=(viewer,),
@@ -102,11 +102,9 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     async def publisher(event: object) -> None:
         published.append(event)
 
-    db_session.info["lobby_publisher"] = publisher
-
     new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host))
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     new_seats = list(
         await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == new_lobby.id))
@@ -139,11 +137,9 @@ async def test_restart_publishes_after_the_successor_is_committed(db_session: As
         assert isinstance(event, LobbyRestarted)
         committed.append(await db_session.get(Lobby, event.new_lobby_id) is not None)
 
-    db_session.info["lobby_publisher"] = publisher
-
     await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
     await db_session.commit()
-    await flush_pending_events(db_session)
+    await flush_pending_events(db_session, publisher)
 
     assert committed == [True]
 
@@ -213,7 +209,7 @@ async def test_expired_guest_cannot_act(db_session: AsyncSession) -> None:
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.mark_ready(db_session, lobby.id, viewer)
+        await perform_action(db_session, lobby.id, viewer, "ready", {})
 
 
 async def test_claimed_guest_cannot_act(db_session: AsyncSession) -> None:
@@ -236,7 +232,7 @@ async def test_claimed_guest_cannot_act(db_session: AsyncSession) -> None:
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.mark_ready(db_session, lobby.id, viewer)
+        await perform_action(db_session, lobby.id, viewer, "ready", {})
 
 
 async def test_expired_guest_cannot_leave(db_session: AsyncSession) -> None:
@@ -259,7 +255,7 @@ async def test_expired_guest_cannot_leave(db_session: AsyncSession) -> None:
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.leave_lobby(db_session, lobby.id, viewer)
+        await perform_action(db_session, lobby.id, viewer, "leave", {})
 
 
 async def test_expired_guest_cannot_restart(db_session: AsyncSession) -> None:
@@ -290,4 +286,4 @@ async def test_expired_guest_is_rejected_before_a_missing_lobby(db_session: Asyn
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.mark_ready(db_session, uuid4(), viewer)
+        await perform_action(db_session, uuid4(), viewer, "ready", {})

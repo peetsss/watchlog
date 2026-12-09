@@ -4,10 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.group import Group, GroupMembership
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
-from app.realtime.events import LobbyEvent
-from app.services import lobby as lobby_service
-from app.services import lobby_events
 from app.services.identity import Viewer
+from app.services.lobby_actions import perform_action
 
 
 async def test_finalize_locks_group_before_lobby(
@@ -35,11 +33,6 @@ async def test_finalize_locks_group_before_lobby(
     lobby.host_participant_id = participant.id
     await db_session.commit()
 
-    async def publisher(event: LobbyEvent) -> None:
-        return None
-
-    lobby_events.bind_publisher(db_session, publisher)
-
     order: list[str] = []
     original_execute = db_session.execute
     original_scalar = db_session.scalar
@@ -59,6 +52,6 @@ async def test_finalize_locks_group_before_lobby(
     monkeypatch.setattr(db_session, "execute", execute)
     monkeypatch.setattr(db_session, "scalar", scalar)
 
-    await lobby_service.finalize_lobby(db_session, lobby.id, Viewer.for_user(host))
+    await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
 
     assert order == ["group", "lobby"]

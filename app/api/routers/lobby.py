@@ -82,6 +82,7 @@ async def create(
     viewer: LobbyViewer,
     db: LobbySessionDep,
     settings: SettingsDep,
+    hub: LobbyHubDep,
     payload: CreateLobbyRequest | None = None,
 ) -> Response:
     group_uuid: UUID | None = None
@@ -95,7 +96,7 @@ async def create(
         group = await db.get(Group, group_uuid)
         if group is None:
             raise LobbyNotFoundError(f"Group {group_uuid} not found.")
-    lobby = await lobby_intents.create_lobby(db, viewer, settings, group=group)
+    lobby = await lobby_intents.create_lobby(db, viewer, settings, group=group, publisher=hub.publish)
     return _state_response(lobby, status_code=status.HTTP_201_CREATED)
 
 

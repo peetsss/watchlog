@@ -10,6 +10,7 @@ from app.schemas.lobby import LobbyState
 from app.services import lobby as lobby_service
 from app.services import lobby_actions, lobby_events, lobby_projection
 from app.services.identity import Viewer
+from app.services.lobby_lifecycle import create_lobby as create_lobby_service
 from app.services.lobby_unit import LobbyUnit
 
 Publisher = lobby_events.Publisher
@@ -43,10 +44,11 @@ async def create_lobby(
     settings: Settings,
     *,
     group: Group | None = None,
+    publisher: Publisher | None = None,
 ) -> LobbyState:
-    unit = LobbyUnit(db)
+    unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        lobby = await lobby_service.create_lobby(db, host, group=group)
+        lobby = await create_lobby_service(db, host, group=group)
         await unit.flush_changes()
         return await lobby_projection.get_state(db, lobby.id, host, settings)
 

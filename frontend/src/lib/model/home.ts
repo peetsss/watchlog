@@ -1,6 +1,7 @@
 import type { components } from "../api-types";
 import { groupSummaryToView } from "./group";
-import type { LobbyStatus, LobbySummaryView } from "./lobby-views";
+import type { LobbySummaryView } from "./lobby-views";
+import { lobbySummaryToView } from "./lobby-views";
 import { movieSummaryToView } from "./movie-views";
 
 type ApiHomeResponse = components["schemas"]["HomeResponse"];
@@ -55,17 +56,7 @@ export function homeToView(home: ApiHomeResponse): HomeView {
       filmCount: home.crews.film_count,
       watchedCount: home.crews.watched_count,
     },
-    activeLobby: home.active_lobby
-      ? {
-          uuid: home.active_lobby.uuid,
-          type: home.active_lobby.type,
-          status: home.active_lobby.status as LobbyStatus,
-          groupName: home.active_lobby.group_name,
-          hostUsername: home.active_lobby.host_username,
-          playerCount: home.active_lobby.player_count,
-          currentMovieTitle: home.active_lobby.current_movie_title,
-        }
-      : null,
+    activeLobby: home.active_lobby ? lobbySummaryToView(home.active_lobby) : null,
     featuredGroup: featured
       ? {
           ...groupSummaryToView(featured),
