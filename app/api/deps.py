@@ -16,9 +16,7 @@ from app.models.user import User
 from app.realtime.hub import LobbyHub
 from app.services import group_access
 from app.services.identity import Viewer
-from app.services.lobby_events import bind_publisher
 from app.services.lobby_unit import LobbyUnit
-from app.services.session_unit import SessionUnit
 from app.services.viewer_session import resolve_member, resolve_viewer
 
 
@@ -46,26 +44,22 @@ def get_lobby_hub(request: Request) -> LobbyHub:
 LobbyHubDep = Annotated[LobbyHub, Depends(get_lobby_hub)]
 
 
-async def get_lobby_session(
-    db: SessionDep,
-    hub: LobbyHubDep,
-) -> AsyncSession:
-    bind_publisher(db, hub.publish)
+async def get_lobby_session(db: SessionDep, hub: LobbyHubDep) -> AsyncSession:
     return db
 
 
 LobbySessionDep = Annotated[AsyncSession, Depends(get_lobby_session)]
 
 
-async def get_session_unit(db: SessionDep) -> SessionUnit:
-    return SessionUnit(db)
-
-
-SessionUnitDep = Annotated[SessionUnit, Depends(get_session_unit)]
-
-
-def get_lobby_unit(db: LobbySessionDep) -> LobbyUnit:
+async def get_session_unit(db: SessionDep) -> LobbyUnit:
     return LobbyUnit(db)
+
+
+SessionUnitDep = Annotated[LobbyUnit, Depends(get_session_unit)]
+
+
+def get_lobby_unit(db: LobbySessionDep, hub: LobbyHubDep) -> LobbyUnit:
+    return LobbyUnit(db, hub.publish)
 
 
 LobbyUnitDep = Annotated[LobbyUnit, Depends(get_lobby_unit)]
