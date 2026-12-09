@@ -54,6 +54,26 @@ def test_scrub_event_removes_bodies_cookies_and_secrets(monkeypatch: pytest.Monk
     assert scrubbed["request"]["headers"]["Accept"] == "application/json"
 
 
+def test_scrub_event_redacts_urls_messages_and_exception_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr("app.core.observability.sentry_sdk.init", lambda **kwargs: calls.append(kwargs))
+    init_sentry(Settings(_env_file=None, env="test", sentry_dsn="https://public@sentry.example/1"))
+
+    scrub = calls[0]["before_send"]
+    event = {
+        "request": {"url": "http://testserver/join/group/invite-secret"},
+        "logentry": {"message": "failed with token=log-secret", "params": {"password": "hunter2"}},
+        "exception": {"values": [{"value": "GET /api/group-invites/exception-secret"}]},
+    }
+
+    scrubbed = scrub(event, {})
+
+    assert "invite-secret" not in str(scrubbed)
+    assert "log-secret" not in str(scrubbed)
+    assert "hunter2" not in str(scrubbed)
+    assert "exception-secret" not in str(scrubbed)
+
+
 def test_scrub_breadcrumb_redacts_invite_paths(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict[str, object]] = []
     monkeypatch.setattr("app.core.observability.sentry_sdk.init", lambda **kwargs: calls.append(kwargs))
@@ -67,6 +87,20 @@ def test_scrub_breadcrumb_redacts_invite_paths(monkeypatch: pytest.MonkeyPatch) 
     assert "invite-secret" not in str(scrubbed)
     assert "other-secret" not in str(scrubbed)
     assert "[REDACTED]" in scrubbed["message"]
+
+
+def test_scrub_breadcrumb_redacts_sensitive_named_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr("app.core.observability.sentry_sdk.init", lambda **kwargs: calls.append(kwargs))
+    init_sentry(Settings(_env_file=None, env="test", sentry_dsn="https://public@sentry.example/1"))
+
+    scrub = calls[0]["before_breadcrumb"]
+    crumb = {"message": "submit", "data": {"password": "hunter2", "url": "/groups/1"}}
+
+    scrubbed = scrub(crumb, {})
+
+    assert scrubbed["data"]["password"] == "[REDACTED]"
+    assert scrubbed["data"]["url"] == "/groups/1"
 
 
 def test_scrubber_never_raises_on_unexpected_shapes(monkeypatch: pytest.MonkeyPatch) -> None:
