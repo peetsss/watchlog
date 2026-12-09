@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,11 +14,13 @@ vi.mock("./api", async (importOriginal) => {
   };
 });
 
+import { groupFilm } from "../test/fixtures";
 import { createTestQueryClient } from "../test/render";
 import { api } from "./api";
-import { getGroupInviteLink, useAddFilm } from "./api-groups";
+import { getGroupInviteLink, useAddFilm, useGroupWatchlist } from "./api-groups";
 import { groupKeys, homeKeys } from "./query-keys";
 
+const get = vi.mocked(api.GET);
 const post = vi.mocked(api.POST);
 
 describe("getGroupInviteLink", () => {
@@ -79,5 +81,29 @@ describe("useAddFilm", () => {
     ]) {
       expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true);
     }
+  });
+});
+
+describe("useGroupWatchlist", () => {
+  beforeEach(() => {
+    get.mockReset();
+  });
+
+  it("maps the films and the average from the watchlist payload", async () => {
+    const film = groupFilm();
+    get.mockResolvedValue({
+      data: { films: [film], average_score: 7.5 },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const client = createTestQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useGroupWatchlist("group-1"), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    expect(result.current.data?.films[0].movie.title).toBe(film.movie.title);
+    expect(result.current.data?.averageScore).toBe(7.5);
   });
 });
