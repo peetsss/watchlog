@@ -74,7 +74,8 @@ async def execute_action(
     action: str,
     payload: Mapping[str, object],
     settings: Settings,
-    prefetch: Callable[[UUID], None] | None = None,
+    *,
+    prefetch: Callable[[UUID], None],
 ) -> LobbyOutcome:
     command = lobby_actions.command_for(action)
     effect = command.spec.effect

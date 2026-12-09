@@ -46,21 +46,42 @@ async def test_lobby_unit_publishes_only_after_commit(db_session: AsyncSession) 
 
 
 async def test_lobby_unit_enqueues_prefetch_only_after_commit(db_session: AsyncSession) -> None:
-    prefetched: list[object] = []
+    order: list[str] = []
+
+    async def publisher(event: object) -> None:
+        order.append("publish")
 
     def prefetch(lobby_id: object) -> None:
         assert db_session.in_transaction() is False
-        prefetched.append(lobby_id)
+        order.append("prefetch")
 
-    unit = LobbyUnit(db_session, _noop_publisher, prefetch=prefetch)
+    unit = LobbyUnit(db_session, publisher, prefetch=prefetch)
     lobby_id = uuid4()
+    unit.record(_outcome(LobbyChanged(lobby_id, 1, "change")))
     unit.record_prefetch(lobby_id)
 
     await unit.flush_changes()
-    assert prefetched == []
+    assert order == []
 
     await unit.commit_and_publish()
-    assert prefetched == [lobby_id]
+    assert order == ["publish", "prefetch"]
+
+
+async def test_lobby_unit_swallows_a_failing_prefetch(db_session: AsyncSession) -> None:
+    published: list[object] = []
+
+    async def publisher(event: object) -> None:
+        published.append(event)
+
+    def prefetch(_lobby_id: object) -> None:
+        raise RuntimeError("broker down")
+
+    unit = LobbyUnit(db_session, publisher, prefetch=prefetch)
+    unit.record(_outcome(LobbyChanged(uuid4(), 1, "change")))
+
+    await unit.commit_and_publish()
+
+    assert len(published) == 1
 
 
 async def test_lobby_unit_rollback_discards_queued_prefetch(db_session: AsyncSession) -> None:

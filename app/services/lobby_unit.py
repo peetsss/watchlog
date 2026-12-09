@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from uuid import UUID
@@ -9,6 +10,8 @@ from app.services.effects_guard import clear_pending_effects, mark_pending_effec
 from app.services.lobby_events import Publisher, publish
 from app.services.lobby_finished import LobbyFinished, record_group_winner
 from app.services.lobby_store import SaveOutcome
+
+logger = logging.getLogger(__name__)
 
 
 class LobbyUnit:
@@ -62,7 +65,10 @@ class LobbyUnit:
             await publish(event, self._publisher)
         for lobby_id in self._prefetch_lobby_ids:
             if self._prefetch is not None:
-                self._prefetch(lobby_id)
+                try:
+                    self._prefetch(lobby_id)
+                except Exception:
+                    logger.exception("Failed to enqueue finalist prefetch for lobby %s", lobby_id)
         self._events.clear()
         self._finished.clear()
         self._prefetch_lobby_ids.clear()

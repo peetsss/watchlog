@@ -66,7 +66,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dataflow-group-dark-title dataflow-group-dark-desc">
         <title id="dataflow-group-dark-title">watchlog group watchlist dataflow</title>
-        <desc id="dataflow-group-dark-desc">A member adds a film, which fetches TMDB details into the movies catalogue and creates a group_movies watchlist row; scoring upserts one review per member and the watched rule promotes the row once more than half of current members have scored it; group_reads then projects the watchlist, stats and home log back to the SPA.</desc>
+        <desc id="dataflow-group-dark-desc">A member adds a film, which fetches TMDB details into the movies catalogue and creates a group_movies watchlist row; scoring upserts one review per member and the watched rule promotes the row once more than half of current members have scored it; group_reads then projects the watchlist and home log back to the SPA.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>

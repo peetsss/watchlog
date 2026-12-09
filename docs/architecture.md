@@ -158,11 +158,13 @@ a vote, reveal or winner.
 - Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
   (`lock_active_guest`). `lobby_intents.py` opens one `LobbyUnit`, runs one
   transition, projects state and commits once; the unit publishes recorded
-  outcomes after the commit.
+  outcomes and runs recorded post-commit effects (Group winner, finalist
+  prefetch) after the commit.
 - Writers return their events on `SaveOutcome`; `LobbyUnit.record()` owns them,
   so an outer rollback discards them with the transaction. `LobbyRestarted` is
   returned by the restart outcome and recorded the same way. `LobbyUnit`
-  requires a publisher at construction. Clients get full state, not patches.
+  requires a publisher at construction, and runs recorded prefetch effects
+  best-effort after the commit. Clients get full state, not patches.
 
 ## 7. Realtime
 
