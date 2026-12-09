@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import threading
 import time
@@ -132,6 +133,22 @@ def _sync_get(
     return None
 
 
+class AsyncRateLimiter:
+    def __init__(self, requests_per_second: float) -> None:
+        if requests_per_second <= 0:
+            raise ValueError(f"requests_per_second must be positive, got {requests_per_second}")
+        self._interval = 1.0 / requests_per_second
+        self._lock = asyncio.Lock()
+        self._next_allowed = time.monotonic()
+
+    async def wait(self) -> None:
+        async with self._lock:
+            delay = self._next_allowed - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._next_allowed = time.monotonic() + self._interval
+
+
 class TMDBClient:
     BASE_URL = "https://api.themoviedb.org/3"
 
@@ -141,11 +158,13 @@ class TMDBClient:
         access_token: str = "",
         language: str = "en-US",
         timeout: float = 10.0,
+        requests_per_second: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._api_key = api_key
         self._access_token = access_token
         self._language = language
+        self._limiter = AsyncRateLimiter(requests_per_second)
         self._client = httpx.AsyncClient(base_url=self.BASE_URL, timeout=timeout, transport=transport)
 
     async def __aenter__(self) -> TMDBClient:
@@ -161,21 +180,46 @@ class TMDBClient:
         headers, auth_query = _auth(self._api_key, self._access_token, self._language)
         query = dict(params or {})
         query.update(auth_query)
-        try:
-            response = await self._client.get(endpoint, params=query, headers=headers)
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            logger.error("TMDB request to %s failed with HTTP %s", endpoint, exc.response.status_code)
-            return None
-        except httpx.HTTPError as exc:
-            logger.error("TMDB request to %s failed: %s", endpoint, type(exc).__name__)
-            return None
-
-        payload = response.json()
-        if not isinstance(payload, dict):
-            logger.warning("TMDB returned a non-object payload for %s", endpoint)
-            return None
-        return payload
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            await self._limiter.wait()
+            try:
+                response = await self._client.get(endpoint, params=query, headers=headers)
+            except httpx.HTTPError as exc:
+                logger.error("TMDB request to %s failed: %s", endpoint, type(exc).__name__)
+                return None
+            if response.status_code in THROTTLE_STATUS_CODES:
+                delay = _parse_retry_after(response.headers.get("retry-after")) or _backoff_seconds(attempt)
+                logger.warning(
+                    "TMDB throttled %s (HTTP %s); waiting %s seconds",
+                    endpoint,
+                    response.status_code,
+                    delay,
+                )
+                if attempt < MAX_ATTEMPTS:
+                    await asyncio.sleep(delay)
+                    continue
+                return None
+            if response.status_code >= 500 and attempt < MAX_ATTEMPTS:
+                delay = _backoff_seconds(attempt)
+                logger.warning(
+                    "TMDB server error on %s (HTTP %s); waiting %s seconds",
+                    endpoint,
+                    response.status_code,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+                continue
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError:
+                logger.error("TMDB request to %s failed with HTTP %s", endpoint, response.status_code)
+                return None
+            payload = response.json()
+            if not isinstance(payload, dict):
+                logger.warning("TMDB returned a non-object payload for %s", endpoint)
+                return None
+            return payload
+        return None
 
     async def search(self, query: str) -> list[MovieSearchResult] | None:
         data = await self._get("/search/multi", {"query": query})

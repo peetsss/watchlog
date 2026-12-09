@@ -72,6 +72,13 @@ describe("GroupJoinPage", () => {
     respondWithError(new ApiError("missing", "not_found", 404));
     renderJoin();
     expect(await screen.findByText("This invite has expired.")).toBeInTheDocument();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
+  });
+
+  it("shows the expired message for a 422", async () => {
+    respondWithError(new ApiError("invalid", "unprocessable", 422));
+    renderJoin();
+    expect(await screen.findByText("This invite has expired.")).toBeInTheDocument();
   });
 
   it("shows the generic error with retry", async () => {
@@ -105,6 +112,7 @@ describe("GroupJoinPage", () => {
 
     expect(document.title).toBe("Join Friday Film Club · watchlog");
     expect(document.body).not.toHaveTextContent("watchlog.app");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
     const main = screen.getByRole("main");
     expect(main).toHaveAttribute("id", "main-content");
     expect(main).not.toContainElement(screen.getByRole("link", { name: "Skip to content" }));

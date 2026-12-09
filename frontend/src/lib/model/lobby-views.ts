@@ -3,7 +3,7 @@ import type { Person } from "../person";
 import { type LobbyVote, VOTE_FROM_API } from "./lobby";
 import {
   type MovieSummaryView,
-  movieRefToView,
+  movieSummaryToView,
   type WatchAvailabilityView,
   watchToView,
 } from "./movie-views";
@@ -153,9 +153,9 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     isReady: player.is_ready,
   }));
   const playerById = new Map(players.map((player) => [player.id, player]));
-  const currentMovie = state.current_movie ? movieRefToView(state.current_movie) : null;
+  const currentMovie = state.current_movie ? movieSummaryToView(state.current_movie) : null;
   const finalists: LobbyFinalistView[] = state.finalists.map((finalist) => ({
-    movie: movieRefToView(finalist.movie),
+    movie: movieSummaryToView(finalist.movie),
     pickCount: finalist.pick_count,
     viewerPicked: finalist.viewer_picked,
     watch: watchToView(finalist.watch),
@@ -208,7 +208,7 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     finalists,
     picksRevealed: state.picks_revealed,
     viewerPick: state.viewer_pick,
-    winner: state.winner ? movieRefToView(state.winner) : null,
+    winner: state.winner ? movieSummaryToView(state.winner) : null,
     winnerWatch: watchToView(state.winner_watch),
     shortlisted: state.shortlisted,
     tie: state.tie,

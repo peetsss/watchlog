@@ -879,7 +879,7 @@ export interface components {
         };
         /** FinalistRef */
         FinalistRef: {
-            movie: components["schemas"]["MovieRef"];
+            movie: components["schemas"]["MovieSummary"];
             /** Pick Count */
             pick_count: number | null;
             /** Viewer Picked */
@@ -1167,7 +1167,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            current_movie: components["schemas"]["MovieRef"] | null;
+            current_movie: components["schemas"]["MovieSummary"] | null;
             /** Finalists */
             finalists: components["schemas"]["FinalistRef"][];
             /** Finished At */
@@ -1226,7 +1226,7 @@ export interface components {
             /** Viewer Vote */
             viewer_vote: string | null;
             vote_tally: components["schemas"]["VoteTally"] | null;
-            winner: components["schemas"]["MovieRef"] | null;
+            winner: components["schemas"]["MovieSummary"] | null;
             winner_watch?: components["schemas"]["WatchAvailability"] | null;
         };
         /** LobbyStateEnvelope */
@@ -1388,34 +1388,6 @@ export interface components {
             watch?: components["schemas"]["WatchAvailability"] | null;
             /** Writers */
             writers: string | null;
-        };
-        /** MovieRef */
-        MovieRef: {
-            /** Backdrop Path */
-            backdrop_path: string | null;
-            /** Description */
-            description: string | null;
-            /** Director */
-            director: string | null;
-            /** Genres */
-            genres: string | null;
-            /** Id */
-            id: number;
-            /**
-             * Media Type
-             * @enum {string}
-             */
-            media_type: "movie" | "series";
-            /** Poster Path */
-            poster_path: string | null;
-            /** Release Date */
-            release_date: string | null;
-            /** Runtime */
-            runtime: number | null;
-            /** Title */
-            title: string;
-            /** Tmdb Id */
-            tmdb_id: number | null;
         };
         /** MovieSearchEnvelope */
         MovieSearchEnvelope: {

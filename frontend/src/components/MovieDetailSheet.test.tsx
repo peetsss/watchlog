@@ -7,7 +7,7 @@ vi.mock("../lib/api-movies", () => ({
 
 import { lobbyToView } from "../lib/adapters";
 import { useMovieDetail } from "../lib/api-movies";
-import { lobbyState, movieRef } from "../test/fixtures";
+import { lobbyState, movieSummary } from "../test/fixtures";
 import { MovieDetailSheet } from "./MovieDetailSheet";
 
 const useMovieDetailMock = vi.mocked(useMovieDetail);
@@ -15,7 +15,7 @@ const useMovieDetailMock = vi.mocked(useMovieDetail);
 function lobby() {
   return lobbyToView(
     lobbyState({
-      current_movie: movieRef({ id: 7, title: "Dune" }),
+      current_movie: movieSummary({ id: 7, title: "Dune" }),
       finalists: [],
     }),
   );
@@ -47,7 +47,7 @@ describe("MovieDetailSheet", () => {
     } as never);
     const winnerLobby = lobbyToView(
       lobbyState({
-        winner: movieRef({ id: 7, title: "Dune" }),
+        winner: movieSummary({ id: 7, title: "Dune" }),
         group_name: "Friday Film Club",
         group_uuid: "00000000-0000-4000-8000-000000000002",
       }),

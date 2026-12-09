@@ -1,36 +1,22 @@
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import actions as action_specs
 from app.domain.lobby import engine
-from app.domain.lobby.exceptions import (
-    InvalidStateError,
-    NotAMemberError,
-    NotHostError,
-    NotJoinableError,
-)
+from app.domain.lobby.exceptions import InvalidStateError, NotAMemberError, NotHostError
 from app.models.lobby import Lobby, LobbyParticipant
-from app.services import group_access
 from app.services.identity import Viewer
+from app.services.lobby_lock import LockedLobby
 from app.services.lobby_store import (
     SaveOutcome,
-    get_lobby,
     host_participant,
     load_game,
     participant_for_viewer,
-    participants,
     remove_participants,
     save_game,
 )
-from app.services.viewer_session import lock_active_guest
-
-
-async def lock_guest(db: AsyncSession, viewer: Viewer) -> None:
-    if viewer.guest_id is not None and await lock_active_guest(db, viewer.guest_id) is None:
-        raise NotJoinableError("This guest session is no longer active.")
 
 
 def require_host(
@@ -66,13 +52,9 @@ async def perform_game_action(
     | None = None,
     lock_group: bool = False,
 ) -> SaveOutcome:
-    await lock_guest(db, viewer)
-    if lock_group:
-        group_id = await db.scalar(select(Lobby.group_id).where(Lobby.id == lobby_id))
-        if group_id is not None:
-            await group_access.lock(db, group_id)
-    lobby = await get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
+    locked = await LockedLobby.open(db, lobby_id, viewer, lock_group=lock_group)
+    lobby = locked.lobby
+    current_participants = locked.participants
     participant = participant_for_viewer(current_participants, viewer)
     if lobby.status in spec.noop_statuses:
         return SaveOutcome(lobby=lobby, changed=False)
@@ -98,9 +80,9 @@ async def perform_removal(
     spec: action_specs.LobbyActionSpec,
     reason: str,
 ) -> SaveOutcome:
-    await lock_guest(db, viewer)
-    lobby = await get_lobby(db, lobby_id, lock=True)
-    current_participants = await participants(db, lobby.id)
+    locked = await LockedLobby.open(db, lobby_id, viewer, lock_group=False)
+    lobby = locked.lobby
+    current_participants = locked.participants
     participant = participant_for_viewer(current_participants, viewer)
     if participant.id == lobby.host_participant_id:
         raise NotAMemberError("The host cannot leave the room.")

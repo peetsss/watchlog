@@ -19,10 +19,10 @@ from app.schemas.lobby import (
     JoinPreview,
     LobbyState,
     LobbySummary,
-    MovieRef,
     PlayerRef,
     VoteTally,
 )
+from app.schemas.movies import MovieSummary
 from app.schemas.watch import WatchAvailability
 from app.services import group_access
 from app.services.identity import Viewer
@@ -267,8 +267,8 @@ class LobbySnapshot:
         )
 
 
-def _movie_ref(movie: Movie | None) -> MovieRef | None:
-    return MovieRef.model_validate(movie) if movie is not None else None
+def _movie_ref(movie: Movie | None) -> MovieSummary | None:
+    return MovieSummary.model_validate(movie) if movie is not None else None
 
 
 def capabilities(lobby: Lobby, viewer_is_host: bool, viewer_ready: bool) -> Capabilities:
@@ -462,7 +462,7 @@ def _finalist_refs(
             continue
         finalists.append(
             FinalistRef(
-                movie=MovieRef.model_validate(movie),
+                movie=MovieSummary.model_validate(movie),
                 pick_count=pick_counts.get(movie_id, 0) if pick_counts is not None else None,
                 viewer_picked=picks.get(viewer_participant_id) == movie_id,
                 watch=watch_by_movie.get(movie_id),

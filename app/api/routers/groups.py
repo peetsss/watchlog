@@ -146,7 +146,7 @@ async def get_film_scores(
 
 @router.get("/{group_id}/stats", response_model=GroupStats)
 async def get_group_stats(context: GroupContextDep, db: SessionDep) -> GroupStats:
-    return await group_service.get_group_stats(db, context.group)
+    return await group_service.get_group_stats(db, context.group, context.user)
 
 
 @router.post(
