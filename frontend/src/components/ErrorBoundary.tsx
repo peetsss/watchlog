@@ -2,10 +2,8 @@ import { Film } from "lucide-react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Button, buttonClass } from "./Button";
-import { PublicFooter } from "./PublicFooter";
+import { PublicFrame } from "./PublicFrame";
 import { ScreenState } from "./ScreenState";
-import { SkipLink } from "./SkipLink";
-import { Wordmark } from "./Wordmark";
 
 const CHUNK_ERROR =
   /failed to fetch dynamically imported module|importing a module script failed|chunkloaderror/i;
@@ -84,18 +82,7 @@ export class ErrorBoundary extends Component<Props, State> {
       />
     );
     if (this.props.variant === "page") {
-      return (
-        <div className="closed-room">
-          <SkipLink />
-          <div className="closed-room-top">
-            <Wordmark />
-          </div>
-          <main className="closed-room-main" id="main-content" tabIndex={-1}>
-            {problem}
-          </main>
-          <PublicFooter className="closed-room-foot" />
-        </div>
-      );
+      return <PublicFrame>{problem}</PublicFrame>;
     }
     return <div className="page-inner">{problem}</div>;
   }
