@@ -8,6 +8,7 @@ from app.clients.tmdb import AsyncMovieClient
 from app.core.errors import AppError
 from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.user import User
+from app.realtime.events import LobbyChanged
 from app.schemas.groups import (
     GroupDetail,
     GroupFilm,
@@ -19,9 +20,8 @@ from app.schemas.groups import (
     MemberScore,
     MemberScoreStats,
 )
-from app.services import group_access
-from app.services import lobby as lobby_service
-from app.services.group_reads import build_films, build_group_detail, build_group_details
+from app.services import group_access, lobby_store
+from app.services.group_reads import build_films, build_group_detail, build_group_details, load_groups
 from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
 from app.services.group_status import member_count as group_member_count
 from app.services.movies import get_or_create_movie
@@ -51,15 +51,7 @@ async def _member_score_count(db: AsyncSession, group_movie_id: int) -> int:
 
 
 async def list_groups(db: AsyncSession, user: User) -> GroupList:
-    groups = list(
-        await db.scalars(
-            select(Group)
-            .join(GroupMembership, GroupMembership.group_id == Group.id)
-            .where(GroupMembership.user_id == user.id)
-            .order_by(Group.name)
-        )
-    )
-    return GroupList(groups=await build_group_details(db, groups, user))
+    return GroupList(groups=await build_group_details(db, await load_groups(db, user), user))
 
 
 async def create_group(db: AsyncSession, user: User, name: str, description: str | None) -> GroupDetail:
@@ -101,7 +93,7 @@ async def join_group(
     return await build_group_detail(db, group, user)
 
 
-async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
+async def leave_group(db: AsyncSession, group: Group, user: User) -> list[LobbyChanged]:
     await group_access.lock(db, group.id)
     membership = await db.scalar(
         select(GroupMembership).where(
@@ -114,7 +106,7 @@ async def leave_group(db: AsyncSession, group: Group, user: User) -> None:
     await db.delete(membership)
     await db.flush()
     await recompute_watched_statuses(db, group.id)
-    await lobby_service.remove_group_member_from_lobbies(db, group.id, user.id)
+    return await lobby_store.remove_group_member_from_lobbies(db, group.id, user.id)
 
 
 async def add_film(

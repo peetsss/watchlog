@@ -7,6 +7,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.core.config import Settings
 from app.core.rate_limit import rate_limit_key
+from app.domain.lobby import actions as action_specs
 from app.domain.lobby.errors import error_details
 from app.domain.lobby.exceptions import LobbyError, LobbyNotFoundError, NotAMemberError
 from app.realtime.events import LobbyEvent, LobbyRestarted
@@ -24,7 +25,7 @@ from app.realtime.lobby_connection import (
 from app.schemas.lobby import LobbyState
 from app.services import lobby_actions, lobby_intents, lobby_projection
 from app.services.identity import Viewer
-from app.services.session_service import SessionRefresh, SessionService
+from app.services.session_gateway import SessionGateway
 from app.services.viewer_session import resolve_viewer
 
 logger = logging.getLogger(__name__)
@@ -52,24 +53,14 @@ async def _authenticate(
     touch: bool = True,
 ) -> Viewer | None:
     settings: Settings = websocket.app.state.settings
-    service: SessionService = websocket.app.state.session_service
-    session_id = _cookie_value(websocket, settings.session_cookie_name)
-    if session_id is None:
+    state = await SessionGateway(websocket.app.state.session_service).open(
+        _cookie_value(websocket, settings.session_cookie_name),
+        refresh=refresh,
+    )
+    if state.data is None:
         return None
-    data = await service.load(session_id)
-    if data is None:
-        return None
-    if refresh:
-        try:
-            result = await service.refresh(session_id, data)
-        except Exception:
-            logger.warning("Failed to refresh the websocket session", exc_info=True)
-            result = SessionRefresh(data, False)
-        if result is None:
-            return None
-        data = result.data
     async with websocket.app.state.sessionmaker() as session:
-        return await resolve_viewer(session, data, settings, touch=touch)
+        return await resolve_viewer(session, state.data, settings, touch=touch)
 
 
 async def _load_state(
@@ -245,8 +236,8 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                 await connection.send_error("invalid_action", f"Unknown lobby action: {action!r}")
                 continue
 
-            effect = lobby_actions.effect_for(action_name)
-            if effect is lobby_actions.ActionEffect.LEAVE:
+            is_leave = action_name == action_specs.LEAVE.name
+            if is_leave:
                 connection.state.closing = True
             try:
                 async with websocket.app.state.sessionmaker() as session:
@@ -260,13 +251,13 @@ async def lobby_socket(websocket: WebSocket, lobby_uuid: UUID) -> None:
                         settings,
                     )
             except LobbyError as exc:
-                if effect is lobby_actions.ActionEffect.LEAVE:
+                if is_leave:
                     connection.state.closing = False
                 _, code = error_details(exc)
                 await connection.send_error(code, str(exc))
                 continue
             except Exception:
-                if effect is lobby_actions.ActionEffect.LEAVE:
+                if is_leave:
                     connection.state.closing = False
                 logger.exception("Unexpected lobby websocket action failure")
                 await connection.send_error("server_error", "The action could not be completed.")

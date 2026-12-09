@@ -33,18 +33,21 @@ async def create_guest(db: AsyncSession, display_name: str, ttl_seconds: int) ->
     return guest
 
 
-async def claim_guest(db: AsyncSession, guest_id: UUID, user: User) -> Guest | None:
+async def claim_guest(
+    db: AsyncSession, guest_id: UUID, user: User
+) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     guest = await db.scalar(
         select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
     )
     now = datetime.now(UTC)
     if guest is None or guest.claimed_by_user_id is not None:
-        return None
+        return None, []
     if guest.expires_at is not None and guest.expires_at <= now:
-        return None
+        return None, []
 
     participants = list(await db.scalars(select(LobbyParticipant).where(LobbyParticipant.guest_id == guest.id)))
     lobby_ids = sorted({participant.lobby_id for participant in participants}, key=str)
+    outcomes: list[lobby_store.SaveOutcome] = []
     for lobby_id in lobby_ids:
         lobby = await db.scalar(
             select(Lobby).where(Lobby.id == lobby_id).with_for_update().execution_options(populate_existing=True)
@@ -77,20 +80,22 @@ async def claim_guest(db: AsyncSession, guest_id: UUID, user: User) -> Guest | N
         await db.flush()
         remaining = await lobby_store.participants(db, lobby.id)
         after = engine.reconcile(await lobby_store.load_game(db, lobby, remaining))
-        await lobby_store.save_game(
-            db,
-            lobby,
-            remaining,
-            before,
-            after,
-            "guest_claim",
-            force=True,
+        outcomes.append(
+            await lobby_store.save_game(
+                db,
+                lobby,
+                remaining,
+                before,
+                after,
+                "guest_claim",
+                force=True,
+            )
         )
 
     guest.claimed_by_user_id = user.id
     guest.expires_at = now
     await db.flush()
-    return guest
+    return guest, outcomes
 
 
 class GuestClaimError(AppError):
@@ -106,7 +111,7 @@ async def claim_guest_for_session(
     db: AsyncSession,
     guest_id: UUID,
     user: User,
-) -> Guest | None:
+) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     username = user.username
     try:
         return await claim_guest(db, guest_id, user)

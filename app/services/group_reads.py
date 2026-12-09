@@ -9,7 +9,7 @@ from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.user import User
-from app.schemas.groups import GroupDetail, GroupFilm, GroupMember, GroupRef, MovieSummary
+from app.schemas.groups import GroupDetail, GroupFilm, GroupMember, GroupRef, JoinPreview, MovieSummary
 from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.lobby_projection import get_join_previews
@@ -104,35 +104,81 @@ async def active_lobbies_by_group(db: AsyncSession, group_ids: list[UUID]) -> di
 
 
 async def build_group_details(db: AsyncSession, groups: list[Group], user: User) -> list[GroupDetail]:
-    if not groups:
-        return []
-    group_ids = [group.id for group in groups]
-    members = await members_by_group(db, group_ids)
-    counts = await film_counts(db, group_ids)
-    active = await active_lobbies_by_group(db, group_ids)
-    previews = await get_join_previews(db, list(active.values()), Viewer.for_user(user))
-    details: list[GroupDetail] = []
-    for group in groups:
-        active_lobby = active.get(group.id)
-        group_members = members.get(group.id, [])
-        details.append(
-            GroupDetail(
-                id=group.id,
-                name=group.name,
-                description=group.description,
-                member_count=len(group_members),
-                film_count=counts.get(group.id, 0),
-                members=group_members,
-                active_lobby=previews.get(active_lobby.id) if active_lobby is not None else None,
-                created_at=group.created_at,
-            )
-        )
-    return details
+    snapshots = await GroupSnapshot.load_many(db, groups, user)
+    return [snapshots[group.id].detail() for group in groups]
 
 
 async def build_group_detail(db: AsyncSession, group: Group, user: User) -> GroupDetail:
-    details = await build_group_details(db, [group], user)
-    return details[0]
+    return (await GroupSnapshot.load(db, group, user)).detail()
+
+
+async def load_groups(db: AsyncSession, user: User) -> list[Group]:
+    return list(
+        await db.scalars(
+            select(Group)
+            .join(GroupMembership, GroupMembership.group_id == Group.id)
+            .where(GroupMembership.user_id == user.id)
+            .order_by(Group.name)
+        )
+    )
+
+
+@dataclass(frozen=True)
+class GroupSnapshot:
+    group: Group
+    members: list[GroupMember]
+    film_count: int
+    active_lobby: JoinPreview | None
+
+    def detail(self) -> GroupDetail:
+        return GroupDetail(
+            id=self.group.id,
+            name=self.group.name,
+            description=self.group.description,
+            member_count=len(self.members),
+            film_count=self.film_count,
+            members=self.members,
+            active_lobby=self.active_lobby,
+            created_at=self.group.created_at,
+        )
+
+    async def films(self, db: AsyncSession, viewer_id: int) -> list[GroupFilm]:
+        group_movies = list(
+            await db.scalars(
+                select(GroupMovie)
+                .where(GroupMovie.group_id == self.group.id)
+                .order_by(GroupMovie.added_at.desc(), GroupMovie.id.desc())
+            )
+        )
+        return await build_films(db, group_movies, viewer_id)
+
+    @classmethod
+    async def load_many(
+        cls,
+        db: AsyncSession,
+        groups: list[Group],
+        user: User,
+    ) -> dict[UUID, GroupSnapshot]:
+        if not groups:
+            return {}
+        group_ids = [group.id for group in groups]
+        members = await members_by_group(db, group_ids)
+        counts = await film_counts(db, group_ids)
+        active = await active_lobbies_by_group(db, group_ids)
+        previews = await get_join_previews(db, list(active.values()), Viewer.for_user(user))
+        return {
+            group.id: cls(
+                group=group,
+                members=members.get(group.id, []),
+                film_count=counts.get(group.id, 0),
+                active_lobby=previews.get(active[group.id].id) if group.id in active else None,
+            )
+            for group in groups
+        }
+
+    @classmethod
+    async def load(cls, db: AsyncSession, group: Group, user: User) -> GroupSnapshot:
+        return (await cls.load_many(db, [group], user))[group.id]
 
 
 async def review_summaries(db: AsyncSession, group_movie_ids: list[int]) -> dict[int, ReviewSummary]:

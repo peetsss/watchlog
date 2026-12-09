@@ -12,10 +12,10 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged
-from app.services import lobby as lobby_service
+from app.services import lobby_membership
 from app.services.guest import GuestClaimError, claim_guest, claim_guest_for_session
 from app.services.identity import Viewer
-from app.services.lobby_events import flush_pending_events
+from app.services.lobby_unit import LobbyUnit
 from app.services.viewer_session import guest_is_active
 
 
@@ -37,15 +37,19 @@ async def test_claim_guest_publishes_the_room_change(db_session: AsyncSession) -
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    claimed = await claim_guest(db_session, guest.id, user)
-    await db_session.commit()
-    await flush_pending_events(db_session, publisher)
+    claimed, outcomes = await claim_guest(db_session, guest.id, user)
+    unit = LobbyUnit(db_session, publisher)
+    for outcome in outcomes:
+        unit.record(outcome)
+    await unit.commit_and_publish()
 
     assert claimed is not None
     assert len(published) == 1
     assert published[0].lobby_id == lobby.id
     assert published[0].reason == "guest_claim"
-    assert await claim_guest(db_session, guest.id, user) is None
+    claimed_again, again_outcomes = await claim_guest(db_session, guest.id, user)
+    assert claimed_again is None
+    assert again_outcomes == []
     assert len(published) == 1
 
 
@@ -70,9 +74,11 @@ async def test_claim_guest_converts_every_seat(db_session: AsyncSession) -> None
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    claimed = await claim_guest(db_session, guest.id, user)
-    await db_session.commit()
-    await flush_pending_events(db_session, publisher)
+    claimed, outcomes = await claim_guest(db_session, guest.id, user)
+    unit = LobbyUnit(db_session, publisher)
+    for outcome in outcomes:
+        unit.record(outcome)
+    await unit.commit_and_publish()
 
     assert claimed is not None
     assert len(published) == 2
@@ -99,7 +105,7 @@ async def test_claimed_guest_cannot_join_another_room(db_session: AsyncSession) 
     await claim_guest(db_session, guest.id, host)
 
     with pytest.raises(NotJoinableError):
-        await lobby_service.join_lobby(db_session, lobby.id, viewer)
+        await lobby_membership.join_lobby(db_session, lobby.id, viewer)
 
 
 async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSession) -> None:
@@ -117,18 +123,13 @@ async def test_claim_guest_skips_a_participant_that_left(db_session: AsyncSessio
     await db_session.commit()
     await db_session.delete(participant)
     await db_session.commit()
-    published: list[LobbyChanged] = []
-
-    async def publisher(event: LobbyChanged) -> None:
-        published.append(event)
-
-    claimed = await claim_guest(db_session, guest.id, user)
+    claimed, outcomes = await claim_guest(db_session, guest.id, user)
 
     assert claimed is not None
     assert claimed.claimed_by_user_id == user.id
     assert claimed.expires_at is not None
     assert claimed.expires_at <= datetime.now(UTC)
-    assert published == []
+    assert outcomes == []
 
 
 async def test_claim_guest_flushes_without_committing(db_session: AsyncSession) -> None:
@@ -138,8 +139,9 @@ async def test_claim_guest_flushes_without_committing(db_session: AsyncSession) 
     await db_session.commit()
     guest_id = guest.id
 
-    claimed = await claim_guest(db_session, guest_id, user)
+    claimed, outcomes = await claim_guest(db_session, guest_id, user)
     assert claimed is not None
+    assert outcomes == []
     await db_session.rollback()
 
     refreshed = await db_session.get(Guest, guest_id)
@@ -148,7 +150,7 @@ async def test_claim_guest_flushes_without_committing(db_session: AsyncSession) 
     assert refreshed.claimed_by_user_id is None
 
 
-async def test_failed_claim_rolls_back_seat_and_events(
+async def test_failed_claim_rolls_back_the_seat(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -166,15 +168,10 @@ async def test_failed_claim_rolls_back_seat_and_events(
     await db_session.commit()
     guest_id = guest.id
     participant_id = participant.id
-    published: list[object] = []
-
-    async def publisher(event: object) -> None:
-        published.append(event)
 
     async def fail(*args: object, **kwargs: object) -> None:
         raise RuntimeError("save failed")
 
-    db_session.info["lobby_publisher"] = publisher
     monkeypatch.setattr("app.services.guest.lobby_store.save_game", fail)
 
     with pytest.raises(RuntimeError):
@@ -190,7 +187,6 @@ async def test_failed_claim_rolls_back_seat_and_events(
     assert seat.guest_id == guest_id
     assert seat.user_id is None
     assert guest_row.claimed_by_user_id is None
-    assert published == []
 
 
 async def test_expired_guest_cannot_be_claimed(db_session: AsyncSession) -> None:
@@ -206,14 +202,10 @@ async def test_expired_guest_cannot_be_claimed(db_session: AsyncSession) -> None
     await db_session.flush()
     lobby.host_participant_id = participant.id
     await db_session.commit()
-    published: list[object] = []
-
-    async def publisher(event: object) -> None:
-        published.append(event)
-
-    claimed = await claim_guest(db_session, guest.id, user)
+    claimed, outcomes = await claim_guest(db_session, guest.id, user)
 
     assert claimed is None
+    assert outcomes == []
     refreshed = await db_session.get(Guest, guest.id)
     seat = await db_session.get(LobbyParticipant, participant.id)
     assert refreshed is not None
@@ -221,7 +213,6 @@ async def test_expired_guest_cannot_be_claimed(db_session: AsyncSession) -> None
     assert refreshed.claimed_by_user_id is None
     assert seat.guest_id == guest.id
     assert seat.user_id is None
-    assert published == []
 
 
 async def test_guest_expiring_exactly_now_cannot_be_claimed(
@@ -234,9 +225,10 @@ async def test_guest_expiring_exactly_now_cannot_be_claimed(
         db_session.add_all([user, guest])
         await db_session.commit()
 
-        claimed = await claim_guest(db_session, guest.id, user)
+        claimed, outcomes = await claim_guest(db_session, guest.id, user)
 
     assert claimed is None
+    assert outcomes == []
 
 
 async def test_guest_expiring_while_waiting_for_the_lock_cannot_be_claimed(
@@ -256,9 +248,10 @@ async def test_guest_expiring_while_waiting_for_the_lock_cannot_be_claimed(
         assert not claim.done()
         with time_machine.travel(expires_at + timedelta(minutes=1), tick=False):
             await other.rollback()
-            claimed = await claim
+            claimed, outcomes = await claim
 
     assert claimed is None
+    assert outcomes == []
     refreshed = await db_session.get(Guest, guest.id)
     assert refreshed is not None
     assert refreshed.claimed_by_user_id is None
@@ -270,8 +263,9 @@ async def test_claimed_guest_stays_inactive_after_user_deletion(db_session: Asyn
     db_session.add_all([user, guest])
     await db_session.commit()
 
-    claimed = await claim_guest(db_session, guest.id, user)
+    claimed, outcomes = await claim_guest(db_session, guest.id, user)
     assert claimed is not None
+    assert outcomes == []
 
     claimed.claimed_by_user_id = None
     await db_session.flush()

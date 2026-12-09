@@ -82,6 +82,15 @@ async def start_member_session(
     session_epoch: int,
 ) -> tuple[str, SessionData]:
     data = new_session("member", user_id=user.id, session_epoch=session_epoch)
+    return await rotate_session(request, store, settings, data)
+
+
+async def rotate_session(
+    request: Request,
+    store: SessionStore,
+    settings: Settings,
+    data: SessionData,
+) -> tuple[str, SessionData]:
     old_session_id = getattr(request.state, "session_id", None)
     session_id = await SessionService(store, settings).rotate_or_create(old_session_id, data)
     request.state.session = data

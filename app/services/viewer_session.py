@@ -11,6 +11,7 @@ from app.models.guest import Guest
 from app.models.user import User
 from app.services.identity import Viewer
 from app.services.session_service import SessionRefresh, refresh_session
+from app.services.session_unit import SessionUnit
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,8 @@ class GuestKeepalive:
         if guest.expires_at is not None and guest.expires_at > now + timedelta(seconds=ttl_seconds // 2):
             return
         guest.expires_at = expires_at
-        await self._db.commit()
+        async with SessionUnit(self._db).transaction():
+            return
 
 
 def user_is_active(user: User | None) -> bool:

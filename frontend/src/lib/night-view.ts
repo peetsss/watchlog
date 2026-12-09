@@ -1,5 +1,4 @@
-import type { LobbyPreviewView } from "./adapters";
-import type { HomeActiveLobbyView } from "./model/home";
+import type { HomeActiveLobbyView, LobbyPreviewView } from "./adapters";
 
 export type NightActionKind = "start" | "reopen" | "join" | "blocked";
 

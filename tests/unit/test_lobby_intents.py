@@ -6,10 +6,8 @@ from app.core.config import Settings
 from app.models.lobby import LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged
-from app.services import lobby as lobby_service
-from app.services import lobby_intents
+from app.services import lobby_intents, lobby_membership
 from app.services.identity import Viewer
-from app.services.lobby_events import BUFFER_KEY
 from app.services.lobby_lifecycle import create_lobby
 
 
@@ -34,10 +32,9 @@ async def test_join_publishes_after_commit(db_session: AsyncSession, test_settin
 
     assert [event.reason for event in published] == ["join"]
     assert published[0].lobby_id == lobby.id
-    assert BUFFER_KEY not in db_session.info
 
 
-async def test_unknown_outcome_is_not_possible_for_a_leave(
+async def test_leave_returns_a_left_outcome(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -46,7 +43,7 @@ async def test_unknown_outcome_is_not_possible_for_a_leave(
     db_session.add_all([host, other])
     await db_session.flush()
     lobby = await create_lobby(db_session, Viewer.for_user(host))
-    await lobby_service.join_lobby(db_session, lobby.id, Viewer.for_user(other))
+    await lobby_membership.join_lobby(db_session, lobby.id, Viewer.for_user(other))
     await db_session.commit()
 
     async def publisher(event: object) -> None:
@@ -81,8 +78,10 @@ async def test_commit_failure_rolls_back_and_discards_events(
     async def fail() -> None:
         raise RuntimeError("commit failed")
 
+    published: list[object] = []
+
     async def publisher(event: object) -> None:
-        return None
+        published.append(event)
 
     monkeypatch.setattr(db_session, "commit", fail)
 
@@ -95,7 +94,7 @@ async def test_commit_failure_rolls_back_and_discards_events(
             test_settings,
         )
 
-    assert BUFFER_KEY not in db_session.info
+    assert published == []
     remaining = await db_session.scalar(
         select(func.count()).select_from(LobbyParticipant).where(LobbyParticipant.lobby_id == lobby_id)
     )

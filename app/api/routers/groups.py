@@ -7,7 +7,6 @@ from app.api.deps import (
     CurrentUser,
     GroupContextDep,
     LobbyHubDep,
-    LobbySessionDep,
     LobbyUnitDep,
     SessionUnitDep,
     SettingsDep,
@@ -78,7 +77,7 @@ async def get_group(group_id: UUID, context: GroupContextDep, db: SessionDep) ->
 )
 async def create_group_lobby(
     context: GroupContextDep,
-    db: LobbySessionDep,
+    db: SessionDep,
     settings: SettingsDep,
     hub: LobbyHubDep,
 ) -> LobbyStateEnvelope:
@@ -211,4 +210,5 @@ async def join_group(
 @router.delete("/{group_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
 async def leave_group(context: GroupContextDep, unit: LobbyUnitDep) -> None:
     async with unit.transaction():
-        await group_service.leave_group(unit.db, context.group, context.user)
+        for event in await group_service.leave_group(unit.db, context.group, context.user):
+            unit.record_event(event)

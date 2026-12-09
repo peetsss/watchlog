@@ -12,21 +12,18 @@ from app.models.movie import Movie
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.identity import Viewer
-from app.services.lobby import remove_group_member_from_lobbies
-from app.services.lobby_events import (
-    event_buffer,
-    flush_pending_events,
-)
 from app.services.lobby_store import (
     add_participant,
     load_game,
     load_game_sync,
     merge_participant,
+    remove_group_member_from_lobbies,
     remove_participants,
     remove_user_from_lobbies_sync,
     save_game,
     save_game_sync,
 )
+from app.services.lobby_unit import LobbyUnit
 
 
 async def _playing_lobby(db_session: AsyncSession) -> tuple[Lobby, list[LobbyParticipant], Movie]:
@@ -69,37 +66,41 @@ async def test_load_game_reads_participants_and_votes(db_session: AsyncSession) 
     assert game.votes == {movie.id: {str(players[0].id): "interested"}}
 
 
-async def test_save_game_bumps_the_version_and_queues_an_event(db_session: AsyncSession) -> None:
+async def test_save_game_bumps_the_version_and_returns_an_event(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     before = await load_game(db_session, lobby, players)
     after = replace(before, revealed=True)
 
-    await save_game(db_session, lobby, players, before, after, "reveal")
+    outcome = await save_game(db_session, lobby, players, before, after, "reveal")
 
     assert lobby.version == 1
     assert lobby.revealed is True
-    assert event_buffer(db_session).events[-1].reason == "reveal"
+    assert outcome.event is not None
+    assert outcome.event.reason == "reveal"
 
 
 async def test_save_game_is_a_noop_without_force(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     game = await load_game(db_session, lobby, players)
 
-    await save_game(db_session, lobby, players, game, game, "noop")
+    outcome = await save_game(db_session, lobby, players, game, game, "noop")
 
     assert lobby.version == 0
+    assert outcome.changed is False
+    assert outcome.event is None
 
 
-async def test_add_participant_queues_without_a_publisher(db_session: AsyncSession) -> None:
+async def test_add_participant_returns_its_event(db_session: AsyncSession) -> None:
     lobby, _, _ = await _playing_lobby(db_session)
     user = User(username="newcomer", password_hash="unused")
     db_session.add(user)
     await db_session.flush()
 
-    await add_participant(db_session, lobby, Viewer.for_user(user))
+    outcome = await add_participant(db_session, lobby, Viewer.for_user(user))
 
     assert lobby.version == 1
-    assert event_buffer(db_session).events
+    assert outcome.event is not None
+    assert outcome.event.reason == "join"
     await db_session.rollback()
 
 
@@ -120,7 +121,7 @@ async def test_force_saves_an_unchanged_game(db_session: AsyncSession) -> None:
     assert lobby.version == 1
 
 
-async def test_queued_event_publishes_after_commit(db_session: AsyncSession) -> None:
+async def test_saved_event_publishes_after_unit_commit(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     before = await load_game(db_session, lobby, players)
     after = replace(before, revealed=True)
@@ -129,25 +130,38 @@ async def test_queued_event_publishes_after_commit(db_session: AsyncSession) -> 
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    await save_game(db_session, lobby, players, before, after, "reveal")
+    outcome = await save_game(db_session, lobby, players, before, after, "reveal")
+    unit = LobbyUnit(db_session, publisher)
+    unit.record(outcome)
 
     assert published == []
-    await db_session.commit()
-    await flush_pending_events(db_session, publisher)
+    await unit.commit_and_publish()
 
     assert lobby.version == 1
     assert len(published) == 1
     assert published[0].version == 1
-    assert event_buffer(db_session).events == []
 
 
-async def test_remove_participants_queues_without_a_publisher(db_session: AsyncSession) -> None:
+async def test_remove_participants_returns_and_publishes_its_event(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
+    published: list[LobbyChanged] = []
 
-    await remove_participants(db_session, lobby, {players[1].id}, "leave")
+    async def publisher(event: LobbyChanged) -> None:
+        published.append(event)
+
+    outcome = await remove_participants(db_session, lobby, {players[1].id}, "leave")
 
     assert await db_session.get(LobbyParticipant, players[1].id) is None
-    assert event_buffer(db_session).events[-1].reason == "leave"
+    assert outcome.event is not None
+    assert outcome.event.reason == "leave"
+
+    unit = LobbyUnit(db_session, publisher)
+    unit.record(outcome)
+    await unit.commit_and_publish()
+
+    assert len(published) == 1
+    assert published[0].lobby_id == lobby.id
+    assert published[0].reason == "leave"
 
 
 async def test_merge_participant_drops_duplicate_votes_and_picks(db_session: AsyncSession) -> None:
@@ -185,22 +199,6 @@ async def test_merge_participant_with_itself_is_a_noop(db_session: AsyncSession)
     await db_session.flush()
 
     assert await db_session.get(LobbyParticipant, players[0].id) is not None
-
-
-async def test_remove_participants_queues_and_flushes_an_event(db_session: AsyncSession) -> None:
-    lobby, players, _ = await _playing_lobby(db_session)
-    published: list[LobbyChanged] = []
-
-    async def publisher(event: LobbyChanged) -> None:
-        published.append(event)
-
-    await remove_participants(db_session, lobby, {players[1].id}, "leave")
-    await db_session.commit()
-    await flush_pending_events(db_session, publisher)
-
-    assert len(published) == 1
-    assert published[0].lobby_id == lobby.id
-    assert published[0].reason == "leave"
 
 
 def test_remove_user_from_lobbies_sync_reassigns_the_host(sync_session: Session) -> None:
@@ -309,6 +307,58 @@ async def test_remove_group_member_does_not_commit(db_session: AsyncSession) -> 
     await db_session.rollback()
 
     assert await db_session.get(LobbyParticipant, member_seat_id) is not None
+
+
+async def test_remove_group_member_returns_a_member_left_event(db_session: AsyncSession) -> None:
+    group = Group(name="Friday Film Club")
+    host = User(username="host", password_hash="unused")
+    member = User(username="member", password_hash="unused")
+    db_session.add_all([group, host, member])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=host.id))
+    membership = GroupMembership(group_id=group.id, user_id=member.id)
+    db_session.add(membership)
+    lobby = Lobby(type="group", group_id=group.id, status="ready", pool=[], finalists=[], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    host_seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    member_seat = LobbyParticipant(lobby_id=lobby.id, user_id=member.id, display_name=member.username)
+    db_session.add_all([host_seat, member_seat])
+    await db_session.flush()
+    lobby.host_participant_id = host_seat.id
+    await db_session.delete(membership)
+    await db_session.flush()
+
+    events = await remove_group_member_from_lobbies(db_session, group.id, member.id)
+
+    assert [event.reason for event in events] == ["member_left"]
+    assert events[0].lobby_id == lobby.id
+
+
+async def test_remove_last_group_member_returns_lobby_deleted(db_session: AsyncSession) -> None:
+    group = Group(name="Friday Film Club")
+    member = User(username="member", password_hash="unused")
+    db_session.add_all([group, member])
+    await db_session.flush()
+    membership = GroupMembership(group_id=group.id, user_id=member.id)
+    db_session.add(membership)
+    lobby = Lobby(type="group", group_id=group.id, status="ready", pool=[], finalists=[], version=0)
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=member.id, display_name=member.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    lobby_id = lobby.id
+    await db_session.delete(membership)
+    await db_session.flush()
+
+    events = await remove_group_member_from_lobbies(db_session, group.id, member.id)
+
+    assert [event.reason for event in events] == ["lobby_deleted"]
+    assert events[0].lobby_id == lobby_id
+    await db_session.flush()
+    assert await db_session.get(Lobby, lobby_id) is None
 
 
 async def test_remove_host_requires_a_remaining_replacement(db_session: AsyncSession) -> None:

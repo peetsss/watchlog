@@ -19,10 +19,9 @@ from app.models.user import User
 from app.realtime.events import LobbyRestarted
 from app.services import group_access
 from app.services.identity import Viewer
-from app.services.lobby_events import queue_event
 from app.services.lobby_pipeline import lock_guest, require_host, require_status
 from app.services.lobby_pool import select_pool
-from app.services.lobby_store import get_lobby, participants
+from app.services.lobby_store import SaveOutcome, get_lobby, participants
 from app.services.viewer_session import guest_is_active, lock_active_guest
 
 
@@ -130,8 +129,21 @@ async def create_lobby(
     return lobby
 
 
-async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lobby:
+def _require_restartable(
+    lobby: Lobby,
+    participants: list[LobbyParticipant],
+    viewer: Viewer,
+) -> None:
+    require_host(participants, lobby, viewer)
+    require_status(lobby, *action_specs.RESTART.statuses)
+
+
+async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> SaveOutcome:
+    lobby = await get_lobby(db, lobby_id)
+    snapshot = await participants(db, lobby_id)
+    _require_restartable(lobby, snapshot, viewer)
     await lock_guest(db, viewer)
+    # group_id is immutable for a lobby; read it once before taking the group lock.
     group_row = (await db.execute(select(Lobby.group_id).where(Lobby.id == lobby_id))).first()
     if group_row is None:
         raise LobbyNotFoundError("This room is no longer available.")
@@ -140,8 +152,7 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
         await group_access.lock(db, group_id)
     lobby = await get_lobby(db, lobby_id, lock=True)
     current_participants = await participants(db, lobby.id)
-    require_host(current_participants, lobby, viewer)
-    require_status(lobby, *action_specs.RESTART.statuses)
+    _require_restartable(lobby, current_participants, viewer)
     if lobby.group_id is not None:
         group = await db.get(Group, lobby.group_id)
         if group is None:
@@ -172,5 +183,8 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Lob
                 if guest is not None and guest_is_active(guest):
                     viewers.append(Viewer.for_guest(guest))
         new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers))
-    queue_event(db, LobbyRestarted(lobby.id, new_lobby.id))
-    return new_lobby
+    return SaveOutcome(
+        lobby=new_lobby,
+        changed=True,
+        event=LobbyRestarted(lobby.id, new_lobby.id),
+    )

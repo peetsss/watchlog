@@ -7,8 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.models.group import Group
 from app.schemas.lobby import LobbyState
-from app.services import lobby as lobby_service
-from app.services import lobby_actions, lobby_events, lobby_projection
+from app.services import lobby_actions, lobby_events, lobby_membership, lobby_projection
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby as create_lobby_service
 from app.services.lobby_unit import LobbyUnit
@@ -44,7 +43,7 @@ async def create_lobby(
     settings: Settings,
     *,
     group: Group | None = None,
-    publisher: Publisher | None = None,
+    publisher: Publisher,
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
@@ -62,9 +61,10 @@ async def join_lobby(
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        lobby = await lobby_service.join_lobby(db, lobby_id, viewer)
+        outcome = await lobby_membership.join_lobby(db, lobby_id, viewer)
+        unit.record(outcome)
         await unit.flush_changes()
-        return await lobby_projection.get_state(db, lobby.id, viewer, settings)
+        return await lobby_projection.get_state(db, outcome.lobby.id, viewer, settings)
 
 
 async def execute_action(
@@ -76,18 +76,21 @@ async def execute_action(
     payload: Mapping[str, object],
     settings: Settings,
 ) -> LobbyOutcome:
+    command = lobby_actions.command_for(action)
+    effect = command.spec.effect
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        result = await lobby_actions.perform_action(db, lobby_id, viewer, action, payload)
-        prefetch_lobby_id = result.lobby.id if lobby_actions.should_prefetch(result.lobby, action) else None
-        if result.effect is lobby_actions.ActionEffect.LEAVE:
+        outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
+        unit.record(outcome)
+        prefetch_lobby_id = outcome.lobby.id if lobby_actions.should_prefetch(outcome.lobby, action) else None
+        if effect is lobby_actions.ActionEffect.LEAVE:
             return LeftOutcome()
         await unit.flush_changes()
-        state = await lobby_projection.get_state(db, result.lobby.id, viewer, settings)
-        if result.effect is lobby_actions.ActionEffect.RESTART:
+        state = await lobby_projection.get_state(db, outcome.lobby.id, viewer, settings)
+        if effect is lobby_actions.ActionEffect.RESTART:
             return RestartedOutcome(
                 previous_lobby_id=lobby_id,
-                new_lobby_id=result.lobby.id,
+                new_lobby_id=outcome.lobby.id,
                 state=state,
             )
-        return StateOutcome(state=state, changed=result.changed, prefetch_lobby_id=prefetch_lobby_id)
+        return StateOutcome(state=state, changed=outcome.changed, prefetch_lobby_id=prefetch_lobby_id)

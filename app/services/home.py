@@ -8,13 +8,11 @@ from app.models.movie import Movie
 from app.models.user import User
 from app.schemas.groups import MovieSummary
 from app.schemas.home import HomeCrews, HomeFeaturedGroup, HomeLogEntry, HomeResponse
-from app.services import groups as group_service
-from app.services import lobby as lobby_service
-from app.services.group_reads import ReviewSummary, review_summaries
+from app.services import lobby_projection
+from app.services.group_reads import GroupSnapshot, ReviewSummary, load_groups, review_summaries
 from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.scores import round_score
-from app.services.viewer import viewer_for
 
 
 async def _log_entries(
@@ -63,7 +61,9 @@ async def _log_entries(
 
 
 async def get_home(db: AsyncSession, user: User) -> HomeResponse:
-    summaries = (await group_service.list_groups(db, user)).groups
+    groups = await load_groups(db, user)
+    snapshots = await GroupSnapshot.load_many(db, groups, user)
+    summaries = [snapshots[group.id].detail() for group in groups]
     group_ids = [summary.id for summary in summaries]
 
     watched_count = 0
@@ -83,11 +83,8 @@ async def get_home(db: AsyncSession, user: User) -> HomeResponse:
     featured: HomeFeaturedGroup | None = None
     if summaries:
         summary = summaries[0]
-        group = await db.get(Group, summary.id)
-        up_next: list[MovieSummary] = []
-        if group is not None:
-            watchlist = await group_service.get_watchlist(db, group, user)
-            up_next = [film.movie for film in watchlist.films if film.status == "up_next"]
+        group = groups[0]
+        up_next = [film.movie for film in await snapshots[group.id].films(db, user.id) if film.status == "up_next"]
         last_watched = await _log_entries(db, group_ids, group_id=summary.id, limit=1)
         featured = HomeFeaturedGroup(
             **summary.model_dump(),
@@ -97,10 +94,9 @@ async def get_home(db: AsyncSession, user: User) -> HomeResponse:
         )
 
     log = await _log_entries(db, group_ids, limit=8)
-    active = await lobby_service.get_active_lobby_for_viewer(db, Viewer.for_user(user))
+    active = await lobby_projection.get_active_lobby_for_viewer(db, Viewer.for_user(user))
 
     return HomeResponse(
-        viewer=viewer_for(user),
         active_lobby=active,
         crews=HomeCrews(
             count=len(summaries),

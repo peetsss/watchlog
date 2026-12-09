@@ -15,7 +15,6 @@ import type { Person } from "../lib/person";
 import { sessionKeys } from "../lib/query-keys";
 import { clearUserQueries, invalidateSession } from "../lib/query-policy";
 
-type Viewer = components["schemas"]["Viewer"];
 type ViewerStats = components["schemas"]["ViewerStats"];
 type SessionViewer = components["schemas"]["SessionViewer"];
 type SessionEnvelope = components["schemas"]["SessionEnvelope"];
@@ -37,8 +36,6 @@ export function clearSessionCache(queryClient: QueryClient) {
   queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
   void invalidateSession(queryClient);
 }
-
-const EMPTY_STATS = { titles_watched: 0, average_score: null };
 
 type SessionContextValue = {
   status: SessionStatus;
@@ -73,23 +70,6 @@ function toPerson(viewer: SessionViewer | null): Person | null {
   };
 }
 
-function memberSession(viewer: Viewer, email: string | null): SessionEnvelope {
-  return {
-    mode: "member",
-    viewer: {
-      mode: "member",
-      id: String(viewer.id),
-      name: viewer.username,
-      initials: viewer.initials,
-      color: viewer.color,
-      is_guest: false,
-      email_verified: viewer.email_verified,
-    },
-    stats: EMPTY_STATS,
-    email,
-  };
-}
-
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [signingOut, setSigningOut] = useState(false);
@@ -103,11 +83,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (identifier: string, password: string) => {
-      const payload = await unwrap<components["schemas"]["ViewerEnvelope"]>(
+      const payload = await unwrap<SessionEnvelope>(
         api.POST("/api/auth/login", { body: { identifier, password } }),
       );
       clearUserQueries(queryClient);
-      queryClient.setQueryData(SESSION_QUERY_KEY, memberSession(payload.viewer, null));
+      queryClient.setQueryData(SESSION_QUERY_KEY, payload);
       void invalidateSession(queryClient);
     },
     [queryClient],
@@ -115,11 +95,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (username: string, email: string, password: string) => {
-      const payload = await unwrap<components["schemas"]["ViewerEnvelope"]>(
+      const payload = await unwrap<SessionEnvelope>(
         api.POST("/api/auth/register", { body: { username, email, password } }),
       );
       clearUserQueries(queryClient);
-      queryClient.setQueryData(SESSION_QUERY_KEY, memberSession(payload.viewer, email));
+      queryClient.setQueryData(SESSION_QUERY_KEY, payload);
       void invalidateSession(queryClient);
     },
     [queryClient],

@@ -17,14 +17,13 @@ from tests.conftest import _database_url
 
 
 async def test_home_is_empty_without_groups(client: AsyncClient) -> None:
-    viewer = await register_member(client)
+    await register_member(client)
 
     response = await client.get("/api/home")
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["viewer"]["id"] == viewer["id"]
-    assert payload["viewer"]["username"] == "alice"
+    assert "viewer" not in payload
     assert payload["active_lobby"] is None
     assert payload["crews"] == {"count": 0, "film_count": 0, "watched_count": 0}
     assert payload["featured_group"] is None
@@ -124,11 +123,11 @@ async def test_home_ignores_inactive_review_timestamps(
     with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
         connection.execute(
             "UPDATE reviews SET updated_at = %s WHERE group_movie_id = %s AND user_id = %s",
-            (datetime(2026, 1, 1, tzinfo=UTC), older["id"], viewer["id"]),
+            (datetime(2026, 1, 1, tzinfo=UTC), older["id"], int(viewer["id"])),
         )
         connection.execute(
             "UPDATE reviews SET updated_at = %s WHERE group_movie_id = %s AND user_id = %s",
-            (datetime(2026, 1, 2, tzinfo=UTC), newer["id"], viewer["id"]),
+            (datetime(2026, 1, 2, tzinfo=UTC), newer["id"], int(viewer["id"])),
         )
         inactive_id = connection.execute(
             "INSERT INTO users (username, password_hash, is_active) VALUES ('inactive', 'unused', false) RETURNING id"

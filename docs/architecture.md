@@ -54,7 +54,8 @@ Starlette runs the last-added middleware first:
   `autoflush=False`. Lobby writes and guest claims use
   `LobbyUnit.commit_and_publish()`; group, invite and account routes use
   `SessionUnit.commit()`. Their services flush and leave the commit boundary to
-  the route.
+  the route. Recording an effect marks the session, and `SessionUnit.commit()`
+  raises rather than commit it unpublished.
 - Most reads do not write. Exceptions: movie-detail availability refresh, guest
   touch, `/api/auth/csrf` bootstrap and `/api/auth/session` cleanup.
 - Errors use `{"error": {"code": "...", "message": "..."}}`. Unexpected errors
@@ -84,6 +85,10 @@ Starlette runs the last-added middleware first:
   sessions are rejected on their next request even if Redis cleanup fails.
   Redis revocation remains the fast cleanup path; if it is unreachable the
   password change stays and the response is 503 `session_revocation_failed`.
+- `SessionGateway` owns load and refresh for both the HTTP middleware and the
+  WebSocket handshake. A store failure means no session over HTTP and an
+  internal-error close on the socket.
+- Session, login, registration and `/api/me` return the same `SessionEnvelope`.
 - `Viewer` is exactly one member or guest. Anonymous can read a join preview but
   cannot join, vote or hold a seat. `CurrentUser` needs a member;
   `LobbyViewer` accepts either; `VerifiedUser` adds the email gate.
@@ -150,12 +155,13 @@ a vote, reveal or winner.
   Inactive members keep membership but do not count toward threshold, seating or
   reads. Membership changes can promote or demote; scoring only promotes.
 - Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
-  (`lock_active_guest`). `lobby_intents.py` binds the publisher, runs one
-  transition, projects state, commits once and publishes queued events.
-- `LobbyRestarted` is queued in the restart commit. Outer rollback discards
-  queued events; savepoints are not event-scoped because no production path
-  queues inside one. `LobbyUnit` requires a publisher at construction. Clients
-  get full state, not patches.
+  (`lock_active_guest`). `lobby_intents.py` opens one `LobbyUnit`, runs one
+  transition, projects state and commits once; the unit publishes recorded
+  outcomes after the commit.
+- Writers return their events on `SaveOutcome`; `LobbyUnit.record()` owns them,
+  so an outer rollback discards them with the transaction. `LobbyRestarted` is
+  returned by the restart outcome and recorded the same way. `LobbyUnit`
+  requires a publisher at construction. Clients get full state, not patches.
 
 ## 7. Realtime
 

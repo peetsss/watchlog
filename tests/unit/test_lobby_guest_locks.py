@@ -13,8 +13,8 @@ from app.realtime.events import LobbyRestarted
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
 from app.services.lobby_actions import perform_action
-from app.services.lobby_events import flush_pending_events
 from app.services.lobby_lifecycle import create_lobby, restart_lobby
+from app.services.lobby_unit import LobbyUnit
 from app.services.viewer_session import lock_active_guest
 
 
@@ -102,9 +102,11 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     async def publisher(event: object) -> None:
         published.append(event)
 
-    new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host))
-    await db_session.commit()
-    await flush_pending_events(db_session, publisher)
+    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host))
+    new_lobby = outcome.lobby
+    unit = LobbyUnit(db_session, publisher)
+    unit.record(outcome)
+    await unit.commit_and_publish()
 
     new_seats = list(
         await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == new_lobby.id))
@@ -137,9 +139,10 @@ async def test_restart_publishes_after_the_successor_is_committed(db_session: As
         assert isinstance(event, LobbyRestarted)
         committed.append(await db_session.get(Lobby, event.new_lobby_id) is not None)
 
-    await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
-    await db_session.commit()
-    await flush_pending_events(db_session, publisher)
+    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+    unit = LobbyUnit(db_session, publisher)
+    unit.record(outcome)
+    await unit.commit_and_publish()
 
     assert committed == [True]
 
@@ -160,11 +163,8 @@ async def test_restart_open_lobby_excludes_inactive_members(db_session: AsyncSes
     lobby.host_participant_id = seats[0].id
     await db_session.commit()
 
-    async def publisher(event: object) -> None:
-        return None
-
-    db_session.info["lobby_publisher"] = publisher
-    new_lobby = await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+    new_lobby = outcome.lobby
 
     new_seats = list(
         await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == new_lobby.id))

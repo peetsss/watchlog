@@ -12,15 +12,10 @@ from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
-from app.realtime.events import LobbyChanged
+from app.realtime.events import LobbyChanged, LobbyEvent
+from app.services import group_access
 from app.services.identity import Viewer
-from app.services.lobby_events import (
-    flush_finished_sync,
-    queue_event,
-    queue_finished,
-    queue_finished_sync,
-)
-from app.services.lobby_finished import LobbyFinished, finished_event
+from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner_sync
 from app.services.lobby_roster import plan_removal
 from app.services.lobby_state import prepare_update
 
@@ -210,6 +205,8 @@ def build_game_rows(lobby_id: UUID, after: engine.Game) -> GameRows:
 class SaveOutcome:
     lobby: Lobby
     changed: bool
+    event: LobbyEvent | None = None
+    finished: LobbyFinished | None = None
 
 
 @dataclass(frozen=True)
@@ -250,16 +247,13 @@ async def save_game(
     plan = prepare_save(lobby, before, after, reason, force=force)
     if not plan.changed:
         return SaveOutcome(lobby=lobby, changed=False)
-    if plan.finished is not None:
-        queue_finished(db, plan.finished)
 
     _apply_game_state(lobby, participants, after)
     await db.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     await db.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
     db.add_all(plan.rows.votes)
     db.add_all(plan.rows.picks)
-    queue_event(db, plan.event)
-    return SaveOutcome(lobby=lobby, changed=True)
+    return SaveOutcome(lobby=lobby, changed=True, event=plan.event, finished=plan.finished)
 
 
 def save_game_sync(
@@ -275,14 +269,13 @@ def save_game_sync(
     plan = prepare_save(lobby, before, after, reason, force=force)
     if not plan.changed:
         return None
-    if plan.finished is not None:
-        queue_finished_sync(session, plan.finished)
     _apply_game_state(lobby, participants, after)
     session.execute(delete(LobbyVote).where(LobbyVote.lobby_id == lobby.id))
     session.execute(delete(LobbyPick).where(LobbyPick.lobby_id == lobby.id))
     session.add_all(plan.rows.votes)
     session.add_all(plan.rows.picks)
-    flush_finished_sync(session)
+    if plan.finished is not None:
+        record_group_winner_sync(session, plan.finished)
     session.flush()
     return plan.event
 
@@ -325,7 +318,7 @@ async def add_participant(
     db: AsyncSession,
     lobby: Lobby,
     viewer: Viewer,
-) -> Lobby:
+) -> SaveOutcome:
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
     db.add(
@@ -348,7 +341,7 @@ async def add_participant(
         "join",
         force=True,
     )
-    return outcome.lobby
+    return outcome
 
 
 def _validate_host_removal(
@@ -395,6 +388,48 @@ async def remove_participants(
         reason,
         force=True,
     )
+
+
+async def remove_group_member_from_lobbies(db: AsyncSession, group_id: UUID, user_id: int) -> list[LobbyChanged]:
+    lobbies = list(
+        await db.scalars(
+            select(Lobby)
+            .where(
+                Lobby.group_id == group_id,
+                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
+            )
+            .order_by(Lobby.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    active_user_ids = await group_access.active_member_ids(db, group_id)
+    events: list[LobbyChanged] = []
+    for lobby in lobbies:
+        current_participants = await participants(db, lobby.id)
+        participant = next((row for row in current_participants if row.user_id == user_id), None)
+        if participant is None:
+            continue
+        plan = plan_removal(
+            lobby,
+            current_participants,
+            {participant.id},
+            lambda row: row.user_id in active_user_ids,
+        )
+        if plan.delete_lobby:
+            events.append(LobbyChanged.deleted(lobby.id, lobby.version))
+            await db.delete(lobby)
+            continue
+        outcome = await remove_participants(
+            db,
+            lobby,
+            {participant.id},
+            "member_left",
+            host_replacement_id=plan.host_replacement_id,
+        )
+        if outcome.event is not None:
+            events.append(outcome.event)
+    return events
 
 
 def remove_participants_sync(
