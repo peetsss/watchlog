@@ -32,6 +32,16 @@ def test_defaults_target_the_new_database() -> None:
     assert settings.celery_broker_url == "redis://127.0.0.1:6379/1"
     assert settings.max_request_body_bytes == 1_048_576
     assert settings.docs_enabled is False
+    assert settings.embedding_model == "harrier-0.6b:f16"
+    assert settings.embedding_model_digest == "harrier-0.6b-f16"
+    assert settings.embedding_dimensions == 1024
+    assert settings.embedding_query_timeout_seconds == 2.0
+    assert settings.embedding_refresh_enabled is True
+
+
+def test_embedding_dimensions_are_fixed() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, embedding_dimensions=2048)
 
 
 def test_database_url_override_wins() -> None:

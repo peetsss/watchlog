@@ -30,8 +30,9 @@ and their indexes. `search_vector` is backfilled in batches with
 
 The trigram predicate uses the indexable `%` operator; `EXPLAIN` shows a
 BitmapOr over both GIN indexes. The score coalesces a NULL `ts_rank_cd` to 0,
-and `search_vector` and `embeddings` are deferred on normal `Movie` reads. The
-CLI rejects `vector` and `hybrid` until a query-embedding runtime exists.
+and `search_vector` is deferred on normal `Movie` reads; vectors live in
+`movie_embeddings`. The CLI accepts `naive`, `lexical`, `vector` and `hybrid`;
+vector/hybrid need the Ollama runtime and a populated table.
 
 Reproduce:
 

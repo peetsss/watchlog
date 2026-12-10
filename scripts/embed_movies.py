@@ -43,6 +43,8 @@ def run_verify(session: Session, model: str, model_digest: str) -> None:
         or 0
     )
     print(f"verify: {embedded}/{total} movies embedded for {model} ({model_digest})")
+    if embedded == 0:
+        raise SystemExit(f"verify: no embeddings for {model} ({model_digest})")
 
     first = session.scalars(
         select(MovieEmbedding)
@@ -104,16 +106,18 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = Settings()
-    model = args.model or settings.embedding_model
-    model_digest = args.model_digest or settings.embedding_model_digest
-    dimensions = args.dimensions or settings.embedding_dimensions
-    batch_size = args.batch_size or settings.embedding_batch_size
-    ollama_url = args.ollama_url or settings.ollama_url
-    timeout = args.ollama_timeout or settings.embedding_timeout_seconds
+    model = args.model if args.model is not None else settings.embedding_model
+    model_digest = args.model_digest if args.model_digest is not None else settings.embedding_model_digest
+    dimensions = args.dimensions if args.dimensions is not None else settings.embedding_dimensions
+    batch_size = args.batch_size if args.batch_size is not None else settings.embedding_batch_size
+    ollama_url = args.ollama_url if args.ollama_url is not None else settings.ollama_url
+    timeout = args.ollama_timeout if args.ollama_timeout is not None else settings.embedding_timeout_seconds
     if dimensions != EMBED_DIMENSIONS:
         raise SystemExit(f"--dimensions ({dimensions}) must match the embeddings column ({EMBED_DIMENSIONS})")
     if batch_size <= 0:
         raise SystemExit("--batch-size must be positive")
+    if timeout <= 0:
+        raise SystemExit("--ollama-timeout must be positive")
     if args.limit is not None and args.limit < 0:
         raise SystemExit("--limit must not be negative")
 
@@ -138,7 +142,7 @@ def main() -> None:
                     limit=args.limit,
                     ollama_url=ollama_url,
                     timeout=timeout,
-                    progress=print,
+                    progress=lambda count: print(f"embedded {count} movies...", flush=True),
                 )
         print(f"done: processed={stats['processed']} embedded={stats['embedded']}")
     finally:

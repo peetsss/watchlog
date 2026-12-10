@@ -111,6 +111,9 @@ cannot be claimed. Registration or login claims automatically:
 
 ![Data model](diagrams/data-model-dark.svg)
 
+The data-model diagram predates `movie_embeddings`; the table list below is the
+authority for the retrieval tables.
+
 - **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
   `group_movies`, `reviews`.
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained

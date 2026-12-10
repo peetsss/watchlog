@@ -5,7 +5,8 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import Final
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.models.embedding import MovieEmbedding
@@ -172,7 +173,7 @@ async def request_query_vector_async(
     model: str = DEFAULT_MODEL,
     ollama_url: str = DEFAULT_OLLAMA_URL,
     dimensions: int = EMBED_DIMENSIONS,
-    timeout: float = 0.5,
+    timeout: float = 2.0,
 ) -> list[float]:
     wrapped = format_query_for_embedding(query)
     response = await client.post(
@@ -262,22 +263,24 @@ def backfill_embeddings(
             timeout,
         )
         for (movie, source_digest), vector in zip(stale, vectors, strict=True):
-            current = existing.get(movie.id)
-            if current is None:
-                session.add(
-                    MovieEmbedding(
-                        movie_id=movie.id,
-                        model=model,
-                        model_digest=model_digest,
-                        dimensions=dimensions,
-                        source_digest=source_digest,
-                        embedding=vector,
-                    )
-                )
-            else:
-                current.dimensions = dimensions
-                current.source_digest = source_digest
-                current.embedding = vector
+            statement = pg_insert(MovieEmbedding).values(
+                movie_id=movie.id,
+                model=model,
+                model_digest=model_digest,
+                dimensions=dimensions,
+                source_digest=source_digest,
+                embedding=vector,
+            )
+            statement = statement.on_conflict_do_update(
+                constraint="uq_movie_embeddings_movie_model_digest",
+                set_={
+                    "dimensions": statement.excluded.dimensions,
+                    "source_digest": statement.excluded.source_digest,
+                    "embedding": statement.excluded.embedding,
+                    "updated_at": func.now(),
+                },
+            )
+            session.execute(statement)
         writer.advance(len(stale))
         embedded += len(stale)
         processed += len(movies)

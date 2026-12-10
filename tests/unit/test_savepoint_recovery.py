@@ -21,6 +21,11 @@ MOVIE_DETAILS: dict[str, object] = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _no_embedding_enqueue(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", lambda movie_id: None)
+
+
 class RacingMovieClient:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
         self.sessionmaker = sessionmaker

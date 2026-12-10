@@ -3,13 +3,13 @@ from collections.abc import Callable
 from datetime import date
 
 import pytest
-from sqlalchemy import inspect, select, text
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.movie import Movie
 from app.services.embeddings import DEFAULT_MODEL, DEFAULT_MODEL_DIGEST, EMBED_DIMENSIONS
-from app.services.retrieval import SearchFilters, search
+from app.services.retrieval import SearchFilters, reciprocal_rank_fusion, search
 from app.services.retrieval.lexical import build_lexical_statement
 
 
@@ -366,12 +366,12 @@ async def _insert_embedding(
 async def test_vector_strategy_returns_nearest_movie(
     db_session: AsyncSession, movie_factory: Callable[..., int]
 ) -> None:
-    alpha = movie_factory(title="Alpha", vote_count=10)
     beta = movie_factory(title="Beta", vote_count=10)
+    alpha = movie_factory(title="Alpha", vote_count=10)
     alpha_vector = [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
     beta_vector = [0.0] * (EMBED_DIMENSIONS - 1) + [1.0]
-    await _insert_embedding(db_session, alpha, alpha_vector)
     await _insert_embedding(db_session, beta, beta_vector)
+    await _insert_embedding(db_session, alpha, alpha_vector)
 
     hits = await search(
         db_session,
@@ -382,8 +382,77 @@ async def test_vector_strategy_returns_nearest_movie(
         model_digest=DEFAULT_MODEL_DIGEST,
     )
 
-    assert hits
-    assert hits[0].movie.id == alpha
+    assert [hit.movie.id for hit in hits] == [alpha, beta]
+    assert hits[0].score == pytest.approx(1.0)
+    assert hits[1].score == pytest.approx(0.0)
+
+
+async def test_vector_applies_filters(db_session: AsyncSession, movie_factory: Callable[..., int]) -> None:
+    adult = movie_factory(title="Adult", adult=True, vote_count=10)
+    clean = movie_factory(title="Clean", vote_count=10)
+    vector = [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
+    await _insert_embedding(db_session, adult, vector)
+    await _insert_embedding(db_session, clean, vector)
+
+    hits = await search(
+        db_session,
+        "",
+        strategy="vector",
+        query_vector=vector,
+        model=DEFAULT_MODEL,
+        model_digest=DEFAULT_MODEL_DIGEST,
+    )
+
+    ids = [hit.movie.id for hit in hits]
+    assert clean in ids
+    assert adult not in ids
+
+
+async def test_vector_ignores_other_model_digests(db_session: AsyncSession, movie_factory: Callable[..., int]) -> None:
+    active = movie_factory(title="Active", vote_count=10)
+    retired = movie_factory(title="Retired", vote_count=10)
+    vector = [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
+    await _insert_embedding(db_session, active, vector)
+    await _insert_embedding(db_session, retired, vector, model_digest="old")
+
+    hits = await search(
+        db_session,
+        "",
+        strategy="vector",
+        query_vector=vector,
+        model=DEFAULT_MODEL,
+        model_digest=DEFAULT_MODEL_DIGEST,
+    )
+
+    ids = [hit.movie.id for hit in hits]
+    assert active in ids
+    assert retired not in ids
+
+
+async def test_vector_sets_hnsw_search_settings(db_session: AsyncSession, movie_factory: Callable[..., int]) -> None:
+    movie = movie_factory(title="Alpha", vote_count=10)
+    vector = [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
+    await _insert_embedding(db_session, movie, vector)
+
+    await search(
+        db_session,
+        "",
+        strategy="vector",
+        query_vector=vector,
+        model=DEFAULT_MODEL,
+        model_digest=DEFAULT_MODEL_DIGEST,
+    )
+
+    assert await db_session.scalar(select(func.current_setting("hnsw.ef_search"))) == "100"
+    assert await db_session.scalar(select(func.current_setting("hnsw.iterative_scan"))) == "strict_order"
+
+
+def test_reciprocal_rank_fusion_prefers_shared_results() -> None:
+    fused = reciprocal_rank_fusion([[1, 2, 3], [4, 2]])
+
+    ids = [movie_id for movie_id, _score in fused]
+    assert ids[0] == 2
+    assert set(ids) == {1, 2, 3, 4}
 
 
 async def test_hybrid_marks_movies_found_by_both_sources(
@@ -415,6 +484,30 @@ async def test_hybrid_falls_back_to_lexical(db_session: AsyncSession, movie_fact
 
     assert hits
     assert hits[0].sources == ("lexical",)
+
+
+async def test_hybrid_requires_model_with_query_vector(db_session: AsyncSession) -> None:
+    vector = [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
+
+    with pytest.raises(ValueError, match="model and model_digest"):
+        await search(db_session, "Inception", strategy="hybrid", query_vector=vector)
+
+
+async def test_hybrid_raises_without_vector_candidates(
+    db_session: AsyncSession, movie_factory: Callable[..., int]
+) -> None:
+    movie_factory(title="Inception", vote_count=100)
+    vector = [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
+
+    with pytest.raises(ValueError, match="no vector candidates"):
+        await search(
+            db_session,
+            "Inception",
+            strategy="hybrid",
+            query_vector=vector,
+            model=DEFAULT_MODEL,
+            model_digest=DEFAULT_MODEL_DIGEST,
+        )
 
 
 async def test_vector_requires_query_vector(db_session: AsyncSession) -> None:

@@ -20,6 +20,15 @@ x-app-environment: &app-environment
   WATCHLOG_SUPPORTED_REGIONS: ${WATCHLOG_SUPPORTED_REGIONS:-PL}
   WATCHLOG_WATCH_PROVIDER_TTL_SECONDS: ${WATCHLOG_WATCH_PROVIDER_TTL_SECONDS:-86400}
   WATCHLOG_PROVIDER_REFRESH_LIMIT: ${WATCHLOG_PROVIDER_REFRESH_LIMIT:-500}
+  WATCHLOG_OLLAMA_URL: ${WATCHLOG_OLLAMA_URL:-http://host.docker.internal:11434}
+  WATCHLOG_EMBEDDING_MODEL: ${WATCHLOG_EMBEDDING_MODEL:-harrier-0.6b:f16}
+  WATCHLOG_EMBEDDING_MODEL_DIGEST: ${WATCHLOG_EMBEDDING_MODEL_DIGEST:-harrier-0.6b-f16}
+  WATCHLOG_EMBEDDING_DIMENSIONS: ${WATCHLOG_EMBEDDING_DIMENSIONS:-1024}
+  WATCHLOG_EMBEDDING_TIMEOUT_SECONDS: ${WATCHLOG_EMBEDDING_TIMEOUT_SECONDS:-600}
+  WATCHLOG_EMBEDDING_QUERY_TIMEOUT_SECONDS: ${WATCHLOG_EMBEDDING_QUERY_TIMEOUT_SECONDS:-2}
+  WATCHLOG_EMBEDDING_BATCH_SIZE: ${WATCHLOG_EMBEDDING_BATCH_SIZE:-250}
+  WATCHLOG_EMBEDDING_SWEEP_LIMIT: ${WATCHLOG_EMBEDDING_SWEEP_LIMIT:-5000}
+  WATCHLOG_EMBEDDING_REFRESH_ENABLED: ${WATCHLOG_EMBEDDING_REFRESH_ENABLED:-false}
   WATCHLOG_MAIL_BACKEND: ${WATCHLOG_MAIL_BACKEND:?Set WATCHLOG_MAIL_BACKEND=resend in .env}
   WATCHLOG_MAIL_FROM: ${WATCHLOG_MAIL_FROM:-}
   WATCHLOG_MAIL_REPLY_TO: ${WATCHLOG_MAIL_REPLY_TO:-}
@@ -57,6 +66,8 @@ services:
       redis:
         condition: service_healthy
     environment: *app-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       # Loopback only: the host reverse proxy is the public entry point.
       - "127.0.0.1:8000:8000"
@@ -82,6 +93,8 @@ services:
       redis:
         condition: service_healthy
     environment: *app-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
       interval: 30s
@@ -108,6 +121,8 @@ services:
       redis:
         condition: service_healthy
     environment: *app-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - watchlog
     restart: unless-stopped

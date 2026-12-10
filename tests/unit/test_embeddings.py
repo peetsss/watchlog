@@ -212,11 +212,21 @@ async def test_request_query_vector_async() -> None:
     vector = await request_query_vector_async(client, "space opera")
 
     assert vector == fake_vector(0.4)
-    assert "Instruct: " in client.calls[0]["json"]["input"][0]
+    assert client.calls[0]["url"].endswith("/api/embed")
+    assert client.calls[0]["json"]["model"] == DEFAULT_MODEL
+    assert "dimensions" not in client.calls[0]["json"]
+    assert client.calls[0]["timeout"] == 2.0
+
+
+async def test_request_query_vector_async_rejects_bad_payload() -> None:
+    client = FakeAsyncClient({"embeddings": []})
+
+    with pytest.raises(ValueError):
+        await request_query_vector_async(client, "space opera")
 
 
 def _fake_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
-    return [fake_vector(index) for index, _ in enumerate(texts)]
+    return [[float(len(text) % 10)] + [0.0] * (EMBED_DIMENSIONS - 1) for text in texts]
 
 
 def test_backfill_embeds_missing_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -257,7 +267,9 @@ def test_backfill_reembeds_changed_movies(sync_session: Session, monkeypatch: py
     sync_session.commit()
     monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
     backfill_embeddings(sync_session, FakeClient({}))
-    first_digest = sync_session.scalars(select(MovieEmbedding)).one().source_digest
+    row = sync_session.scalars(select(MovieEmbedding)).one()
+    first_digest = row.source_digest
+    first_embedding = row.embedding[0]
 
     movie.description = "A different story"
     sync_session.commit()
@@ -266,6 +278,31 @@ def test_backfill_reembeds_changed_movies(sync_session: Session, monkeypatch: py
     row = sync_session.scalars(select(MovieEmbedding)).one()
     assert stats == {"processed": 1, "embedded": 1}
     assert row.source_digest != first_digest
+    assert row.embedding[0] != first_embedding
+
+
+def test_backfill_ignores_other_model_digests(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    movie = Movie(tmdb_id=1, title="One", description="First movie")
+    sync_session.add(movie)
+    sync_session.commit()
+    sync_session.add(
+        MovieEmbedding(
+            movie_id=movie.id,
+            model=DEFAULT_MODEL,
+            model_digest="old",
+            dimensions=EMBED_DIMENSIONS,
+            source_digest="old",
+            embedding=fake_vector(0.9),
+        )
+    )
+    sync_session.commit()
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
+
+    stats = backfill_embeddings(sync_session, FakeClient({}))
+
+    assert stats == {"processed": 1, "embedded": 1}
+    rows = list(sync_session.scalars(select(MovieEmbedding).order_by(MovieEmbedding.model_digest)))
+    assert {row.model_digest for row in rows} == {"old", DEFAULT_MODEL_DIGEST}
 
 
 def test_backfill_honors_movie_ids_and_limit(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:

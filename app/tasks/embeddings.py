@@ -31,9 +31,15 @@ def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
 
 @celery_app.task(name="watchlog.embeddings.refresh_movie")
 def refresh_movie_embedding(movie_id: int) -> dict[str, int]:
+    settings = get_settings()
+    if not settings.embedding_refresh_enabled:
+        return {"processed": 0, "embedded": 0}
     return _embed([movie_id], 1)
 
 
 @celery_app.task(name="watchlog.embeddings.sweep")
 def sweep_movie_embeddings() -> dict[str, int]:
-    return _embed(None, get_settings().embedding_sweep_limit)
+    settings = get_settings()
+    if not settings.embedding_refresh_enabled:
+        return {"processed": 0, "embedded": 0}
+    return _embed(None, settings.embedding_sweep_limit)

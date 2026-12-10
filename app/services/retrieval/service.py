@@ -62,12 +62,14 @@ async def search(
         raise ValueError(f"unsupported strategy: {strategy}")
     if query_vector is not None and len(query_vector) != EMBED_DIMENSIONS:
         raise ValueError(f"query_vector must have {EMBED_DIMENSIONS} dimensions")
+    if query_vector is not None and (model is None or model_digest is None):
+        raise ValueError("model and model_digest are required with a query vector")
     vector_ready = query_vector is not None and model is not None and model_digest is not None
     if strategy == "vector" and not vector_ready:
         raise ValueError("query_vector, model and model_digest are required for the vector strategy")
 
     resolved_filters = filters if filters is not None else SearchFilters()
-    candidate_limit = CANDIDATE_LIMIT if strategy in {"vector", "hybrid"} and vector_ready else limit
+    candidate_limit = max(CANDIDATE_LIMIT, limit) if strategy in {"vector", "hybrid"} and vector_ready else limit
     lexical_rows: list[tuple[Movie, float]] = []
     vector_rows: list[tuple[Movie, float]] = []
     if strategy in {"lexical", "hybrid"}:
@@ -78,14 +80,14 @@ async def search(
         )
         lexical_rows = list((await db.execute(statement)).all())
     if strategy in {"vector", "hybrid"} and vector_ready:
-        await db.execute(select(func.set_config("hnsw.ef_search", str(CANDIDATE_LIMIT), True)))
-        await db.execute(select(func.set_config("hnsw.iterative_scan", "relaxed_order", True)))
+        await db.execute(select(func.set_config("hnsw.ef_search", str(candidate_limit), True)))
+        await db.execute(select(func.set_config("hnsw.iterative_scan", "strict_order", True)))
         statement = build_vector_statement(
             query_vector,
             resolved_filters,
             model=model,
             model_digest=model_digest,
-            limit=CANDIDATE_LIMIT,
+            limit=candidate_limit,
         )
         vector_rows = list((await db.execute(statement)).all())
 
@@ -93,6 +95,8 @@ async def search(
         return [SearchHit(movie, float(score), ("lexical",)) for movie, score in lexical_rows[:limit]]
     if strategy == "vector":
         return [SearchHit(movie, float(score), ("vector",)) for movie, score in vector_rows[:limit]]
-    if not vector_rows:
+    if not vector_ready:
         return [SearchHit(movie, float(score), ("lexical",)) for movie, score in lexical_rows[:limit]]
+    if not vector_rows:
+        raise ValueError("no vector candidates for the active model and digest")
     return _fuse(lexical_rows, vector_rows, limit)
