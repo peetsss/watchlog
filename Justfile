@@ -74,6 +74,10 @@ backfill-retrieval *args:
 eval-retrieval *args:
     uv run python scripts/eval_retrieval.py {{args}}
 
+# compare embedding models against the golden query set
+benchmark-embeddings *args:
+    uv run python scripts/benchmark_embeddings.py {{args}}
+
 # build movie embeddings
 embed *args:
     uv run python scripts/embed_movies.py {{args}}
