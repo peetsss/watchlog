@@ -121,11 +121,16 @@ cannot be claimed. Registration or login claims automatically:
 
 Constraints enforce one active lobby per group, one seat per member, unique
 invite hashes, uppercase region codes, valid statuses and offer types.
-`movies.search_vector`, `movies.genres_arr` and `movies.release_year` are
-maintained by the `movies_retrieval_fields_trigger` trigger. Lexical retrieval
-lives in `app/services/retrieval/` and ranks with Postgres FTS plus trigram
-similarity. Run `just backfill-retrieval` after the migration to populate
-existing rows; dense retrieval is not shipped. Alembic is the only schema
+`movies.search_vector`, `genres_arr` and `release_year` are maintained by
+`movies_retrieval_fields_trigger`. `app/services/retrieval/` ranks with FTS and
+trigram similarity:
+
+```text
+query -> normalise -> filters -> FTS (GIN) | trigram (GIN) -> weighted score -> limit
+```
+
+The search endpoint still calls TMDB; the module is not wired to HTTP yet. Run
+`just backfill-retrieval` after the migration. Alembic is the only schema
 authority; `alembic check` fails CI on drift.
 
 ## 6. Lobby state machine

@@ -2,9 +2,8 @@
 
 Progression of retrieval strategies on the local catalogue, measured with the
 same golden query set as the embedding benchmark. The manual set has 69 queries
-(20 title, 11 typo, 20 Polish, 18 vibe); `scripts/eval_retrieval.py` adds 10
-title and 10 genre queries from the catalogue. People queries are skipped when
-the catalogue has no credits.
+(20 title, 11 typo, 20 Polish, 18 vibe); the CLI adds 10 title and 10 genre
+queries. People queries are skipped when the catalogue has no credits.
 
 ## V1 — lexical retrieval (Postgres FTS + trigram)
 
@@ -28,11 +27,9 @@ and their indexes. `search_vector` is backfilled in batches with
 | vibe | 0.000 | 0.000 | semantic query; vector stage required |
 
 The trigram predicate uses the indexable `%` operator; `EXPLAIN` shows a
-BitmapOr over `ix_movies_search_vector` and `ix_movies_title_trgm`. The lexical
-score coalesces `ts_rank_cd` to 0 when `search_vector` is NULL, and the model
-defers `search_vector` and `embeddings` on normal `Movie` reads. The eval CLI
-accepts only `naive` and `lexical`; `vector` and `hybrid` fail until a
-query-embedding runtime exists.
+BitmapOr over both GIN indexes. The score coalesces a NULL `ts_rank_cd` to 0,
+and `search_vector` and `embeddings` are deferred on normal `Movie` reads. The
+CLI rejects `vector` and `hybrid` until a query-embedding runtime exists.
 
 Reproduce:
 
@@ -44,14 +41,10 @@ just eval-retrieval
 
 ## What V1 teaches
 
-- FTS + trigram is a large, cheap step: exact titles and typos are solved
-  before any embedding model runs.
-- The ceiling is visible in the zero rows: lexical retrieval cannot answer
-  cross-lingual or subjective queries. That is the case for the dense stage.
-- Genre queries expose why query understanding and filters matter: a title/text
-  search is not a genre filter.
-- The backfill is mandatory after the migration. The trigger only covers new and
-  updated rows.
+- FTS + trigram solves exact titles and typos before any embedding model runs.
+- The zero rows show the ceiling: no cross-lingual or subjective queries.
+- Genre needs query understanding, not only text matching.
+- The backfill is mandatory; the trigger covers only new and updated rows.
 
 ## Next
 

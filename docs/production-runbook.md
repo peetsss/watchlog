@@ -209,33 +209,27 @@ just watch-providers --scope popular --limit 500
 
 ## Retrieval
 
-Migration `000d` adds `movies.search_vector`, `genres_arr`, `release_year`, the
+Migration `000d` adds `search_vector`, `genres_arr`, `release_year`, the
 search-document function and the trigger. The trigger fills new and updated
-rows; existing rows stay NULL until the backfill runs.
+rows; existing rows need the backfill.
 
 ```bash
 just backfill-retrieval
 ```
 
-The backfill is resumable, processes 2000 rows per batch and ends with
-`VACUUM (ANALYZE) movies`. Verify:
+It is resumable (2000 rows per batch) and ends with `VACUUM (ANALYZE) movies`.
+Verify before serving traffic:
 
 ```sql
 select count(*) from movies where search_vector is null;
 ```
 
-It must return 0 before serving traffic. The local 77,677-row catalogue takes
-roughly eight minutes.
+It must return 0. The 77,677-row local catalogue takes about eight minutes.
 
-Compare retrieval strategies after the backfill:
-
-```bash
-just eval-retrieval
-```
-
-The eval needs the golden query set at `scripts/data/embed_bench_queries.json`
-and a populated catalogue. The migration is additive; downgrading drops the
-retrieval columns and indexes, and the backfill must run again after an upgrade.
+`just eval-retrieval` compares `naive` and `lexical` on the golden set; it needs
+`scripts/data/embed_bench_queries.json`. The migration is additive. A downgrade
+drops the retrieval columns and indexes; the backfill must run again after the
+next upgrade.
 
 ## Account deletion
 
