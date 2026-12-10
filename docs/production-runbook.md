@@ -201,11 +201,41 @@ just watch-providers --scope popular --limit 500
   Snapshots live in `movie_watch_regions` and `movie_watch_providers`; the daily
   task refreshes group-watchlist providers and the worker prefetches active
   finalists.
-- `embed_movies.py` fills `movies.embeddings`. Retrieval is not part of this
-  release, so importing without embeddings is supported. The client defaults to
+- `embed_movies.py` fills `movies.embeddings`. Dense retrieval is not shipped,
+  so importing without embeddings is supported. The client defaults to
   `OLLAMA_URL` (`http://127.0.0.1:11434`).
 - Do not call JustWatch directly. Keep the TMDB and JustWatch attribution
   visible in the app; removing it can revoke API access.
+
+## Retrieval
+
+Migration `000d` adds `movies.search_vector`, `genres_arr`, `release_year`, the
+search-document function and the trigger. The trigger fills new and updated
+rows; existing rows stay NULL until the backfill runs.
+
+```bash
+just backfill-retrieval
+```
+
+The backfill is resumable, processes 2000 rows per batch and ends with
+`VACUUM (ANALYZE) movies`. Verify:
+
+```sql
+select count(*) from movies where search_vector is null;
+```
+
+It must return 0 before serving traffic. The local 77,677-row catalogue takes
+roughly eight minutes.
+
+Compare retrieval strategies after the backfill:
+
+```bash
+just eval-retrieval
+```
+
+The eval needs the golden query set at `scripts/data/embed_bench_queries.json`
+and a populated catalogue. The migration is additive; downgrading drops the
+retrieval columns and indexes, and the backfill must run again after an upgrade.
 
 ## Account deletion
 
