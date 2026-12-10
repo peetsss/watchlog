@@ -38,7 +38,10 @@ def parse_strategies(raw: str) -> list[str]:
         raise ValueError("at least one strategy is required")
     unknown = sorted(set(strategies) - ALLOWED_STRATEGIES)
     if unknown:
-        raise ValueError(f"unsupported strategies: {', '.join(unknown)}; query embeddings are not available")
+        embeddings_only = sorted(set(unknown) & {"vector", "hybrid"})
+        if embeddings_only:
+            raise ValueError(f"query embeddings are not available for: {', '.join(embeddings_only)}")
+        raise ValueError(f"unsupported strategies: {', '.join(unknown)}")
     return strategies
 
 

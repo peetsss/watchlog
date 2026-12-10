@@ -108,6 +108,8 @@ def genre_rules() -> list[tuple[str, Callable[[], ColumnElement[bool]]]]:
 
 
 async def genre_queries(session: AsyncSession, limit: int) -> list[QueryCase]:
+    if limit <= 0:
+        return []
     cases: list[QueryCase] = []
     for text, condition in genre_rules():
         ids = list(
@@ -188,13 +190,24 @@ async def main() -> None:
         strategies = parse_strategies(args.strategies)
     except ValueError as exc:
         parser.error(str(exc))
+    if args.limit <= 0:
+        parser.error("--limit must be positive")
+    if args.titles < 0:
+        parser.error("--titles must not be negative")
+    if args.genres < 0:
+        parser.error("--genres must not be negative")
     settings = Settings()
     engine = create_engine(settings)
     sessionmaker = create_sessionmaker(engine)
     results: dict[str, list[QueryScore]] = {}
     try:
         async with sessionmaker() as session:
-            cases = await build_queries(session, args)
+            try:
+                cases = await build_queries(session, args)
+            except FileNotFoundError:
+                parser.error(f"queries file not found: {args.queries}")
+            except ValueError as exc:
+                parser.error(str(exc))
             print(f"queries: {len(cases)}")
             for strategy in strategies:
                 scores = await evaluate(session, strategy, cases, args.limit)

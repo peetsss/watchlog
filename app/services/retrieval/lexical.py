@@ -17,6 +17,10 @@ def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
+def escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def apply_filters(statement: Select, filters: SearchFilters) -> Select:
     statement = statement.where(Movie.adult.is_(False))
     if filters.media_type != "all":
@@ -61,11 +65,12 @@ def build_lexical_statement(text: str, filters: SearchFilters, limit: int) -> Se
     tsquery = func.websearch_to_tsquery("simple", func.unaccent(query))
     title_lower = func.lower(Movie.title)
     query_lower = func.lower(query)
+    prefix_pattern = escape_like(query.lower()) + "%"
     score = (
         TS_RANK_WEIGHT * func.coalesce(func.ts_rank_cd(Movie.search_vector, tsquery), 0.0)
         + TRIGRAM_WEIGHT * func.similarity(Movie.title, query)
         + EXACT_TITLE_WEIGHT * case((title_lower == query_lower, 1.0), else_=0.0)
-        + PREFIX_WEIGHT * case((title_lower.like(query_lower + "%"), 1.0), else_=0.0)
+        + PREFIX_WEIGHT * case((title_lower.like(prefix_pattern, escape="\\"), 1.0), else_=0.0)
         + POPULARITY_WEIGHT * popularity_score()
     ).label("score")
     statement = select(Movie, score).where(

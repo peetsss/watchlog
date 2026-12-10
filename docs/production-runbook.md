@@ -211,7 +211,10 @@ just watch-providers --scope popular --limit 500
 
 Migration `000d` adds `search_vector`, `genres_arr`, `release_year`, the
 search-document function and the trigger. The trigger fills new and updated
-rows; existing rows need the backfill.
+rows; existing rows need the backfill. Creating the GIN indexes takes a write
+lock on `movies`, so run the migration in a maintenance window on a large
+catalogue. The `pg_trgm` and `unaccent` extensions must be installable by the
+database owner.
 
 ```bash
 just backfill-retrieval

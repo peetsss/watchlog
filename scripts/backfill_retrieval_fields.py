@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -22,10 +23,17 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def vacuum_movies(engine: Engine) -> None:
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        connection.execute(text("VACUUM (ANALYZE) movies"))
+
+
 def main() -> None:
     args = parse_args()
     if args.batch_size <= 0:
         raise SystemExit("--batch-size must be positive")
+    if args.limit is not None and args.limit < 0:
+        raise SystemExit("--limit must not be negative")
     settings = Settings()
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     started = time.monotonic()
@@ -40,8 +48,7 @@ def main() -> None:
             ),
         )
     if not args.no_vacuum:
-        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-            connection.execute(text("VACUUM (ANALYZE) movies"))
+        vacuum_movies(engine)
     engine.dispose()
     print(f"done: {updated} movies backfilled in {time.monotonic() - started:.0f}s")
 

@@ -1,11 +1,14 @@
+import sys
 from collections.abc import Callable
 from datetime import date
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.services.retrieval.backfill import backfill_retrieval_fields
+from scripts.backfill_retrieval_fields import parse_args, vacuum_movies
 
 
 def _create_movies(movie_factory: Callable[..., int], count: int) -> list[int]:
@@ -104,3 +107,33 @@ def test_backfill_rejects_invalid_batches(sync_session: Session) -> None:
         backfill_retrieval_fields(sync_session, batch_size=0)
     with pytest.raises(ValueError, match="limit must not be negative"):
         backfill_retrieval_fields(sync_session, limit=-1)
+
+
+def test_backfill_accepts_zero_limit(sync_session: Session) -> None:
+    assert backfill_retrieval_fields(sync_session, limit=0) == 0
+
+
+def test_backfill_parity_for_null_fields(sync_session: Session, movie_factory: Callable[..., int]) -> None:
+    triggered = movie_factory(title="Sparse", vote_count=1)
+    backfilled = movie_factory(title="Sparse", vote_count=1)
+    _clear_retrieval_fields(sync_session, [backfilled])
+
+    backfill_retrieval_fields(sync_session, batch_size=1)
+
+    assert _retrieval_state(sync_session, triggered) == _retrieval_state(sync_session, backfilled)
+
+
+def test_vacuum_movies_runs_analyze(test_database: Settings) -> None:
+    engine = create_engine(test_database.sqlalchemy_url, pool_pre_ping=True)
+    try:
+        vacuum_movies(engine)
+    finally:
+        engine.dispose()
+
+
+def test_parse_args_no_vacuum(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["backfill_retrieval_fields.py", "--no-vacuum"])
+
+    args = parse_args()
+
+    assert args.no_vacuum is True
