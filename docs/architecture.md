@@ -113,8 +113,8 @@ cannot be claimed. Registration or login claims automatically:
 
 - **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
   `group_movies`, `reviews`.
-- **Catalogue** — `movies` with TMDB metadata, credits, a trigger-maintained
-  `search_vector`, `genres_arr` and `release_year`.
+- **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
+  retrieval fields; `movie_embeddings` keyed by movie/model/digest.
 - **Lobby** — `lobbies`, `lobby_participants`, `lobby_votes`, `lobby_picks`.
 - **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
   `movie_watch_regions`, `movie_watch_providers`.
@@ -124,11 +124,19 @@ invite hashes, uppercase region codes, valid statuses and offer types.
 ![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
 
 `movies.search_vector`, `genres_arr` and `release_year` are maintained by
-`movies_retrieval_fields_trigger`. `app/services/retrieval/` matches FTS and
-trigram indexes, ranks with the weighted lexical score and limits the result.
+`movies_retrieval_fields_trigger`. `movie_embeddings` stores one vector per
+movie/model/digest. `app/services/retrieval/` matches FTS/trigram or cosine over
+`movie_embeddings` (HNSW), ranks and fuses the rankings with RRF:
+
+```text
+lexical: query -> filters -> FTS/trigram -> score -> limit
+dense:   query -> query vector -> movie_embeddings (HNSW) -> cosine -> limit
+hybrid:  lexical + dense -> RRF -> limit
+```
+
 The search endpoint still calls TMDB; the module is not wired to HTTP yet. Run
-`just backfill-retrieval` after the migration. Alembic is the only schema
-authority; `alembic check` fails CI on drift.
+`just backfill-retrieval` and `just embed` after the migration. Alembic is the
+only schema authority; `alembic check` fails CI on drift.
 
 ## 6. Lobby state machine
 

@@ -1,0 +1,39 @@
+import logging
+
+import httpx
+
+from app.celery_app import celery_app
+from app.core.config import get_settings
+from app.services.embeddings import backfill_embeddings
+from app.workers.runtime import get_worker_runtime
+
+logger = logging.getLogger(__name__)
+
+
+def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
+    settings = get_settings()
+    with get_worker_runtime().sessionmaker() as session, httpx.Client() as client:
+        stats = backfill_embeddings(
+            session,
+            client,
+            model=settings.embedding_model,
+            model_digest=settings.embedding_model_digest,
+            dimensions=settings.embedding_dimensions,
+            movie_ids=movie_ids,
+            batch_size=settings.embedding_batch_size,
+            limit=limit,
+            ollama_url=settings.ollama_url,
+            timeout=settings.embedding_timeout_seconds,
+        )
+    logger.info("embedding refresh: %s", stats)
+    return stats
+
+
+@celery_app.task(name="watchlog.embeddings.refresh_movie")
+def refresh_movie_embedding(movie_id: int) -> dict[str, int]:
+    return _embed([movie_id], 1)
+
+
+@celery_app.task(name="watchlog.embeddings.sweep")
+def sweep_movie_embeddings() -> dict[str, int]:
+    return _embed(None, get_settings().embedding_sweep_limit)

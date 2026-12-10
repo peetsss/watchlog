@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final
 
+import httpx
 from sqlalchemy import ColumnElement, Select, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.core.config import Settings  # noqa: E402
 from app.core.db import create_engine, create_sessionmaker  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
+from app.services.embeddings import request_query_vector  # noqa: E402
 from app.services.retrieval import search  # noqa: E402
 from app.services.retrieval.evaluation import (  # noqa: E402
     QueryCase,
@@ -160,17 +162,75 @@ async def lexical_hits(session: AsyncSession, query: str, limit: int) -> list[in
     return [hit.movie.tmdb_id for hit in hits if hit.movie.tmdb_id is not None]
 
 
+def _query_vector(client: httpx.Client, query: str, settings: Settings) -> list[float]:
+    return request_query_vector(
+        client,
+        query,
+        model=settings.embedding_model,
+        ollama_url=settings.ollama_url,
+        dimensions=settings.embedding_dimensions,
+        timeout=settings.embedding_query_timeout_seconds,
+    )
+
+
+async def vector_hits(
+    session: AsyncSession,
+    client: httpx.Client,
+    query: str,
+    limit: int,
+    settings: Settings,
+) -> list[int]:
+    vector = _query_vector(client, query, settings)
+    hits = await search(
+        session,
+        "",
+        strategy="vector",
+        query_vector=vector,
+        model=settings.embedding_model,
+        model_digest=settings.embedding_model_digest,
+        limit=limit,
+    )
+    return [hit.movie.tmdb_id for hit in hits if hit.movie.tmdb_id is not None]
+
+
+async def hybrid_hits(
+    session: AsyncSession,
+    client: httpx.Client,
+    query: str,
+    limit: int,
+    settings: Settings,
+) -> list[int]:
+    vector = _query_vector(client, query, settings)
+    hits = await search(
+        session,
+        query,
+        strategy="hybrid",
+        query_vector=vector,
+        model=settings.embedding_model,
+        model_digest=settings.embedding_model_digest,
+        limit=limit,
+    )
+    return [hit.movie.tmdb_id for hit in hits if hit.movie.tmdb_id is not None]
+
+
 async def evaluate(
     session: AsyncSession,
     strategy: str,
     cases: Sequence[QueryCase],
     limit: int,
+    client: httpx.Client,
+    settings: Settings,
 ) -> list[QueryScore]:
-    runners = {"naive": naive_hits, "lexical": lexical_hits}
-    runner = runners[strategy]
     scores: list[QueryScore] = []
     for case in cases:
-        hits = await runner(session, case.query, limit)
+        if strategy == "naive":
+            hits = await naive_hits(session, case.query, limit)
+        elif strategy == "lexical":
+            hits = await lexical_hits(session, case.query, limit)
+        elif strategy == "vector":
+            hits = await vector_hits(session, client, case.query, limit, settings)
+        else:
+            hits = await hybrid_hits(session, client, case.query, limit, settings)
         scores.append(score_hits(case.query, case.category, hits, case.expected))
     return scores
 
@@ -201,22 +261,23 @@ async def main() -> None:
     sessionmaker = create_sessionmaker(engine)
     results: dict[str, list[QueryScore]] = {}
     try:
-        async with sessionmaker() as session:
-            try:
-                cases = await build_queries(session, args)
-            except FileNotFoundError:
-                parser.error(f"queries file not found: {args.queries}")
-            except ValueError as exc:
-                parser.error(str(exc))
-            print(f"queries: {len(cases)}")
-            for strategy in strategies:
-                scores = await evaluate(session, strategy, cases, args.limit)
-                results[strategy] = scores
-                overall = aggregate(scores)
-                print(
-                    f"{strategy}: recall@10={overall['recall10']:.3f} "
-                    f"MRR@10={overall['mrr10']:.3f} nDCG@10={overall['ndcg10']:.3f}"
-                )
+        with httpx.Client() as client:
+            async with sessionmaker() as session:
+                try:
+                    cases = await build_queries(session, args)
+                except FileNotFoundError:
+                    parser.error(f"queries file not found: {args.queries}")
+                except ValueError as exc:
+                    parser.error(str(exc))
+                print(f"queries: {len(cases)}")
+                for strategy in strategies:
+                    scores = await evaluate(session, strategy, cases, args.limit, client, settings)
+                    results[strategy] = scores
+                    overall = aggregate(scores)
+                    print(
+                        f"{strategy}: recall@10={overall['recall10']:.3f} "
+                        f"MRR@10={overall['mrr10']:.3f} nDCG@10={overall['ndcg10']:.3f}"
+                    )
     finally:
         await engine.dispose()
     write_report(args.out_dir, results, cases)

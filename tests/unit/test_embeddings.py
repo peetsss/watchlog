@@ -2,16 +2,21 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.embedding import MovieEmbedding
 from app.models.movie import Movie
 from app.services.embeddings import (
+    DEFAULT_MODEL,
+    DEFAULT_MODEL_DIGEST,
     EMBED_DIMENSIONS,
     backfill_embeddings,
     build_movie_document,
     clean_names,
     format_query_for_embedding,
+    movie_source_digest,
     normalize_text,
     request_embeddings,
     request_query_vector,
+    request_query_vector_async,
     truncate_text,
     validate_dimensions,
 )
@@ -44,6 +49,16 @@ class FakeClient:
         self.calls: list[dict[str, object]] = []
 
     def post(self, url: str, json: dict[str, object], timeout: float) -> FakeResponse:
+        self.calls.append({"url": url, "json": json, "timeout": timeout})
+        return FakeResponse(self.payload)
+
+
+class FakeAsyncClient:
+    def __init__(self, payload: object) -> None:
+        self.payload = payload
+        self.calls: list[dict[str, object]] = []
+
+    async def post(self, url: str, json: dict[str, object], timeout: float) -> FakeResponse:
         self.calls.append({"url": url, "json": json, "timeout": timeout})
         return FakeResponse(self.payload)
 
@@ -116,6 +131,15 @@ def test_clean_names() -> None:
     assert clean_names("a, b, c, d", limit=2) == ["a", "b"]
 
 
+def test_movie_source_digest_tracks_the_document() -> None:
+    first = make_movie(title="Dune", description="A noble family at war.")
+    same = make_movie(title="Dune", description="A noble family at war.")
+    changed = make_movie(title="Dune", description="A different story.")
+
+    assert movie_source_digest(first) == movie_source_digest(same)
+    assert movie_source_digest(first) != movie_source_digest(changed)
+
+
 def test_format_query_for_embedding() -> None:
     wrapped = format_query_for_embedding("space opera")
 
@@ -141,7 +165,7 @@ def test_request_embeddings_success() -> None:
 
     assert len(vectors) == 2
     assert vectors[0] == fake_vector(0.1)
-    assert client.calls[0]["json"]["dimensions"] == EMBED_DIMENSIONS
+    assert "dimensions" not in client.calls[0]["json"]
     assert len(client.calls[0]["json"]["input"]) == 2
 
 
@@ -182,64 +206,93 @@ def test_request_query_vector() -> None:
     assert "Instruct: " in client.calls[0]["json"]["input"][0]
 
 
-def test_backfill_embeds_unembedded_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    sync_session.add_all(
-        [
-            Movie(tmdb_id=1, title="One", description="First movie"),
-            Movie(tmdb_id=2, title="Two", description="Second movie"),
-            Movie(tmdb_id=3, title="Three"),
-        ]
-    )
+async def test_request_query_vector_async() -> None:
+    client = FakeAsyncClient({"embeddings": [fake_vector(0.4)]})
+
+    vector = await request_query_vector_async(client, "space opera")
+
+    assert vector == fake_vector(0.4)
+    assert "Instruct: " in client.calls[0]["json"]["input"][0]
+
+
+def _fake_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
+    return [fake_vector(index) for index, _ in enumerate(texts)]
+
+
+def test_backfill_embeds_missing_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    movies = [
+        Movie(tmdb_id=1, title="One", description="First movie"),
+        Movie(tmdb_id=2, title="Two", description="Second movie"),
+        Movie(tmdb_id=3, title="Three"),
+    ]
+    sync_session.add_all(movies)
     sync_session.commit()
-
-    def fake_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
-        return [fake_vector(index) for index, _ in enumerate(texts)]
-
-    monkeypatch.setattr("app.services.embeddings.request_embeddings", fake_request)
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
 
     stats = backfill_embeddings(sync_session, FakeClient({}))
 
     assert stats == {"processed": 3, "embedded": 3}
-    assert sync_session.scalars(select(Movie).where(Movie.embeddings.is_(None))).all() == []
-    movie = sync_session.scalars(select(Movie).where(Movie.tmdb_id == 1)).one()
-    assert len(movie.embeddings) == EMBED_DIMENSIONS
+    rows = list(sync_session.scalars(select(MovieEmbedding).order_by(MovieEmbedding.movie_id)))
+    assert len(rows) == 3
+    assert all(row.model == DEFAULT_MODEL for row in rows)
+    assert all(row.model_digest == DEFAULT_MODEL_DIGEST for row in rows)
+    assert all(row.dimensions == EMBED_DIMENSIONS for row in rows)
+    assert all(len(row.embedding) == EMBED_DIMENSIONS for row in rows)
+    assert rows[0].source_digest == movie_source_digest(movies[0])
 
 
-def test_backfill_skips_embedded_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    embedded = Movie(tmdb_id=2, title="Two", embeddings=fake_vector())
-    sync_session.add_all([Movie(tmdb_id=1, title="One"), embedded])
+def test_backfill_skips_current_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    movie = Movie(tmdb_id=1, title="One", description="First movie")
+    sync_session.add(movie)
     sync_session.commit()
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
 
-    def fake_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
-        return [fake_vector(index) for index, _ in enumerate(texts)]
+    assert backfill_embeddings(sync_session, FakeClient({})) == {"processed": 1, "embedded": 1}
+    assert backfill_embeddings(sync_session, FakeClient({})) == {"processed": 1, "embedded": 0}
 
-    monkeypatch.setattr("app.services.embeddings.request_embeddings", fake_request)
+
+def test_backfill_reembeds_changed_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    movie = Movie(tmdb_id=1, title="One", description="First movie")
+    sync_session.add(movie)
+    sync_session.commit()
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
+    backfill_embeddings(sync_session, FakeClient({}))
+    first_digest = sync_session.scalars(select(MovieEmbedding)).one().source_digest
+
+    movie.description = "A different story"
+    sync_session.commit()
 
     stats = backfill_embeddings(sync_session, FakeClient({}))
-
+    row = sync_session.scalars(select(MovieEmbedding)).one()
     assert stats == {"processed": 1, "embedded": 1}
+    assert row.source_digest != first_digest
 
 
-def test_backfill_honors_the_limit(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    sync_session.add_all([Movie(tmdb_id=index, title=f"Movie {index}") for index in range(1, 4)])
+def test_backfill_honors_movie_ids_and_limit(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    movies = [Movie(tmdb_id=index, title=f"Movie {index}") for index in range(1, 4)]
+    sync_session.add_all(movies)
     sync_session.commit()
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
 
-    def fake_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
-        return [fake_vector(index) for index, _ in enumerate(texts)]
+    assert backfill_embeddings(sync_session, FakeClient({}), movie_ids=[movies[0].id]) == {
+        "processed": 1,
+        "embedded": 1,
+    }
+    assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 1
+    assert backfill_embeddings(
+        sync_session,
+        FakeClient({}),
+        movie_ids=[movies[1].id, movies[2].id],
+        batch_size=1,
+        limit=1,
+    ) == {"processed": 1, "embedded": 1}
+    assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 2
 
-    monkeypatch.setattr("app.services.embeddings.request_embeddings", fake_request)
 
-    stats = backfill_embeddings(sync_session, FakeClient({}), limit=2)
-
-    assert stats == {"processed": 2, "embedded": 2}
-    assert len(sync_session.scalars(select(Movie).where(Movie.embeddings.is_(None))).all()) == 1
-
-
-def test_backfill_rejects_dimension_mismatch(sync_session: Session) -> None:
-    with pytest.raises(ValueError):
+def test_backfill_rejects_invalid_arguments(sync_session: Session) -> None:
+    with pytest.raises(ValueError, match="dimensions"):
         backfill_embeddings(sync_session, FakeClient({}), dimensions=4096)
-
-
-def test_backfill_rejects_invalid_batch_size(sync_session: Session) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="batch_size"):
         backfill_embeddings(sync_session, FakeClient({}), batch_size=0)
+    with pytest.raises(ValueError, match="limit"):
+        backfill_embeddings(sync_session, FakeClient({}), limit=-1)

@@ -23,9 +23,8 @@ def test_parse_strategies_allows_naive_and_lexical() -> None:
     assert parse_strategies("naive, lexical") == ["naive", "lexical"]
 
 
-def test_parse_strategies_rejects_vector() -> None:
-    with pytest.raises(ValueError, match="query embeddings are not available"):
-        parse_strategies("lexical,vector")
+def test_parse_strategies_allows_vector_and_hybrid() -> None:
+    assert parse_strategies("vector, hybrid") == ["vector", "hybrid"]
 
 
 def test_parse_strategies_rejects_empty() -> None:
@@ -146,9 +145,8 @@ async def test_naive_hits_exclude_adult_and_missing_tmdb_ids(db_session: AsyncSe
     assert await naive_hits(db_session, "Inception", 10) == [111]
 
 
-@pytest.mark.parametrize("strategy", ["vector", "hybrid"])
-async def test_eval_cli_rejects_unsupported_strategy(monkeypatch: pytest.MonkeyPatch, strategy: str) -> None:
-    monkeypatch.setattr(sys, "argv", ["eval_retrieval.py", "--strategies", strategy])
+async def test_eval_cli_rejects_unknown_strategy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["eval_retrieval.py", "--strategies", "dense"])
 
     with pytest.raises(SystemExit) as excinfo:
         await main()

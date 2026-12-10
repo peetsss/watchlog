@@ -201,9 +201,9 @@ just watch-providers --scope popular --limit 500
   Snapshots live in `movie_watch_regions` and `movie_watch_providers`; the daily
   task refreshes group-watchlist providers and the worker prefetches active
   finalists.
-- `embed_movies.py` fills `movies.embeddings`. Dense retrieval is not shipped,
-  so importing without embeddings is supported. The client defaults to
-  `OLLAMA_URL` (`http://127.0.0.1:11434`).
+- `embed_movies.py` fills `movie_embeddings` for the configured model and
+  digest. Dense retrieval is backend-only until the Phase 4 API cutover; the
+  client defaults to `OLLAMA_URL` (`http://127.0.0.1:11434`).
 - Do not call JustWatch directly. Keep the TMDB and JustWatch attribution
   visible in the app; removing it can revoke API access.
 
@@ -229,10 +229,29 @@ select count(*) from movies where search_vector is null;
 
 It must return 0. The 77,677-row local catalogue takes about eight minutes.
 
-`just eval-retrieval` compares `naive` and `lexical` on the golden set; it needs
-`scripts/data/embed_bench_queries.json`. The migration is additive. A downgrade
-drops the retrieval columns and indexes; the backfill must run again after the
-next upgrade.
+`just eval-retrieval` compares `naive`, `lexical`, `vector` and `hybrid` on the
+golden set; vector/hybrid need the Ollama runtime and a populated
+`movie_embeddings` table. The migration is additive. A downgrade drops the
+retrieval columns and indexes; the backfill must run again after the next
+upgrade.
+
+### Dense retrieval
+
+Migration `000e` adds `movie_embeddings`; `000f` drops the legacy
+`movies.embeddings` column. The table stores one vector per movie/model/digest.
+Set `WATCHLOG_EMBEDDING_MODEL` and `WATCHLOG_EMBEDDING_MODEL_DIGEST`; changing
+the digest requires a re-embed.
+
+```bash
+just embed --limit 500   # smoke
+just embed               # full catalogue
+just embed --verify      # coverage and nearest neighbours
+```
+
+The backfill is resumable and re-embeds rows whose source document changed. The
+HNSW index is created with the table. The API stays on lexical search until the
+Phase 4 cutover; `movie_embeddings` is the only vector store, with no rollback
+to the 8B column.
 
 ## Account deletion
 

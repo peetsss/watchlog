@@ -8,6 +8,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.movie import Movie
+from app.services.embeddings import DEFAULT_MODEL, DEFAULT_MODEL_DIGEST, EMBED_DIMENSIONS
 from app.services.retrieval import SearchFilters, search
 from app.services.retrieval.lexical import build_lexical_statement
 
@@ -293,7 +294,6 @@ async def test_lexical_matches_weighted_fields(
 def test_retrieval_columns_are_deferred() -> None:
     mapper = inspect(Movie)
     assert mapper.attrs["search_vector"].deferred
-    assert mapper.attrs["embeddings"].deferred
 
 
 def test_compiled_lexical_statement_uses_indexable_operators() -> None:
@@ -334,3 +334,106 @@ async def test_prefix_bonus_escapes_like_wildcards(db_session: AsyncSession, mov
 
     assert hits
     assert hits[0].movie.id == exact
+
+
+async def _insert_embedding(
+    db_session: AsyncSession,
+    movie_id: int,
+    vector: list[float],
+    *,
+    model: str = DEFAULT_MODEL,
+    model_digest: str = DEFAULT_MODEL_DIGEST,
+) -> None:
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO movie_embeddings (movie_id, model, model_digest, dimensions, source_digest, embedding)
+            VALUES (:movie_id, :model, :model_digest, :dimensions, :source_digest, CAST(:vector AS vector))
+            """
+        ),
+        {
+            "movie_id": movie_id,
+            "model": model,
+            "model_digest": model_digest,
+            "dimensions": len(vector),
+            "source_digest": "test",
+            "vector": str(vector),
+        },
+    )
+    await db_session.commit()
+
+
+async def test_vector_strategy_returns_nearest_movie(
+    db_session: AsyncSession, movie_factory: Callable[..., int]
+) -> None:
+    alpha = movie_factory(title="Alpha", vote_count=10)
+    beta = movie_factory(title="Beta", vote_count=10)
+    alpha_vector = [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
+    beta_vector = [0.0] * (EMBED_DIMENSIONS - 1) + [1.0]
+    await _insert_embedding(db_session, alpha, alpha_vector)
+    await _insert_embedding(db_session, beta, beta_vector)
+
+    hits = await search(
+        db_session,
+        "",
+        strategy="vector",
+        query_vector=alpha_vector,
+        model=DEFAULT_MODEL,
+        model_digest=DEFAULT_MODEL_DIGEST,
+    )
+
+    assert hits
+    assert hits[0].movie.id == alpha
+
+
+async def test_hybrid_marks_movies_found_by_both_sources(
+    db_session: AsyncSession, movie_factory: Callable[..., int]
+) -> None:
+    inception = movie_factory(title="Inception", vote_count=100, release_date=date(2010, 7, 16))
+    movie_factory(title="Interstellar", vote_count=90, release_date=date(2014, 11, 5))
+    vector = [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
+    await _insert_embedding(db_session, inception, vector)
+
+    hits = await search(
+        db_session,
+        "Inception",
+        strategy="hybrid",
+        query_vector=vector,
+        model=DEFAULT_MODEL,
+        model_digest=DEFAULT_MODEL_DIGEST,
+    )
+
+    assert hits
+    assert hits[0].movie.id == inception
+    assert hits[0].sources == ("lexical", "vector")
+
+
+async def test_hybrid_falls_back_to_lexical(db_session: AsyncSession, movie_factory: Callable[..., int]) -> None:
+    movie_factory(title="Inception", vote_count=100, release_date=date(2010, 7, 16))
+
+    hits = await search(db_session, "Inception", strategy="hybrid")
+
+    assert hits
+    assert hits[0].sources == ("lexical",)
+
+
+async def test_vector_requires_query_vector(db_session: AsyncSession) -> None:
+    with pytest.raises(ValueError, match="query_vector"):
+        await search(db_session, "Inception", strategy="vector")
+
+
+async def test_search_rejects_unknown_strategy(db_session: AsyncSession) -> None:
+    with pytest.raises(ValueError, match="unsupported strategy"):
+        await search(db_session, "Inception", strategy="dense")
+
+
+async def test_search_rejects_wrong_query_vector_dimensions(db_session: AsyncSession) -> None:
+    with pytest.raises(ValueError, match="dimensions"):
+        await search(
+            db_session,
+            "Inception",
+            strategy="vector",
+            query_vector=[1.0],
+            model=DEFAULT_MODEL,
+            model_digest=DEFAULT_MODEL_DIGEST,
+        )
