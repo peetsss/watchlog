@@ -66,6 +66,14 @@ seed:
 ingest *args:
     uv run python scripts/ingest_tmdb.py {{args}}
 
+# backfill movie search documents for lexical retrieval
+backfill-retrieval *args:
+    uv run python scripts/backfill_retrieval_fields.py {{args}}
+
+# compare retrieval strategies against the golden query set
+eval-retrieval *args:
+    uv run python scripts/eval_retrieval.py {{args}}
+
 # build movie embeddings
 embed *args:
     uv run python scripts/embed_movies.py {{args}}

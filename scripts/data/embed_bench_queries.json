@@ -1,0 +1,189 @@
+{
+  "queries": [
+    { "query": "Inception", "expected": [27205], "category": "title" },
+    { "query": "Interstellar", "expected": [157336], "category": "title" },
+    { "query": "The Matrix", "expected": [603], "category": "title" },
+    { "query": "Fight Club", "expected": [550], "category": "title" },
+    { "query": "Pulp Fiction", "expected": [680], "category": "title" },
+    { "query": "Forrest Gump", "expected": [13], "category": "title" },
+    { "query": "The Shawshank Redemption", "expected": [278], "category": "title" },
+    { "query": "The Dark Knight", "expected": [155], "category": "title" },
+    { "query": "The Godfather", "expected": [238], "category": "title" },
+    { "query": "Parasite", "expected": [496243], "category": "title" },
+    { "query": "La La Land", "expected": [313369], "category": "title" },
+    { "query": "Spirited Away", "expected": [129], "category": "title" },
+    { "query": "Jurassic Park", "expected": [329], "category": "title" },
+    { "query": "Titanic", "expected": [597], "category": "title" },
+    { "query": "Whiplash", "expected": [244786], "category": "title" },
+    { "query": "Arrival", "expected": [329865], "category": "title" },
+    { "query": "The Revenant", "expected": [281957], "category": "title" },
+    { "query": "Gladiator", "expected": [98], "category": "title" },
+    { "query": "Mad Max: Fury Road", "expected": [76341], "category": "title" },
+    { "query": "Blade Runner", "expected": [78], "category": "title" },
+    { "query": "Intersteller", "expected": [157336], "category": "typo" },
+    { "query": "Incepton", "expected": [27205], "category": "typo" },
+    { "query": "The Dark Night", "expected": [155], "category": "typo" },
+    { "query": "Pulp Ficton", "expected": [680], "category": "typo" },
+    { "query": "Shawshank Redempton", "expected": [278], "category": "typo" },
+    { "query": "The Revennat", "expected": [281957], "category": "typo" },
+    { "query": "Jurasic Park", "expected": [329], "category": "typo" },
+    { "query": "Fight Clubb", "expected": [550], "category": "typo" },
+    { "query": "Titnic", "expected": [597], "category": "typo" },
+    { "query": "Gladitor", "expected": [98], "category": "typo" },
+    { "query": "Shindlers List", "expected": [424], "category": "typo" },
+    {
+      "query": "film o podróży w kosmosie i czarnych dziurach",
+      "expected": [157336, 49047, 286217],
+      "category": "polish"
+    },
+    {
+      "query": "komedia romantyczna w Nowym Jorku",
+      "expected": [639, 858, 9489],
+      "category": "polish"
+    },
+    {
+      "query": "film o zemście na Dzikim Zachodzie",
+      "expected": [33, 68718, 44264],
+      "category": "polish"
+    },
+    {
+      "query": "animacja dla całej rodziny",
+      "expected": [14160, 150540, 12, 129, 862, 2062],
+      "category": "polish"
+    },
+    {
+      "query": "mroczny thriller o seryjnym mordercy",
+      "expected": [807, 274, 1949],
+      "category": "polish"
+    },
+    {
+      "query": "film wojenny z perspektywy żołnierza",
+      "expected": [857, 600, 530915, 424],
+      "category": "polish"
+    },
+    {
+      "query": "smutny film o miłości",
+      "expected": [11036, 4347, 46705],
+      "category": "polish"
+    },
+    {
+      "query": "film o sztucznej inteligencji",
+      "expected": [152601, 264660, 644],
+      "category": "polish"
+    },
+    {
+      "query": "thriller psychologiczny, który trzyma w napięciu",
+      "expected": [77, 11324, 550],
+      "category": "polish"
+    },
+    {
+      "query": "film o samotności w kosmosie",
+      "expected": [49047, 286217],
+      "category": "polish"
+    },
+    { "query": "film o napadzie stulecia", "expected": [388, 949, 23168], "category": "polish" },
+    { "query": "film o podróżach w czasie", "expected": [105, 137], "category": "polish" },
+    { "query": "dramat o dorastaniu", "expected": [85350, 207, 235], "category": "polish" },
+    {
+      "query": "horror o nawiedzonym domu",
+      "expected": [138843, 49018, 609],
+      "category": "polish"
+    },
+    {
+      "query": "film o superbohaterach",
+      "expected": [24428, 155, 100402],
+      "category": "polish"
+    },
+    { "query": "komedia familijna na święta", "expected": [771, 10719], "category": "polish" },
+    {
+      "query": "film o kucharzu, który marzy o sławie",
+      "expected": [2062, 212778],
+      "category": "polish"
+    },
+    { "query": "dramat sądowy", "expected": [389, 881, 595], "category": "polish" },
+    {
+      "query": "film przygodowy o poszukiwaniu skarbu",
+      "expected": [85, 9340, 2059],
+      "category": "polish"
+    },
+    {
+      "query": "mroczny dramat gangsterski",
+      "expected": [238, 769, 111],
+      "category": "polish"
+    },
+    {
+      "query": "cozy movie for a rainy Sunday",
+      "expected": [194, 120467, 11036],
+      "category": "vibe"
+    },
+    {
+      "query": "mind-bending thriller that keeps you guessing",
+      "expected": [77, 11324, 550, 27205],
+      "category": "vibe"
+    },
+    {
+      "query": "inspiring story about chasing a dream",
+      "expected": [70, 244786, 313369],
+      "category": "vibe"
+    },
+    {
+      "query": "dark comedy about crime gone wrong",
+      "expected": [107, 680, 769],
+      "category": "vibe"
+    },
+    {
+      "query": "stylish heist movie with clever twists",
+      "expected": [75656, 388, 27205],
+      "category": "vibe"
+    },
+    {
+      "query": "visually stunning space epic",
+      "expected": [157336, 49047, 329865],
+      "category": "vibe"
+    },
+    {
+      "query": "bleak sci-fi about what it means to be human",
+      "expected": [78, 644, 264660],
+      "category": "vibe"
+    },
+    {
+      "query": "quirky feel-good comedy with charm",
+      "expected": [194, 120467, 858],
+      "category": "vibe"
+    },
+    { "query": "funny heist comedy", "expected": [161, 107, 9654], "category": "vibe" },
+    { "query": "film noir detective mystery", "expected": [829, 2118], "category": "vibe" },
+    { "query": "epic fantasy adventure", "expected": [120, 122], "category": "vibe" },
+    {
+      "query": "uplifting sports underdog story",
+      "expected": [1366, 10637, 22881],
+      "category": "vibe"
+    },
+    {
+      "query": "tense survival thriller in nature",
+      "expected": [75174, 44115],
+      "category": "vibe"
+    },
+    { "query": "time travel adventure comedy", "expected": [105, 137], "category": "vibe" },
+    {
+      "query": "dystopian future rebellion",
+      "expected": [752, 9693, 70160],
+      "category": "vibe"
+    },
+    {
+      "query": "whimsical romantic fantasy",
+      "expected": [2493, 2270, 4523],
+      "category": "vibe"
+    },
+    {
+      "query": "slow-burn atmospheric horror",
+      "expected": [694, 310131, 493922],
+      "category": "vibe"
+    },
+    {
+      "query": "brooding superhero drama",
+      "expected": [155, 263115, 475557],
+      "category": "vibe"
+    }
+  ]
+}

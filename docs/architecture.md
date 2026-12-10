@@ -23,6 +23,7 @@ disagree.
 | `app/api/routers/` | Thin HTTP/WebSocket endpoints; parsing and response schemas |
 | `app/api/deps.py` | Auth, viewer resolution, TMDB client, settings and DB dependencies |
 | `app/services/` | Accounts, groups, lobbies, invites, email and watch logic |
+| `app/services/retrieval/` | Lexical catalogue retrieval: filters, FTS and trigram scoring |
 | `app/domain/lobby/` | Pure immutable `Game` state machine, stdlib only |
 | `app/models/` | SQLAlchemy 2 models and constraints |
 | `app/schemas/` | Pydantic contracts; the OpenAPI source |
@@ -112,15 +113,22 @@ cannot be claimed. Registration or login claims automatically:
 
 - **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
   `group_movies`, `reviews`.
-- **Catalogue** — `movies` with TMDB metadata, credits and optional embeddings.
+- **Catalogue** — `movies` with TMDB metadata, credits, a trigger-maintained
+  `search_vector`, `genres_arr` and `release_year`.
 - **Lobby** — `lobbies`, `lobby_participants`, `lobby_votes`, `lobby_picks`.
 - **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
   `movie_watch_regions`, `movie_watch_providers`.
 
 Constraints enforce one active lobby per group, one seat per member, unique
 invite hashes, uppercase region codes, valid statuses and offer types.
-`movies.embeddings` is schema support only; retrieval is not shipped on this
-branch. Alembic is the only schema authority; `alembic check` fails CI on drift.
+![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
+
+`movies.search_vector`, `genres_arr` and `release_year` are maintained by
+`movies_retrieval_fields_trigger`. `app/services/retrieval/` matches FTS and
+trigram indexes, ranks with the weighted lexical score and limits the result.
+The search endpoint still calls TMDB; the module is not wired to HTTP yet. Run
+`just backfill-retrieval` after the migration. Alembic is the only schema
+authority; `alembic check` fails CI on drift.
 
 ## 6. Lobby state machine
 
