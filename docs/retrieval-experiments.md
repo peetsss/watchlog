@@ -5,6 +5,8 @@ same golden query set as the embedding benchmark. The manual set has 69 queries
 (20 title, 11 typo, 20 Polish, 18 vibe); the CLI adds 10 title and 10 genre
 queries. People queries are skipped when the catalogue has no credits.
 
+![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
+
 ## V1 — lexical retrieval (Postgres FTS + trigram)
 
 Migration `000d_movies_retrieval` adds a trigger-maintained `search_vector`

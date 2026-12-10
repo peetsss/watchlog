@@ -23,6 +23,7 @@ paths listed below are the authority if a diagram and the code disagree.
 | [`email-outbox-dark.svg`](email-outbox-dark.svg) · [HTML](email-outbox-dark.html) | The outbox state machine: same-transaction enqueue, dispatch and send leases, attempt ceiling, backoff and fenced completion. |
 | [`watch-availability-dark.svg`](watch-availability-dark.svg) · [HTML](watch-availability-dark.html) | The watch snapshot lifecycle: missing, fresh, stale, failed and backed off, and what each state renders. |
 | [`dataflow-catalog-dark.svg`](dataflow-catalog-dark.svg) · [HTML](dataflow-catalog-dark.html) | The two background catalogue pipelines: `CatalogSync` into `movies`, and TMDB/JustWatch offers into the watch snapshot tables. |
+| [`dataflow-retrieval-dark.svg`](dataflow-retrieval-dark.svg) · [HTML](dataflow-retrieval-dark.html) | The lexical search path: query, normalise, filters, FTS and trigram match, weighted rank and limit; the trigger and backfill maintain the search columns. |
 | [`dataflow-async-dark.svg`](dataflow-async-dark.svg) · [HTML](dataflow-async-dark.html) | The transactional email outbox and the guest-cleanup publisher: same-transaction enqueue, Celery dispatch/retry through Resend, and `LobbyChanged` fan-out after expired-guest cleanup. |
 | [`release-pipeline-dark.svg`](release-pipeline-dark.svg) · [HTML](release-pipeline-dark.html) | The dev → release PR → tag → image → promote → main → VPS pipeline, with its two manual gates. |
 
@@ -63,6 +64,9 @@ paths listed below are the authority if a diagram and the code disagree.
   `scripts/backfill_watch_providers.py`.
 - Catalogue: `app/celery_app.py`, `app/tasks/catalog.py`,
   `app/services/catalog.py`, `scripts/sync_catalog.py`.
+- Retrieval: `app/services/retrieval/`,
+  `alembic/versions/000d_movies_retrieval.py`,
+  `scripts/backfill_retrieval_fields.py`, `scripts/eval_retrieval.py`.
 - Async jobs: `app/celery_app.py`, `app/services/account.py`,
   `app/services/mail.py`, `app/tasks/email.py`, `app/tasks/guests.py`,
   `app/realtime/hub.py`.

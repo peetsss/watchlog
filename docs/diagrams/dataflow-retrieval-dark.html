@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>watchlog lexical retrieval dataflow</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #2d3142;
+      --color-ink:     #f5f5f5;
+      --color-muted:   #bfc0c0;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Data flow · Lexical retrieval</p>
+    <h1>watchlog lexical retrieval dataflow</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 600" width="960" height="600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dataflow-retrieval-dark-title dataflow-retrieval-dark-desc">
+        <title id="dataflow-retrieval-dark-title">watchlog lexical retrieval dataflow</title>
+        <desc id="dataflow-retrieval-dark-desc">A search query is normalised and filtered, matched against the movies search vector and title trigram indexes, ranked by the weighted lexical score and limited to the requested result count. A trigger and a resumable backfill maintain the search columns.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#2d3142"/>
+
+        <!-- Zones -->
+        <rect x="24" y="164" width="912" height="156" rx="8"
+              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <rect x="28" y="178" width="76" height="12" rx="2" fill="#2d3142"/>
+        <text x="36" y="187" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              letter-spacing="0.14em">READ PATH</text>
+
+        <rect x="430" y="348" width="506" height="132" rx="8"
+              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <rect x="434" y="362" width="96" height="12" rx="2" fill="#2d3142"/>
+        <text x="442" y="371" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              letter-spacing="0.14em">MAINTENANCE</text>
+
+        <!-- Arrows first -->
+        <line x1="168" y1="256" x2="184" y2="256" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="312" y1="256" x2="328" y2="256" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="456" y1="256" x2="472" y2="256" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="600" y1="256" x2="656" y2="256" stroke="#f08a59" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <line x1="784" y1="256" x2="800" y2="256" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <path d="M 536,380 V 304"
+              fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <line x1="681" y1="420" x2="631" y2="420" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <!-- Arrow labels -->
+        <rect x="608" y="238" width="40" height="12" rx="2" fill="#2d3142"/>
+        <text x="628" y="247" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">RANK</text>
+
+        <rect x="544" y="334" width="40" height="12" rx="2" fill="#2d3142"/>
+        <text x="564" y="343" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">ROWS</text>
+
+        <rect x="636" y="402" width="40" height="12" rx="2" fill="#2d3142"/>
+        <text x="656" y="411" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">WRITES</text>
+
+        <!-- Nodes -->
+        <rect x="40" y="216" width="128" height="80" rx="6" fill="#2d3142"/>
+        <rect x="40" y="216" width="128" height="80" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
+        <rect x="48" y="222" width="28" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.22)" stroke-width="0.8"/>
+        <text x="62" y="231" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="104" y="258" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Query</text>
+        <text x="104" y="274" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">q · filters</text>
+
+        <rect x="184" y="216" width="128" height="80" rx="6" fill="#2d3142"/>
+        <rect x="184" y="216" width="128" height="80" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
+        <rect x="192" y="222" width="32" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.22)" stroke-width="0.8"/>
+        <text x="208" y="231" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">PURE</text>
+        <text x="248" y="258" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Normalise</text>
+        <text x="248" y="274" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">trim · unaccent</text>
+
+        <rect x="328" y="216" width="128" height="80" rx="6" fill="#2d3142"/>
+        <rect x="328" y="216" width="128" height="80" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
+        <rect x="336" y="222" width="28" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.22)" stroke-width="0.8"/>
+        <text x="350" y="231" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">SQL</text>
+        <text x="392" y="258" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Filters</text>
+        <text x="392" y="274" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">media · year</text>
+
+        <rect x="472" y="216" width="128" height="80" rx="6" fill="#2d3142"/>
+        <rect x="472" y="216" width="128" height="80" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <rect x="480" y="222" width="28" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+        <text x="494" y="231" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">GIN</text>
+        <text x="536" y="258" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Match</text>
+        <text x="536" y="274" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">FTS + trigram</text>
+
+        <rect x="656" y="216" width="128" height="80" rx="6" fill="#2d3142"/>
+        <rect x="656" y="216" width="128" height="80" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
+        <rect x="664" y="222" width="36" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.22)" stroke-width="0.8"/>
+        <text x="682" y="231" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">SCORE</text>
+        <text x="720" y="258" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Rank</text>
+        <text x="720" y="274" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">weighted score</text>
+
+        <rect x="800" y="216" width="128" height="80" rx="6" fill="#2d3142"/>
+        <rect x="800" y="216" width="128" height="80" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
+        <rect x="808" y="222" width="40" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.22)" stroke-width="0.8"/>
+        <text x="828" y="231" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">RESULT</text>
+        <text x="864" y="258" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Limit</text>
+        <text x="864" y="274" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">top N · votes</text>
+
+        <rect x="441" y="380" width="190" height="80" rx="6" fill="#2d3142"/>
+        <rect x="441" y="380" width="190" height="80" rx="6" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
+        <rect x="449" y="386" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.50)" stroke-width="0.8"/>
+        <text x="467" y="395" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <text x="536" y="422" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">movies</text>
+        <text x="536" y="438" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">search_vector · genres_arr</text>
+
+        <rect x="681" y="380" width="190" height="80" rx="6" fill="#2d3142"/>
+        <rect x="681" y="380" width="190" height="80" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <rect x="689" y="386" width="36" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+        <text x="707" y="395" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">MAINT</text>
+        <text x="776" y="422" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Trigger + backfill</text>
+        <text x="776" y="438" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">movies_search_document</text>
+
+        <!-- Callout -->
+        <text x="40" y="492" fill="#bfc0c0" font-size="14" font-style="italic" font-family="'Instrument Serif', serif">
+          A NULL search_vector scores 0; trigram uses the indexable % operator.
+        </text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="532" x2="920" y2="532" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <text x="40" y="550" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace"
+              letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="40" y="562" width="14" height="10" rx="2" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="60" y="570" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Focal stage</text>
+
+        <rect x="176" y="562" width="14" height="10" rx="2" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
+        <text x="196" y="570" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Read path</text>
+
+        <rect x="292" y="562" width="14" height="10" rx="2" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="312" y="570" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Store</text>
+
+        <rect x="386" y="562" width="14" height="10" rx="2" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <text x="406" y="570" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Maintenance</text>
+
+        <line x1="520" y1="567" x2="548" y2="567" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="556" y="570" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Maintenance edge</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
