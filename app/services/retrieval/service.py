@@ -4,6 +4,7 @@ from typing import Literal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.embedding import MovieEmbedding
 from app.models.movie import Movie
 from app.services.embeddings import EMBED_DIMENSIONS
 
@@ -13,6 +14,7 @@ from .lexical import build_browse_statement, build_lexical_statement
 from .vector import CANDIDATE_LIMIT, build_vector_statement
 
 DEFAULT_LIMIT: int = 20
+MAX_LIMIT: int = 1000
 SearchStrategy = Literal["lexical", "vector", "hybrid"]
 
 
@@ -45,6 +47,16 @@ def _fuse(
     ]
 
 
+async def _has_active_embeddings(db: AsyncSession, model: str, model_digest: str) -> bool:
+    return bool(
+        await db.scalar(
+            select(MovieEmbedding.id)
+            .where(MovieEmbedding.model == model, MovieEmbedding.model_digest == model_digest)
+            .limit(1)
+        )
+    )
+
+
 async def search(
     db: AsyncSession,
     text: str,
@@ -58,6 +70,8 @@ async def search(
 ) -> list[SearchHit]:
     if limit <= 0:
         raise ValueError("limit must be positive")
+    if limit > MAX_LIMIT:
+        raise ValueError(f"limit must not exceed {MAX_LIMIT}")
     if strategy not in {"lexical", "vector", "hybrid"}:
         raise ValueError(f"unsupported strategy: {strategy}")
     if query_vector is not None and len(query_vector) != EMBED_DIMENSIONS:
@@ -98,5 +112,7 @@ async def search(
     if not vector_ready:
         return [SearchHit(movie, float(score), ("lexical",)) for movie, score in lexical_rows[:limit]]
     if not vector_rows:
-        raise ValueError("no vector candidates for the active model and digest")
+        if not await _has_active_embeddings(db, model, model_digest):
+            raise ValueError("no vector candidates for the active model and digest")
+        return [SearchHit(movie, float(score), ("lexical",)) for movie, score in lexical_rows[:limit]]
     return _fuse(lexical_rows, vector_rows, limit)

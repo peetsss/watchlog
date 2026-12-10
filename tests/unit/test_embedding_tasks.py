@@ -1,11 +1,15 @@
 from types import SimpleNamespace
 
 from app.celery_app import TASK_MODULES, celery_app
-from app.tasks.embeddings import refresh_movie_embedding, sweep_movie_embeddings
+from app.core.config import Settings
+from app.tasks.embeddings import _embed, refresh_movie_embedding, sweep_movie_embeddings
+from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
 
 
 def test_embedding_module_is_registered() -> None:
     assert "app.tasks.embeddings" in TASK_MODULES
+    assert "watchlog.embeddings.sweep" in celery_app.tasks
+    assert "watchlog.embeddings.refresh_movie" in celery_app.tasks
 
 
 def test_embedding_sweep_is_scheduled_nightly() -> None:
@@ -57,3 +61,34 @@ def test_tasks_stop_when_the_toggle_is_off(monkeypatch) -> None:
     assert refresh_movie_embedding(7) == {"processed": 0, "embedded": 0}
     assert sweep_movie_embeddings() == {"processed": 0, "embedded": 0}
     assert calls == []
+
+
+def test_embed_passes_settings_to_backfill(monkeypatch, test_settings: Settings) -> None:
+    init_worker_runtime(test_settings)
+    captured: dict[str, object] = {}
+
+    class FakeClient:
+        def __enter__(self) -> FakeClient:
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+    def fake_backfill(session, client, **kwargs) -> dict[str, int]:
+        captured.update(kwargs)
+        return {"processed": 1, "embedded": 1}
+
+    monkeypatch.setattr("app.tasks.embeddings.backfill_embeddings", fake_backfill)
+    monkeypatch.setattr("app.tasks.embeddings.httpx.Client", FakeClient)
+    monkeypatch.setattr("app.tasks.embeddings.get_settings", lambda: test_settings)
+    try:
+        assert _embed([1], 1) == {"processed": 1, "embedded": 1}
+    finally:
+        dispose_worker_runtime()
+
+    assert captured["model"] == test_settings.embedding_model
+    assert captured["model_digest"] == test_settings.embedding_model_digest
+    assert captured["dimensions"] == test_settings.embedding_dimensions
+    assert captured["batch_size"] == test_settings.embedding_batch_size
+    assert captured["ollama_url"] == test_settings.ollama_url
+    assert captured["timeout"] == test_settings.embedding_timeout_seconds

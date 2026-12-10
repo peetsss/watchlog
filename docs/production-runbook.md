@@ -254,8 +254,11 @@ model and digest. Do not enable the Phase 4 dense search until it passes. Set
 the per-insert refresh and the nightly sweep.
 
 Compose passes the embedding settings to the API, worker and beat;
-`WATCHLOG_OLLAMA_URL` defaults to `host.docker.internal:11434`. The model digest
-is an operator label, not the Ollama artifact hash; re-pull the tag and bump the
+`WATCHLOG_OLLAMA_URL` defaults to `host.docker.internal:11434`. Ollama listens
+on `127.0.0.1` by default, so bind it to a container-reachable interface
+(`OLLAMA_HOST=0.0.0.0:11434`, firewalled to the Docker subnet) or run it as a
+service on the `watchlog` network before enabling refresh. The model digest is
+an operator label, not the Ollama artifact hash; re-pull the tag and bump the
 digest when the model bytes change.
 
 The backfill is resumable and re-embeds rows whose source document changed. The

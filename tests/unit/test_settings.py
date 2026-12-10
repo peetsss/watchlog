@@ -36,6 +36,9 @@ def test_defaults_target_the_new_database() -> None:
     assert settings.embedding_model_digest == "harrier-0.6b-f16"
     assert settings.embedding_dimensions == 1024
     assert settings.embedding_query_timeout_seconds == 2.0
+    assert settings.embedding_batch_size == 250
+    assert settings.embedding_timeout_seconds == 600.0
+    assert settings.embedding_sweep_limit == 5000
     assert settings.embedding_refresh_enabled is True
 
 

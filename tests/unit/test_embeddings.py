@@ -214,6 +214,7 @@ async def test_request_query_vector_async() -> None:
     assert vector == fake_vector(0.4)
     assert client.calls[0]["url"].endswith("/api/embed")
     assert client.calls[0]["json"]["model"] == DEFAULT_MODEL
+    assert client.calls[0]["json"]["input"] == [format_query_for_embedding("space opera")]
     assert "dimensions" not in client.calls[0]["json"]
     assert client.calls[0]["timeout"] == 2.0
 
@@ -259,6 +260,45 @@ def test_backfill_skips_current_movies(sync_session: Session, monkeypatch: pytes
 
     assert backfill_embeddings(sync_session, FakeClient({})) == {"processed": 1, "embedded": 1}
     assert backfill_embeddings(sync_session, FakeClient({})) == {"processed": 1, "embedded": 0}
+
+
+def test_backfill_full_scan_crosses_batches(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    sync_session.add_all([Movie(tmdb_id=index, title=f"Movie {index}") for index in range(1, 4)])
+    sync_session.commit()
+    batches: list[int] = []
+
+    def fake_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
+        batches.append(len(texts))
+        return [[float(len(text) % 10)] + [0.0] * (EMBED_DIMENSIONS - 1) for text in texts]
+
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", fake_request)
+
+    stats = backfill_embeddings(sync_session, FakeClient({}), batch_size=2)
+
+    assert stats == {"processed": 3, "embedded": 3}
+    assert batches == [2, 1]
+
+
+def test_backfill_keeps_committed_batches_after_a_failure(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync_session.add_all([Movie(tmdb_id=index, title=f"Movie {index}") for index in range(1, 5)])
+    sync_session.commit()
+    calls = 0
+
+    def fail_on_second(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("ollama unavailable")
+        return [[float(len(text) % 10)] + [0.0] * (EMBED_DIMENSIONS - 1) for text in texts]
+
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", fail_on_second)
+
+    with pytest.raises(RuntimeError, match="ollama unavailable"):
+        backfill_embeddings(sync_session, FakeClient({}), batch_size=2)
+
+    assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 2
 
 
 def test_backfill_reembeds_changed_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
