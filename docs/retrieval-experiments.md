@@ -30,8 +30,9 @@ and their indexes. `search_vector` is backfilled in batches with
 
 The trigram predicate uses the indexable `%` operator; `EXPLAIN` shows a
 BitmapOr over both GIN indexes. The score coalesces a NULL `ts_rank_cd` to 0,
-and `search_vector` and `embeddings` are deferred on normal `Movie` reads. The
-CLI rejects `vector` and `hybrid` until a query-embedding runtime exists.
+and `search_vector` is deferred on normal `Movie` reads; vectors live in
+`movie_embeddings`. The CLI accepts `naive`, `lexical`, `vector` and `hybrid`;
+vector/hybrid need the Ollama runtime and a populated table.
 
 Reproduce:
 
@@ -40,6 +41,21 @@ just migrate
 just backfill-retrieval
 just eval-retrieval
 ```
+
+## V2/V3 — dense stage
+
+`movie_embeddings` and the vector/hybrid strategies are implemented. The
+catalogue re-embed and full-catalogue evaluation are operational:
+
+```bash
+just embed
+just embed --verify
+just eval-retrieval --strategies naive,lexical,vector,hybrid
+```
+
+The Phase B benchmark is the reference: harrier recall@10 **0.541**, MRR@10
+**0.663**, nDCG@10 **0.650**. Record the full-catalogue V2/V3 numbers here after
+the run; Polish and vibe are the expected gains.
 
 ## What V1 teaches
 
@@ -50,7 +66,5 @@ just eval-retrieval
 
 ## Next
 
-- V2/V3: vector and hybrid recall with the migrated embedding model, fused with
-  RRF; measure the delta on the Polish and vibe rows.
 - V4: deterministic query parsing into `SearchFilters`.
 - V5: reranking and MMR once recall is strong.

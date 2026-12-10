@@ -1,5 +1,6 @@
 from app.models.base import Base
 from app.models.email import EmailOutbox, EmailToken
+from app.models.embedding import MovieEmbedding
 from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.guest import Guest
 from app.models.invite import GroupInvite
@@ -22,6 +23,7 @@ __all__ = [
     "LobbyPick",
     "LobbyVote",
     "Movie",
+    "MovieEmbedding",
     "MovieWatchProvider",
     "MovieWatchRegion",
     "Review",

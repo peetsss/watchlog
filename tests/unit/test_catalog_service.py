@@ -16,6 +16,12 @@ from app.services.catalog import (
     split_window,
 )
 
+
+@pytest.fixture(autouse=True)
+def _no_embedding_enqueue(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", lambda movie_id: None)
+
+
 MOVIE_DETAILS = {
     "id": 11,
     "title": "A New Film",
@@ -148,6 +154,21 @@ def test_import_catalogue_items_inserts_released_and_skips_the_rest(sync_session
     movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie"))
     assert movie is not None
     assert movie.title == "A New Film"
+
+
+def test_import_catalogue_items_enqueues_inserted_movies(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    client = FakeSyncClient()
+    client.details = {(11, "movie"): MOVIE_DETAILS}
+
+    import_catalogue_items(sync_session, client, "movie", [_item(11), _item(12)], refresh_existing=False)
+
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie"))
+    assert movie is not None
+    assert enqueued == [movie.id]
 
 
 def test_import_catalogue_items_refreshes_existing_movies(sync_session: Session) -> None:

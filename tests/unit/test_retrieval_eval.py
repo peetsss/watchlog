@@ -7,6 +7,9 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
+from app.models.embedding import MovieEmbedding
+from app.services.embeddings import DEFAULT_MODEL_DIGEST, EMBED_DIMENSIONS
 from app.services.retrieval.evaluation import (
     QueryCase,
     aggregate,
@@ -16,16 +19,15 @@ from app.services.retrieval.evaluation import (
     score_hits,
     write_report,
 )
-from scripts.eval_retrieval import lexical_hits, main, naive_hits
+from scripts.eval_retrieval import evaluate, hybrid_hits, lexical_hits, main, naive_hits, vector_hits
 
 
 def test_parse_strategies_allows_naive_and_lexical() -> None:
     assert parse_strategies("naive, lexical") == ["naive", "lexical"]
 
 
-def test_parse_strategies_rejects_vector() -> None:
-    with pytest.raises(ValueError, match="query embeddings are not available"):
-        parse_strategies("lexical,vector")
+def test_parse_strategies_allows_vector_and_hybrid() -> None:
+    assert parse_strategies("vector, hybrid") == ["vector", "hybrid"]
 
 
 def test_parse_strategies_rejects_empty() -> None:
@@ -146,9 +148,72 @@ async def test_naive_hits_exclude_adult_and_missing_tmdb_ids(db_session: AsyncSe
     assert await naive_hits(db_session, "Inception", 10) == [111]
 
 
-@pytest.mark.parametrize("strategy", ["vector", "hybrid"])
-async def test_eval_cli_rejects_unsupported_strategy(monkeypatch: pytest.MonkeyPatch, strategy: str) -> None:
-    monkeypatch.setattr(sys, "argv", ["eval_retrieval.py", "--strategies", strategy])
+def _vector() -> list[float]:
+    return [1.0] + [0.0] * (EMBED_DIMENSIONS - 1)
+
+
+async def _add_embedding(db_session: AsyncSession, movie_id: int) -> None:
+    db_session.add(
+        MovieEmbedding(
+            movie_id=movie_id,
+            model=Settings(_env_file=None).embedding_model,
+            model_digest=DEFAULT_MODEL_DIGEST,
+            dimensions=EMBED_DIMENSIONS,
+            source_digest="test",
+            embedding=_vector(),
+        )
+    )
+    await db_session.commit()
+
+
+async def test_evaluate_dispatches_vector_and_hybrid(monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession) -> None:
+    calls: list[tuple[str, str]] = []
+
+    async def fake_vector(session, client, query, limit, settings):
+        calls.append(("vector", query))
+        return []
+
+    async def fake_hybrid(session, client, query, limit, settings):
+        calls.append(("hybrid", query))
+        return []
+
+    monkeypatch.setattr("scripts.eval_retrieval.vector_hits", fake_vector)
+    monkeypatch.setattr("scripts.eval_retrieval.hybrid_hits", fake_hybrid)
+    cases = [QueryCase("Inception", frozenset({1}), "title")]
+    settings = Settings(_env_file=None)
+
+    await evaluate(db_session, "vector", cases, 10, None, settings)
+    await evaluate(db_session, "hybrid", cases, 10, None, settings)
+
+    assert calls == [("vector", "Inception"), ("hybrid", "Inception")]
+
+
+async def test_vector_hits_use_the_query_vector(
+    monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession, movie_factory
+) -> None:
+    movie_id = movie_factory(title="Inception", tmdb_id=999, vote_count=100)
+    await _add_embedding(db_session, movie_id)
+    monkeypatch.setattr("scripts.eval_retrieval._query_vector", lambda client, query, settings: _vector())
+
+    hits = await vector_hits(db_session, None, "Inception", 10, Settings(_env_file=None))
+
+    assert hits == [999]
+
+
+async def test_hybrid_hits_pass_the_query_text(
+    monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession, movie_factory
+) -> None:
+    movie_id = movie_factory(title="Inception", tmdb_id=999, vote_count=100)
+    await _add_embedding(db_session, movie_id)
+    monkeypatch.setattr("scripts.eval_retrieval._query_vector", lambda client, query, settings: _vector())
+
+    hits = await hybrid_hits(db_session, None, "Inception", 10, Settings(_env_file=None))
+
+    assert hits == [999]
+
+
+async def test_eval_cli_rejects_unknown_strategy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["eval_retrieval.py", "--strategies", "dense"])
 
     with pytest.raises(SystemExit) as excinfo:
         await main()

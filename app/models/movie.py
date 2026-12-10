@@ -1,6 +1,5 @@
 from datetime import date
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -26,13 +25,6 @@ class Movie(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("media_type IN ('movie', 'series')", name="media_type"),
         UniqueConstraint("tmdb_id", "media_type", name="uq_movies_tmdb_media_type"),
-        Index(
-            "ix_movies_embeddings_hnsw",
-            "embeddings",
-            postgresql_using="hnsw",
-            postgresql_with={"m": 16, "ef_construction": 64},
-            postgresql_ops={"embeddings": "vector_cosine_ops"},
-        ),
         Index("ix_movies_search_vector", "search_vector", postgresql_using="gin"),
         Index(
             "ix_movies_title_trgm",
@@ -90,4 +82,3 @@ class Movie(TimestampMixin, Base):
     filmweb_url: Mapped[str | None] = mapped_column(Text)
     homepage: Mapped[str | None] = mapped_column(Text)
     search_vector: Mapped[str | None] = mapped_column(TSVECTOR, deferred=True)
-    embeddings: Mapped[list[float] | None] = mapped_column(Vector(1024), deferred=True)

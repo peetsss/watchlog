@@ -201,20 +201,20 @@ just watch-providers --scope popular --limit 500
   Snapshots live in `movie_watch_regions` and `movie_watch_providers`; the daily
   task refreshes group-watchlist providers and the worker prefetches active
   finalists.
-- `embed_movies.py` fills `movies.embeddings`. Dense retrieval is not shipped,
-  so importing without embeddings is supported. The client defaults to
-  `OLLAMA_URL` (`http://127.0.0.1:11434`).
+- `embed_movies.py` fills `movie_embeddings` for the configured model and
+  digest. Dense retrieval is backend-only until the Phase 4 API cutover. Compose
+  defaults `WATCHLOG_OLLAMA_URL` to `host.docker.internal:11434`; the host-run
+  CLI uses `127.0.0.1:11434`.
 - Do not call JustWatch directly. Keep the TMDB and JustWatch attribution
   visible in the app; removing it can revoke API access.
 
 ## Retrieval
 
-Migration `000d` adds `search_vector`, `genres_arr`, `release_year`, the
-search-document function and the trigger. The trigger fills new and updated
-rows; existing rows need the backfill. Creating the GIN indexes takes a write
-lock on `movies`, so run the migration in a maintenance window on a large
-catalogue. The `pg_trgm` and `unaccent` extensions must be installable by the
-database owner.
+Migration `000d` adds the lexical fields, search-document function and trigger.
+The trigger fills new and updated rows; existing rows need the backfill. Creating
+the GIN indexes takes a write lock on `movies`, so run the migration in a
+maintenance window on a large catalogue. The `pg_trgm` and `unaccent` extensions
+must be installable by the database owner.
 
 ```bash
 just backfill-retrieval
@@ -229,10 +229,46 @@ select count(*) from movies where search_vector is null;
 
 It must return 0. The 77,677-row local catalogue takes about eight minutes.
 
-`just eval-retrieval` compares `naive` and `lexical` on the golden set; it needs
-`scripts/data/embed_bench_queries.json`. The migration is additive. A downgrade
-drops the retrieval columns and indexes; the backfill must run again after the
-next upgrade.
+`just eval-retrieval` defaults to `naive,lexical`; pass
+`--strategies naive,lexical,vector,hybrid` to compare all four. Vector and
+hybrid need the Ollama runtime and a populated `movie_embeddings` table.
+
+### Dense retrieval
+
+Migration `000e` adds `movie_embeddings`; `000f` is destructive and drops the
+legacy `movies.embeddings` column and its HNSW index. `DROP COLUMN` takes an
+`ACCESS EXCLUSIVE` lock on `movies`. A downgrade recreates an empty column, not
+the 8B vectors; treat the vector cutover as one-way.
+
+Deploy applies `000e` and `000f` together. Immediately after the deploy:
+
+```bash
+just embed --limit 500   # smoke
+just embed               # full catalogue
+just embed --verify      # exits non-zero when coverage is zero
+```
+
+`just embed --verify` reports coverage and nearest neighbours for the configured
+model and digest. Do not enable the Phase 4 dense search until it passes. Set
+`WATCHLOG_EMBEDDING_REFRESH_ENABLED=true` only after the backfill; it gates both
+the per-insert refresh and the nightly sweep.
+
+Compose passes the embedding settings to the API, worker and beat;
+`WATCHLOG_OLLAMA_URL` defaults to `host.docker.internal:11434`. Ollama listens
+on `127.0.0.1` by default, so bind it to a container-reachable interface
+(`OLLAMA_HOST=0.0.0.0:11434`, firewalled to the Docker subnet) or run it as a
+service on the `watchlog` network before enabling refresh. The model digest is
+an operator label, not the Ollama artifact hash; re-pull the tag and bump the
+digest when the model bytes change.
+
+The backfill is resumable and re-embeds rows whose source document changed. The
+HNSW index is created with the table. `movie_embeddings` is the only vector
+store; after a digest cutover, delete retired rows when they are no longer
+needed:
+
+```sql
+delete from movie_embeddings where model_digest <> :active;
+```
 
 ## Account deletion
 

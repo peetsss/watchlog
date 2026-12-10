@@ -13,6 +13,7 @@ TASK_MODULES = (
     "app.tasks.guests",
     "app.tasks.watch_providers",
     "app.tasks.catalog",
+    "app.tasks.embeddings",
 )
 
 
@@ -71,6 +72,10 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "sync-recent-series": {
                 "task": "watchlog.catalog.sync_recent_series",
                 "schedule": crontab(hour=5, minute=25),
+            },
+            "sweep-movie-embeddings": {
+                "task": "watchlog.embeddings.sweep",
+                "schedule": crontab(hour=3, minute=0),
             },
         },
     )

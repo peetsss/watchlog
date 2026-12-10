@@ -30,6 +30,11 @@ SERIES_DETAILS = {
 DISCOVER_ITEM = {"id": 11, "vote_average": 7.2, "vote_count": 20, "popularity": 3.0}
 
 
+@pytest.fixture(autouse=True)
+def _no_embedding_enqueue(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", lambda movie_id: None)
+
+
 class FakeSyncClient:
     def __init__(self, details_override: dict[str, object] | None = None) -> None:
         self.details_override = details_override

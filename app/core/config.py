@@ -83,6 +83,16 @@ class Settings(BaseSettings):
     watch_provider_ttl_seconds: int = Field(24 * 60 * 60, gt=0)
     provider_refresh_limit: int = Field(500, ge=1)
 
+    ollama_url: str = "http://127.0.0.1:11434"
+    embedding_model: str = "harrier-0.6b:f16"
+    embedding_model_digest: str = "harrier-0.6b-f16"
+    embedding_dimensions: int = Field(1024, ge=1024, le=1024)
+    embedding_timeout_seconds: float = Field(600.0, gt=0)
+    embedding_query_timeout_seconds: float = Field(2.0, gt=0)
+    embedding_batch_size: int = Field(250, gt=0)
+    embedding_sweep_limit: int = Field(5000, ge=1)
+    embedding_refresh_enabled: bool = True
+
     mail_backend: Literal["console", "resend"] = "console"
     mail_from: str = ""
     mail_reply_to: str = ""

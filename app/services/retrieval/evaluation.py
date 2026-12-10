@@ -11,7 +11,7 @@ from typing import Final
 
 CATEGORY_ORDER: Final[tuple[str, ...]] = ("title", "typo", "actor", "director", "genre", "polish", "vibe")
 VALID_CATEGORIES: Final[frozenset[str]] = frozenset(CATEGORY_ORDER)
-ALLOWED_STRATEGIES: Final[frozenset[str]] = frozenset({"naive", "lexical"})
+ALLOWED_STRATEGIES: Final[frozenset[str]] = frozenset({"naive", "lexical", "vector", "hybrid"})
 
 
 @dataclass(frozen=True)
@@ -38,9 +38,6 @@ def parse_strategies(raw: str) -> list[str]:
         raise ValueError("at least one strategy is required")
     unknown = sorted(set(strategies) - ALLOWED_STRATEGIES)
     if unknown:
-        embeddings_only = sorted(set(unknown) & {"vector", "hybrid"})
-        if embeddings_only:
-            raise ValueError(f"query embeddings are not available for: {', '.join(embeddings_only)}")
         raise ValueError(f"unsupported strategies: {', '.join(unknown)}")
     return strategies
 
