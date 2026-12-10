@@ -13,6 +13,8 @@ def test_celery_uses_the_configured_broker_and_ignores_results() -> None:
     assert "dispatch-email-outbox" in app.conf.beat_schedule
     assert "sync-recent-movies" in app.conf.beat_schedule
     assert "sync-recent-series" in app.conf.beat_schedule
+    assert "app.tasks.search_events" in app.conf.include
+    assert app.conf.beat_schedule["cleanup-search-events"]["task"] == "watchlog.search.cleanup_events"
 
 
 def test_ping_task_runs_without_a_broker() -> None:

@@ -8,7 +8,7 @@ import { SearchMovieDialog } from "../components/SearchMovieDialog";
 import type { MovieSearchView } from "../lib/adapters";
 import { ApiError } from "../lib/api";
 import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
-import { useMovieSearch } from "../lib/api-movies";
+import { recordSearchEvent, useMovieSearch } from "../lib/api-movies";
 import { cx } from "../lib/cx";
 import { resolveTargetGroupId } from "../lib/group-selection";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
@@ -25,6 +25,7 @@ export function SearchPage() {
   const requestedGroup = params.get("group");
   const [query, setQuery] = useState("");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
+  const [yearInput, setYearInput] = useState("");
   const [manualGroupId, setManualGroupId] = useState("");
   const [addedKeys, setAddedKeys] = useState<Set<string>>(new Set());
   const [pendingKey, setPendingKey] = useState<string | null>(null);
@@ -33,7 +34,8 @@ export function SearchPage() {
 
   const groups = groupsQuery.data ?? [];
   const debouncedQuery = useDebouncedValue(query.trim(), 350);
-  const search = useMovieSearch(debouncedQuery);
+  const year = /^\d{4}$/.test(yearInput) ? Number(yearInput) : null;
+  const search = useMovieSearch(debouncedQuery, year);
   const addFilm = useAddFilm();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the manual pick when the URL group changes
@@ -68,6 +70,17 @@ export function SearchPage() {
     );
   };
 
+  const recordEvent = (eventType: "click" | "add", movie: MovieSearchView, position?: number) => {
+    void recordSearchEvent({
+      event_type: eventType,
+      query: debouncedQuery,
+      movie_id: movie.movieId,
+      tmdb_id: movie.tmdbId,
+      media_type: movie.mediaType,
+      position,
+    }).catch(() => undefined);
+  };
+
   const handleAdd = async (movie: MovieSearchView): Promise<boolean> => {
     if (!targetGroup) return false;
     setAddError(null);
@@ -83,6 +96,7 @@ export function SearchPage() {
         next.add(`${targetGroup.id}:${movie.key}`);
         return next;
       });
+      recordEvent("add", movie);
       showToast(`Added ${movie.title} to ${targetGroup.name}.`);
       return true;
     } catch (error) {
@@ -133,6 +147,20 @@ export function SearchPage() {
             </button>
           ) : null}
         </div>
+
+        <label className="year-field">
+          <span>Year</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1888}
+            max={2100}
+            placeholder="Any"
+            value={yearInput}
+            onChange={(event) => setYearInput(event.target.value.replace(/\D/g, "").slice(0, 4))}
+            aria-label="Filter by release year"
+          />
+        </label>
 
         <label className="group-select">
           <span>Adding to</span>
@@ -235,7 +263,10 @@ export function SearchPage() {
                   <button
                     type="button"
                     className="search-card-open"
-                    onClick={() => setDetailMovie(movie)}
+                    onClick={() => {
+                      recordEvent("click", movie, index);
+                      setDetailMovie(movie);
+                    }}
                     aria-label={`Details for ${movie.title}`}
                   />
                   <div className="search-poster">

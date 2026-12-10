@@ -42,7 +42,7 @@ from app.schemas.lobby import (
     PlayerRef,
     VoteTally,
 )
-from app.schemas.movies import MovieDetail, MovieSearchEnvelope, MovieSearchResult
+from app.schemas.movies import MovieDetail, MovieSearchEnvelope, MovieSearchResult, SearchInteractionIn
 
 EXPECTED_PATHS = {
     "/",
@@ -83,6 +83,7 @@ EXPECTED_PATHS = {
     "/api/lobby/{lobby_uuid}/{action}/",
     "/api/me",
     "/api/movies/search",
+    "/api/movies/search/events",
     "/api/movies/{movie_id}",
 }
 
@@ -306,8 +307,17 @@ def test_movie_contract_fields() -> None:
         "movie_id",
         "overview",
         "tmdb_score",
+        "source",
     }
     assert _fields(MovieSearchEnvelope) == {"movies"}
+    assert _fields(SearchInteractionIn) == {
+        "event_type",
+        "query",
+        "movie_id",
+        "tmdb_id",
+        "media_type",
+        "position",
+    }
     assert _fields(MovieDetail) == {
         "id",
         "tmdb_id",

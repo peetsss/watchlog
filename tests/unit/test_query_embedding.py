@@ -1,0 +1,89 @@
+import httpx
+import pytest
+from redis.exceptions import RedisError
+
+from app.core.config import Settings
+from app.services.query_embedding import QueryEmbeddingService
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+        self.writes: list[tuple[str, str, int | None]] = []
+        self.fail_get = False
+        self.fail_set = False
+
+    async def get(self, key: str) -> str | None:
+        if self.fail_get:
+            raise RedisError("redis down")
+        return self.values.get(key)
+
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        if self.fail_set:
+            raise RedisError("redis down")
+        self.values[key] = value
+        self.writes.append((key, value, ex))
+
+
+def _settings() -> Settings:
+    return Settings(_env_file=None)
+
+
+async def test_query_embedding_caches_the_vector(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = FakeRedis()
+    service = QueryEmbeddingService(None, redis, _settings())
+    calls: list[str] = []
+
+    async def fake_request(client, query, **kwargs):
+        calls.append(query)
+        return [0.5] * 1024
+
+    monkeypatch.setattr("app.services.query_embedding.request_query_vector_async", fake_request)
+
+    first = await service.get("space opera")
+    second = await service.get("space opera")
+
+    assert first == second == [0.5] * 1024
+    assert calls == ["space opera"]
+    assert redis.writes[0][2] == 86400
+
+
+async def test_query_embedding_falls_back_when_ollama_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = QueryEmbeddingService(None, FakeRedis(), _settings())
+
+    async def fail(*args, **kwargs):
+        raise httpx.ConnectError("ollama down")
+
+    monkeypatch.setattr("app.services.query_embedding.request_query_vector_async", fail)
+
+    assert await service.get("space opera") is None
+
+
+async def test_query_embedding_survives_cache_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = FakeRedis()
+    redis.fail_get = True
+    redis.fail_set = True
+    service = QueryEmbeddingService(None, redis, _settings())
+
+    async def fake_request(client, query, **kwargs):
+        return [0.5] * 1024
+
+    monkeypatch.setattr("app.services.query_embedding.request_query_vector_async", fake_request)
+
+    assert await service.get("space opera") == [0.5] * 1024
+
+
+async def test_query_embedding_ignores_malformed_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = FakeRedis()
+    service = QueryEmbeddingService(None, redis, _settings())
+    redis.values[service._cache_key("space opera")] = "not-json"
+    calls: list[str] = []
+
+    async def fake_request(client, query, **kwargs):
+        calls.append(query)
+        return [0.5] * 1024
+
+    monkeypatch.setattr("app.services.query_embedding.request_query_vector_async", fake_request)
+
+    assert await service.get("space opera") == [0.5] * 1024
+    assert calls == ["space opera"]

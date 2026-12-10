@@ -270,6 +270,19 @@ needed:
 delete from movie_embeddings where model_digest <> :active;
 ```
 
+## Search
+
+The API searches the local catalogue (lexical, or hybrid when a query embedding
+is available) and falls back to TMDB when fewer than three local hits remain.
+Query embeddings are cached in Redis for 24 hours; if Ollama is unavailable or
+slow, the request stays lexical.
+
+`search_events` records the query, media type, year, strategy, result ids,
+latency and TMDB fallback, plus frontend click/add interactions. Rows older than
+`WATCHLOG_SEARCH_EVENT_RETENTION_DAYS` (90) are deleted by the nightly
+`cleanup-search-events` task. The table stores query text and a pseudonymous
+viewer key; it has no IP address or user agent.
+
 ## Account deletion
 
 For the first release, account deletion is support-assisted. Ask the user to

@@ -92,6 +92,9 @@ class Settings(BaseSettings):
     embedding_batch_size: int = Field(250, gt=0)
     embedding_sweep_limit: int = Field(5000, ge=1)
     embedding_refresh_enabled: bool = True
+    embedding_cache_ttl_seconds: int = Field(86400, gt=0)
+    embedding_query_concurrency: int = Field(4, ge=1)
+    search_event_retention_days: int = Field(90, ge=1)
 
     mail_backend: Literal["console", "resend"] = "console"
     mail_from: str = ""

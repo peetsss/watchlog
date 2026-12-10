@@ -652,6 +652,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/movies/search/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Search Interaction */
+        post: operations["record_search_interaction_api_movies_search_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/movies/{movie_id}": {
         parameters: {
             query?: never;
@@ -1356,6 +1373,8 @@ export interface components {
             overview?: string | null;
             /** Poster Url */
             poster_url: string | null;
+            /** Source */
+            source?: ("local" | "tmdb") | null;
             /** Title */
             title: string;
             /** Tmdb Id */
@@ -1444,6 +1463,24 @@ export interface components {
         ScoreRequest: {
             /** Score */
             score: number;
+        };
+        /** SearchInteractionIn */
+        SearchInteractionIn: {
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "click" | "add";
+            /** Media Type */
+            media_type?: ("movie" | "series") | null;
+            /** Movie Id */
+            movie_id?: number | null;
+            /** Position */
+            position?: number | null;
+            /** Query */
+            query?: string | null;
+            /** Tmdb Id */
+            tmdb_id?: number | null;
         };
         /** ServiceInfo */
         ServiceInfo: {
@@ -2708,6 +2745,10 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
+                media_type?: "all" | "movie" | "series";
+                year?: number | null;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -2723,6 +2764,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MovieSearchEnvelope"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_search_interaction_api_movies_search_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchInteractionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

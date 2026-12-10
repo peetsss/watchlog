@@ -14,6 +14,7 @@ TASK_MODULES = (
     "app.tasks.watch_providers",
     "app.tasks.catalog",
     "app.tasks.embeddings",
+    "app.tasks.search_events",
 )
 
 
@@ -76,6 +77,10 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "sweep-movie-embeddings": {
                 "task": "watchlog.embeddings.sweep",
                 "schedule": crontab(hour=3, minute=0),
+            },
+            "cleanup-search-events": {
+                "task": "watchlog.search.cleanup_events",
+                "schedule": crontab(hour=3, minute=30),
             },
         },
     )

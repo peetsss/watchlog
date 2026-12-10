@@ -1,3 +1,5 @@
+from typing import Literal
+
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -112,6 +114,22 @@ async def attach_local_ids(db: AsyncSession, results: list[MovieSearchResult]) -
     return [
         result.model_copy(update={"movie_id": mapping.get((result.tmdb_id, result.media_type))}) for result in results
     ]
+
+
+def movie_search_result(movie: Movie, *, source: Literal["local", "tmdb"]) -> MovieSearchResult | None:
+    if movie.tmdb_id is None:
+        return None
+    return MovieSearchResult(
+        tmdb_id=movie.tmdb_id,
+        title=movie.title,
+        year=str(movie.release_year) if movie.release_year is not None else None,
+        poster_url=movie.poster_path,
+        media_type=movie.media_type,
+        movie_id=movie.id,
+        overview=movie.description,
+        tmdb_score=movie.tmdb_score,
+        source=source,
+    )
 
 
 async def get_movie_detail(

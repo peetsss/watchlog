@@ -2,8 +2,17 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { addFilmMock, searchRefetch, searchState, defaultSearch } = vi.hoisted(() => {
+const {
+  addFilmMock,
+  searchRefetch,
+  searchState,
+  defaultSearch,
+  searchMock,
+  recordSearchEventMock,
+} = vi.hoisted(() => {
   const refetch = vi.fn();
+  const searchMock = vi.fn();
+  const recordSearchEventMock = vi.fn();
   const defaultSearch = () => ({
     data: [
       {
@@ -50,6 +59,8 @@ const { addFilmMock, searchRefetch, searchState, defaultSearch } = vi.hoisted(()
     searchRefetch: refetch,
     searchState: { current: defaultSearch() },
     defaultSearch,
+    searchMock,
+    recordSearchEventMock,
   };
 });
 
@@ -103,7 +114,11 @@ vi.mock("../lib/api-groups", () => ({
 }));
 
 vi.mock("../lib/api-movies", () => ({
-  useMovieSearch: () => searchState.current,
+  useMovieSearch: (query: string, year: number | null) => {
+    searchMock(query, year);
+    return searchState.current;
+  },
+  recordSearchEvent: recordSearchEventMock,
 }));
 
 vi.mock("../lib/useDebouncedValue", () => ({
@@ -126,6 +141,8 @@ describe("SearchPage", () => {
   beforeEach(() => {
     addFilmMock.mockReset();
     searchRefetch.mockReset();
+    searchMock.mockReset();
+    recordSearchEventMock.mockReset();
     searchState.current = defaultSearch();
   });
 
@@ -184,6 +201,15 @@ describe("SearchPage", () => {
     expect(screen.getByRole("heading", { name: "Inception Series" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Inception" })).not.toBeInTheDocument();
     expect(screen.getByText("1 result")).toBeInTheDocument();
+  });
+
+  it("passes the year filter to the search", async () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.type(screen.getByLabelText("Filter by release year"), "2021");
+
+    expect(searchMock).toHaveBeenLastCalledWith("inception", 2021);
   });
 
   it("adds a series and marks only that result as added", async () => {
