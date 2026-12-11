@@ -110,9 +110,15 @@ openapi:
 backup:
     bash scripts/backup_db.sh
 
-# operational commands (user, group, email)
+# operational commands (user, group, lobby, email)
 admin *args:
     uv run python scripts/admin.py {{args}}
+
+# check the deployed API; set WATCHLOG_PUBLIC_URL
+prod-check:
+    @test -n "$${WATCHLOG_PUBLIC_URL:?set WATCHLOG_PUBLIC_URL}"
+    curl -fsS "$$WATCHLOG_PUBLIC_URL/ready"
+    curl -fsS "$$WATCHLOG_PUBLIC_URL/health"
 
 # run the API tests
 test *args:
