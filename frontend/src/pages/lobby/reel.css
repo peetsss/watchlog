@@ -565,7 +565,7 @@
   color: #1d120d;
 }
 
-@media (min-width: 521px) and (max-height: 1020px) {
+@media (min-width: 521px) and (max-height: 1020px) and (min-height: 521px) {
   .reel-content {
     padding-top: 64px;
     padding-bottom: 24px;
@@ -600,17 +600,53 @@
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) {
   .lobby-shell.stage-playing {
+    height: 100dvh;
     overflow-y: auto;
   }
 
+  /* The reel is a single-screen stage on phones: the deck takes the free
+     space and the vote panel stays inside the viewport. */
+  .lobby-shell.stage-playing .lobby-main {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .lobby-shell.stage-playing .room-scene {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
   .reel-room {
+    height: 100%;
+    min-height: 100%;
     overflow: visible;
   }
 
+  .reel-bg {
+    transform: none;
+  }
+
   .reel-content {
-    padding: 76px 16px 34px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    padding: calc(64px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
+      max(16px, env(safe-area-inset-left));
+  }
+
+  /* The guest bar already clears the top chrome, so the reel does not need
+     the full header offset below it. */
+  .lobby-shell.stage-playing .room-guest-bar + .room-scene .reel-content {
+    padding-top: 12px;
+  }
+
+  .reel-head {
+    flex: none;
   }
 
   .reel-head h1 {
@@ -618,8 +654,13 @@
   }
 
   .reel-deck {
-    height: auto;
-    margin-top: 12px;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 0;
+    margin-top: 10px;
   }
 
   .reel-card {
@@ -628,16 +669,32 @@
 
   .reel-card.is-current {
     flex-direction: column;
-    width: min(300px, 100%);
+    align-items: center;
+    width: 100%;
+    max-height: 100%;
+    height: 100%;
     gap: 8px;
   }
 
   .reel-card.is-current .reel-poster {
+    flex: 1 1 auto;
+    align-self: center;
+    width: auto;
+    max-width: min(200px, 54vw);
+    min-height: 0;
+    aspect-ratio: 2 / 3;
+  }
+
+  .reel-card.is-current .reel-poster img {
     width: 100%;
+    height: 100%;
   }
 
   .reel-card.is-current .reel-copy {
-    padding-top: 2px;
+    flex: 0 0 auto;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
   }
 
   .reel-card.is-prev {
@@ -650,15 +707,29 @@
     --card-scale: 0.8;
   }
 
+  .reel-progress {
+    flex: none;
+    margin: 6px 0 8px;
+  }
+
   .reel-panel {
-    position: sticky;
-    bottom: 0;
+    position: relative;
+    bottom: auto;
     z-index: 15;
-    min-height: 182px;
-    padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
-    border-radius: 14px 14px 0 0;
+    flex: none;
+    min-height: 0;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    border-radius: 14px;
     background: rgba(23, 24, 27, 0.97);
-    box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  }
+
+  .reel-choices {
+    margin-top: 8px;
+  }
+
+  .reel-hint {
+    margin-top: 6px;
   }
 
   .reel-result {
@@ -676,6 +747,7 @@
 
   .reel-choice {
     min-width: 0;
+    min-height: 44px;
     padding: 0 6px;
     font-size: 10.5px;
   }
@@ -690,16 +762,8 @@
     font-size: 38px;
   }
 
-  .reel-content {
-    padding: 64px 16px 24px;
-  }
-
   .reel-head .lede {
     display: none;
-  }
-
-  .reel-deck {
-    height: auto;
   }
 
   .reel-card {
@@ -708,15 +772,6 @@
 
   .reel-card.is-current {
     width: 100%;
-  }
-
-  .reel-card.is-current .reel-poster {
-    width: min(200px, 54vw);
-    margin: 0 auto;
-  }
-
-  .reel-copy {
-    padding: 8px 2px 6px;
   }
 
   .reel-copy h2 {
@@ -728,20 +783,36 @@
   }
 
   .reel-progress {
-    margin: 8px 0 10px;
+    margin: 6px 0 8px;
   }
 
   .reel-call p {
     font-size: 22px;
   }
+}
 
-  .reel-panel {
-    padding: 12px;
+/* Short phones keep the reel heading compact above the vote panel. */
+@media (max-width: 760px) and (max-height: 700px) {
+  .reel-head h1 {
+    font-size: 38px;
+  }
+}
+
+/* The compact stages keep the decision copy and poster, not the secondary
+   ratings/provider block. Tapping the poster opens the full sheet. */
+@media (max-width: 760px) and (max-height: 700px), (max-width: 1024px) and (max-height: 520px) {
+  .reel-synopsis {
+    -webkit-line-clamp: 2;
+  }
+
+  .reel-details,
+  .reel-open-hint {
+    display: none;
   }
 }
 
 /* Larger desktop reel. The phone layout keeps its compact scale. */
-@media (min-width: 1000px) {
+@media (min-width: 1000px) and (min-height: 521px) {
   .reel-content {
     width: min(1240px, 100%);
   }
@@ -828,7 +899,7 @@
   }
 }
 
-@media (min-width: 1000px) and (max-height: 980px) {
+@media (min-width: 1000px) and (max-height: 980px) and (min-height: 521px) {
   .reel-head h1 {
     font-size: clamp(48px, 5.4vw, 68px);
   }
@@ -839,6 +910,101 @@
 
   .reel-synopsis {
     -webkit-line-clamp: 4;
+  }
+}
+
+/* Landscape phones keep the poster beside the copy so the vote panel still
+   fits on the same screen. The desktop blocks are scoped to >520px high,
+   so this compact layout does not depend on source order. */
+@media (max-width: 1024px) and (max-height: 520px) {
+  .reel-content {
+    padding-top: calc(84px + env(safe-area-inset-top));
+  }
+
+  .reel-head h1 {
+    margin: 2px 0 4px;
+    font-size: 24px;
+  }
+
+  .reel-head .lede {
+    display: none;
+  }
+
+  .reel-deck {
+    margin-top: 4px;
+  }
+
+  .reel-card.is-current {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .reel-card.is-current .reel-poster {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 30%;
+    height: 100%;
+  }
+
+  .reel-card.is-current .reel-poster img {
+    width: 100%;
+    height: 100%;
+  }
+
+  .reel-card.is-current .reel-copy {
+    flex: 1 1 auto;
+    align-self: center;
+    min-width: 0;
+  }
+
+  .reel-copy h2 {
+    font-size: 22px;
+  }
+
+  .reel-progress {
+    margin: 4px 0 6px;
+  }
+
+  .reel-panel {
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .reel-call p {
+    font-size: 18px;
+  }
+
+  .reel-choices {
+    margin-top: 6px;
+  }
+
+  /* Keep the live vote status announced without spending vertical space. */
+  .reel-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Very short landscape screens keep only the title and meta beside the
+   poster; the full text stays available in the detail sheet. */
+@media (max-width: 1024px) and (max-height: 400px) {
+  .reel-head h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .reel-director,
+  .reel-synopsis {
+    display: none;
   }
 }
 
