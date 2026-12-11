@@ -125,6 +125,12 @@ check:
     uv run python scripts/check_migrations.py
     uv run pytest
 
+# run every check, including the API-backed browser flows (needs the dev stack)
+verify:
+    just check
+    just frontend-check
+    just frontend-verify
+
 # start the Vite dev server
 frontend:
     cd frontend && npm run dev
