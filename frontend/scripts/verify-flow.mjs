@@ -103,10 +103,20 @@ const assertReelFits = async (page, label) => {
     const info = document.querySelector(".reel-synopsis");
     const panel = document.querySelector(".reel-panel");
     const poster = document.querySelector(".reel-poster");
+    const copy = document.querySelector(".reel-copy");
     const hint = document.querySelector(".reel-hint");
     const shell = document.querySelector(".lobby-shell");
     const choicesRect = choices.getBoundingClientRect();
     const posterRect = poster?.getBoundingClientRect();
+    const copyRect = copy?.getBoundingClientRect();
+    const layout =
+      posterRect && copyRect
+        ? posterRect.bottom <= copyRect.top + 1
+          ? "stacked"
+          : posterRect.right <= copyRect.left + 1
+            ? "row"
+            : "overlap"
+        : "missing";
     return {
       bottom: Math.round(choicesRect.bottom),
       height: Math.round(choicesRect.height),
@@ -114,6 +124,8 @@ const assertReelFits = async (page, label) => {
       panelHeight: Math.round(panel?.getBoundingClientRect().height ?? 0),
       posterWidth: Math.round(posterRect?.width ?? 0),
       posterHeight: Math.round(posterRect?.height ?? 0),
+      layout,
+      width: innerWidth,
       hintDisplay: hint ? getComputedStyle(hint).display : "",
       hintAriaLive: hint?.getAttribute("aria-live") ?? "",
       viewport: innerHeight,
@@ -134,6 +146,9 @@ const assertReelFits = async (page, label) => {
       (!expectsInfo || data.infoHeight > 0),
     JSON.stringify(data),
   );
+  if (data.width >= 1000 && data.viewport > 520) {
+    check(`${label} keeps the poster beside the copy`, data.layout === "row", JSON.stringify(data));
+  }
   check(
     `${label} reel keeps the live vote status`,
     data.hintDisplay !== "none" && data.hintAriaLive === "polite",
@@ -146,6 +161,17 @@ const assertReelFits = async (page, label) => {
       data.shellScroll === 0 &&
       data.shellScrollHeight <= data.shellClientHeight + 1,
     JSON.stringify(data),
+  );
+};
+
+const assertReelDetails = async (page, label) => {
+  const details = page.locator(".reel-details");
+  await details.waitFor({ timeout: 5_000 }).catch(() => {});
+  const text = await details.innerText().catch(() => "");
+  check(
+    `${label} keeps the ratings and watch links`,
+    (await details.isVisible()) && text.trim().length > 0,
+    JSON.stringify({ text }),
   );
 };
 
@@ -380,14 +406,7 @@ try {
   await assertReelFits(alice, "1440x900");
   await alice.setViewportSize({ width: 390, height: 844 });
   await assertReelFits(alice, "390x844");
-  await alice
-    .locator(".reel-details")
-    .waitFor({ timeout: 5_000 })
-    .catch(() => {});
-  check(
-    "390x844 keeps the ratings and watch links",
-    await alice.locator(".reel-details").isVisible(),
-  );
+  await assertReelDetails(alice, "390x844");
   await alice.setViewportSize({ width: 375, height: 667 });
   await assertReelFits(alice, "375x667");
   await alice.screenshot({ path: `${out}/04-playing-phone.png`, fullPage: true });
@@ -400,14 +419,7 @@ try {
   await alice.setViewportSize({ width: 1024, height: 500 });
   await assertReelFits(alice, "1024x500");
   await alice.setViewportSize({ width: 1024, height: 600 });
-  await alice
-    .locator(".reel-details")
-    .waitFor({ timeout: 5_000 })
-    .catch(() => {});
-  check(
-    "1024x600 keeps the ratings and watch links",
-    await alice.locator(".reel-details").isVisible(),
-  );
+  await assertReelDetails(alice, "1024x600");
   await alice.setViewportSize({ width: 1440, height: 1000 });
 
   await alice.goto(roomUrl, { waitUntil: "networkidle" });

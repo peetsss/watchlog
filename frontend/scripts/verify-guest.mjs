@@ -93,10 +93,12 @@ try {
     { width: 667, height: 375 },
   ]) {
     await joiner.setViewportSize(size);
-    await joiner.waitForTimeout(400);
+    await settle(joiner);
     const guestReel = await joiner.evaluate(() => {
       const choices = document.querySelector(".reel-choices");
       const panel = document.querySelector(".reel-panel");
+      const poster = document.querySelector(".reel-poster");
+      const posterRect = poster?.getBoundingClientRect();
       const guestBar = document.querySelector(".room-guest-bar");
       const barRect = guestBar?.getBoundingClientRect();
       const shell = document.querySelector(".lobby-shell");
@@ -105,6 +107,8 @@ try {
           choices?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY,
         ),
         panelBottom: Math.round(panel?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY),
+        posterWidth: Math.round(posterRect?.width ?? 0),
+        posterHeight: Math.round(posterRect?.height ?? 0),
         guestBarWidth: Math.round(barRect?.width ?? 0),
         guestBarHeight: Math.round(barRect?.height ?? 0),
         guestBarTop: Math.round(barRect?.top ?? -1),
@@ -117,8 +121,10 @@ try {
     });
     const label = `${size.width}x${size.height}`;
     check(
-      `${label} guest reel keeps the vote controls and a measured guest bar in view`,
-      guestReel.guestBarWidth >= 100 &&
+      `${label} guest reel keeps the poster, vote controls and a measured guest bar in view`,
+      guestReel.posterWidth >= 24 &&
+        guestReel.posterHeight >= 36 &&
+        guestReel.guestBarWidth >= 100 &&
         guestReel.guestBarHeight >= 24 &&
         guestReel.guestBarTop >= 0 &&
         guestReel.choicesBottom <= guestReel.viewport + 1 &&

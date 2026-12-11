@@ -86,7 +86,7 @@ export function PlayingRoom({
 
   if (!movie) {
     return (
-      <section className="reel-room">
+      <section className="reel-room" data-no-pull>
         <div className="reel-scrim" aria-hidden="true" />
         <div className="reel-content">
           <p className="session-loading" role="status">

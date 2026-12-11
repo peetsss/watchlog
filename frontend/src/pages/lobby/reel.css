@@ -565,7 +565,7 @@
   color: #1d120d;
 }
 
-@media (min-width: 521px) and (max-height: 1020px) {
+@media (min-width: 521px) and (max-height: 1020px) and (min-height: 521px) {
   .reel-content {
     padding-top: 64px;
     padding-bottom: 24px;
@@ -791,8 +791,7 @@
   }
 }
 
-/* Short phones: drop the secondary detail lines so the poster keeps room
-   above the vote panel. Tapping the poster still opens the full sheet. */
+/* Short phones keep the reel heading compact above the vote panel. */
 @media (max-width: 760px) and (max-height: 700px) {
   .reel-head h1 {
     font-size: 38px;

@@ -71,4 +71,17 @@ describe("LobbyPage frames", () => {
     expect(screen.getByRole("button", { name: "Back home" })).toBeInTheDocument();
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
   });
+
+  it("resets the shell scroll when the round advances", () => {
+    roomState({ lobby: lobbyToView(lobbyState()) });
+    const { rerender } = renderLobby();
+    const shell = document.querySelector(".lobby-shell");
+    if (!(shell instanceof HTMLElement)) throw new Error("Lobby shell not found");
+    shell.scrollTop = 120;
+
+    roomState({ lobby: lobbyToView(lobbyState({ round_number: 3 })) });
+    rerender(<LobbyPage />);
+
+    expect(shell.scrollTop).toBe(0);
+  });
 });
