@@ -4,6 +4,8 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 
+from app import __version__
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["system"])
@@ -18,7 +20,10 @@ async def health() -> str:
 async def ready(request: Request) -> JSONResponse:
     checks = await probe_dependencies(request.app)
     healthy = all(value == "ok" for value in checks.values())
-    payload: dict[str, object] = {"status": "ok" if healthy else "unavailable"}
+    payload: dict[str, object] = {
+        "status": "ok" if healthy else "unavailable",
+        "version": __version__,
+    }
     if not request.app.state.settings.is_production:
         payload["checks"] = checks
     return JSONResponse(payload, status_code=200 if healthy else 503)

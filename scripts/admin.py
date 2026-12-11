@@ -47,6 +47,17 @@ def _group(session: Session, group_id: str) -> Group:
     return group
 
 
+def _lobby(session: Session, lobby_id: str) -> Lobby:
+    try:
+        uuid = UUID(lobby_id)
+    except ValueError as exc:
+        raise SystemExit(f"Invalid lobby UUID: {lobby_id!r}") from exc
+    lobby = session.get(Lobby, uuid, with_for_update=True)
+    if lobby is None:
+        raise SystemExit(f"No lobby with id {lobby_id!r}")
+    return lobby
+
+
 def cmd_user(session: Session, args: argparse.Namespace) -> None:
     user = _user(session, args.username)
     if args.action == "disable":
@@ -113,6 +124,25 @@ def cmd_group(session: Session, args: argparse.Namespace) -> None:
         print(f"revoked {int(result.rowcount or 0)} invite(s) for {group.name}")
 
 
+def cmd_lobby(session: Session, args: argparse.Namespace) -> None:
+    lobby = _lobby(session, args.lobby_id)
+    if args.action == "end":
+        if lobby.status not in rules.ACTIVE_STATUSES:
+            raise SystemExit(f"Lobby {lobby.id} is {lobby.status}, not active")
+        lobby.status = rules.FINISHED
+        lobby.finished_at = datetime.now(UTC)
+        lobby.version += 1
+        session.commit()
+        _publish([LobbyChanged.changed(lobby.id, lobby.version, "end")])
+        print(f"ended lobby {lobby.id}")
+    elif args.action == "delete":
+        event = LobbyChanged.deleted(lobby.id, lobby.version)
+        session.delete(lobby)
+        session.commit()
+        _publish([event])
+        print(f"deleted lobby {lobby.id}")
+
+
 def cmd_email(session: Session, args: argparse.Namespace) -> None:
     statement = update(EmailOutbox)
     if args.outbox_id is not None:
@@ -139,6 +169,11 @@ def main() -> None:
     group_parser.add_argument("action", choices=("delete", "revoke-invites"))
     group_parser.add_argument("group_id")
     group_parser.set_defaults(handler=cmd_group)
+
+    lobby_parser = subparsers.add_parser("lobby")
+    lobby_parser.add_argument("action", choices=("end", "delete"))
+    lobby_parser.add_argument("lobby_id")
+    lobby_parser.set_defaults(handler=cmd_lobby)
 
     email_parser = subparsers.add_parser("email")
     email_parser.add_argument("action", choices=("requeue",))
