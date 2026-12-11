@@ -25,6 +25,10 @@ class SearchHit:
     sources: tuple[str, ...]
 
 
+class NoVectorCandidatesError(ValueError):
+    pass
+
+
 def _fuse(
     lexical_rows: list[tuple[Movie, float]],
     vector_rows: list[tuple[Movie, float]],
@@ -113,6 +117,6 @@ async def search(
         return [SearchHit(movie, float(score), ("lexical",)) for movie, score in lexical_rows[:limit]]
     if not vector_rows:
         if not await _has_active_embeddings(db, model, model_digest):
-            raise ValueError("no vector candidates for the active model and digest")
+            raise NoVectorCandidatesError("no vector candidates for the active model and digest")
         return [SearchHit(movie, float(score), ("lexical",)) for movie, score in lexical_rows[:limit]]
     return _fuse(lexical_rows, vector_rows, limit)

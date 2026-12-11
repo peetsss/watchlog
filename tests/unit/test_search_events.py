@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -79,3 +80,56 @@ def test_cleanup_search_events_keeps_recent_rows(sync_session: Session) -> None:
     assert removed == 1
     assert sync_session.scalar(select(func.count()).select_from(SearchEvent)) == 1
     assert sync_session.scalar(select(SearchEvent.query)) == "new"
+
+
+def test_search_event_columns_exclude_pii() -> None:
+    fields = set(SearchEvent.__table__.columns.keys())
+
+    assert "viewer_key" in fields
+    assert "ip" not in fields
+    assert "user_agent" not in fields
+
+
+def test_cleanup_search_events_uses_the_configured_retention(sync_session: Session) -> None:
+    now = datetime.now(UTC)
+    sync_session.add(
+        SearchEvent(
+            viewer_key="member:1",
+            event_type="search",
+            query="old",
+            created_at=now - timedelta(days=100),
+        )
+    )
+    sync_session.commit()
+
+    assert cleanup_search_events(sync_session, retention_days=365) == 0
+    assert sync_session.scalar(select(func.count()).select_from(SearchEvent)) == 1
+
+
+async def test_record_search_survives_a_commit_failure(db_session: AsyncSession, monkeypatch) -> None:
+    async def fail_commit() -> None:
+        raise SQLAlchemyError("database down")
+
+    rolled_back = False
+
+    async def rollback() -> None:
+        nonlocal rolled_back
+        rolled_back = True
+
+    monkeypatch.setattr(db_session, "commit", fail_commit)
+    monkeypatch.setattr(db_session, "rollback", rollback)
+
+    await record_search(
+        db_session,
+        viewer_key="member:1",
+        query="Dune",
+        media_type="all",
+        year=None,
+        strategy="lexical",
+        result_movie_ids=[],
+        result_count=0,
+        used_tmdb_fallback=False,
+        latency_ms=1,
+    )
+
+    assert rolled_back is True

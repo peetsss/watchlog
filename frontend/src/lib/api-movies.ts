@@ -11,14 +11,7 @@ import { movieKeys } from "./query-keys";
 import { retryUnlessUnavailable } from "./query-policy";
 import { requiredValue } from "./required";
 
-export type SearchEventInput = {
-  event_type: "click" | "add";
-  query?: string;
-  movie_id?: number | null;
-  tmdb_id?: number | null;
-  media_type?: "movie" | "series" | null;
-  position?: number | null;
-};
+export type SearchEventInput = components["schemas"]["SearchInteractionIn"];
 
 async function fetchMovieSearch(query: string, year: number | null): Promise<MovieSearchView[]> {
   const payload = await unwrap<components["schemas"]["MovieSearchEnvelope"]>(

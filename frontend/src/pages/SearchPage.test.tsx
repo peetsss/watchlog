@@ -143,6 +143,7 @@ describe("SearchPage", () => {
     searchRefetch.mockReset();
     searchMock.mockReset();
     recordSearchEventMock.mockReset();
+    recordSearchEventMock.mockResolvedValue(undefined);
     searchState.current = defaultSearch();
   });
 
@@ -212,6 +213,22 @@ describe("SearchPage", () => {
     expect(searchMock).toHaveBeenLastCalledWith("inception", 2021);
   });
 
+  it("records a click with the result position", async () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception" }));
+
+    expect(recordSearchEventMock).toHaveBeenCalledWith({
+      event_type: "click",
+      query: "inception",
+      movie_id: 1,
+      tmdb_id: 27205,
+      media_type: "movie",
+      position: 0,
+    });
+  });
+
   it("adds a series and marks only that result as added", async () => {
     addFilmMock.mockResolvedValue({});
     renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
@@ -231,6 +248,33 @@ describe("SearchPage", () => {
       tmdbId: 27205,
       mediaType: "series",
     });
+    expect(recordSearchEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "add",
+        query: "inception",
+        movie_id: 2,
+        tmdb_id: 27205,
+        media_type: "series",
+        position: 1,
+      }),
+    );
+  });
+
+  it("keeps the add successful when the event call fails", async () => {
+    addFilmMock.mockResolvedValue({});
+    recordSearchEventMock.mockRejectedValue(new Error("offline"));
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add Inception Series to Friday Film Club" }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Inception Series added to Friday Film Club",
+      }),
+    ).toBeDisabled();
   });
 
   it("shows the API error when adding fails", async () => {

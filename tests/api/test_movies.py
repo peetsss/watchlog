@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.api.deps import get_query_embedding, get_tmdb_client
 from app.models.search_event import SearchEvent
 from app.schemas.movies import MovieSearchResult
-from tests.api.helpers import csrf_headers, current_csrf, register_member
+from tests.api.helpers import csrf_headers, csrf_token, current_csrf, register_member
 
 
 class FakeTMDB:
@@ -20,8 +20,10 @@ class FakeTMDB:
     ) -> None:
         self.results = results
         self.watch_payload = watch_payload
+        self.search_calls = 0
 
     async def search(self, query: str) -> list[MovieSearchResult] | None:
+        self.search_calls += 1
         return self.results
 
     async def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
@@ -34,8 +36,10 @@ class FakeTMDB:
 class FakeEmbeddings:
     def __init__(self, vector: list[float] | None = None) -> None:
         self.vector = vector
+        self.calls: list[str] = []
 
     async def get(self, query: str) -> list[float] | None:
+        self.calls.append(query)
         return self.vector
 
 
@@ -117,13 +121,57 @@ async def test_search_returns_local_results(
     assert movies[0]["source"] == "local"
 
 
+async def test_search_skips_tmdb_with_enough_local_results(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    for index in range(3):
+        movie_factory(
+            tmdb_id=100 + index,
+            title=f"Dune {index}",
+            release_date=date(2021, 1, 1),
+            vote_count=100 - index,
+        )
+    fake = FakeTMDB(SEARCH_RESULTS)
+    app.dependency_overrides[get_tmdb_client] = lambda: fake
+
+    response = await client.get("/api/movies/search", params={"q": "Dune"})
+
+    assert len(response.json()["movies"]) == 3
+    assert fake.search_calls == 0
+
+
+async def test_search_skips_tmdb_after_the_first_page(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    for index in range(3):
+        movie_factory(
+            tmdb_id=100 + index,
+            title=f"Dune {index}",
+            release_date=date(2021, 1, 1),
+            vote_count=100 - index,
+        )
+    fake = FakeTMDB(SEARCH_RESULTS)
+    app.dependency_overrides[get_tmdb_client] = lambda: fake
+
+    response = await client.get("/api/movies/search", params={"q": "Dune", "limit": 2, "offset": 2})
+
+    assert len(response.json()["movies"]) == 1
+    assert fake.search_calls == 0
+
+
 async def test_search_falls_back_to_tmdb_when_local_is_weak(
     client: AsyncClient,
     app: FastAPI,
     movie_factory: Callable[..., int],
 ) -> None:
     await register_member(client)
-    movie_factory(tmdb_id=438631, title="Dune", description="A noble family at war.")
+    local_id = movie_factory(tmdb_id=438631, title="Dune", description="A noble family at war.")
     app.dependency_overrides[get_tmdb_client] = lambda: FakeTMDB(SEARCH_RESULTS)
 
     response = await client.get("/api/movies/search", params={"q": "Dune"})
@@ -133,6 +181,13 @@ async def test_search_falls_back_to_tmdb_when_local_is_weak(
     assert [movie["tmdb_id"] for movie in movies] == [438631, 999]
     assert movies[0]["source"] == "local"
     assert movies[1]["source"] == "tmdb"
+    assert movies[1]["movie_id"] is None
+    async with app.state.sessionmaker() as session:
+        event = await session.scalar(select(SearchEvent).order_by(SearchEvent.id.desc()))
+    assert event is not None
+    assert event.used_tmdb_fallback is True
+    assert event.result_count == 2
+    assert event.result_movie_ids == [local_id]
 
 
 async def test_search_filters_media_type_and_year(
@@ -142,10 +197,15 @@ async def test_search_filters_media_type_and_year(
     await register_member(client)
     movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
     movie_factory(tmdb_id=222, title="Dune Series", media_type="series", release_date=date(2024, 1, 1))
+    movie_factory(tmdb_id=444, title="Dune Returns", release_date=date(2024, 6, 1))
 
     series = await client.get(
         "/api/movies/search",
         params={"q": "Dune", "media_type": "series", "year": 2024},
+    )
+    series_only = await client.get(
+        "/api/movies/search",
+        params={"q": "Dune", "media_type": "series"},
     )
     movie = await client.get(
         "/api/movies/search",
@@ -157,6 +217,7 @@ async def test_search_filters_media_type_and_year(
     )
 
     assert [item["tmdb_id"] for item in series.json()["movies"]] == [222]
+    assert [item["tmdb_id"] for item in series_only.json()["movies"]] == [222]
     assert [item["tmdb_id"] for item in movie.json()["movies"]] == [111]
     assert missing.json()["movies"] == []
 
@@ -166,19 +227,39 @@ async def test_search_paginates_local_results(
     movie_factory: Callable[..., int],
 ) -> None:
     await register_member(client)
-    for index in range(3):
+    ids = [
         movie_factory(
             tmdb_id=100 + index,
             title=f"Dune {index}",
             release_date=date(2021, 1, 1),
             vote_count=100 - index,
         )
+        for index in range(3)
+    ]
 
     first = await client.get("/api/movies/search", params={"q": "Dune", "limit": 2})
     second = await client.get("/api/movies/search", params={"q": "Dune", "limit": 2, "offset": 2})
 
-    assert len(first.json()["movies"]) == 2
-    assert len(second.json()["movies"]) == 1
+    assert [movie["movie_id"] for movie in first.json()["movies"]] == ids[:2]
+    assert [movie["movie_id"] for movie in second.json()["movies"]] == ids[2:]
+
+
+async def test_search_paginates_past_the_candidate_cap(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    for index in range(110):
+        movie_factory(
+            tmdb_id=1000 + index,
+            title=f"Dune {index:03d}",
+            release_date=date(2021, 1, 1),
+            vote_count=1000 - index,
+        )
+
+    response = await client.get("/api/movies/search", params={"q": "Dune", "offset": 100, "limit": 20})
+
+    assert len(response.json()["movies"]) == 10
 
 
 async def test_search_records_an_event(
@@ -186,7 +267,7 @@ async def test_search_records_an_event(
     app: FastAPI,
     movie_factory: Callable[..., int],
 ) -> None:
-    await register_member(client)
+    viewer = await register_member(client)
     movie_id = movie_factory(tmdb_id=438631, title="Dune", release_date=date(2021, 10, 22))
 
     await client.get("/api/movies/search", params={"q": "Dune"})
@@ -195,7 +276,10 @@ async def test_search_records_an_event(
         event = await session.scalar(select(SearchEvent).order_by(SearchEvent.id.desc()))
     assert event is not None
     assert event.event_type == "search"
+    assert event.viewer_key == f"member:{viewer['id']}"
     assert event.query == "Dune"
+    assert event.media_type == "all"
+    assert event.year is None
     assert event.strategy == "lexical"
     assert event.result_count == 1
     assert event.result_movie_ids == [movie_id]
@@ -208,7 +292,7 @@ async def test_search_records_click_and_add_events(
     app: FastAPI,
     movie_factory: Callable[..., int],
 ) -> None:
-    await register_member(client)
+    viewer = await register_member(client)
     movie_id = movie_factory(tmdb_id=111, title="Dune")
     headers = csrf_headers(current_csrf(client))
 
@@ -234,17 +318,88 @@ async def test_search_records_click_and_add_events(
             )
         )
     assert [event.event_type for event in events] == ["click", "add"]
+    assert all(event.viewer_key == f"member:{viewer['id']}" for event in events)
     assert all(event.movie_id == movie_id for event in events)
+    assert all(event.tmdb_id == 111 for event in events)
+    assert all(event.media_type == "movie" for event in events)
+    assert all(event.position == 0 for event in events)
+    assert all(event.query == "Dune" for event in events)
 
 
-async def test_search_returns_empty_when_tmdb_fails(client: AsyncClient, app: FastAPI) -> None:
+async def test_search_returns_local_page_when_tmdb_fails(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
     await register_member(client)
+    movie_id = movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
     app.dependency_overrides[get_tmdb_client] = lambda: FakeTMDB(None)
 
     response = await client.get("/api/movies/search", params={"q": "Dune"})
 
     assert response.status_code == 200
-    assert response.json()["movies"] == []
+    movies = response.json()["movies"]
+    assert [movie["tmdb_id"] for movie in movies] == [111]
+    assert movies[0]["movie_id"] == movie_id
+
+
+async def test_search_rejects_a_whitespace_query(client: AsyncClient) -> None:
+    await register_member(client)
+
+    response = await client.get("/api/movies/search", params={"q": "   "})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_request"
+
+
+async def test_search_event_requires_authentication(client: AsyncClient) -> None:
+    token = await csrf_token(client)
+
+    response = await client.post(
+        "/api/movies/search/events",
+        json={"event_type": "click"},
+        headers=csrf_headers(token),
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"
+
+
+async def test_search_falls_back_to_lexical_when_embeddings_are_missing(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
+    app.dependency_overrides[get_query_embedding] = lambda: FakeEmbeddings([1.0] + [0.0] * 1023)
+
+    response = await client.get("/api/movies/search", params={"q": "Dune"})
+
+    assert response.status_code == 200
+    assert [movie["tmdb_id"] for movie in response.json()["movies"]] == [111]
+    async with app.state.sessionmaker() as session:
+        event = await session.scalar(select(SearchEvent).order_by(SearchEvent.id.desc()))
+    assert event is not None
+    assert event.strategy == "lexical"
+
+
+async def test_search_can_disable_query_embeddings(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await register_member(client)
+    movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
+    fake = FakeEmbeddings([1.0] + [0.0] * 1023)
+    app.dependency_overrides[get_query_embedding] = lambda: fake
+    monkeypatch.setattr(app.state.settings, "embedding_query_enabled", False)
+
+    response = await client.get("/api/movies/search", params={"q": "Dune"})
+
+    assert response.status_code == 200
+    assert fake.calls == []
 
 
 async def test_search_validates_the_query(client: AsyncClient) -> None:

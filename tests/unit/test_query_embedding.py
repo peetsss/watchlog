@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 import pytest
 from redis.exceptions import RedisError
@@ -31,7 +33,8 @@ def _settings() -> Settings:
 
 async def test_query_embedding_caches_the_vector(monkeypatch: pytest.MonkeyPatch) -> None:
     redis = FakeRedis()
-    service = QueryEmbeddingService(None, redis, _settings())
+    settings = Settings(_env_file=None, embedding_cache_ttl_seconds=1234)
+    service = QueryEmbeddingService(None, redis, settings)
     calls: list[str] = []
 
     async def fake_request(client, query, **kwargs):
@@ -45,7 +48,43 @@ async def test_query_embedding_caches_the_vector(monkeypatch: pytest.MonkeyPatch
 
     assert first == second == [0.5] * 1024
     assert calls == ["space opera"]
-    assert redis.writes[0][2] == 86400
+    assert redis.writes[0][2] == 1234
+
+
+def test_query_embedding_cache_key_includes_the_model_digest() -> None:
+    first = QueryEmbeddingService(
+        None,
+        FakeRedis(),
+        Settings(_env_file=None, embedding_model_digest="model-a"),
+    )
+    second = QueryEmbeddingService(
+        None,
+        FakeRedis(),
+        Settings(_env_file=None, embedding_model_digest="model-b"),
+    )
+
+    assert first._cache_key("space opera") != second._cache_key("space opera")
+
+
+async def test_query_embedding_bounds_concurrency(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = Settings(_env_file=None, embedding_query_concurrency=2)
+    service = QueryEmbeddingService(None, FakeRedis(), settings)
+    active = 0
+    max_active = 0
+
+    async def fake_request(client, query, **kwargs):
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        return [0.5] * 1024
+
+    monkeypatch.setattr("app.services.query_embedding.request_query_vector_async", fake_request)
+
+    await asyncio.gather(*(service.get(f"query {index}") for index in range(5)))
+
+    assert max_active == 2
 
 
 async def test_query_embedding_falls_back_when_ollama_fails(monkeypatch: pytest.MonkeyPatch) -> None:

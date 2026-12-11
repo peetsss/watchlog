@@ -34,7 +34,8 @@ export function SearchPage() {
 
   const groups = groupsQuery.data ?? [];
   const debouncedQuery = useDebouncedValue(query.trim(), 350);
-  const year = /^\d{4}$/.test(yearInput) ? Number(yearInput) : null;
+  const parsedYear = /^\d{4}$/.test(yearInput) ? Number(yearInput) : null;
+  const year = parsedYear !== null && parsedYear >= 1888 && parsedYear <= 2100 ? parsedYear : null;
   const search = useMovieSearch(debouncedQuery, year);
   const addFilm = useAddFilm();
 
@@ -81,7 +82,7 @@ export function SearchPage() {
     }).catch(() => undefined);
   };
 
-  const handleAdd = async (movie: MovieSearchView): Promise<boolean> => {
+  const handleAdd = async (movie: MovieSearchView, position?: number): Promise<boolean> => {
     if (!targetGroup) return false;
     setAddError(null);
     setPendingKey(movie.key);
@@ -96,7 +97,7 @@ export function SearchPage() {
         next.add(`${targetGroup.id}:${movie.key}`);
         return next;
       });
-      recordEvent("add", movie);
+      recordEvent("add", movie, position);
       showToast(`Added ${movie.title} to ${targetGroup.name}.`);
       return true;
     } catch (error) {
@@ -157,7 +158,11 @@ export function SearchPage() {
             max={2100}
             placeholder="Any"
             value={yearInput}
-            onChange={(event) => setYearInput(event.target.value.replace(/\D/g, "").slice(0, 4))}
+            onChange={(event) => {
+              const next = event.target.value.replace(/\D/g, "").slice(0, 4);
+              if (next.length === 4 && (Number(next) < 1888 || Number(next) > 2100)) return;
+              setYearInput(next);
+            }}
             aria-label="Filter by release year"
           />
         </label>
@@ -257,6 +262,8 @@ export function SearchPage() {
             {filtered.map((movie, index) => {
               const added = isAdded(movie);
               const pending = pendingKey === movie.key;
+              const position = results.findIndex((result) => result.key === movie.key);
+              const eventPosition = position >= 0 ? position : undefined;
 
               return (
                 <article className="search-card" key={movie.key}>
@@ -264,7 +271,7 @@ export function SearchPage() {
                     type="button"
                     className="search-card-open"
                     onClick={() => {
-                      recordEvent("click", movie, index);
+                      recordEvent("click", movie, eventPosition);
                       setDetailMovie(movie);
                     }}
                     aria-label={`Details for ${movie.title}`}
@@ -288,7 +295,7 @@ export function SearchPage() {
                     <button
                       type="button"
                       className={cx("add-button", added && "is-added")}
-                      onClick={() => handleAdd(movie)}
+                      onClick={() => handleAdd(movie, eventPosition)}
                       disabled={added || pending || !targetGroup}
                       aria-label={
                         added
