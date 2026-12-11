@@ -51,4 +51,22 @@ describe("PullToRefresh", () => {
     expect(pullElement()).toHaveClass("is-settling");
     await waitFor(() => expect(screen.getByText("Refreshed.")).toBeInTheDocument());
   });
+
+  it("ignores pulls that start inside a no-pull region", async () => {
+    renderPullToRefresh();
+    const region = document.createElement("div");
+    region.setAttribute("data-no-pull", "");
+    document.body.append(region);
+
+    try {
+      fireEvent.touchStart(region, { touches: [{ clientY: 100 }] });
+      fireEvent.touchMove(window, { touches: [{ clientY: 300 }] });
+      fireEvent.touchEnd(window);
+
+      expect(pullElement().style.opacity).toBe("0");
+      expect(pullElement()).not.toHaveClass("is-settling");
+    } finally {
+      region.remove();
+    }
+  });
 });

@@ -108,7 +108,7 @@ export function PlayingRoom({
   );
 
   return (
-    <section className="reel-room">
+    <section className="reel-room" data-no-pull>
       <div
         key={movie.id}
         className="reel-bg is-active"

@@ -61,6 +61,7 @@ export function LobbyPage() {
   const { status, person } = useSession();
   const { showToast } = useToast();
   const lastTrigger = useRef<HTMLElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const room = useLobbyRoom(id);
   const currentLobby = room.lobby;
 
@@ -83,7 +84,8 @@ export function LobbyPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the top whenever the night advances
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [currentLobby?.stage]);
+    if (shellRef.current) shellRef.current.scrollTop = 0;
+  }, [currentLobby?.stage, currentLobby?.roundNumber]);
 
   useEffect(() => {
     if (room.restartedTo) {
@@ -183,7 +185,7 @@ export function LobbyPage() {
   const lobby = gate.lobby;
 
   return (
-    <div className={cx("lobby-shell", `stage-${lobby.stage}`)}>
+    <div ref={shellRef} className={cx("lobby-shell", `stage-${lobby.stage}`)}>
       <SkipLink />
       <header className="lobby-top">
         <Wordmark prefetchOnIntent={status === "member"} />

@@ -635,8 +635,14 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    padding: calc(64px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-      calc(8px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    padding: calc(64px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
+      max(16px, env(safe-area-inset-left));
+  }
+
+  /* The guest bar already clears the top chrome, so the reel does not need
+     the full header offset below it. */
+  .lobby-shell.stage-playing .room-guest-bar + .room-scene .reel-content {
+    padding-top: 12px;
   }
 
   .reel-head {
@@ -791,7 +797,11 @@
   .reel-head h1 {
     font-size: 38px;
   }
+}
 
+/* The compact stages keep the decision copy and poster, not the secondary
+   ratings/provider block. Tapping the poster opens the full sheet. */
+@media (max-width: 760px) and (max-height: 700px), (max-width: 1024px) and (max-height: 520px) {
   .reel-synopsis {
     -webkit-line-clamp: 2;
   }
@@ -803,7 +813,7 @@
 }
 
 /* Larger desktop reel. The phone layout keeps its compact scale. */
-@media (min-width: 1000px) {
+@media (min-width: 1000px) and (min-height: 521px) {
   .reel-content {
     width: min(1240px, 100%);
   }
@@ -890,7 +900,7 @@
   }
 }
 
-@media (min-width: 1000px) and (max-height: 980px) {
+@media (min-width: 1000px) and (max-height: 980px) and (min-height: 521px) {
   .reel-head h1 {
     font-size: clamp(48px, 5.4vw, 68px);
   }
@@ -905,8 +915,8 @@
 }
 
 /* Landscape phones keep the poster beside the copy so the vote panel still
-   fits on the same screen. Kept after the desktop blocks so the compact
-   layout wins in the 1000–1024px window band. */
+   fits on the same screen. The desktop blocks are scoped to >520px high,
+   so this compact layout does not depend on source order. */
 @media (max-width: 1024px) and (max-height: 520px) {
   .reel-content {
     padding-top: calc(84px + env(safe-area-inset-top));
@@ -932,7 +942,7 @@
   }
 
   .reel-card.is-current .reel-poster {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     width: auto;
     max-width: 30%;
     height: 100%;
@@ -951,15 +961,6 @@
 
   .reel-copy h2 {
     font-size: 22px;
-  }
-
-  .reel-synopsis {
-    -webkit-line-clamp: 2;
-  }
-
-  .reel-details,
-  .reel-open-hint {
-    display: none;
   }
 
   .reel-progress {
