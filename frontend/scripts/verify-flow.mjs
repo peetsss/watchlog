@@ -102,12 +102,55 @@ const assertReelFits = async (page, label) => {
     const choices = document.querySelector(".reel-choices");
     const info = document.querySelector(".reel-synopsis");
     const panel = document.querySelector(".reel-panel");
+    const poster = document.querySelector(".reel-poster");
     const shell = document.querySelector(".lobby-shell");
+    const choicesRect = choices.getBoundingClientRect();
+    const posterRect = poster?.getBoundingClientRect();
     return {
-      bottom: Math.round(choices.getBoundingClientRect().bottom),
-      height: Math.round(choices.getBoundingClientRect().height),
+      bottom: Math.round(choicesRect.bottom),
+      height: Math.round(choicesRect.height),
       infoHeight: Math.round(info?.getBoundingClientRect().height ?? 0),
       panelHeight: Math.round(panel?.getBoundingClientRect().height ?? 0),
+      posterWidth: Math.round(posterRect?.width ?? 0),
+      posterHeight: Math.round(posterRect?.height ?? 0),
+      viewport: innerHeight,
+      scrollY: window.scrollY,
+      shellScroll: shell?.scrollTop ?? 0,
+      shellClientHeight: shell?.clientHeight ?? 0,
+      shellScrollHeight: shell?.scrollHeight ?? 0,
+    };
+  });
+  const expectsInfo = data.viewport > 400;
+  check(
+    `${label} reel shows a usable poster and the vote controls`,
+    data.height > 0 &&
+      data.panelHeight > 0 &&
+      data.posterWidth >= 24 &&
+      data.posterHeight >= 36 &&
+      (!expectsInfo || data.infoHeight > 0),
+    JSON.stringify(data),
+  );
+  check(
+    `${label} lobby vote choices fit the first screen`,
+    data.bottom <= data.viewport + 1 &&
+      data.scrollY === 0 &&
+      data.shellScroll === 0 &&
+      data.shellScrollHeight <= data.shellClientHeight + 1,
+    JSON.stringify(data),
+  );
+};
+
+const assertRevealFits = async (page, label) => {
+  await resetScroll(page);
+  const data = await page.evaluate(() => {
+    const result = document.querySelector(".reel-result");
+    const next = result?.querySelector(".btn");
+    const panel = document.querySelector(".reel-panel");
+    const shell = document.querySelector(".lobby-shell");
+    return {
+      resultBottom: Math.round(result?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY),
+      nextBottom: Math.round(next?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY),
+      panelBottom: Math.round(panel?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY),
       viewport: innerHeight,
       scrollY: window.scrollY,
       shellScroll: shell?.scrollTop ?? 0,
@@ -116,13 +159,10 @@ const assertReelFits = async (page, label) => {
     };
   });
   check(
-    `${label} reel shows decision info and the vote controls`,
-    data.height > 0 && data.infoHeight > 0 && data.panelHeight > 0,
-    JSON.stringify(data),
-  );
-  check(
-    `${label} lobby vote choices fit the first screen`,
-    data.bottom <= data.viewport + 1 &&
+    `${label} reel reveal controls fit the first screen`,
+    data.resultBottom <= data.viewport + 1 &&
+      data.nextBottom <= data.viewport + 1 &&
+      data.panelBottom <= data.viewport + 1 &&
       data.scrollY === 0 &&
       data.shellScroll === 0 &&
       data.shellScrollHeight <= data.shellClientHeight + 1,
@@ -329,6 +369,21 @@ try {
   await assertReelFits(alice, "390x844");
   await alice.setViewportSize({ width: 375, height: 667 });
   await assertReelFits(alice, "375x667");
+  await alice.screenshot({ path: `${out}/04-playing-phone.png`, fullPage: true });
+  await alice.setViewportSize({ width: 667, height: 375 });
+  await assertReelFits(alice, "667x375");
+  await alice.setViewportSize({ width: 568, height: 320 });
+  await assertReelFits(alice, "568x320");
+  await alice.setViewportSize({ width: 844, height: 390 });
+  await assertReelFits(alice, "844x390");
+  await alice.setViewportSize({ width: 1024, height: 500 });
+  await assertReelFits(alice, "1024x500");
+  await alice.setViewportSize({ width: 1024, height: 600 });
+  await alice.locator(".reel-details").waitFor({ timeout: 5_000 });
+  check(
+    "1024x600 keeps the ratings and watch links",
+    await alice.locator(".reel-details").isVisible(),
+  );
   await alice.setViewportSize({ width: 1440, height: 1000 });
 
   await alice.goto(roomUrl, { waitUntil: "networkidle" });
@@ -372,6 +427,11 @@ try {
     reelPanelRevealHeight === reelPanelVoteHeight,
     JSON.stringify({ vote: reelPanelVoteHeight, reveal: reelPanelRevealHeight }),
   );
+  await alice.setViewportSize({ width: 375, height: 667 });
+  await assertRevealFits(alice, "375x667");
+  await settle(alice);
+  await alice.screenshot({ path: `${out}/05-playing-reveal-phone.png`, fullPage: true });
+  await alice.setViewportSize({ width: 1440, height: 1000 });
   await settle(alice);
   await alice.screenshot({ path: `${out}/04-playing-reveal.png`, fullPage: true });
 

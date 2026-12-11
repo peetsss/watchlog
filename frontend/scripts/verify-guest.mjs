@@ -4,7 +4,9 @@ import {
   deleteLobbies,
   deleteUsers,
   launchBrowser,
+  movieIdByTmdbId,
   outputDir,
+  setLobbyPool,
   settle,
   unexpectedErrors,
 } from "./lib/verify.mjs";
@@ -82,6 +84,42 @@ try {
 
   await settle(joiner);
   await joiner.screenshot({ path: `${out}/02-guest-claimed.png`, fullPage: true });
+
+  setLobbyPool(lobbyId, [movieIdByTmdbId(27205)]);
+  await host.getByRole("button", { name: /Start with|Start the night/i }).click();
+  await joiner.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
+  await joiner.setViewportSize({ width: 375, height: 667 });
+  await joiner.waitForTimeout(400);
+  const guestReel = await joiner.evaluate(() => {
+    const choices = document.querySelector(".reel-choices");
+    const panel = document.querySelector(".reel-panel");
+    const guestBar = document.querySelector(".room-guest-bar");
+    const shell = document.querySelector(".lobby-shell");
+    return {
+      choicesBottom: Math.round(
+        choices?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY,
+      ),
+      panelBottom: Math.round(panel?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY),
+      guestBarVisible: Boolean(guestBar),
+      viewport: innerHeight,
+      scrollY: window.scrollY,
+      shellScroll: shell?.scrollTop ?? 0,
+      shellClientHeight: shell?.clientHeight ?? 0,
+      shellScrollHeight: shell?.scrollHeight ?? 0,
+    };
+  });
+  check(
+    "375x667 guest reel keeps the vote controls and guest bar in view",
+    guestReel.guestBarVisible &&
+      guestReel.choicesBottom <= guestReel.viewport + 1 &&
+      guestReel.panelBottom <= guestReel.viewport + 1 &&
+      guestReel.scrollY === 0 &&
+      guestReel.shellScroll === 0 &&
+      guestReel.shellScrollHeight <= guestReel.shellClientHeight + 1,
+    JSON.stringify(guestReel),
+  );
+  await settle(joiner);
+  await joiner.screenshot({ path: `${out}/03-guest-playing.png`, fullPage: true });
 
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
