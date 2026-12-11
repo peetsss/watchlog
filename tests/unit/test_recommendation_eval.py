@@ -1,0 +1,458 @@
+import json
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.models.embedding import MovieEmbedding
+from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.movie import Movie
+from app.models.user import User
+from app.services.embeddings import EMBED_DIMENSIONS
+from scripts.eval_recommendations import (
+    STRATEGIES,
+    EvaluationCase,
+    StrategyResult,
+    build_group_cases,
+    build_synthetic_cases,
+    evaluate,
+    select_cases,
+    write_report,
+)
+from scripts.seed_recommendation_eval import _seed
+from scripts.seed_recommendation_eval import main as seed_main
+
+
+def _axis_vector(index: int) -> list[float]:
+    vector = [0.0] * EMBED_DIMENSIONS
+    vector[index] = 1.0
+    return vector
+
+
+def _vector(*values: float) -> list[float]:
+    vector = [0.0] * EMBED_DIMENSIONS
+    for index, value in enumerate(values):
+        vector[index] = value
+    return vector
+
+
+async def _join(db: AsyncSession, group: Group, user: User) -> None:
+    db.add(GroupMembership(group_id=group.id, user_id=user.id))
+    await db.flush()
+
+
+async def test_build_group_cases_holds_out_each_signal(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    user = User(username="alice", password_hash="unused")
+    db_session.add_all([group, user])
+    await db_session.flush()
+    await _join(db_session, group, user)
+    movies = [Movie(tmdb_id=700 + index, title=f"Film {index}", media_type="movie") for index in range(3)]
+    db_session.add_all(movies)
+    await db_session.flush()
+    for index, movie in enumerate(movies):
+        group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
+        db_session.add(group_movie)
+        await db_session.flush()
+        db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=8))
+        db_session.add(
+            MovieEmbedding(
+                movie_id=movie.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_axis_vector(index),
+            )
+        )
+    await db_session.flush()
+
+    cases = await build_group_cases(db_session, test_settings, min_signals=2)
+
+    assert len(cases) == 3
+    for case in cases:
+        assert case.held_out_movie_id not in case.signal_movie_ids
+        assert len(case.signal_movie_ids) == 2
+        assert case.held_out_movie_id not in case.excluded_movie_ids
+        assert set(case.signal_movie_ids) <= case.excluded_movie_ids
+
+
+async def test_build_group_cases_skips_groups_with_fewer_than_two_signals(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    user = User(username="alice", password_hash="unused")
+    db_session.add_all([group, user])
+    await db_session.flush()
+    await _join(db_session, group, user)
+    movie = Movie(tmdb_id=710, title="Only film", media_type="movie")
+    db_session.add(movie)
+    await db_session.flush()
+    group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
+    db_session.add(group_movie)
+    await db_session.flush()
+    db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=9))
+    await db_session.flush()
+
+    assert await build_group_cases(db_session, test_settings, min_signals=2) == []
+
+
+async def test_build_group_cases_skips_signals_without_embeddings(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    user = User(username="alice", password_hash="unused")
+    db_session.add_all([group, user])
+    await db_session.flush()
+    await _join(db_session, group, user)
+    movies = [Movie(tmdb_id=711 + index, title=f"Film {index}", media_type="movie") for index in range(2)]
+    db_session.add_all(movies)
+    await db_session.flush()
+    for movie in movies:
+        group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
+        db_session.add(group_movie)
+        await db_session.flush()
+        db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=9))
+    await db_session.flush()
+
+    assert await build_group_cases(db_session, test_settings, min_signals=2) == []
+
+
+async def test_build_synthetic_cases_samples_embedded_neighbours(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    movies = [Movie(tmdb_id=720 + index, title=f"Film {index}", media_type="movie") for index in range(3)]
+    db_session.add_all(movies)
+    await db_session.flush()
+    for index, movie in enumerate(movies):
+        db_session.add(
+            MovieEmbedding(
+                movie_id=movie.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_axis_vector(index),
+            )
+        )
+    await db_session.flush()
+
+    cases = await build_synthetic_cases(
+        db_session,
+        test_settings,
+        group_count=1,
+        likes=2,
+        seed=1,
+    )
+    repeated = await build_synthetic_cases(
+        db_session,
+        test_settings,
+        group_count=1,
+        likes=2,
+        seed=1,
+    )
+
+    assert len(cases) == 2
+    assert cases == repeated
+    held_out = {case.held_out_movie_id for case in cases}
+    assert held_out <= {movie.id for movie in movies}
+    assert len(held_out) == 2
+    for case in cases:
+        assert len(case.signal_movie_ids) == 1
+        assert case.held_out_movie_id not in case.signal_movie_ids
+        assert case.excluded_movie_ids == frozenset()
+
+
+async def test_evaluate_reports_every_strategy_and_repeats_the_seed(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    user = User(username="alice", password_hash="unused")
+    db_session.add_all([group, user])
+    await db_session.flush()
+    await _join(db_session, group, user)
+    first = Movie(tmdb_id=730, title="First", media_type="movie")
+    second = Movie(tmdb_id=731, title="Second", media_type="movie")
+    near = Movie(tmdb_id=732, title="Near", media_type="movie", popularity=10, genres="Comedy")
+    farther = Movie(tmdb_id=733, title="Farther", media_type="movie", popularity=100, genres="Drama")
+    third = Movie(tmdb_id=734, title="Third", media_type="movie", popularity=90, genres="Drama")
+    db_session.add_all([first, second, near, farther, third])
+    await db_session.flush()
+    for movie, score in ((first, 9), (second, 8)):
+        group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
+        db_session.add(group_movie)
+        await db_session.flush()
+        db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=score))
+    vectors = {
+        first.id: _vector(1.0, 0.0),
+        second.id: _vector(0.9, 0.1),
+        near.id: _vector(0.8, 0.2),
+        farther.id: _vector(0.7, 0.3),
+        third.id: _vector(0.6, 0.4),
+    }
+    for movie_id, vector in vectors.items():
+        db_session.add(
+            MovieEmbedding(
+                movie_id=movie_id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=vector,
+            )
+        )
+    await db_session.flush()
+    cases = await build_group_cases(db_session, test_settings, min_signals=2)
+
+    first_run = await evaluate(
+        db_session,
+        cases,
+        test_settings,
+        limit=2,
+        random_trials=2,
+        seed=7,
+    )
+    second_run = await evaluate(
+        db_session,
+        cases,
+        test_settings,
+        limit=2,
+        random_trials=2,
+        seed=7,
+    )
+
+    assert set(first_run) == {"taste", "popularity", "fallback", "random"}
+    assert first_run["taste"].hit_rate == 1.0
+    assert len(first_run["taste"].hits) == len(cases)
+    assert len(first_run["popularity"].hits) == len(cases)
+    assert len(first_run["fallback"].hits) == len(cases)
+    assert len(first_run["random"].hits) == len(cases) * 2
+    assert first_run["popularity"].mean_diversity == pytest.approx(0.0)
+    assert first_run["fallback"].mean_diversity == pytest.approx(1.0)
+    assert first_run["random"].hits == second_run["random"].hits
+    assert first_run["random"].diversity == second_run["random"].diversity
+
+
+async def test_seed_reset_is_deterministic(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    await _seed(db_session, test_settings)
+    first_movies = [
+        tuple(row)
+        for row in await db_session.execute(
+            select(Movie.id, Movie.tmdb_id, Movie.title)
+            .where(Movie.imdb_id.like("eval-synthetic-%"))
+            .order_by(Movie.id)
+        )
+    ]
+    first_groups = list(await db_session.scalars(select(Group.name).order_by(Group.name)))
+    first_likes = [
+        tuple(row)
+        for row in await db_session.execute(
+            select(Group.name, Movie.title, Review.score)
+            .join(GroupMovie, GroupMovie.group_id == Group.id)
+            .join(Movie, Movie.id == GroupMovie.movie_id)
+            .join(Review, Review.group_movie_id == GroupMovie.id)
+            .where(Group.name.like("Eval %"))
+            .order_by(Group.name, Movie.title)
+        )
+    ]
+
+    await _seed(db_session, test_settings)
+    second_movies = [
+        tuple(row)
+        for row in await db_session.execute(
+            select(Movie.id, Movie.tmdb_id, Movie.title)
+            .where(Movie.imdb_id.like("eval-synthetic-%"))
+            .order_by(Movie.id)
+        )
+    ]
+    second_groups = list(await db_session.scalars(select(Group.name).order_by(Group.name)))
+    second_likes = [
+        tuple(row)
+        for row in await db_session.execute(
+            select(Group.name, Movie.title, Review.score)
+            .join(GroupMovie, GroupMovie.group_id == Group.id)
+            .join(Movie, Movie.id == GroupMovie.movie_id)
+            .join(Review, Review.group_movie_id == GroupMovie.id)
+            .where(Group.name.like("Eval %"))
+            .order_by(Group.name, Movie.title)
+        )
+    ]
+
+    assert first_movies == second_movies
+    assert first_groups == second_groups
+    assert first_likes == second_likes
+    assert len(first_movies) == 96
+    assert len(first_groups) == 16
+
+
+async def test_seed_reset_truncates_unrelated_rows(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    db_session.add_all(
+        [
+            Group(name="Real Club"),
+            User(username="real-user", email="real@example.com", password_hash="unused"),
+            Movie(tmdb_id=123, title="Real film", media_type="movie"),
+        ]
+    )
+    await db_session.commit()
+
+    await _seed(db_session, test_settings)
+
+    assert await db_session.scalar(select(func.count()).select_from(Group).where(Group.name == "Real Club")) == 0
+    assert await db_session.scalar(select(func.count()).select_from(User).where(User.username == "real-user")) == 0
+    assert await db_session.scalar(select(func.count()).select_from(Movie).where(Movie.tmdb_id == 123)) == 0
+
+
+async def test_seed_requires_reset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["seed_recommendation_eval.py"])
+
+    with pytest.raises(SystemExit):
+        await seed_main()
+
+
+def test_write_report_lists_every_strategy(tmp_path: Path) -> None:
+    case = EvaluationCase(
+        group_id=uuid4(),
+        held_out_movie_id=1,
+        signal_movie_ids=(2,),
+        excluded_movie_ids=frozenset(),
+    )
+    results = {strategy: StrategyResult() for strategy in STRATEGIES}
+    results["taste"].add(1, [1], [["Drama"]])
+
+    write_report(tmp_path, source="groups", cases=[case], results=results, limit=25)
+
+    markdown = (tmp_path / "report.md").read_text(encoding="utf-8")
+    payload = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    for strategy in STRATEGIES:
+        assert f"| {strategy} |" in markdown
+        assert strategy in payload["results"]
+    assert payload["cases"] == 1
+    assert payload["limit"] == 25
+
+
+async def test_select_cases_falls_back_to_synthetic(
+    monkeypatch: pytest.MonkeyPatch,
+    test_settings: Settings,
+) -> None:
+    case = EvaluationCase(
+        group_id=uuid4(),
+        held_out_movie_id=1,
+        signal_movie_ids=(2,),
+        excluded_movie_ids=frozenset(),
+    )
+
+    async def no_groups(session: object, settings: object, min_signals: int) -> list[EvaluationCase]:
+        return []
+
+    async def synthetic_cases(
+        session: object,
+        settings: object,
+        *,
+        group_count: int,
+        likes: int,
+        seed: int,
+    ) -> list[EvaluationCase]:
+        return [case]
+
+    monkeypatch.setattr("scripts.eval_recommendations.build_group_cases", no_groups)
+    monkeypatch.setattr("scripts.eval_recommendations.build_synthetic_cases", synthetic_cases)
+
+    source, cases = await select_cases(
+        None,
+        test_settings,
+        source="auto",
+        min_signals=2,
+        synthetic_groups=1,
+        synthetic_likes=2,
+        seed=1,
+    )
+
+    assert source == "synthetic"
+    assert cases == [case]
+
+
+async def test_select_cases_keeps_real_groups(
+    monkeypatch: pytest.MonkeyPatch,
+    test_settings: Settings,
+) -> None:
+    case = EvaluationCase(
+        group_id=uuid4(),
+        held_out_movie_id=1,
+        signal_movie_ids=(2,),
+        excluded_movie_ids=frozenset(),
+    )
+
+    async def groups(session: object, settings: object, min_signals: int) -> list[EvaluationCase]:
+        return [case]
+
+    async def synthetic_cases(*args: object, **kwargs: object) -> list[EvaluationCase]:
+        raise AssertionError("synthetic cases must not run")
+
+    monkeypatch.setattr("scripts.eval_recommendations.build_group_cases", groups)
+    monkeypatch.setattr("scripts.eval_recommendations.build_synthetic_cases", synthetic_cases)
+
+    source, cases = await select_cases(
+        None,
+        test_settings,
+        source="auto",
+        min_signals=2,
+        synthetic_groups=1,
+        synthetic_likes=2,
+        seed=1,
+    )
+
+    assert source == "groups"
+    assert cases == [case]
+
+
+async def test_select_cases_does_not_synthesize_for_groups_source(
+    monkeypatch: pytest.MonkeyPatch,
+    test_settings: Settings,
+) -> None:
+    async def no_groups(session: object, settings: object, min_signals: int) -> list[EvaluationCase]:
+        return []
+
+    async def synthetic_cases(*args: object, **kwargs: object) -> list[EvaluationCase]:
+        raise AssertionError("synthetic cases must not run")
+
+    monkeypatch.setattr("scripts.eval_recommendations.build_group_cases", no_groups)
+    monkeypatch.setattr("scripts.eval_recommendations.build_synthetic_cases", synthetic_cases)
+
+    source, cases = await select_cases(
+        None,
+        test_settings,
+        source="groups",
+        min_signals=2,
+        synthetic_groups=1,
+        synthetic_likes=2,
+        seed=1,
+    )
+
+    assert source == "groups"
+    assert cases == []
+
+
+def test_strategy_result_reports_hit_rate_and_diversity() -> None:
+    result = StrategyResult()
+    result.add(1, [1, 2], [["Drama"], ["Comedy"]])
+    result.add(3, [2], [["Drama"]])
+
+    assert result.hit_rate == pytest.approx(0.5)
+    assert result.mean_diversity == pytest.approx(0.5)

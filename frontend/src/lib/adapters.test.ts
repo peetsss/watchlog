@@ -57,6 +57,10 @@ describe("lobbyToView", () => {
     expect(lobbyToView(lobbyState({ status })).stage).toBe(stage);
   });
 
+  it("maps the pool strategy", () => {
+    expect(lobbyToView(lobbyState({ pool_strategy: "popular" })).poolStrategy).toBe("popular");
+  });
+
   it("maps votes and player ballot entries", () => {
     const view = lobbyToView(
       lobbyState({

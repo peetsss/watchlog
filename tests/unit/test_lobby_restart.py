@@ -2,13 +2,25 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
+from app.domain.lobby import rules
 from app.domain.lobby.exceptions import InvalidStateError, NotHostError
-from app.models.group import Group, GroupMembership
+from app.models.embedding import MovieEmbedding
+from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.lobby import Lobby, LobbyParticipant
+from app.models.movie import Movie
 from app.models.user import User
 from app.services import lobby_lifecycle
+from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import restart_lobby
+
+
+def _vector(*values: float) -> list[float]:
+    vector = [0.0] * EMBED_DIMENSIONS
+    for index, value in enumerate(values):
+        vector[index] = value
+    return vector
 
 
 async def _lobby_with_two_users(
@@ -16,6 +28,7 @@ async def _lobby_with_two_users(
     *,
     status: str = "finished",
     group: Group | None = None,
+    pool_strategy: str = "random",
 ) -> tuple[Lobby, User, User]:
     host = User(username="host", password_hash="unused")
     other = User(username="other", password_hash="unused")
@@ -25,6 +38,7 @@ async def _lobby_with_two_users(
         type="group" if group is not None else "open",
         group_id=group.id if group is not None else None,
         status=status,
+        pool_strategy=pool_strategy,
         pool=[],
         finalists=[],
         version=0,
@@ -42,6 +56,101 @@ async def _lobby_with_two_users(
 
 async def _lobby_count(db: AsyncSession) -> int:
     return await db.scalar(select(func.count()).select_from(Lobby)) or 0
+
+
+async def test_restart_keeps_popular_when_taste_has_no_signals(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    db_session.add(group)
+    await db_session.flush()
+    lobby, host, _ = await _lobby_with_two_users(db_session, group=group, pool_strategy=rules.POOL_POPULAR)
+    db_session.add(GroupMembership(group_id=group.id, user_id=host.id))
+    await db_session.commit()
+
+    outcome = await restart_lobby(
+        db_session,
+        lobby.id,
+        Viewer.for_user(host),
+        embedding_model=test_settings.embedding_model,
+        embedding_model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert outcome.lobby.pool_strategy == rules.POOL_POPULAR
+
+
+async def test_restart_reevaluates_popular_with_taste_signals(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    db_session.add(group)
+    await db_session.flush()
+    lobby, host, _ = await _lobby_with_two_users(db_session, group=group, pool_strategy=rules.POOL_POPULAR)
+    db_session.add(GroupMembership(group_id=group.id, user_id=host.id))
+    liked = Movie(tmdb_id=720, title="Liked", media_type="movie")
+    candidate = Movie(tmdb_id=721, title="Candidate", media_type="movie")
+    db_session.add_all([liked, candidate])
+    await db_session.flush()
+    group_movie = GroupMovie(group_id=group.id, movie_id=liked.id, status="watched")
+    db_session.add(group_movie)
+    await db_session.flush()
+    db_session.add(Review(group_movie_id=group_movie.id, user_id=host.id, score=9))
+    db_session.add_all(
+        [
+            MovieEmbedding(
+                movie_id=liked.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=candidate.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.9, 0.1),
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    outcome = await restart_lobby(
+        db_session,
+        lobby.id,
+        Viewer.for_user(host),
+        embedding_model=test_settings.embedding_model,
+        embedding_model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert outcome.lobby.pool_strategy == rules.POOL_TASTE
+    assert candidate.id in outcome.lobby.pool
+
+
+async def test_restart_keeps_a_random_pool(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    db_session.add(group)
+    await db_session.flush()
+    lobby, host, _ = await _lobby_with_two_users(db_session, group=group)
+    db_session.add(GroupMembership(group_id=group.id, user_id=host.id))
+    await db_session.commit()
+
+    outcome = await restart_lobby(
+        db_session,
+        lobby.id,
+        Viewer.for_user(host),
+        embedding_model=test_settings.embedding_model,
+        embedding_model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert outcome.lobby.pool_strategy == rules.POOL_RANDOM
 
 
 async def test_restart_rejects_a_non_host(db_session: AsyncSession) -> None:

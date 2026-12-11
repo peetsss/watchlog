@@ -4,6 +4,7 @@ from sqlalchemy import Select, literal, select
 
 from app.models.embedding import MovieEmbedding
 from app.models.movie import Movie
+from app.services.vector_index import embedding_matches
 
 from .filters import SearchFilters
 from .lexical import apply_filters
@@ -24,11 +25,7 @@ def build_vector_statement(
     statement = (
         select(Movie, score)
         .join(MovieEmbedding, MovieEmbedding.movie_id == Movie.id)
-        .where(
-            MovieEmbedding.model == model,
-            MovieEmbedding.model_digest == model_digest,
-            MovieEmbedding.dimensions == len(query_vector),
-        )
+        .where(*embedding_matches(model, model_digest, len(query_vector)))
     )
     statement = apply_filters(statement, filters)
     return statement.order_by(distance, Movie.id).limit(limit)

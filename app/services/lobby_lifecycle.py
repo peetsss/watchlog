@@ -21,7 +21,7 @@ from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import require_host, require_status
-from app.services.lobby_pool import select_pool
+from app.services.lobby_pool import select_pool, validate_pool_request
 from app.services.lobby_store import SaveOutcome, get_lobby, participants
 from app.services.viewer_session import guest_is_active, lock_active_guest
 
@@ -31,7 +31,13 @@ async def create_lobby(
     host: Viewer,
     group: Group | None = None,
     participants_override: tuple[Viewer, ...] | None = None,
+    *,
+    pool_strategy: str = rules.POOL_RANDOM,
+    embedding_model: str | None = None,
+    embedding_model_digest: str | None = None,
 ) -> Lobby:
+    validate_pool_request(pool_strategy, group, embedding_model, embedding_model_digest)
+
     guest_ids = set()
     if host.guest_id is not None:
         guest_ids.add(host.guest_id)
@@ -58,12 +64,19 @@ async def create_lobby(
             raise AlreadyActiveLobbyError("This group already has an active room.")
 
     lobby_type = rules.GROUP_LOBBY if group is not None else rules.OPEN_LOBBY
-    movie_ids = await select_pool(db, group=group)
+    selection = await select_pool(
+        db,
+        group=group,
+        strategy=pool_strategy,
+        model=embedding_model,
+        model_digest=embedding_model_digest,
+    )
     lobby = Lobby(
         type=lobby_type,
         group_id=group.id if group is not None else None,
         status=rules.READY,
-        pool=movie_ids,
+        pool_strategy=selection.strategy,
+        pool=selection.movie_ids,
         pool_index=0,
         finalists=[],
         revealed=False,
@@ -139,7 +152,14 @@ def _require_restartable(
     require_status(lobby, *action_specs.RESTART.statuses)
 
 
-async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> SaveOutcome:
+async def restart_lobby(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    *,
+    embedding_model: str | None = None,
+    embedding_model_digest: str | None = None,
+) -> SaveOutcome:
     lobby = await get_lobby(db, lobby_id)
     snapshot = await participants(db, lobby_id)
     _require_restartable(lobby, snapshot, viewer)
@@ -151,7 +171,15 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Sav
         group = await db.get(Group, lobby.group_id)
         if group is None:
             raise LobbyNotFoundError("This room is no longer available.")
-        new_lobby = await create_lobby(db, viewer, group=group)
+        pool_strategy = rules.POOL_TASTE if lobby.pool_strategy == rules.POOL_POPULAR else lobby.pool_strategy
+        new_lobby = await create_lobby(
+            db,
+            viewer,
+            group=group,
+            pool_strategy=pool_strategy,
+            embedding_model=embedding_model,
+            embedding_model_digest=embedding_model_digest,
+        )
     else:
         user_ids = {participant.user_id for participant in current_participants if participant.user_id is not None}
         guest_ids = {participant.guest_id for participant in current_participants if participant.guest_id is not None}
@@ -176,7 +204,12 @@ async def restart_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> Sav
                 guest = guests.get(participant.guest_id)
                 if guest is not None and guest_is_active(guest):
                     viewers.append(Viewer.for_guest(guest))
-        new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers))
+        new_lobby = await create_lobby(
+            db,
+            viewer,
+            participants_override=tuple(viewers),
+            pool_strategy=rules.POOL_RANDOM,
+        )
     return SaveOutcome(
         lobby=new_lobby,
         changed=True,

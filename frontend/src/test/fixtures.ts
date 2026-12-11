@@ -158,6 +158,7 @@ export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
     players: [playerRef()],
     player_count: 1,
     ready_count: 1,
+    pool_strategy: "random",
     pool_size: 3,
     pool_index: 1,
     round_number: 2,

@@ -249,6 +249,7 @@ def test_lobby_contract_fields() -> None:
         "players",
         "player_count",
         "ready_count",
+        "pool_strategy",
         "pool_size",
         "pool_index",
         "round_number",
@@ -294,7 +295,7 @@ def test_lobby_contract_fields() -> None:
         "created_at",
     }
     assert _fields(ActiveEnvelope) == {"active"}
-    assert _fields(CreateLobbyRequest) == {"group_uuid"}
+    assert _fields(CreateLobbyRequest) == {"group_uuid", "pool_strategy"}
 
 
 def test_movie_contract_fields() -> None:

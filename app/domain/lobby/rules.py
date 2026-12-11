@@ -3,6 +3,11 @@ from typing import Final
 FINALIST_COUNT: Final[int] = 10
 POOL_SIZE: Final[int] = 25
 
+POOL_RANDOM: Final[str] = "random"
+POOL_TASTE: Final[str] = "taste"
+POOL_POPULAR: Final[str] = "popular"
+REQUESTED_POOL_STRATEGIES: Final[frozenset[str]] = frozenset({POOL_RANDOM, POOL_TASTE})
+
 GROUP_LOBBY: Final[str] = "group"
 OPEN_LOBBY: Final[str] = "open"
 

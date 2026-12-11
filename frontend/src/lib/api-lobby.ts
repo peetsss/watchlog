@@ -23,6 +23,8 @@ export type LobbyAction =
   | "next-round"
   | "finalize";
 
+export type PoolStrategy = "random" | "taste";
+
 type LobbyStateEnvelope = components["schemas"]["LobbyStateEnvelope"];
 
 async function fetchLobbyState(lobbyId: string): Promise<LobbyView> {
@@ -87,14 +89,20 @@ export function useLobbyPreview(lobbyId: string | undefined) {
   });
 }
 
-export async function createLobby(groupId?: string): Promise<LobbyView> {
+export async function createLobby(
+  groupId?: string,
+  poolStrategy: PoolStrategy = "random",
+): Promise<LobbyView> {
   const payload = groupId
     ? await unwrap<LobbyStateEnvelope>(
         api.POST("/api/groups/{group_id}/lobbies", {
           params: { path: { group_id: groupId } },
+          body: { pool_strategy: poolStrategy },
         }),
       )
-    : await unwrap<LobbyStateEnvelope>(api.POST("/api/lobby/", { body: {} }));
+    : await unwrap<LobbyStateEnvelope>(
+        api.POST("/api/lobby/", { body: { pool_strategy: "random" } }),
+      );
   return lobbyToView(payload.lobby);
 }
 

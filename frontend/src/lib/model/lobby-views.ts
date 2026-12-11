@@ -59,6 +59,7 @@ export type LobbyView = {
   players: LobbyPlayerView[];
   playerCount: number;
   readyCount: number;
+  poolStrategy: "random" | "taste" | "popular";
   poolSize: number;
   poolIndex: number;
   roundNumber: number;
@@ -188,6 +189,7 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     players,
     playerCount: state.player_count,
     readyCount: state.ready_count,
+    poolStrategy: state.pool_strategy,
     poolSize: state.pool_size,
     poolIndex: state.pool_index,
     roundNumber: state.round_number,

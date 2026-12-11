@@ -3,12 +3,47 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.domain.lobby.exceptions import InvalidActionError
+from app.models.group import Group
 from app.models.lobby import LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services import lobby_intents, lobby_membership
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby
+
+
+async def test_create_lobby_validates_before_taking_locks(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    group = Group(name="Friday Film Club")
+    host = User(username="host", password_hash="unused")
+    db_session.add_all([group, host])
+    await db_session.flush()
+
+    async def fail_lock(*args: object, **kwargs: object) -> None:
+        raise AssertionError("lock must not be taken before validation")
+
+    monkeypatch.setattr("app.services.lobby_lifecycle.group_access.lock", fail_lock)
+
+    with pytest.raises(ValueError, match="embedding model"):
+        await create_lobby(
+            db_session,
+            Viewer.for_user(host),
+            group=group,
+            pool_strategy="taste",
+            embedding_model=None,
+            embedding_model_digest=None,
+        )
+    with pytest.raises(InvalidActionError, match="require a group"):
+        await create_lobby(
+            db_session,
+            Viewer.for_user(host),
+            pool_strategy="taste",
+            embedding_model="model",
+            embedding_model_digest="digest",
+        )
 
 
 async def test_join_publishes_after_commit(db_session: AsyncSession, test_settings: Settings) -> None:

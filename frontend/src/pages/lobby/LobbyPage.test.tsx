@@ -11,6 +11,8 @@ vi.mock("../../state/Session", () => ({
   useSession: () => ({ status: "guest", person: { name: "Riley" } }),
 }));
 
+import { lobbyToView } from "../../lib/adapters";
+import { lobbyState } from "../../test/fixtures";
 import { renderWithProviders } from "../../test/render";
 import { LobbyPage } from "./LobbyPage";
 
@@ -46,6 +48,18 @@ describe("LobbyPage frames", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Opening the room…");
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["random", "Random"],
+    ["taste", "Group taste"],
+    ["popular", "Popular picks"],
+  ] as const)("labels a %s room", (poolStrategy, label) => {
+    roomState({ lobby: lobbyToView(lobbyState({ pool_strategy: poolStrategy })) });
+
+    renderLobby();
+
+    expect(screen.getByText(label)).toBeInTheDocument();
   });
 
   it("shows the closed copy without the public footer", () => {

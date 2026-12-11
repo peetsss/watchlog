@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "../lib/api";
 import { useGroupList } from "../lib/api-groups";
-import { createLobby, joinLobby } from "../lib/api-lobby";
+import { createLobby, joinLobby, type PoolStrategy } from "../lib/api-lobby";
 import { cx } from "../lib/cx";
 import { nightAction } from "../lib/night-view";
 import { invalidateNightEntry, invalidateNightStarted } from "../lib/query-policy";
@@ -25,6 +25,7 @@ export function StartNightDialog({
   const navigate = useNavigate();
   const [mode, setMode] = useState<"group" | "open">("group");
   const [groupId, setGroupId] = useState(initialGroupId ?? "");
+  const [poolStrategy, setPoolStrategy] = useState<PoolStrategy>("taste");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seededRef = useRef(false);
@@ -37,6 +38,7 @@ export function StartNightDialog({
       seededRef.current = false;
       modeTouchedRef.current = false;
       userPickedGroupRef.current = false;
+      setPoolStrategy("taste");
       return;
     }
     if (!seededRef.current) {
@@ -44,6 +46,7 @@ export function StartNightDialog({
       userPickedGroupRef.current = false;
       setError(null);
       setBusy(false);
+      setPoolStrategy("taste");
       setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
       setGroupId(
         initialGroupId && groups.some((group) => group.id === initialGroupId)
@@ -116,7 +119,10 @@ export function StartNightDialog({
           return;
         }
       }
-      const lobby = await createLobby(mode === "group" ? selectedGroup?.id : undefined);
+      const lobby = await createLobby(
+        mode === "group" ? selectedGroup?.id : undefined,
+        mode === "group" ? poolStrategy : "random",
+      );
       invalidateNightStarted(queryClient);
       openLobby(lobby.uuid);
     } catch (startError) {
@@ -208,6 +214,44 @@ export function StartNightDialog({
           <p className="field-help">No groups yet — open the door and start with a link.</p>
         ) : null}
       </fieldset>
+
+      {mode === "group" && selectedGroup && !activeLobby ? (
+        <div className="choice-strategy">
+          <div className="choice-label">How should we pick?</div>
+          <fieldset className="choice-list" aria-label="How should we pick?">
+            <button
+              type="button"
+              className={cx("choice", poolStrategy === "taste" && "is-selected")}
+              aria-pressed={poolStrategy === "taste"}
+              onClick={() => setPoolStrategy("taste")}
+            >
+              <span className="choice-copy">
+                <strong>Surprise us</strong>
+                <span>
+                  Picks from what your group rates highly. New groups start with popular picks.
+                </span>
+              </span>
+              <span className="choice-check" aria-hidden="true">
+                {poolStrategy === "taste" ? <Check size={15} strokeWidth={2.6} /> : null}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={cx("choice", poolStrategy === "random" && "is-selected")}
+              aria-pressed={poolStrategy === "random"}
+              onClick={() => setPoolStrategy("random")}
+            >
+              <span className="choice-copy">
+                <strong>Random</strong>
+                <span>A blind shuffle from the catalogue.</span>
+              </span>
+              <span className="choice-check" aria-hidden="true">
+                {poolStrategy === "random" ? <Check size={15} strokeWidth={2.6} /> : null}
+              </span>
+            </button>
+          </fieldset>
+        </div>
+      ) : null}
 
       <div className="choice-divider">
         <span>or</span>

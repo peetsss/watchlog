@@ -5,11 +5,13 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.domain.lobby import rules
 from app.models.group import Group
 from app.schemas.lobby import LobbyState
 from app.services import lobby_actions, lobby_events, lobby_membership, lobby_projection
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby as create_lobby_service
+from app.services.lobby_lifecycle import restart_lobby as restart_lobby_service
 from app.services.lobby_unit import LobbyUnit
 
 Publisher = lobby_events.Publisher
@@ -43,10 +45,18 @@ async def create_lobby(
     *,
     group: Group | None = None,
     publisher: Publisher,
+    pool_strategy: str = rules.POOL_RANDOM,
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        lobby = await create_lobby_service(db, host, group=group)
+        lobby = await create_lobby_service(
+            db,
+            host,
+            group=group,
+            pool_strategy=pool_strategy,
+            embedding_model=settings.embedding_model,
+            embedding_model_digest=settings.embedding_model_digest,
+        )
         await unit.flush_changes()
         return await lobby_projection.get_state(db, lobby.id, host, settings)
 
@@ -81,7 +91,16 @@ async def execute_action(
     effect = command.spec.effect
     unit = LobbyUnit(db, publisher, prefetch=prefetch)
     async with unit.transaction():
-        outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
+        if effect is lobby_actions.ActionEffect.RESTART:
+            outcome = await restart_lobby_service(
+                db,
+                lobby_id,
+                viewer,
+                embedding_model=settings.embedding_model,
+                embedding_model_digest=settings.embedding_model_digest,
+            )
+        else:
+            outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
         unit.record(outcome)
         if lobby_actions.should_prefetch(outcome.lobby, action):
             unit.record_prefetch(outcome.lobby.id)
