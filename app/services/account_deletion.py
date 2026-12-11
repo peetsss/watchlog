@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.group import Group, GroupMembership, Review
+from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.group_status import recompute_watched_statuses_sync
@@ -46,6 +47,7 @@ class AccountDeletion:
         events = tuple(remove_user_from_lobbies_sync(session, user_id, reason="account_deleted"))
         session.execute(delete(Review).where(Review.user_id == user_id))
         session.execute(delete(GroupMembership).where(GroupMembership.user_id == user_id))
+        session.execute(delete(SearchEvent).where(SearchEvent.viewer_key == f"member:{user_id}"))
         for group_id in group_ids:
             recompute_watched_statuses_sync(session, group_id)
         session.delete(user)

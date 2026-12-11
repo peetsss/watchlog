@@ -11,7 +11,8 @@ export const groupKeys = {
 
 export const movieKeys = {
   all: ["movies"] as const,
-  search: (query: string) => [...movieKeys.all, "search", query] as const,
+  search: (query: string, year: number | null = null) =>
+    [...movieKeys.all, "search", query, year] as const,
   detail: (movieId: number | null) => [...movieKeys.all, "detail", movieId] as const,
 };
 

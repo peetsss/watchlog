@@ -8,7 +8,7 @@ import { SearchMovieDialog } from "../components/SearchMovieDialog";
 import type { MovieSearchView } from "../lib/adapters";
 import { ApiError } from "../lib/api";
 import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
-import { useMovieSearch } from "../lib/api-movies";
+import { recordSearchEvent, useMovieSearch } from "../lib/api-movies";
 import { cx } from "../lib/cx";
 import { resolveTargetGroupId } from "../lib/group-selection";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
@@ -25,6 +25,7 @@ export function SearchPage() {
   const requestedGroup = params.get("group");
   const [query, setQuery] = useState("");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
+  const [yearInput, setYearInput] = useState("");
   const [manualGroupId, setManualGroupId] = useState("");
   const [addedKeys, setAddedKeys] = useState<Set<string>>(new Set());
   const [pendingKey, setPendingKey] = useState<string | null>(null);
@@ -33,7 +34,9 @@ export function SearchPage() {
 
   const groups = groupsQuery.data ?? [];
   const debouncedQuery = useDebouncedValue(query.trim(), 350);
-  const search = useMovieSearch(debouncedQuery);
+  const parsedYear = /^\d{4}$/.test(yearInput) ? Number(yearInput) : null;
+  const year = parsedYear !== null && parsedYear >= 1888 && parsedYear <= 2100 ? parsedYear : null;
+  const search = useMovieSearch(debouncedQuery, year);
   const addFilm = useAddFilm();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the manual pick when the URL group changes
@@ -68,7 +71,18 @@ export function SearchPage() {
     );
   };
 
-  const handleAdd = async (movie: MovieSearchView): Promise<boolean> => {
+  const recordEvent = (eventType: "click" | "add", movie: MovieSearchView, position?: number) => {
+    void recordSearchEvent({
+      event_type: eventType,
+      query: debouncedQuery,
+      movie_id: movie.movieId,
+      tmdb_id: movie.tmdbId,
+      media_type: movie.mediaType,
+      position,
+    }).catch(() => undefined);
+  };
+
+  const handleAdd = async (movie: MovieSearchView, position?: number): Promise<boolean> => {
     if (!targetGroup) return false;
     setAddError(null);
     setPendingKey(movie.key);
@@ -83,6 +97,7 @@ export function SearchPage() {
         next.add(`${targetGroup.id}:${movie.key}`);
         return next;
       });
+      recordEvent("add", movie, position);
       showToast(`Added ${movie.title} to ${targetGroup.name}.`);
       return true;
     } catch (error) {
@@ -94,6 +109,9 @@ export function SearchPage() {
   };
 
   const searchError = search.error instanceof ApiError ? search.error : null;
+  const detailPosition = detailMovie
+    ? results.findIndex((result) => result.key === detailMovie.key)
+    : -1;
 
   return (
     <div className="page-inner search-page">
@@ -133,6 +151,24 @@ export function SearchPage() {
             </button>
           ) : null}
         </div>
+
+        <label className="year-field">
+          <span>Year</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1888}
+            max={2100}
+            placeholder="Any"
+            value={yearInput}
+            onChange={(event) => {
+              const next = event.target.value.replace(/\D/g, "").slice(0, 4);
+              if (next.length === 4 && (Number(next) < 1888 || Number(next) > 2100)) return;
+              setYearInput(next);
+            }}
+            aria-label="Filter by release year"
+          />
+        </label>
 
         <label className="group-select">
           <span>Adding to</span>
@@ -229,13 +265,18 @@ export function SearchPage() {
             {filtered.map((movie, index) => {
               const added = isAdded(movie);
               const pending = pendingKey === movie.key;
+              const position = results.findIndex((result) => result.key === movie.key);
+              const eventPosition = position >= 0 ? position : undefined;
 
               return (
                 <article className="search-card" key={movie.key}>
                   <button
                     type="button"
                     className="search-card-open"
-                    onClick={() => setDetailMovie(movie)}
+                    onClick={() => {
+                      recordEvent("click", movie, eventPosition);
+                      setDetailMovie(movie);
+                    }}
                     aria-label={`Details for ${movie.title}`}
                   />
                   <div className="search-poster">
@@ -257,7 +298,7 @@ export function SearchPage() {
                     <button
                       type="button"
                       className={cx("add-button", added && "is-added")}
-                      onClick={() => handleAdd(movie)}
+                      onClick={() => handleAdd(movie, eventPosition)}
                       disabled={added || pending || !targetGroup}
                       aria-label={
                         added
@@ -317,9 +358,11 @@ export function SearchPage() {
         }}
         onAdd={() => {
           if (!detailMovie) return;
-          void handleAdd(detailMovie).then((addedMovie) => {
-            if (addedMovie) setDetailMovie(null);
-          });
+          void handleAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined).then(
+            (addedMovie) => {
+              if (addedMovie) setDetailMovie(null);
+            },
+          );
         }}
       />
     </div>

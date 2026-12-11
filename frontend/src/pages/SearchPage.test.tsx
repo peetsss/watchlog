@@ -2,8 +2,17 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { addFilmMock, searchRefetch, searchState, defaultSearch } = vi.hoisted(() => {
+const {
+  addFilmMock,
+  searchRefetch,
+  searchState,
+  defaultSearch,
+  searchMock,
+  recordSearchEventMock,
+} = vi.hoisted(() => {
   const refetch = vi.fn();
+  const searchMock = vi.fn();
+  const recordSearchEventMock = vi.fn();
   const defaultSearch = () => ({
     data: [
       {
@@ -50,6 +59,8 @@ const { addFilmMock, searchRefetch, searchState, defaultSearch } = vi.hoisted(()
     searchRefetch: refetch,
     searchState: { current: defaultSearch() },
     defaultSearch,
+    searchMock,
+    recordSearchEventMock,
   };
 });
 
@@ -103,7 +114,11 @@ vi.mock("../lib/api-groups", () => ({
 }));
 
 vi.mock("../lib/api-movies", () => ({
-  useMovieSearch: () => searchState.current,
+  useMovieSearch: (query: string, year: number | null) => {
+    searchMock(query, year);
+    return searchState.current;
+  },
+  recordSearchEvent: recordSearchEventMock,
 }));
 
 vi.mock("../lib/useDebouncedValue", () => ({
@@ -126,6 +141,9 @@ describe("SearchPage", () => {
   beforeEach(() => {
     addFilmMock.mockReset();
     searchRefetch.mockReset();
+    searchMock.mockReset();
+    recordSearchEventMock.mockReset();
+    recordSearchEventMock.mockResolvedValue(undefined);
     searchState.current = defaultSearch();
   });
 
@@ -186,6 +204,101 @@ describe("SearchPage", () => {
     expect(screen.getByText("1 result")).toBeInTheDocument();
   });
 
+  it("passes the year filter to the search", async () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.type(screen.getByLabelText("Filter by release year"), "2021");
+
+    expect(searchMock).toHaveBeenLastCalledWith("inception", 2021);
+  });
+
+  it("records a click with the result position", async () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception" }));
+
+    expect(recordSearchEventMock).toHaveBeenCalledWith({
+      event_type: "click",
+      query: "inception",
+      movie_id: 1,
+      tmdb_id: 27205,
+      media_type: "movie",
+      position: 0,
+    });
+  });
+
+  it("uses the server position when a media filter hides earlier results", async () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Series\s*1$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception Series" }));
+
+    expect(recordSearchEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "click",
+        movie_id: 2,
+        position: 1,
+      }),
+    );
+  });
+
+  it("uses the server position when adding a filtered card", async () => {
+    addFilmMock.mockResolvedValue({});
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Series\s*1$/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add Inception Series to Friday Film Club" }),
+    );
+
+    expect(recordSearchEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "add",
+        movie_id: 2,
+        position: 1,
+      }),
+    );
+  });
+
+  it("uses the server position when adding from a filtered dialog", async () => {
+    addFilmMock.mockResolvedValue({});
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Series\s*1$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception Series" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add to Friday Film Club" }));
+
+    expect(recordSearchEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "add",
+        movie_id: 2,
+        position: 1,
+      }),
+    );
+  });
+
+  it("passes the result position when adding from the detail dialog", async () => {
+    addFilmMock.mockResolvedValue({});
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception Series" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add to Friday Film Club" }));
+
+    expect(recordSearchEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "add",
+        movie_id: 2,
+        position: 1,
+      }),
+    );
+  });
+
   it("adds a series and marks only that result as added", async () => {
     addFilmMock.mockResolvedValue({});
     renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
@@ -205,6 +318,33 @@ describe("SearchPage", () => {
       tmdbId: 27205,
       mediaType: "series",
     });
+    expect(recordSearchEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "add",
+        query: "inception",
+        movie_id: 2,
+        tmdb_id: 27205,
+        media_type: "series",
+        position: 1,
+      }),
+    );
+  });
+
+  it("keeps the add successful when the event call fails", async () => {
+    addFilmMock.mockResolvedValue({});
+    recordSearchEventMock.mockRejectedValue(new Error("offline"));
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add Inception Series to Friday Film Club" }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Inception Series added to Friday Film Club",
+      }),
+    ).toBeDisabled();
   });
 
   it("shows the API error when adding fails", async () => {

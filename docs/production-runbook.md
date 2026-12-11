@@ -251,7 +251,10 @@ just embed --verify      # exits non-zero when coverage is zero
 `just embed --verify` reports coverage and nearest neighbours for the configured
 model and digest. Do not enable the Phase 4 dense search until it passes. Set
 `WATCHLOG_EMBEDDING_REFRESH_ENABLED=true` only after the backfill; it gates both
-the per-insert refresh and the nightly sweep.
+the per-insert refresh and the nightly sweep. `WATCHLOG_EMBEDDING_QUERY_ENABLED`
+gates query-time hybrid; it defaults false, so the search box stays lexical.
+Enable it for semantic discovery; it falls back to lexical when the table is
+empty.
 
 Compose passes the embedding settings to the API, worker and beat;
 `WATCHLOG_OLLAMA_URL` defaults to `host.docker.internal:11434`. Ollama listens
@@ -269,6 +272,20 @@ needed:
 ```sql
 delete from movie_embeddings where model_digest <> :active;
 ```
+
+## Search
+
+The API searches the local catalogue (lexical, or hybrid when a query embedding
+is available) and falls back to TMDB when fewer than three local hits remain.
+Query embeddings are cached in Redis for 24 hours. If Redis is unavailable, the
+cache is bypassed and Ollama is still used; if Ollama is unavailable or slow,
+the request stays lexical.
+
+`search_events` records the query, media type, year, strategy, result ids,
+latency and TMDB fallback, plus frontend click/add interactions. Rows older than
+`WATCHLOG_SEARCH_EVENT_RETENTION_DAYS` (90) are deleted by the nightly
+`cleanup-search-events` task. The table stores query text and a pseudonymous
+viewer key; it has no IP address or user agent.
 
 ## Account deletion
 

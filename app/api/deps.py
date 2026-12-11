@@ -16,6 +16,7 @@ from app.realtime.hub import LobbyHub
 from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_unit import LobbyUnit
+from app.services.query_embedding import QueryEmbeddingService
 from app.services.request_session import request_session
 from app.services.session_unit import SessionUnit
 from app.services.viewer_session import resolve_member, resolve_viewer
@@ -36,6 +37,13 @@ def get_session_data(request: Request) -> SessionData | None:
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 SessionStoreDep = Annotated[SessionStore, Depends(get_session_store)]
 SessionDataDep = Annotated[SessionData | None, Depends(get_session_data)]
+
+
+def get_query_embedding(request: Request) -> QueryEmbeddingService:
+    return request.app.state.query_embedding
+
+
+QueryEmbeddingDep = Annotated[QueryEmbeddingService, Depends(get_query_embedding)]
 
 
 def get_lobby_hub(request: Request) -> LobbyHub:

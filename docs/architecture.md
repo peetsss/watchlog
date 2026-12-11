@@ -118,6 +118,7 @@ authority for the retrieval tables.
   `group_movies`, `reviews`.
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
+- **Search** — `search_events` for query, click and add analytics.
 - **Lobby** — `lobbies`, `lobby_participants`, `lobby_votes`, `lobby_picks`.
 - **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
   `movie_watch_regions`, `movie_watch_providers`.
@@ -137,7 +138,9 @@ dense:   query -> query vector -> movie_embeddings (HNSW) -> cosine -> limit
 hybrid:  lexical + dense -> RRF -> limit
 ```
 
-The search endpoint still calls TMDB; the module is not wired to HTTP yet. Run
+The search endpoint uses local retrieval, hybrid when a query vector is
+available, and falls back to TMDB when fewer than three local hits qualify. It
+records search events for queries, clicks and adds. Run
 `just backfill-retrieval` and `just embed` after the migration. Alembic is the
 only schema authority; `alembic check` fails CI on drift.
 

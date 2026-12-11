@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Final
 from uuid import UUID
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +30,7 @@ from app.realtime.hub import LobbyHub, RedisLobbyHub
 from app.realtime.lobby_broadcast import LobbyBroadcast
 from app.realtime.ws_lobby import router as lobby_ws_router
 from app.services.prefetch import prefetch_finalists as default_prefetch_finalists
+from app.services.query_embedding import QueryEmbeddingService
 from app.services.session_service import SessionService
 
 SPA_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
@@ -61,6 +63,12 @@ def create_app(
         app.state.engine = create_engine(resolved_settings)
         app.state.sessionmaker = create_sessionmaker(app.state.engine)
         app.state.redis = create_redis(resolved_settings)
+        app.state.query_http = httpx.AsyncClient()
+        app.state.query_embedding = QueryEmbeddingService(
+            app.state.query_http,
+            app.state.redis,
+            resolved_settings,
+        )
         app.state.session_store = session_store or RedisSessionStore(app.state.redis)
         app.state.session_service = SessionService(app.state.session_store, resolved_settings)
         app.state.rate_limiter = (
@@ -74,6 +82,7 @@ def create_app(
             yield
         finally:
             await app.state.hub.stop()
+            await app.state.query_http.aclose()
             await app.state.redis.aclose()
             await app.state.engine.dispose()
 
