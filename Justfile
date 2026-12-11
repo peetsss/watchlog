@@ -152,6 +152,10 @@ frontend-verify:
     cd frontend && npm run check:node && npm run check:server
     cd frontend && npm run verify:all
 
+# write a review evidence log (add --with-browser when the dev stack is running)
+review-evidence *args:
+    bash scripts/review_evidence.sh {{args}}
+
 # build the production image locally and start it on :8000
 prod:
     docker build -t watchlog:prod .
