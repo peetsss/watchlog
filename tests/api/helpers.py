@@ -72,6 +72,15 @@ async def join_group(client: AsyncClient, group_id: str) -> dict:
     return response.json()
 
 
+async def create_group_invite(client: AsyncClient, group_id: str) -> dict[str, object]:
+    response = await client.post(
+        f"/api/groups/{group_id}/invite",
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
 async def add_film(client: AsyncClient, group_id: str, tmdb_id: int, media_type: str = "movie") -> dict:
     response = await client.post(
         f"/api/groups/{group_id}/films",
@@ -102,9 +111,17 @@ async def set_film_status(client: AsyncClient, group_id: str, film_id: int, stat
     return response.json()
 
 
-async def create_group_lobby(client: AsyncClient, group_id: str) -> dict:
+async def create_group_lobby(
+    client: AsyncClient,
+    group_id: str,
+    pool_strategy: str | None = None,
+) -> dict:
+    payload: dict[str, object] = {}
+    if pool_strategy is not None:
+        payload["pool_strategy"] = pool_strategy
     response = await client.post(
         f"/api/groups/{group_id}/lobbies",
+        json=payload,
         headers=csrf_headers(current_csrf(client)),
     )
     assert response.status_code == 201

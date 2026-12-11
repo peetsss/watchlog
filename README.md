@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <a href="https://watchlog.org/"><strong>Check it out live at watchlog.org</strong></a>
+</p>
+
+<p align="center">
   <img alt="Python 3.14" src="https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white" />
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.163-009688?logo=fastapi&logoColor=white" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111" />
@@ -16,16 +20,13 @@
   <img alt="Redis" src="https://img.shields.io/badge/Redis-8-DC382D?logo=redis&logoColor=white" />
 </p>
 
-![watchlog home](docs/screenshots/home.jpg)
+![watchlog landing page](docs/screenshots/landing.jpg)
 
 ## What it is
 
 watchlog turns the group chat, streaming-service hunt and spreadsheet into one
 room. A club keeps a shared watchlist and scores; a movie night runs film by
 film until every person has one pick and the room has a winner.
-
-**Stack:** FastAPI · PostgreSQL 18 + pgvector · Redis 8 · Celery · React 19 ·
-Vite · Docker
 
 - **Groups and watchlists** — invite by link, track films and keep the crew's
   history together.
@@ -53,15 +54,15 @@ Vite · Docker
 Work on `dev`; feature PRs target `dev`. `main` only receives release
 promotions.
 
-Docker + Docker Compose, [uv](https://docs.astral.sh/uv/), Node 22+ and npm, and
+Docker + Docker Compose, [uv](https://docs.astral.sh/uv/), Node 26 (`.nvmrc`) and npm, and
 [just](https://github.com/casey/just).
 
 ```bash
 cp .env.template .env        # add TMDB_ACCESS_TOKEN for live film search
 uv sync
-just hooks                   # tests + frontend build before each commit
+just hooks                   # backend checks + frontend tests/build before each commit
 just dev                     # API, Postgres, Redis, Celery
-just seed                    # alice / bob / carol, password: correct horse
+just seed                    # demo users and films; password: correct horse
 just frontend                # Vite on http://localhost:5173
 ```
 
@@ -77,10 +78,9 @@ and the Resend values for real email.
 
 ## Production
 
-Development happens on `dev`. Releases and `main` promotions are manual
-workflow dispatches; image builds, GitHub releases and deploys are automatic
-after that. The first production release is tagged manually as `v0.1.0`. The VPS
-only pulls images.
+Development happens on `dev`; `main` is production. Releases and promotions are
+manual workflow dispatches, and the VPS only pulls images. The first production
+release was tagged manually; later releases go through the Release workflow.
 
 Local production build:
 
@@ -88,24 +88,32 @@ Local production build:
 just prod
 ```
 
-First-time server setup, required GitHub secrets, promotion and rollback live in
-the [production runbook](docs/production-runbook.md#cicd).
+First-time server setup and the release pipeline live in the
+[deployment guide](docs/deployment.md). Day-two operations live in the
+[production runbook](docs/production-runbook.md).
 
 ## Tests
 
 ```bash
-just check                         # lint, formatting, Alembic drift, pytest
+just check                         # backend: lint, formatting, Alembic drift, pytest
+just frontend-check                # frontend: Biome lint/format, typecheck, tests, build
 cd frontend && npm run verify:all  # Playwright flows against the dev stack
 ```
 
-The Playwright suite needs the dev stack and Vite running. It uses installed
-Chrome (`CHROME_PATH`) and mutates the local dev database; screenshots go to
+The Playwright suite needs the dev stack, a seeded demo club (`just seed`) and
+Vite running. `just frontend-verify` checks Node 26 and the SPA URL first
+(`WATCHLOG_URL`, default `http://localhost:5173`). It uses installed Chrome
+(`CHROME_PATH`) and mutates the local dev database; screenshots go to
 `/tmp/watchlog-verify` (`WATCHLOG_OUT`).
 
 ## Documentation
 
-- [Backend architecture](docs/architecture.md) — lifecycle, identity, data model,
-  lobby state machine, realtime, email, watch data and design trade-offs.
+- [Backend architecture](docs/architecture.md) — the runtime, request path,
+  identity, data model, lobby state machine and background jobs, with diagrams.
+- [Data-flow diagrams](docs/diagrams/README.md) — the visual source of truth for
+  every flow in the architecture.
+- [Deployment guide](docs/deployment.md) — first-time server setup, GitHub
+  settings and the release pipeline.
 - [Production runbook](docs/production-runbook.md) — deploy, rollback, restore,
   admin CLI and incident checks.
 - [OpenAPI contract](docs/openapi.json) — regenerate with `just openapi` and

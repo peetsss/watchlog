@@ -33,10 +33,7 @@ class Group(TimestampMixin, Base):
 
 class GroupMembership(Base):
     __tablename__ = "group_memberships"
-    __table_args__ = (
-        CheckConstraint("role IN ('admin', 'member')", name="role"),
-        Index("ix_group_memberships_user_id", "user_id"),
-    )
+    __table_args__ = (Index("ix_group_memberships_user_id", "user_id"),)
 
     group_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -48,7 +45,6 @@ class GroupMembership(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    role: Mapped[str] = mapped_column(String(10), default="member", server_default="member", nullable=False)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

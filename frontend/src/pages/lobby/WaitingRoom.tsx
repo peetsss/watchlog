@@ -1,34 +1,13 @@
-import { useMemo } from "react";
 import { ArrowRight, Check, Copy, Info, Link2, Loader2, Users } from "lucide-react";
+import { useMemo } from "react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
-import { movies } from "../../data";
+import type { LobbyView } from "../../lib/adapters";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
+import { stills } from "../../lib/stills";
+import { waitingView } from "../../lib/waiting-view";
 import { useToast } from "../../state/Toast";
-import type { LobbyView } from "../../lib/adapters";
-
-function listNames(names: string[]) {
-  if (names.length <= 1) return names[0] ?? "";
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
-function waitingSentence(names: string[]) {
-  if (!names.length) return "Everyone is in. The night can start.";
-  if (names.length === 1) {
-    return names[0] === "you" ? "You're still deciding." : `${names[0]} is still deciding.`;
-  }
-  if (names.includes("you")) {
-    const others = names.filter((name) => name !== "you");
-    const rest =
-      others.length === 1
-        ? others[0]
-        : `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`;
-    return `You, ${rest} are still deciding.`;
-  }
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are still deciding.`;
-}
 
 export function WaitingRoom({
   lobby,
@@ -44,19 +23,9 @@ export function WaitingRoom({
   pendingAction: string | null;
 }) {
   const { showToast } = useToast();
-  const collage = useMemo(
-    () => [movies["past-lives"], movies["grand-budapest"], movies["paddington-2"]],
-    [],
-  );
+  const collage = useMemo(() => [stills.pastLives, stills.grandBudapest, stills.paddington2], []);
 
-  const host = lobby.players.find((player) => player.isHost);
-  const isHost = lobby.viewerIsHost;
-  const meReady = lobby.viewerReady;
-  const allReady = lobby.readyCount === lobby.playerCount;
-  const waiting = lobby.players.filter((player) => !player.isReady);
-  const waitingNames = waiting.map((player) =>
-    player.id === lobby.viewerId ? "you" : player.name.split(" ")[0],
-  );
+  const view = waitingView(lobby);
   const displayUrl = `${window.location.origin.replace(/^https?:\/\//, "")}/join/${lobby.uuid}`;
   const inviteUrl = `${window.location.origin}/join/${lobby.uuid}`;
 
@@ -67,25 +36,21 @@ export function WaitingRoom({
 
   let primary: React.ReactNode;
 
-  if (isHost) {
+  if (view.primaryKind === "start") {
     primary = (
       <Button onClick={onStart} disabled={pendingAction === "start"}>
         {pendingAction === "start" ? (
           <>
             <Loader2 className="spin" size={15} /> Starting…
           </>
-        ) : allReady ? (
-          <>
-            Start the night <ArrowRight size={16} />
-          </>
         ) : (
           <>
-            Start with {Math.max(1, lobby.readyCount)} ready <ArrowRight size={16} />
+            {view.primaryLabel} <ArrowRight size={16} />
           </>
         )}
       </Button>
     );
-  } else if (!meReady) {
+  } else if (view.primaryKind === "ready") {
     primary = (
       <Button onClick={onReady} disabled={pendingAction === "ready"}>
         {pendingAction === "ready" ? (
@@ -99,17 +64,16 @@ export function WaitingRoom({
         )}
       </Button>
     );
-  } else if (!allReady) {
+  } else if (view.primaryKind === "waiting") {
     primary = (
       <span className="room-status-pill" role="status">
-        <Check size={15} /> You're in. Waiting on {listNames(waitingNames)}.
+        <Check size={15} /> You're in. Waiting on {view.waitingOn}.
       </span>
     );
   } else {
     primary = (
       <span className="room-status-pill is-starting" role="status">
-        <Loader2 className="spin" size={15} /> {host?.name.split(" ")[0] ?? "The host"} is starting
-        the night…
+        <Loader2 className="spin" size={15} /> {view.hostName} is starting the night…
       </span>
     );
   }
@@ -122,6 +86,11 @@ export function WaitingRoom({
             key={movie.id}
             src={movie.poster}
             alt=""
+            width={300}
+            height={450}
+            loading={index === 0 ? "eager" : "lazy"}
+            decoding="async"
+            fetchPriority={index === 0 ? "high" : undefined}
             style={{ transform: `rotate(${index * 4 - 4}deg)` }}
           />
         ))}
@@ -137,20 +106,20 @@ export function WaitingRoom({
               {lobby.groupName ?? "Open room"} · waiting room
             </p>
             <h1 className="display waiting-title">
-              {allReady ? "Everyone's in." : "The room is filling up."}
+              {view.allReady ? "Everyone's in." : "The room is filling up."}
             </h1>
             <p className="lede waiting-lede">
-              {allReady && isHost
+              {view.allReady && view.isHost
                 ? "The room is ready. Start when you are."
-                : allReady
-                  ? `${host?.name.split(" ")[0] ?? "The host"} is starting the night.`
+                : view.allReady
+                  ? `${view.hostName} is starting the night.`
                   : lobby.type === "open"
                     ? "Share the link, ready up, and the host will start when everyone's in."
                     : "Everyone in the group is already here. Ready up and the host can start."}
             </p>
 
-            <div className="players-rail" aria-label="Everyone in the room" data-no-pull>
-              <ul className="players-rail-list">
+            <div className="players-rail" data-no-pull>
+              <ul className="players-rail-list" aria-label="Everyone in the room">
                 {lobby.players.map((player) => (
                   <li
                     key={player.id}
@@ -202,7 +171,7 @@ export function WaitingRoom({
               Everyone votes on each movie. A unanimous yes puts it on the shortlist — then everyone
               picks one.
             </p>
-            {isHost && !allReady ? (
+            {view.isHost && !view.allReady ? (
               <p className="room-rules">
                 <Info size={15} aria-hidden="true" />
                 Starting now removes anyone who isn't ready.
@@ -214,7 +183,7 @@ export function WaitingRoom({
             <div className="players-head">
               <h2 id="players-title">In the room</h2>
               <span>
-                {lobby.readyCount} of {lobby.playerCount} ready
+                {view.readyCount} of {view.playerCount} ready
               </span>
             </div>
             <ul className="players-list">
@@ -250,7 +219,7 @@ export function WaitingRoom({
                 );
               })}
             </ul>
-            <p className="players-foot">{waitingSentence(waitingNames)}</p>
+            <p className="players-foot">{view.waitingSentence}</p>
           </aside>
         </div>
 
@@ -258,18 +227,15 @@ export function WaitingRoom({
           <div className="ready-summary">
             <div className="ready-dots" aria-hidden="true">
               {lobby.players.map((player) => (
-                <span
-                  key={player.id}
-                  className={cx("ready-dot", player.isReady && "is-ready")}
-                />
+                <span key={player.id} className={cx("ready-dot", player.isReady && "is-ready")} />
               ))}
             </div>
             <span>
-              {lobby.readyCount} of {lobby.playerCount} ready
+              {view.readyCount} of {view.playerCount} ready
             </span>
           </div>
           <div className="room-actions">
-            {meReady ? (
+            {view.meReady ? (
               <button
                 type="button"
                 className="text-button subtle"
@@ -278,7 +244,7 @@ export function WaitingRoom({
               >
                 {pendingAction === "unready" ? "Updating…" : "Not ready"}
               </button>
-            ) : isHost ? (
+            ) : view.isHost ? (
               <button
                 type="button"
                 className="text-button subtle"
@@ -290,7 +256,7 @@ export function WaitingRoom({
             ) : null}
             {primary}
             <span className="sr-only" role="status" aria-live="polite">
-              {meReady ? "You're in." : "You're not ready yet."}
+              {view.meReady ? "You're in." : "You're not ready yet."}
             </span>
           </div>
         </div>

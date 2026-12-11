@@ -1,402 +1,322 @@
 # watchlog backend architecture
 
-A working description of how the FastAPI backend is put together, where state
-lives, and which invariants the code relies on. It describes the current code,
-not an aspirational design.
+The current FastAPI backend, where state lives, and the invariants the code
+relies on. The diagrams are the visual source of truth; their source paths in
+[`docs/diagrams/README.md`](diagrams/README.md) win when a picture and the code
+disagree.
 
 ## 1. Runtime shape
 
-One image runs every backend role. `scripts/api_entrypoint.py` starts Uvicorn
-for the API; the Celery command starts workers; a second Celery process runs
-beat. Migrations run as a one-shot Compose service before the API and workers
-start.
+![Runtime topology](diagrams/architecture-runtime-dark.svg)
 
-```text
-Browser
-  ├── HTTPS /api/* ───────┐
-  └── WSS   /ws/* ────────┤
-                          ▼
-                 host reverse proxy          (TLS, configured outside the repo)
-                          │
-                          ▼
-                    FastAPI / Uvicorn       ── PostgreSQL 18 + pgvector
-                          │                 ── Redis 8 (sessions, pub/sub, broker DB 1)
-                          │
-                    Celery worker + beat    ── Resend (email)
-                                            ── TMDB / JustWatch (watch data)
-```
-
-In production the API publishes only on `127.0.0.1:8000`; the host proxy is the
-public entry point. Redis databases are split by convention: DB 0 for sessions,
-CSRF and rate limits, DB 1 for the Celery broker.
+- One image runs every role: API, worker, beat and the one-shot migrator.
+- The API binds `127.0.0.1:8000`; the host proxy is the public entry point.
+- Redis DB 0 holds sessions, CSRF and rate limits; DB 1 is the Celery broker.
+- Postgres is the source of truth for accounts, groups, lobbies, catalogue and
+  mail state.
 
 ## 2. Code map
 
 | Path | Responsibility |
 | --- | --- |
-| `app/main.py` | Composition root: settings, lifespan resources, middleware, routers, SPA serving |
-| `app/api/routers/` | Thin HTTP/WebSocket endpoints; request parsing and response schemas |
-| `app/api/deps.py` | Authentication, viewer resolution, TMDB client, settings and DB dependencies |
-| `app/services/` | Business logic and transactions: accounts, groups, lobbies, invites, email, watch data |
-| `app/domain/lobby/` | Pure, immutable lobby state machine (`Game`) with no database or framework imports |
-| `app/models/` | SQLAlchemy 2 models and table constraints |
-| `app/schemas/` | Pydantic request/response contracts; the source of the OpenAPI document |
-| `app/realtime/` | WebSocket endpoint and the Redis-backed lobby pub/sub hub |
-| `app/tasks/` | Celery tasks for email, guest cleanup and watch-provider refresh |
-| `app/clients/` | Outbound HTTP clients for Resend and TMDB |
-| `app/core/` | Config, sessions, CSRF, rate limits, DB engine, errors, logging, security headers |
-| `alembic/` | Versioned schema migrations; one head, checked in CI |
-| `scripts/` | Operational entrypoints: API startup, ingest, embeddings, admin, backups |
+| `app/main.py` | Composition root: settings, lifespan, middleware, routers, SPA serving |
+| `app/api/routers/` | Thin HTTP/WebSocket endpoints; parsing and response schemas |
+| `app/api/deps.py` | Auth, viewer resolution, TMDB client, settings and DB dependencies |
+| `app/services/` | Accounts, groups, lobbies, invites, email and watch logic |
+| `app/services/retrieval/` | Lexical catalogue retrieval: filters, FTS and trigram scoring |
+| `app/domain/lobby/` | Pure immutable `Game` state machine, stdlib only |
+| `app/models/` | SQLAlchemy 2 models and constraints |
+| `app/schemas/` | Pydantic contracts; the OpenAPI source |
+| `app/realtime/` | WebSocket endpoint and Redis pub/sub hub |
+| `app/tasks/` | Celery jobs for mail, cleanup, watch refresh and catalogue sync |
+| `app/clients/` | Resend and TMDB HTTP clients |
+| `app/core/` | Config, sessions, CSRF, limits, DB, errors, logging, headers |
+| `alembic/` | Migrations; one head, checked in CI |
+| `scripts/` | Startup, ingest, embeddings, admin and backups |
 
-Dependencies point inward: routers depend on services and schemas; services
-depend on models, the lobby engine and clients. The lobby engine depends on
-nothing but the standard library.
+Routers depend on services and schemas; services depend on models, the lobby
+engine and clients. The lobby engine depends only on the standard library.
 
 ## 3. Request lifecycle
 
-Middleware is registered in `app/main.py`. Starlette runs the last-added
-middleware first, so a request passes through:
+![Request path](diagrams/dataflow-request-dark.svg)
 
-1. `RequestContextMiddleware` — request ID, structured access logging, timing.
-2. `SecurityHeadersMiddleware` — CSP, `X-Frame-Options`, `Referrer-Policy`,
-   Permissions-Policy; HSTS in production.
-3. `TrustedHostMiddleware` — `WATCHLOG_ALLOWED_HOSTS`; skipped in tests.
-4. `SessionMiddleware` — reads the session cookie from Redis, refreshes its TTL,
-   and exposes `SessionData` on `request.state`.
-5. `CSRFMiddleware` — for unsafe methods, checks the `X-CSRF-Token` header equals
-   both the CSRF cookie and the session’s CSRF value, then validates `Origin`
-   (falling back to `Referer`).
-6. Router → dependencies → service → SQLAlchemy session.
+Starlette runs the last-added middleware first:
 
-A request-scoped `AsyncSession` comes from `app/core/db.py`
-(`expire_on_commit=False`, `autoflush=False`). Services own commits; routers do
-not. Lobby mutations additionally receive a session whose `db.info` carries the
-pub/sub publisher, so state changes can be broadcast after the transaction.
+1. `RequestContext` — request ID, access log, timing.
+2. `SecurityHeaders` — CSP, frame/referrer policy, permissions, HSTS.
+3. `TrustedHost` — `WATCHLOG_ALLOWED_HOSTS`; skipped in tests.
+4. `RequestBodyLimit` — `413 request_too_large`.
+5. `Session` — loads Redis session, refreshes TTL, sets `request.state`.
+6. `CSRF` — header vs cookie and session; trusted `Origin`/`Referer`. Missing
+   headers are allowed only when the double-submit token matches.
 
-All errors use one envelope:
-
-```json
-{"error": {"code": "invalid_request", "message": "The request body or parameters are invalid."}}
-```
-
-`AppError`, lobby-domain errors, validation errors, HTTP errors and unexpected
-exceptions are mapped centrally in `app/core/errors.py`; unexpected exceptions
-log with the request ID and return a generic 500. Rate-limit responses add
-`Retry-After`.
+- A request-scoped `AsyncSession` uses `expire_on_commit=False`,
+  `autoflush=False`. Lobby writes and guest claims use
+  `LobbyUnit.commit_and_publish()`; group, invite and account routes use
+  `SessionUnit.commit()`. Their services flush and leave the commit boundary to
+  the route. Recording an effect marks the session, and `SessionUnit.commit()`
+  raises rather than commit it unpublished. Batch jobs (catalogue import,
+  embedding backfill) own their commit cadence through `BatchWriter`.
+- Most reads do not write. Exceptions: movie-detail availability refresh, guest
+  touch, `/api/auth/csrf` bootstrap and `/api/auth/session` cleanup.
+- Errors use `{"error": {"code": "...", "message": "..."}}`. Unexpected errors
+  return a generic 500; rate limits add `Retry-After`.
 
 ## 4. Identity, sessions and authorisation
 
-There are three session kinds in `SessionData`:
+![Identity and sessions](diagrams/identity-sessions-dark.svg)
 
-| Kind | Identity | Default TTL |
+| Kind | Identity | TTL |
 | --- | --- | --- |
 | `member` | `user_id` | 14 days |
 | `guest` | `guest_id` | 24 hours |
-| `anonymous` | none; used to bootstrap CSRF | 1 hour |
+| `anonymous` | none; CSRF bootstrap | 1 hour |
 
-Session IDs are random, stored server-side in Redis, and sent in an HttpOnly,
-`SameSite=Lax` cookie. Production adds `Secure` and the `__Host-` prefix and
-uses the `__Host-wl_session` name; the CSRF cookie stays readable by the SPA.
-Login, registration and guest claim rotate the session ID. Password reset and
-password change revoke every session for the user.
+- Sessions are random and server-side in Redis, in an HttpOnly `SameSite=Lax`
+  cookie. Production adds `Secure` and `__Host-wl_session`; the CSRF cookie stays
+  readable. The browser cookie is reissued only after the periodic `last_seen`
+  refresh and only on HTML/JSON responses; static assets and 304s are skipped.
+  A cookie whose server-side session is gone is cleared, unless that same
+  response establishes a new session. An in-flight request from another tab
+  that still carries a superseded cookie can clear a newer cookie by name, so
+  the SPA re-bootstraps on its next session call.
+- Login, registration and guest creation rotate the session. Logout deletes the
+  current one. Member sessions carry `users.session_epoch` captured at
+  authentication; password reset/change and admin disable bump it, so stale
+  sessions are rejected on their next request even if Redis cleanup fails.
+  Redis revocation remains the fast cleanup path; if it is unreachable the
+  password change stays and the response is 503 `session_revocation_failed`.
+- `SessionGateway` owns load and refresh for both the HTTP middleware and the
+  WebSocket handshake. A store failure means no session over HTTP and an
+  internal-error close on the socket.
+- Session, login, registration and `/api/me` return the same `SessionEnvelope`.
+- `Viewer` is exactly one member or guest. Anonymous can read a join preview but
+  cannot join, vote or hold a seat. `CurrentUser` needs a member;
+  `LobbyViewer` accepts either; `VerifiedUser` adds the email gate.
+- `viewer_session.py` owns active/claimed/expiry checks, the guest touch and the
+  shared TTL/`last_seen` slide. An inactive member session is revoked and both
+  auth cookies are cleared.
 
-`Viewer` (`app/services/identity.py`) is exactly one of a member or a guest.
-Anonymous callers can read a join preview but cannot join, vote or hold a seat.
-`CurrentUser` requires a member session; `LobbyViewer` accepts either identity;
-`VerifiedUser` additionally enforces the soft email gate used by group creation
-and invite links.
+A guest is a `guests` row with an expiry. Active play extends it; expired guests
+cannot be claimed. Registration or login claims automatically:
 
-A guest is a row in `guests` with an expiry. Active play extends the expiry.
-When a guest registers or logs in, claim runs automatically:
-
-- guest lobby participants are converted to member participants;
-- if the member was already in the room, ready flags merge and the guest’s
-  votes and pick move to the existing participant, with duplicates dropped;
-- if the guest was host, the surviving participant becomes host;
-- the guest row is marked claimed and never reused.
-
-This is the invariant behind “claim keeps your votes, picks and host seat”.
+- seats become member seats; ready flags, votes and the pick merge, with
+  duplicates dropped;
+- a guest host becomes the surviving host;
+- the row is marked claimed with a non-null expiry and never reused. A failed
+  claim aborts auth before rotation, so the seat can be retried.
 
 ## 5. Data model
 
-| Table | Purpose |
-| --- | --- |
-| `users` | Accounts, email state, region, password hash, active flag |
-| `guests` | Temporary identities with expiry and claim marker |
-| `groups` | Clubs with name and description; the creator becomes an `admin` member |
-| `group_memberships` | Membership and `admin`/`member` role |
-| `group_movies` | Watchlist rows with status (`up_next`, `watched`) |
-| `reviews` | One member score and optional comment per watchlist film |
-| `movies` | Local TMDB catalogue, genres, credits, metadata, optional embeddings |
-| `lobbies` | Room type, status, JSONB pool/finalists, host, winner, version |
-| `lobby_participants` | Member or guest seat, display name, ready flag, host link |
-| `lobby_votes` | One choice per participant per pool film |
-| `lobby_picks` | One final-round pick per participant |
-| `group_invites` | SHA-256 hashed invite tokens with expiry and revocation |
-| `email_tokens` | SHA-256 hashed verification/reset/change tokens |
-| `email_outbox` | Transactional email queue with status and retry metadata |
-| `movie_watch_regions` | Availability snapshot per movie and region, TTL metadata |
-| `movie_watch_providers` | Normalised offers per region/movie/type/provider |
+![Data model](diagrams/data-model-dark.svg)
 
-Constraints carry important invariants: one active lobby per group, one seat per
-member per lobby, unique invite token hashes, two-letter uppercase region codes,
-valid lobby statuses and offer types. `movies.embeddings` exists because the
-catalogue schema supports it, but retrieval/RAG is not part of the product.
-Alembic is the only schema authority; `alembic check` fails CI on drift.
+The data-model diagram predates `movie_embeddings`; the table list below is the
+authority for the retrieval tables.
+
+- **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
+  `group_movies`, `reviews`.
+- **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
+  retrieval fields; `movie_embeddings` keyed by movie/model/digest.
+- **Search** — `search_events` for query, click and add analytics.
+- **Lobby** — `lobbies`, `lobby_participants`, `lobby_votes`, `lobby_picks`.
+- **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
+  `movie_watch_regions`, `movie_watch_providers`.
+
+Constraints enforce one active lobby per group, one seat per member, unique
+invite hashes, uppercase region codes, valid statuses and offer types.
+![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
+
+`movies.search_vector`, `genres_arr` and `release_year` are maintained by
+`movies_retrieval_fields_trigger`. `movie_embeddings` stores one vector per
+movie/model/digest. `app/services/retrieval/` matches FTS/trigram or cosine over
+`movie_embeddings` (HNSW), ranks and fuses the rankings with RRF:
+
+```text
+lexical: query -> filters -> FTS/trigram -> score -> limit
+dense:   query -> query vector -> movie_embeddings (HNSW) -> cosine -> limit
+hybrid:  lexical + dense -> RRF -> limit
+```
+
+The search endpoint uses local retrieval, hybrid when a query vector is
+available, and falls back to TMDB when fewer than three local hits qualify. It
+records search events for queries, clicks and adds. Run
+`just backfill-retrieval` and `just embed` after the migration. Alembic is the
+only schema authority; `alembic check` fails CI on drift.
 
 ## 6. Lobby state machine
 
-The domain model is a frozen `Game` dataclass with immutable transitions in
-`app/domain/lobby/engine.py`. Services load a `Lobby`, build a `Game`, apply one
-transition and persist the result. The UI never computes a vote, reveal or
-winner.
+![Lobby state machine](diagrams/lobby-state-dark.svg)
 
-```text
-ready ──start──▶ playing ──last film / advance──▶ final_round ──finalize──▶ finished
-                    │                               │
-                    └── advance / next-round ───────┘
-```
+The engine is a frozen `Game` with immutable transitions. Services load a
+`Lobby`, build a `Game`, apply one transition and persist. The UI never computes
+a vote, reveal or winner.
 
-Rules:
+- `group` rooms are members-only; `open` rooms allow guests. Group rooms seat
+  every active member; members may rejoin while `ready`, then seats lock.
+- The pool is 25 non-adult movies. Group rooms can use a taste centroid from
+  reviews of 7 or more plus past winners; random remains available. Watched
+  group films are excluded, while `up_next` watchlist films stay eligible. With
+  no signals or embeddings the pool is popularity plus genre diversity
+  ("Popular picks"). Ready players are the players; unready non-host members are
+  removed on start. The host always keeps a seat and cannot leave.
+- Votes hide until everyone has voted. A unanimous `interested` movie becomes a
+  finalist, up to 10.
+- `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
+  finalists or an exhausted pool enters the final round; no finalists finishes
+  without a winner.
+- Picks hide until everyone has picked. `finalize` takes the most-picked
+  finalist; ties go to the lower movie id. Early finalize with no picks also
+  finishes without a winner. Group winners join the watchlist.
 
-- A room is `group` (members only) or `open` (guests allowed).
-- Group rooms start with every current member in a seat. A member who leaves may
-  rejoin while the room is still `ready`; once it starts, seats are locked.
-- The pool is 25 random non-adult films, excluding the group’s existing
-  watchlist for group rooms, or an explicit pool for tests.
-- Ready players are the players; unready members are removed on start. The host
-  cannot leave.
-- Each playing film receives one vote per player: `interested`, `watched` or
-  `not_interested`. Votes stay hidden until everyone has voted.
-- A unanimously `interested` film is added to the finalists, up to 10.
-- `next-round` moves to the next film after a reveal; `advance` skips an
-  unrevealed film. Reaching 10 finalists or exhausting the pool enters the final
-  round; if no film qualified, the room finishes without a winner.
-- In the final round each player picks one finalist. Picks stay hidden until all
-  picks are in.
-- `finalize` awards the winner to the most-picked finalist; ties break
-  deterministically by the lower movie id. For group rooms the winner is written
-  to the group watchlist.
-- `start`, `advance`, `next-round`, `end` and `restart` are host-only.
-  `finalize` is host-only until every pick is in, then any player may trigger it.
-- `restart` creates a new lobby and emits a restart event; the old room stays
-  finished.
-- Every mutation increments `version`. REST state responses expose an `ETag` of
-  `"v<version>"` and support `If-None-Match`.
+| Action | Who | When |
+| --- | --- | --- |
+| `start`, `advance`, `end`, `restart` | Host | Per state |
+| `next-round` | Any player | After reveal |
+| `finalize` | Host, then any player | Host until all picks |
 
-Group watch status: a movie moves to `watched` once more than half of the
-current members have scored it. Recomputing after a member leaves can therefore
-promote a movie; scoring never moves a movie back.
-
-Lobby writes take a row lock (`SELECT … FOR UPDATE`) and are serialised per
-room. After commit, a `LobbyChanged` or `LobbyRestarted` event is published to
-Redis; clients receive the full personalised state, not a patch.
+- `restart` makes a new lobby; the old room stays finished. Each state change
+  bumps `version`; REST returns `ETag: "v<version>"` and honours `If-None-Match`.
+- Group `watched` means more than half of active members scored the movie.
+  Inactive members keep membership but do not count toward threshold, seating or
+  reads. Membership changes can promote or demote; scoring only promotes.
+- Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
+  (`lock_active_guest`). `lobby_intents.py` opens one `LobbyUnit`, runs one
+  transition, projects state and commits once; the unit publishes recorded
+  outcomes and runs recorded post-commit effects (Group winner, finalist
+  prefetch) after the commit.
+- Writers return their events on `SaveOutcome`; `LobbyUnit.record()` owns them,
+  so an outer rollback discards them with the transaction. `LobbyRestarted` is
+  returned by the restart outcome and recorded the same way. `LobbyUnit`
+  requires a publisher at construction, and runs recorded prefetch effects
+  best-effort after the commit. Clients get full state, not patches.
 
 ## 7. Realtime
 
-`/ws/lobby/<uuid>/` authenticates from the same session cookie, checks the
-`Origin` header against trusted origins, and closes with:
+![Lobby fan-out](diagrams/dataflow-lobby-dark.svg)
+
+`/ws/lobby/<uuid>/` uses the session cookie and checks `Origin`. Close codes:
 
 | Code | Meaning |
 | --- | --- |
 | `4401` | No valid session |
 | `4403` | Not a member / untrusted origin |
 | `4404` | Lobby not found |
-| `4000` | The viewer left |
-| `4001` | A restart moved the room |
+| `4000` | Viewer left |
+| `4001` | Restart moved the room |
+| `1008` | More than 20 consecutive malformed/binary frames |
+| `1011` | Transient revalidation failure; reconnect |
 
-On connect and after every change the server sends `lobby.state` with the full
-personalised state. The hub uses one Redis channel per lobby
-(`watchlog:lobby:<uuid>`) so multiple API processes see the same events. The SPA
-reconnects with backoff, ignores stale versions and falls back to
-`GET /api/lobby/<uuid>/` when the socket is unavailable.
+- Connect and every change send full `lobby.state`. A changed action may be
+  answered by the broadcast; an unchanged one is acknowledged with current state.
+- Descriptors send `lobby.left` + `4000`, or `lobby.restarted` + `4001`.
+- Broadcasts revalidate the viewer but do not extend TTL or touch guests. The hub
+  uses one Redis channel per lobby; cleanup uses the same codec. The SPA
+  reconnects with backoff, ignores stale versions and falls back to REST.
 
-## 8. Email and account flows
+## 8. Frontend serving
 
-Email is transactional, not fire-and-forget:
+`app/main.py` serves the built SPA from `WATCHLOG_FRONTEND_DIR`. Known client
+routes return `index.html` with 200. Unknown paths return `index.html` with
+404, so the SPA can render its own not-found page without a soft-200. The
+allowlist mirrors `frontend/src/App.tsx`; `tests/unit/test_spa_routes.py` guards
+the backend half and the API test checks the status codes.
 
-1. The service hashes the token, stores it in `email_tokens` and writes a row to
-   `email_outbox` in the same database transaction.
-2. Beat enqueues `watchlog.email.dispatch_outbox` every 5 seconds.
-3. A worker claims rows, sends through Resend (or logs in development), and
-   records `sent`/`failed` with attempts and backoff (up to 8 attempts, capped at
-   one hour).
+The SPA is client-rendered: the server HTML has no route `<h1>`, `<main>` or
+per-page canonical. Search engines and social unfurlers see the shell until JS
+runs. Pre-rendering or SSR is a known gap, not a serving bug.
 
-Tokens are single-use, SHA-256 hashed at rest, and replacing a token invalidates
-the previous one for that purpose. TTLs: verification 24 h, password reset 1 h,
-email change 24 h. Password reset and password change revoke all sessions.
-Changing email writes the new address only after the new address confirms.
-Account export is self-serve JSON; deletion is support-assisted for the first
-release.
+## 9. Email and account flows
 
-## 9. TMDB and watch availability
+![Email outbox](diagrams/email-outbox-dark.svg)
 
-The API uses an async TMDB client; Celery tasks use a synchronous client. Watch
-availability is a Postgres snapshot, never a live request from a list render:
+1. A service hashes the token, stores `email_tokens` and writes `email_outbox` in
+   one transaction.
+2. Beat dispatches every 5 s; a claimed row gets a 60 s `queued` lease. The next
+   dispatch recovers an expired lease.
+3. A worker sends via Resend (or logs in development) and records
+   `sent`/`failed`: max 8 attempts, backoff capped at one hour.
 
-- `movie_watch_regions` holds the JustWatch deep link, fetch time, last error and
-  offer count per movie/region.
-- `movie_watch_providers` holds normalised `flatrate`/`free`/`ads`/`rent`/`buy`
-  offers with provider id, name, logo path and display priority.
-- Cached data is fresh for 24 hours (`WATCHLOG_WATCH_PROVIDER_TTL_SECONDS`).
-  Stale rows render immediately with `stale: true` and refresh in the background
-  or on the next detail request.
-- The film sheet refreshes on demand. Lobby finalists use cached rows only.
-- Beat refreshes group-watchlist movies daily and prefetches active finalists
-  every two minutes. `just watch-providers` backfills on demand.
+- Both claims enforce the ceiling; a recovered crash cannot become attempt 9 and
+  is marked `failed` with `Retry limit reached`.
+- Completion is fenced on status and attempt. Pending retries skip until due, so
+  duplicate broker messages cannot bypass backoff. A late success from the
+  original attempt is accepted from `pending`, `sending` or `queued` while its
+  attempt number still matches; a newer attempt rejects it.
+- Tokens are single-use and SHA-256 hashed; a new token invalidates the previous
+  one. TTLs: verify 24 h, reset 1 h, email change 24 h. Email changes apply only
+  after confirmation. Export is self-serve JSON; deletion is support-assisted.
 
-TMDB metadata and JustWatch availability require visible attribution; removing
-it can revoke API access. Availability is regional (`PL` by default) and can
-change.
+## 10. TMDB and watch availability
 
-## 10. Background jobs
+![Catalogue and availability](diagrams/dataflow-catalog-dark.svg)
+
+The API uses async TMDB; Celery uses sync TMDB. Watch availability is a Postgres
+snapshot, never a live list render.
+
+- `movie_watch_regions` stores link, fetch time, last error and offer count;
+  `movie_watch_providers` stores normalised offer types and provider metadata.
+- Freshness is 24 h (`WATCHLOG_WATCH_PROVIDER_TTL_SECONDS`). Stale rows render
+  with `stale: true` and refresh in the background or on detail.
+- A failed fetch records `last_error`/`last_attempt_at` unless a newer snapshot
+  landed in flight. Retry is gated 15 min unless forced. No snapshot means
+  detail shows temporarily unavailable; compact lobby omits the badge.
+- Snapshot writes lock the region row. Detail refreshes on demand; lobby
+  finalists use cache. Beat refreshes group watchlists daily and prefetches
+  active finalists every 2 min, filtering stale/missing rows before the limit.
+- TMDB/JustWatch require visible attribution. Availability is regional (`PL` by
+  default). Sync clients pace to 10 req/s by default, honour `Retry-After`, and
+  the backfill has a per-run budget.
+
+## 11. Background jobs
 
 | Task | Schedule | Purpose |
 | --- | --- | --- |
-| `email.dispatch_outbox` | 5 s | Enqueue pending email rows |
-| `email.cleanup_tokens` | hourly at :15 | Delete expired tokens |
+| `email.dispatch_outbox` | 5 s | Enqueue pending mail |
+| `email.cleanup_tokens` | hourly :15 | Prune tokens 7 days after expiry/use |
 | `email.cleanup_outbox` | daily 03:30 | Prune old sent/failed rows |
-| `guests.cleanup_expired` | 5 min | Delete expired guests, transfer host or delete empty open rooms |
-| `guests.cleanup_lobbies` | 15 min | Delete open rooms idle for 24 h |
-| `watch.refresh_stale` | daily 04:00 | Refresh stale group-watchlist availability |
-| `watch.prefetch_active_finalists` | 2 min | Warm availability for live final rounds |
+| `guests.cleanup_expired` | 5 min | Delete expired guests; transfer host or delete hostless rooms |
+| `guests.cleanup_lobbies` | 15 min | Delete open rooms idle 24 h |
+| `watch.refresh_stale` | daily 04:00 | Refresh stale group-watchlist data |
+| `watch.prefetch_active_finalists` | 2 min | Warm live final-round data |
+| `catalog.sync_recent_movies` | daily 05:15 | Discover, insert, refresh movies |
+| `catalog.sync_recent_series` | daily 05:25 | Discover, insert, refresh series |
 
-Workers initialise their own settings, logging, Sentry and sync SQLAlchemy
-engine per process. Results are ignored; state lives in Postgres.
+Workers initialise settings, logging, Sentry and a sync engine per process;
+results are ignored. State lives in Postgres. Import/backfill commands live in
+the [runbook](production-runbook.md#catalogue-and-watch-data).
 
-## 11. Configuration and security
+## 12. Configuration and security
 
-`Settings` is a Pydantic settings object with the `WATCHLOG_` prefix and
-standard `POSTGRES_*` aliases. Production validation refuses the development
-secret, requires a public URL and, when Resend is enabled, both `MAIL_FROM` and
-an API key. Notable switches:
+- Production requires a 32+ character non-default secret, DB credentials, HTTPS
+  public URL, non-default hosts/origins containing that origin, docs disabled,
+  and Resend with `MAIL_FROM` and an API key.
+- Empty `WATCHLOG_TRUSTED_PROXY_IPS` warns and ignores `X-Forwarded-For`.
+- Switches: rate limits on by default; verified-email gate on; legacy UUID join
+  off; API docs off.
+- Argon2 passwords, constant-time CSRF, session rotation, hashed tokens, hashed
+  rate-limit identities, CSP/Permissions-Policy/HSTS, trusted hosts, no exception
+  text in errors. Invite links last 7 days; a new link revokes the old one.
 
-| Setting | Default | Effect |
-| --- | --- | --- |
-| `WATCHLOG_RATE_LIMIT_ENABLED` | `true` | Redis fixed-window limits per route |
-| `WATCHLOG_REQUIRE_VERIFIED_EMAIL` | `true` | Soft gate on group creation/invites |
-| `WATCHLOG_LEGACY_GROUP_JOIN_ENABLED` | `false` | Keeps the old UUID join endpoint off |
-| `WATCHLOG_DOCS_ENABLED` | `true` | Serves `/api/docs` and `/api/openapi.json` |
+## 13. Failure and scale
 
-Security controls: Argon2 password hashing, constant-time CSRF comparison,
-session rotation on privilege changes, hashed invite and email tokens, rate
-limits keyed on hashed identities, CSP/Permissions-Policy/HSTS headers, trusted
-hosts, and an error envelope that never leaks exception text. Invite links are
-valid for seven days; creating one revokes the group’s previous live link.
+The API is stateless; extra workers/containers are safe behind the proxy.
+WebSockets need no sticky sessions because every process subscribes to Redis.
 
-## 12. Testing strategy
+- **Lobby contention** is per room; writes take a row lock.
+- **Redis loss** invalidates sessions and counters; clients re-authenticate.
+- **Celery loss** delays mail and refresh; mail waits in `email_outbox`.
+- **TMDB/Resend outage** degrades search, watch data or mail, not sign-in.
+- **Proxy misconfiguration** is the main risk: no `/ws` upgrade falls back to
+  REST; no `X-Forwarded-For` makes everyone share the proxy rate-limit identity.
 
-- `pytest` creates `watchlog_test`, applies Alembic migrations once per session
-  and truncates tables between tests. API tests use a real Postgres and Redis
-  engine; only the TMDB client and external mailer are replaced.
-- `MemorySessionStore` and `MemoryLobbyHub` replace Redis for API tests; the
-  memory rate limiter replaces the Redis script.
-- The lobby engine has its own pure unit tests and needs no fixtures.
-- Celery tasks are tested by calling `.apply()` with a worker runtime pointed at
-  the test database.
-- Playwright flows in `frontend/` exercise the SPA against a running dev stack;
-  they are intentionally separate from `just check`. The DB helpers refuse a
-  non-local `WATCHLOG_URL` unless `WATCHLOG_ALLOW_REMOTE_VERIFY=1`.
+Out of scope: notifications, user-facing scheduling, an admin UI; account
+deletion is support-assisted; limits are fixed-window; one VPS, one Postgres,
+one Redis; WebSockets are best-effort with REST recovery.
 
-## 13. Data operations
+## 14. Extending the backend
 
-The app reads films from the local `movies` table, not live from TMDB. Search
-and film detail stay fast, a TMDB outage does not empty the catalogue, and the
-lobby pool is a plain ordered query. The cost is an explicit import step after a
-fresh deploy.
-
-```bash
-just ingest --dry-run                 # parse the TMDB CSV without writing
-just ingest --min-votes 50 --limit 50000
-just watch-providers --scope popular --limit 500
-just seed                             # development only
-```
-
-- `ingest_tmdb.py` reads the bundled-format TMDB CSV. The 582 MB file is not in
-  the Docker build context, so upload it and mount it when importing on a server.
-- `copy_movies.py` copies the catalogue from a legacy database; it is kept for
-  migrations, not for normal deploys.
-- `embed_movies.py` fills `movies.embeddings`. Retrieval is not part of this
-  release, so importing without embeddings is supported. The embedding client
-  defaults to `OLLAMA_URL` (`http://127.0.0.1:11434`) and can be overridden in
-  the environment for a different Ollama endpoint.
-- `backfill_watch_providers.py` warms availability snapshots; the daily task
-  keeps them fresh afterwards.
-- `seed_dev_data.py` creates demo users and a club. Never run it in production.
-
-Backups, restore and provider backfill procedures live in
-`docs/production-runbook.md`.
-
-## 14. Scaling and failure behaviour
-
-The API is stateless: sessions, CSRF state and rate-limit counters live in Redis;
-lobbies and account data live in Postgres. Extra Uvicorn workers
-(`WEB_CONCURRENCY`) or extra API containers are safe behind the proxy. WebSocket
-clients do not need sticky sessions because every process subscribes to the
-Redis lobby channel.
-
-- **Lobby contention** is per room. Writes take a row lock, so fights are limited
-  to players acting on the same room at the same time, which is the scale the
-  product targets.
-- **Redis loss** invalidates sessions and the rate-limit counters; clients
-  re-authenticate. Postgres remains the source of truth. The hub reconnects its
-  subscriptions on demand.
-- **Celery loss** delays email and provider refresh. Email waits in
-  `email_outbox`; stale watch rows still render with `stale: true`.
-- **TMDB or Resend outage** degrades search, watch data or email, but not
-  sign-in, groups or a running lobby.
-- **Proxy misconfiguration** is the main deployment risk: without WebSocket
-  upgrades the app falls back to REST; without `X-Forwarded-For` all users share
-  the proxy’s rate-limit identity.
-
-## 15. Decisions and trade-offs
-
-| Decision | Why | Cost |
-| --- | --- | --- |
-| Server-side sessions in Redis | Instant revocation, rotation and per-device control without JWT blocklists | Redis is required for login; a flush signs everyone out |
-| Guests as first-class identities | A room can start with only a display name; no throwaway accounts | Two identity paths, claim logic and expiry cleanup |
-| Pure immutable lobby engine | The rules are deterministic and testable without a database | Explicit mapping between `Game` and ORM rows |
-| Lobby snapshot plus normalised votes/picks | Fast state reload, simple versioning and an audit trail | Pool/finalists are JSONB, so membership is enforced in code |
-| Full state over WebSocket | Reconnect-safe and avoids client-side patch bugs | More bytes per update than deltas |
-| Redis pub/sub hub | Multiple API processes can serve the same room | No durable event log; clients refetch full state on reconnect |
-| Transactional email outbox + Celery | Mail cannot be lost when a transaction commits | Delivery is eventual; worker and beat must be healthy |
-| Opaque hashed tokens for email and invites | Revocable, single-use, no JWT secret sprawl | A database lookup per use and periodic cleanup |
-| Soft email verification | People can play immediately; only group actions are gated | Unverified accounts remain usable and can host open rooms |
-| Fixed-window Redis rate limits | One atomic Lua script, cheap and easy to reason about | Bursts at window boundaries; not a token bucket |
-| One image for API, worker, beat and migrate | One build, one set of dependencies, one deploy artefact | Worker images carry web dependencies and vice versa |
-| Async SQLAlchemy in the API, sync in Celery | Each runtime gets the natural driver model | Two engines, session factories and TMDB clients |
-| Watch availability snapshots in Postgres | Fast lists and finalists, resilient to TMDB latency | Staleness and refresh jobs; availability can lag TMDB |
-| Region on the user, `PL` by default | Simple product model and one cached region per user | No per-request region switch or travel mode |
-| Alembic migration as a deploy step | Startup is predictable; no racing migrations between replicas | A deploy must run migrations before the new code |
-| FastAPI serves the built SPA | Same origin for cookies, CSRF and WebSockets | Frontend build is coupled to the backend image |
-| Real Postgres and Redis in tests | Catches constraint, transaction and serialization bugs | Slower suite; services must be running |
-| Legacy UUID join kept behind a flag | Existing tests and old links remain diagnosable | A disabled attack surface that must stay disabled |
-| Rightmost `X-Forwarded-For` hop | A client cannot pre-seed the address the proxy saw | Assumes one trusted proxy and a loopback-only API |
-
-## 16. Known limitations
-
-- Notifications, scheduling, RAG and an admin UI are out of scope for this
-  release.
-- Account deletion is support-assisted; self-serve export is available.
-- Any group member can revoke the group’s invite link. Admin-only revocation is
-  an open product decision.
-- The frontend has end-to-end flows but no unit-test layer; pure client helpers
-  are covered indirectly.
-- TMDB metadata is `en-US`, the catalogue is English, and the default watch
-  region is `PL`.
-- Rate limiting is fixed-window; there is no token bucket or global concurrency
-  limit.
-- The deployment is a single VPS with one Postgres and one Redis. There is no
-  high-availability setup.
-- WebSocket delivery is best-effort; the REST state endpoint is the recovery
-  path, not an event replay log.
-
-## 17. Extending the backend
-
-For a new endpoint: add or extend a Pydantic schema, put the transaction in a
-service, add a thin router, regenerate `docs/openapi.json` with `just openapi`,
-then regenerate the frontend types. For a schema change: edit the model, run
-`just revision "<message>"`, review the migration, apply it, and run
-`alembic check`. For a new background job: add the task module to
-`TASK_MODULES`, register a schedule in `app/celery_app.py`, and test it with
-`.apply()`.
+- **Endpoint:** schema → service → thin router → `just openapi` → frontend types.
+- **Schema:** model → `just revision "<message>"` → review/apply → `alembic check`.
+- **Job:** add to `TASK_MODULES`, schedule in `app/celery_app.py`, test `.apply()`.
+- Update the matching diagram when a flow changes.

@@ -1,37 +1,30 @@
+import { ArrowRight, ArrowUpRight, Film, Plus, Users } from "lucide-react";
 import { useState } from "react";
-import { ArrowRight, ArrowUpRight, Film, Loader2, Plus, Users } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useQueries } from "@tanstack/react-query";
 import { AvatarStack } from "../components/Avatar";
 import { Button, buttonClass } from "../components/Button";
 import { CreateGroupDialog } from "../components/CreateGroupDialog";
 import { EmptyState } from "../components/EmptyState";
 import { PosterStack } from "../components/PosterStack";
+import { ScreenState } from "../components/ScreenState";
 import { StartNightDialog } from "../components/StartNightDialog";
-import { groupWatchlistQueryOptions, useGroupList } from "../lib/api-groups";
+import { useGroupCards } from "../lib/api-groups";
+import { cx } from "../lib/cx";
+import { nightAction } from "../lib/night-view";
 import { usePageTitle } from "../lib/usePageTitle";
 
 export function GroupsPage() {
   usePageTitle("Groups");
-  const groupsQuery = useGroupList();
+  const groupsQuery = useGroupCards();
   const [createOpen, setCreateOpen] = useState(false);
   const [startGroupId, setStartGroupId] = useState<string | null>(null);
 
   const groups = groupsQuery.data ?? [];
-  const watchlists = useQueries({
-    queries: groups.map((group) => groupWatchlistQueryOptions(group.id)),
-  });
-  const filmsByGroup = new Map(
-    groups.map((group, index) => [group.id, watchlists[index]?.data ?? []]),
-  );
 
   if (groupsQuery.isPending) {
     return (
       <div className="page-inner groups-page">
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening your groups…</span>
-        </p>
+        <ScreenState state="loading" label="Opening your groups…" />
       </div>
     );
   }
@@ -39,11 +32,12 @@ export function GroupsPage() {
   if (groupsQuery.isError) {
     return (
       <div className="page-inner groups-page">
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Users size={24} />}
           title="Your groups didn't load."
           body={groupsQuery.error.message}
-          action={<Button onClick={() => groupsQuery.refetch()}>Try again</Button>}
+          retry={() => groupsQuery.refetch()}
         />
       </div>
     );
@@ -64,24 +58,17 @@ export function GroupsPage() {
         </Button>
       </header>
 
-      <div className="groups-layout">
+      <div className={cx("groups-layout", groups.length === 1 && "is-single")}>
         <div>
           {groups.length ? (
             <div className="group-list">
               {groups.map((group) => {
-                const films = filmsByGroup.get(group.id) ?? [];
-                const lastWatched = films.find((film) => film.status === "watched");
+                const lastWatched = group.lastWatched;
+                const action = nightAction(group.activeLobby);
 
                 return (
                   <article className="group-row" key={group.id}>
-                    <PosterStack
-                      movies={films.slice(0, 3).map((film) => ({
-                        id: film.id,
-                        title: film.movie.title,
-                        poster: film.movie.poster,
-                      }))}
-                      className="group-row-posters"
-                    />
+                    <PosterStack movies={group.posters} className="group-row-posters" />
                     <div className="group-row-body">
                       <div className="group-row-top">
                         <div>
@@ -96,20 +83,9 @@ export function GroupsPage() {
                           <Button
                             size="sm"
                             onClick={() => setStartGroupId(group.id)}
-                            disabled={
-                              Boolean(group.activeLobby) &&
-                              !group.activeLobby?.canJoin &&
-                              !group.activeLobby?.isParticipant
-                            }
+                            disabled={action.disabled}
                           >
-                            {group.activeLobby
-                              ? group.activeLobby.isParticipant
-                                ? "Reopen the night"
-                                : group.activeLobby.canJoin
-                                  ? "Join the night"
-                                  : "Night in progress"
-                              : "Start a night"}{" "}
-                            <ArrowRight size={15} />
+                            {action.label} <ArrowRight size={15} />
                           </Button>
                           <Link
                             to={`/groups/${group.id}`}
@@ -130,7 +106,7 @@ export function GroupsPage() {
                         </span>
                         <span className="meta-item">
                           {lastWatched
-                            ? `Last watched: ${lastWatched.movie.title}`
+                            ? `Last watched: ${lastWatched.title}`
                             : "No movies watched yet"}
                         </span>
                         <Link to={`/groups/${group.id}`} className="meta-item group-open-link">

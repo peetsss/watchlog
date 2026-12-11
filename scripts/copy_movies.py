@@ -15,8 +15,6 @@ SOURCE_DATABASE: Final[str] = "watchlog_db"
 TARGET_DATABASE: Final[str] = "watchlog_v2"
 SOURCE_TABLE: Final[str] = "movies_movie"
 TARGET_TABLE: Final[str] = "movies"
-SAMPLE_SIZE: Final[int] = 100
-NEIGHBOR_TMDB_ID: Final[int] = 27205
 
 MOVIE_COLUMNS: Final[tuple[str, ...]] = (
     "id",
@@ -57,7 +55,6 @@ MOVIE_COLUMNS: Final[tuple[str, ...]] = (
     "metacritic_url",
     "filmweb_url",
     "homepage",
-    "embeddings",
 )
 
 
@@ -92,81 +89,27 @@ def _copy(source: psycopg.Connection, target: psycopg.Connection, source_table: 
     target.commit()
 
 
-def _counts(connection: psycopg.Connection, table: str) -> tuple[int, int]:
-    query = sql.SQL("SELECT count(*), count(embeddings) FROM {}").format(_table(table))
+def _counts(connection: psycopg.Connection, table: str) -> int:
+    query = sql.SQL("SELECT count(*) FROM {}").format(_table(table))
     row = connection.execute(query).fetchone()
     if row is None:
         raise RuntimeError(f"Could not count {table}")
-    return int(row[0]), int(row[1])
-
-
-def _invalid_dimensions(connection: psycopg.Connection, table: str) -> int:
-    query = sql.SQL("SELECT count(*) FROM {} WHERE embeddings IS NOT NULL AND vector_dims(embeddings) <> 1024").format(
-        _table(table)
-    )
-    row = connection.execute(query).fetchone()
-    if row is None:
-        raise RuntimeError(f"Could not inspect {table}")
     return int(row[0])
 
 
-def _sample_hashes(connection: psycopg.Connection, table: str, descending: bool) -> dict[int, str]:
-    ordering = sql.SQL("DESC") if descending else sql.SQL("ASC")
-    query = sql.SQL(
-        "SELECT id, md5(embeddings::text) FROM {} WHERE embeddings IS NOT NULL ORDER BY id {} LIMIT %s"
-    ).format(_table(table), ordering)
-    return {int(row[0]): str(row[1]) for row in connection.execute(query, (SAMPLE_SIZE,)).fetchall()}
-
-
-def _neighbors(connection: psycopg.Connection, table: str) -> list[tuple[int, str, str]]:
-    query = sql.SQL(
-        """
-        WITH target AS (SELECT embeddings FROM {} WHERE tmdb_id = %s)
-        SELECT m.tmdb_id, m.title, round((m.embeddings <=> target.embeddings)::numeric, 6)
-        FROM {} AS m, target
-        WHERE m.embeddings IS NOT NULL AND m.tmdb_id IS DISTINCT FROM %s
-        ORDER BY m.embeddings <=> target.embeddings
-        LIMIT 5
-        """
-    ).format(_table(table), _table(table))
-    rows = connection.execute(query, (NEIGHBOR_TMDB_ID, NEIGHBOR_TMDB_ID)).fetchall()
-    return [(int(row[0]), str(row[1]), str(row[2])) for row in rows]
-
-
 def _verify(source: psycopg.Connection, target: psycopg.Connection, source_table: str) -> None:
-    source_counts = _counts(source, source_table)
-    target_counts = _counts(target, TARGET_TABLE)
-    print(f"source: {source_counts[0]} movies, {source_counts[1]} embedded")
-    print(f"target: {target_counts[0]} movies, {target_counts[1]} embedded")
+    source_count = _counts(source, source_table)
+    target_count = _counts(target, TARGET_TABLE)
+    print(f"source: {source_count} movies")
+    print(f"target: {target_count} movies")
 
-    failures: list[str] = []
-    if source_counts != target_counts:
-        failures.append("row or embedding counts differ")
-    if _invalid_dimensions(target, TARGET_TABLE) != 0:
-        failures.append("target contains vectors that are not 1024 dimensions")
-
-    source_head = _sample_hashes(source, source_table, descending=False)
-    target_head = _sample_hashes(target, TARGET_TABLE, descending=False)
-    source_tail = _sample_hashes(source, source_table, descending=True)
-    target_tail = _sample_hashes(target, TARGET_TABLE, descending=True)
-    if source_head != target_head or source_tail != target_tail:
-        failures.append("sampled vector hashes differ")
-
-    source_neighbors = _neighbors(source, source_table)
-    target_neighbors = _neighbors(target, TARGET_TABLE)
-    if source_neighbors != target_neighbors:
-        failures.append("neighbor samples differ")
-    else:
-        for tmdb_id, title, distance in target_neighbors:
-            print(f"neighbor: {tmdb_id} {title} distance={distance}")
-
-    if failures:
-        raise SystemExit("verification failed: " + "; ".join(failures))
-    print("verification passed")
+    if source_count != target_count:
+        raise SystemExit("verification failed: row counts differ")
+    print("verification passed; run `just embed` to rebuild the vectors")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Copy the movie catalog and embeddings into the new schema.")
+    parser = argparse.ArgumentParser(description="Copy the movie catalog into the new schema.")
     parser.add_argument("--source-db", default=SOURCE_DATABASE)
     parser.add_argument("--target-db", default=TARGET_DATABASE)
     parser.add_argument("--source-table", default=SOURCE_TABLE)
@@ -187,7 +130,7 @@ def main() -> None:
             target.execute(sql.SQL("TRUNCATE TABLE {} RESTART IDENTITY CASCADE").format(_table(TARGET_TABLE)))
             target.commit()
         else:
-            existing, _ = _counts(target, TARGET_TABLE)
+            existing = _counts(target, TARGET_TABLE)
             if existing:
                 raise SystemExit(f"{args.target_db}.{TARGET_TABLE} already has {existing} rows; pass --truncate")
 

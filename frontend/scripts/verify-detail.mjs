@@ -2,8 +2,10 @@ import {
   base,
   createRecorder,
   deleteLobbies,
+  deleteWatchProviders,
   launchBrowser,
   login,
+  movieIdByTmdbId,
   outputDir,
   resetLobbies,
   seedWatchProviders,
@@ -17,58 +19,89 @@ const out = await outputDir("detail");
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const lobbyIds = [];
+const inceptionId = movieIdByTmdbId(27205);
 
 try {
   resetLobbies();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   watch(page, "detail");
+  const filmParam = () => new URL(page.url()).searchParams.get("film");
 
   await login(page, "alice");
   const lobbyId = await startGroupNight(page);
   lobbyIds.push(lobbyId);
-  setLobbyPool(lobbyId, [1]);
+  setLobbyPool(lobbyId, [inceptionId]);
   await page.getByText("The room is filling up.").waitFor();
   await page.locator(".room-actions .text-button", { hasText: "I'm in" }).click();
   await page.getByRole("button", { name: /Start with 1 ready/i }).click();
   await page.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
-  seedWatchProviders(1);
+  seedWatchProviders(inceptionId);
 
-  const trigger = page.locator(".reel-info");
+  const trigger = page.getByRole("button", { name: /Open details for Inception/ });
   await trigger.click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
   await settle(page, 500);
 
-  check("detail shows the current movie", await dialog.getByRole("heading", { name: "Inception" }).isVisible());
-  check("detail shows the story", await dialog.getByRole("heading", { name: "The story" }).isVisible());
-  check("detail shows credits", await dialog.getByRole("heading", { name: "The credits" }).isVisible());
+  check(
+    "detail shows the current movie",
+    await dialog.getByRole("heading", { name: "Inception" }).isVisible(),
+  );
+  check(
+    "detail shows the story",
+    await dialog.getByRole("heading", { name: "The story" }).isVisible(),
+  );
+  check(
+    "detail shows credits",
+    await dialog.getByRole("heading", { name: "The credits" }).isVisible(),
+  );
+  const directorRow = dialog.locator(".detail-credits div").filter({ hasText: "Director" });
+  await directorRow.waitFor({ timeout: 10_000 });
+  check("detail shows the director", (await directorRow.innerText()).includes("Christopher Nolan"));
   check(
     "detail shows where to watch",
     await dialog.getByRole("heading", { name: "Where to watch" }).isVisible(),
   );
+  const justWatchLink = dialog.getByRole("link", { name: /Watch options by JustWatch/i });
+  await justWatchLink.waitFor({ timeout: 10_000 });
+  check("detail carries JustWatch attribution", await justWatchLink.isVisible());
+  const tmdbLink = dialog.getByRole("link", { name: /See all on TMDB/i });
+  await tmdbLink.waitFor({ timeout: 10_000 });
+  const tmdbHref = await tmdbLink.getAttribute("href");
+  const tmdbUrl = tmdbHref ? new URL(tmdbHref) : null;
   check(
-    "detail carries JustWatch attribution",
-    await dialog.getByRole("link", { name: /Watch options by JustWatch/i }).isVisible(),
+    "detail carries the TMDB link for the movie",
+    tmdbUrl?.hostname === "www.themoviedb.org" &&
+      /^\/movie\/27205(?:-[^/]+)?\/watch$/.test(tmdbUrl.pathname) &&
+      tmdbUrl.searchParams.get("locale") === "PL",
+    tmdbHref ?? "",
   );
-  check("detail shows the room context", await dialog.getByText("You haven't voted on this one yet.").isVisible());
-  check("detail URL carries the catalog id", page.url().includes("film=1"), page.url());
+  check(
+    "detail shows the room context",
+    await dialog.getByText("You haven't voted on this one yet.").isVisible(),
+  );
+  check("detail URL carries the catalog id", filmParam() === String(inceptionId), page.url());
   await page.screenshot({ path: `${out}/01-detail-desktop.png`, fullPage: true });
 
   await page.keyboard.press("1");
   await page.waitForTimeout(350);
-  check("room keyboard shortcuts are blocked by the sheet", page.url().includes("film=1"));
+  check("room keyboard shortcuts are blocked by the sheet", filmParam() === String(inceptionId));
 
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  check("escape removes the movie parameter", !page.url().includes("film="), page.url());
+  check("escape removes the movie parameter", filmParam() === null, page.url());
   const focused = await page.evaluate(() => ({
     tag: document.activeElement?.tagName,
     label: document.activeElement?.getAttribute("aria-label"),
   }));
-  check("focus returns to the trigger", focused.tag === "BUTTON" && focused.label === "About Inception", JSON.stringify(focused));
+  check(
+    "focus returns to the trigger",
+    focused.tag === "BUTTON" && focused.label === "Open details for Inception",
+    JSON.stringify(focused),
+  );
 
-  await page.goto(`${base}/lobby/${lobbyId}?film=1`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/lobby/${lobbyId}?film=${inceptionId}`, { waitUntil: "networkidle" });
   await page.getByRole("dialog").waitFor();
   check("deep link opens the sheet", await page.getByRole("dialog").isVisible());
   await page.reload({ waitUntil: "networkidle" });
@@ -95,8 +128,16 @@ try {
   check("mobile sheet reaches the bottom", metrics.sheetBottom === 844, JSON.stringify(metrics));
   check("mobile sheet leaves a top strip", (metrics.sheetTop ?? 0) > 40, JSON.stringify(metrics));
   check("mobile footer stays visible", metrics.footerBottom === 844, JSON.stringify(metrics));
-  check("mobile sheet body is scrollable", ["auto", "scroll"].includes(metrics.bodyOverflowY), JSON.stringify(metrics));
-  check("mobile has no horizontal overflow", metrics.scrollWidth <= metrics.innerWidth, JSON.stringify(metrics));
+  check(
+    "mobile sheet body is scrollable",
+    ["auto", "scroll"].includes(metrics.bodyOverflowY),
+    JSON.stringify(metrics),
+  );
+  check(
+    "mobile has no horizontal overflow",
+    metrics.scrollWidth <= metrics.innerWidth,
+    JSON.stringify(metrics),
+  );
   await page.screenshot({ path: `${out}/02-detail-mobile.png`, fullPage: true });
 
   await page.getByRole("dialog").getByRole("button", { name: "Close movie details" }).click();
@@ -117,8 +158,14 @@ try {
   const winnerDialog = page.getByRole("dialog");
   await winnerDialog.waitFor();
   await settle(page, 400);
-  check("winner detail is marked as tonight's pick", await winnerDialog.getByText("Tonight's pick", { exact: true }).isVisible());
-  check("winner detail notes the room's verdict", await winnerDialog.getByText("The room has spoken", { exact: true }).isVisible());
+  check(
+    "winner detail is marked as tonight's pick",
+    await winnerDialog.getByText("Tonight's pick", { exact: true }).isVisible(),
+  );
+  check(
+    "winner detail notes the room's verdict",
+    await winnerDialog.getByText("The room has spoken", { exact: true }).isVisible(),
+  );
   await page.screenshot({ path: `${out}/03-detail-winner.png`, fullPage: true });
   await winnerDialog.getByRole("button", { name: "Close movie details" }).click();
 
@@ -126,6 +173,7 @@ try {
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
 } finally {
   deleteLobbies(lobbyIds);
+  deleteWatchProviders(inceptionId);
   await browser.close();
 }
 

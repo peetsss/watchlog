@@ -11,11 +11,22 @@ from sqlalchemy import create_engine, select, update  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.config import Settings  # noqa: E402
-from app.core.sessions import USER_SESSIONS_PREFIX  # noqa: E402
+from app.core.sessions import SESSION_PREFIX, USER_SESSIONS_PREFIX  # noqa: E402
+from app.domain.lobby import rules  # noqa: E402
 from app.models.email import EmailOutbox  # noqa: E402
-from app.models.group import Group  # noqa: E402
+from app.models.group import Group, GroupMembership  # noqa: E402
 from app.models.invite import GroupInvite  # noqa: E402
+from app.models.lobby import Lobby  # noqa: E402
 from app.models.user import User  # noqa: E402
+from app.realtime.events import LobbyChanged  # noqa: E402
+from app.realtime.hub import SyncLobbyPublisher  # noqa: E402
+from app.services import lobby_eviction  # noqa: E402
+from app.services.account_deletion import AccountDeletion  # noqa: E402
+from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
+
+
+def _publish(events: list[LobbyChanged]) -> None:
+    SyncLobbyPublisher(Settings().redis_url).publish(events)
 
 
 def _user(session: Session, username: str) -> User:
@@ -40,19 +51,37 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
     user = _user(session, args.username)
     if args.action == "disable":
         user.is_active = False
+        user.session_epoch += 1
+        session.flush()
+        group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
+        for group_id in group_ids:
+            recompute_watched_statuses_sync(session, group_id)
+        events = lobby_eviction.remove_user_from_lobbies_sync(session, user.id)
         session.commit()
+        _publish(events)
         print(f"disabled {user.username}")
     elif args.action == "enable":
         user.is_active = True
+        session.flush()
+        group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
+        for group_id in group_ids:
+            recompute_watched_statuses_sync(session, group_id)
         session.commit()
         print(f"enabled {user.username}")
+    elif args.action == "delete":
+        deletion = AccountDeletion.delete(session, user)
+        session.commit()
+        _publish(list(deletion.events))
+        print(f"deleted {user.username}")
     elif args.action == "revoke-sessions":
+        user.session_epoch += 1
+        session.commit()
         settings = Settings()
         redis = Redis.from_url(settings.redis_url, decode_responses=True)
         key = f"{USER_SESSIONS_PREFIX}{user.id}"
         session_hashes = redis.smembers(key)
         if session_hashes:
-            redis.delete(*[f"watchlog:sess:{session_hash}" for session_hash in session_hashes])
+            redis.delete(*[f"{SESSION_PREFIX}{session_hash}" for session_hash in session_hashes])
         redis.delete(key)
         redis.close()
         print(f"revoked {len(session_hashes)} session(s) for {user.username}")
@@ -61,8 +90,18 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
 def cmd_group(session: Session, args: argparse.Namespace) -> None:
     group = _group(session, args.group_id)
     if args.action == "delete":
+        active_lobbies = list(
+            session.scalars(
+                select(Lobby).where(
+                    Lobby.group_id == group.id,
+                    Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
+                )
+            )
+        )
+        events = [LobbyChanged.deleted(lobby.id, lobby.version) for lobby in active_lobbies]
         session.delete(group)
         session.commit()
+        _publish(events)
         print(f"deleted group {group.id}")
     elif args.action == "revoke-invites":
         result = session.execute(
@@ -92,7 +131,7 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     user_parser = subparsers.add_parser("user")
-    user_parser.add_argument("action", choices=("disable", "enable", "revoke-sessions"))
+    user_parser.add_argument("action", choices=("disable", "enable", "delete", "revoke-sessions"))
     user_parser.add_argument("username")
     user_parser.set_defaults(handler=cmd_user)
 

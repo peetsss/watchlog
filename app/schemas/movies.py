@@ -1,9 +1,25 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.watch import WatchAvailability
+
+
+class MovieSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tmdb_id: int | None
+    title: str
+    media_type: Literal["movie", "series"]
+    release_date: date | None
+    runtime: int | None
+    genres: str | None
+    director: str | None
+    description: str | None
+    poster_path: str | None
+    backdrop_path: str | None
 
 
 class MovieSearchResult(BaseModel):
@@ -15,10 +31,20 @@ class MovieSearchResult(BaseModel):
     movie_id: int | None = None
     overview: str | None = None
     tmdb_score: float | None = None
+    source: Literal["local", "tmdb"] | None = None
 
 
 class MovieSearchEnvelope(BaseModel):
     movies: list[MovieSearchResult]
+
+
+class SearchInteractionIn(BaseModel):
+    event_type: Literal["click", "add"]
+    query: str | None = Field(None, max_length=200)
+    movie_id: int | None = None
+    tmdb_id: int | None = None
+    media_type: Literal["movie", "series"] | None = None
+    position: int | None = Field(None, ge=0)
 
 
 class MovieDetail(BaseModel):

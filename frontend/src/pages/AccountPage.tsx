@@ -1,9 +1,8 @@
 import { CheckCircle2, Download, Loader2, MailWarning } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { type FormEvent, useState } from "react";
 import { Button } from "../components/Button";
-import { EmptyState } from "../components/EmptyState";
 import { LegalLinks } from "../components/LegalLinks";
+import { ScreenState } from "../components/ScreenState";
 import { ApiError } from "../lib/api";
 import {
   changeEmail,
@@ -22,7 +21,6 @@ export function AccountPage() {
   const accountQuery = useAccount();
   const { signOut } = useSession();
   const { showToast } = useToast();
-  const navigate = useNavigate();
 
   const [resendBusy, setResendBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
@@ -36,13 +34,14 @@ export function AccountPage() {
 
   const account = accountQuery.data;
 
+  const handleSignOut = () => {
+    void signOut().catch(() => undefined);
+  };
+
   if (accountQuery.isPending) {
     return (
       <div className="page-inner account-page">
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening your account…</span>
-        </p>
+        <ScreenState state="loading" label="Opening your account…" />
       </div>
     );
   }
@@ -50,11 +49,12 @@ export function AccountPage() {
   if (accountQuery.isError || !account) {
     return (
       <div className="page-inner account-page">
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<MailWarning size={24} />}
           title="Account didn't load."
           body={accountQuery.error?.message ?? "Try again in a moment."}
-          action={<Button onClick={() => accountQuery.refetch()}>Try again</Button>}
+          retry={() => accountQuery.refetch()}
         />
       </div>
     );
@@ -113,9 +113,13 @@ export function AccountPage() {
     try {
       await changePassword(currentPassword, newPassword);
       showToast("Password changed. Sign in again.");
-      await signOut();
-      navigate("/auth", { replace: true });
+      handleSignOut();
     } catch (error) {
+      if (error instanceof ApiError && error.code === "session_revocation_failed") {
+        showToast(error.message);
+        handleSignOut();
+        return;
+      }
       showToast(error instanceof ApiError ? error.message : "Couldn't change the password.");
       setPasswordBusy(false);
     }
@@ -129,7 +133,7 @@ export function AccountPage() {
           <h1 className="display page-title">Account</h1>
           <p className="lede page-lede">The details behind your clubs, scores and invitations.</p>
         </div>
-        <Button variant="secondary" onClick={() => void signOut().then(() => navigate("/auth", { replace: true }))}>
+        <Button variant="secondary" onClick={handleSignOut}>
           Sign out
         </Button>
       </header>
@@ -192,8 +196,8 @@ export function AccountPage() {
             Change email
           </h2>
           <p className="account-card-copy">
-            We send a confirmation link to the new address. Your current email stays active
-            until the new one is confirmed.
+            We send a confirmation link to the new address. Your current email stays active until
+            the new one is confirmed.
           </p>
           <form className="account-form" onSubmit={handleEmailChange} noValidate>
             <label className="field-label" htmlFor="account-new-email">
@@ -230,9 +234,7 @@ export function AccountPage() {
           <h2 className="display" id="account-password">
             Change password
           </h2>
-          <p className="account-card-copy">
-            Changing your password signs you out of every device.
-          </p>
+          <p className="account-card-copy">Changing your password signs you out of every device.</p>
           <form className="account-form" onSubmit={handlePasswordChange} noValidate>
             <label className="field-label" htmlFor="account-current-password">
               Current password

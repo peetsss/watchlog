@@ -32,7 +32,3 @@ class InvalidActionError(LobbyError):
 
 class AlreadyActiveLobbyError(LobbyError):
     pass
-
-
-class InvalidPoolError(LobbyError):
-    pass

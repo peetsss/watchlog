@@ -64,6 +64,20 @@ async def test_expired_token_is_rejected(db_session: AsyncSession) -> None:
         await consume_email_token(db_session, raw, "reset_password")
 
 
+async def test_tokens_are_scoped_to_their_purpose(db_session: AsyncSession) -> None:
+    user = await _user(db_session)
+    reset_raw = await issue_email_token(db_session, user, "reset_password")
+    verify_raw = await issue_email_token(db_session, user, "verify_email")
+
+    with pytest.raises(AppError):
+        await consume_email_token(db_session, reset_raw, "verify_email")
+    with pytest.raises(AppError):
+        await consume_email_token(db_session, verify_raw, "reset_password")
+
+    assert await consume_email_token(db_session, reset_raw, "reset_password") is not None
+    assert await consume_email_token(db_session, verify_raw, "verify_email") is not None
+
+
 async def test_change_email_token_keeps_the_target_address(db_session: AsyncSession) -> None:
     user = await _user(db_session)
 

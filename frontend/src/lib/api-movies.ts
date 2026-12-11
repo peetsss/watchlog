@@ -5,19 +5,19 @@ import {
   movieDetailToView,
   movieSearchToView,
 } from "./adapters";
-import { api, ApiError, unwrap } from "./api";
+import { api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { movieKeys } from "./query-keys";
+import { retryUnlessUnavailable } from "./query-policy";
+import { requiredValue } from "./required";
 
-function retryUnlessUnavailable(failureCount: number, error: Error): boolean {
-  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
-  if (error instanceof ApiError && error.code === "tmdb_unavailable") return false;
-  return failureCount < 1;
-}
+export type SearchEventInput = components["schemas"]["SearchInteractionIn"];
 
-async function fetchMovieSearch(query: string): Promise<MovieSearchView[]> {
+async function fetchMovieSearch(query: string, year: number | null): Promise<MovieSearchView[]> {
   const payload = await unwrap<components["schemas"]["MovieSearchEnvelope"]>(
-    api.GET("/api/movies/search", { params: { query: { q: query } } }),
+    api.GET("/api/movies/search", {
+      params: { query: { q: query, year: year ?? undefined } },
+    }),
   );
   return payload.movies.map(movieSearchToView);
 }
@@ -29,22 +29,26 @@ async function fetchMovieDetail(movieId: number): Promise<MovieDetailView> {
   return movieDetailToView(payload);
 }
 
-export function useMovieSearch(query: string) {
+export function useMovieSearch(query: string, year: number | null = null) {
   return useQuery({
-    queryKey: movieKeys.search(query),
-    queryFn: () => fetchMovieSearch(query),
+    queryKey: movieKeys.search(query, year),
+    queryFn: () => fetchMovieSearch(query, year),
     enabled: query.trim().length > 0,
     staleTime: 60_000,
     retry: retryUnlessUnavailable,
   });
 }
 
-export function useMovieDetail(movieId: number | null, enabled: boolean) {
+export function useMovieDetail(movieId: number | null) {
   return useQuery({
-    queryKey: movieKeys.detail(movieId ?? 0),
-    queryFn: () => fetchMovieDetail(movieId as number),
-    enabled: enabled && movieId !== null,
+    queryKey: movieKeys.detail(movieId),
+    queryFn: () => fetchMovieDetail(requiredValue(movieId)),
+    enabled: movieId !== null,
     staleTime: 5 * 60_000,
     retry: retryUnlessUnavailable,
   });
+}
+
+export async function recordSearchEvent(event: SearchEventInput): Promise<void> {
+  await unwrap(api.POST("/api/movies/search/events", { body: event }));
 }

@@ -1,33 +1,21 @@
+import { ArrowRight, ArrowUpRight, Clapperboard, Film, Link2, Star, Users } from "lucide-react";
 import { useState } from "react";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Clapperboard,
-  Film,
-  Link2,
-  Loader2,
-  Star,
-  Users,
-} from "lucide-react";
 import { Link } from "react-router-dom";
 import { Avatar, AvatarStack } from "../components/Avatar";
 import { Button } from "../components/Button";
-import { EmptyState } from "../components/EmptyState";
 import { JoinDialog } from "../components/JoinDialog";
 import { LegalLinks } from "../components/LegalLinks";
 import { MoviePoster } from "../components/MoviePoster";
 import { NightDialog } from "../components/NightDialog";
 import { PosterStack } from "../components/PosterStack";
+import { ScreenState } from "../components/ScreenState";
 import { StartNightDialog } from "../components/StartNightDialog";
-import {
-  formatDate,
-  type HomeActiveLobbyView,
-  type HomeLogEntryView,
-  type MovieSummaryView,
-} from "../lib/adapters";
-import { useGroupFilmScores } from "../lib/api-groups";
+import type { HomeLogEntryView } from "../lib/adapters";
+import { formatDate, movieMeta } from "../lib/adapters";
+import { useFilmScores } from "../lib/api-groups";
 import { useHome } from "../lib/api-home";
 import { cx } from "../lib/cx";
+import { activeNightCopy } from "../lib/night-view";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./hub.css";
 
@@ -37,45 +25,8 @@ function excerpt(text: string, limit = 150): string {
   return `${clean.slice(0, limit).replace(/\s+\S*$/, "")}…`;
 }
 
-function filmMeta(movie: MovieSummaryView): string {
-  return [
-    movie.year,
-    movie.runtime ? `${movie.runtime} min` : null,
-    movie.genres.slice(0, 2).join(", "),
-    movie.director ? `Dir. ${movie.director}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 function scoreLabel(score: number | null): string {
   return score !== null ? score.toFixed(1) : "—";
-}
-
-function activeHeadline(active: HomeActiveLobbyView): string {
-  if (active.status === "ready") return "The room is filling up.";
-  if (active.status === "playing") {
-    return active.currentMovieTitle
-      ? `${active.currentMovieTitle} is on the table.`
-      : "One movie is on the table.";
-  }
-  return "The shortlist is ready.";
-}
-
-function activeCopy(active: HomeActiveLobbyView): string {
-  if (active.status === "ready") {
-    return `${active.playerCount} in the room. Ready up and the host can start.`;
-  }
-  if (active.status === "playing") {
-    return `${active.playerCount} in the room. Everyone votes before the reveal.`;
-  }
-  return `${active.playerCount} in the room. One pick each; picks stay hidden.`;
-}
-
-function activeStage(active: HomeActiveLobbyView): string {
-  if (active.status === "ready") return "Waiting room";
-  if (active.status === "playing") return "Voting";
-  return "Final round";
 }
 
 export function HubPage() {
@@ -88,17 +39,12 @@ export function HubPage() {
   const home = homeQuery.data;
   const featured = home?.featuredGroup ?? null;
   const active = home?.activeLobby ?? null;
+  const nightCopy = active ? activeNightCopy(active) : null;
   const log = home?.log ?? [];
   const featureNight = log[0] ?? null;
   const archiveNights = log.slice(1);
-  const featuredScores = useGroupFilmScores(
-    featureNight?.groupId ?? "",
-    featureNight?.filmId ?? null,
-    Boolean(featureNight),
-  );
-  const scored = [...(featuredScores.data ?? [])].sort(
-    (a, b) => b.score - a.score || a.person.name.localeCompare(b.person.name),
-  );
+  const featuredScores = useFilmScores(featureNight?.groupId, featureNight?.filmId ?? null);
+  const scored = featuredScores.scores;
 
   const today = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
@@ -109,10 +55,7 @@ export function HubPage() {
   if (homeQuery.isPending) {
     return (
       <div className="page-inner hub-page">
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening your home…</span>
-        </p>
+        <ScreenState state="loading" label="Opening your home…" />
       </div>
     );
   }
@@ -120,11 +63,12 @@ export function HubPage() {
   if (homeQuery.isError || !home) {
     return (
       <div className="page-inner hub-page">
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Film size={24} />}
           title="Home didn't load."
           body={homeQuery.error?.message ?? "Try again in a moment."}
-          action={<button type="button" className="btn btn-secondary btn-md" onClick={() => void homeQuery.refetch()}>Try again</button>}
+          retry={() => void homeQuery.refetch()}
         />
       </div>
     );
@@ -164,13 +108,13 @@ export function HubPage() {
               <span className="section-kicker">
                 {active.groupName ?? `Hosted by ${active.hostUsername ?? "a member"}`}
               </span>
-              <h2 className="display">{activeHeadline(active)}</h2>
-              <p className="hub-board-live-copy">{activeCopy(active)}</p>
+              <h2 className="display">{nightCopy?.headline}</h2>
+              <p className="hub-board-live-copy">{nightCopy?.body}</p>
               <div className="hub-board-live-players">
                 <Users size={14} aria-hidden="true" />
                 <span>
                   {active.playerCount} {active.playerCount === 1 ? "player" : "players"} ·{" "}
-                  {activeStage(active)}
+                  {nightCopy?.stage}
                 </span>
               </div>
               <Link
@@ -223,12 +167,9 @@ export function HubPage() {
                   type="button"
                   className="hub-board-last is-link"
                   onClick={() => setNightDetail(featured.lastWatched)}
-                  aria-label={`Revisit ${featured.lastWatched.movie.title}, club score ${scoreLabel(featured.lastWatched.clubScore)}`}
                 >
                   <span className="section-kicker">Last watched</span>
-                  <span className="hub-board-last-title">
-                    {featured.lastWatched.movie.title}
-                  </span>
+                  <span className="hub-board-last-title">{featured.lastWatched.movie.title}</span>
                   <span className="hub-board-last-score">
                     <Star size={11} fill="currentColor" aria-hidden="true" />
                     {scoreLabel(featured.lastWatched.clubScore)}
@@ -240,10 +181,7 @@ export function HubPage() {
                 <Link to={`/groups/${featured.id}`} className="btn btn-secondary btn-sm">
                   Open the watchlist <ArrowUpRight size={14} />
                 </Link>
-                <Link
-                  to={`/search?group=${featured.id}`}
-                  className="text-link hub-board-idle-link"
-                >
+                <Link to={`/search?group=${featured.id}`} className="text-link hub-board-idle-link">
                   Add a movie <ArrowUpRight size={14} />
                 </Link>
               </div>
@@ -293,8 +231,7 @@ export function HubPage() {
             </p>
           </div>
           <span className="hub-log-count">
-            {home.crews.watchedCount}{" "}
-            {home.crews.watchedCount === 1 ? "night" : "nights"} logged
+            {home.crews.watchedCount} {home.crews.watchedCount === 1 ? "night" : "nights"} logged
           </span>
         </header>
 
@@ -304,10 +241,13 @@ export function HubPage() {
               type="button"
               className="hub-log-feature"
               onClick={() => setNightDetail(featureNight)}
-              aria-label={`Revisit ${featureNight.movie.title}, club score ${scoreLabel(featureNight.clubScore)}`}
             >
               <span className="hub-log-feature-poster">
-                <MoviePoster src={featureNight.movie.poster} title={featureNight.movie.title} />
+                <MoviePoster
+                  src={featureNight.movie.poster}
+                  title={featureNight.movie.title}
+                  priority
+                />
               </span>
               <span className="hub-log-feature-copy">
                 <span className="hub-log-feature-top">
@@ -320,13 +260,13 @@ export function HubPage() {
                   {featureNight.movie.title}
                 </strong>
                 <span className="hub-log-feature-film-meta">
-                  {filmMeta(featureNight.movie)}
+                  {movieMeta(featureNight.movie, { includeDirector: true })}
                 </span>
                 <span className="hub-log-feature-note">
                   {excerpt(featureNight.movie.description, 165)}
                 </span>
                 {scored.length ? (
-                  <span className="hub-log-feature-people" aria-label="Member scores">
+                  <span className="hub-log-feature-people">
                     {scored.map(({ person, score }) => (
                       <span
                         className="hub-log-feature-person"
@@ -344,6 +284,7 @@ export function HubPage() {
                 <span className="hub-log-feature-foot">
                   <span
                     className="hub-log-feature-score"
+                    role="img"
                     aria-label={
                       featureNight.scoreCount
                         ? `Club score ${scoreLabel(featureNight.clubScore)} from ${featureNight.scoreCount} scores`
@@ -391,7 +332,6 @@ export function HubPage() {
                     className="hub-log-archive-entry"
                     key={`${night.groupId}-${night.filmId}`}
                     onClick={() => setNightDetail(night)}
-                    aria-label={`Revisit ${night.movie.title}, club score ${scoreLabel(night.clubScore)}`}
                   >
                     <span className="hub-log-archive-poster">
                       <MoviePoster src={night.movie.poster} title={night.movie.title} />
@@ -400,9 +340,7 @@ export function HubPage() {
                       <span className="hub-log-archive-meta">
                         {night.groupName} · {formatDate(night.watchedAt)}
                       </span>
-                      <strong className="display hub-log-archive-title">
-                        {night.movie.title}
-                      </strong>
+                      <strong className="display hub-log-archive-title">{night.movie.title}</strong>
                       <span className="hub-log-archive-note">
                         {excerpt(night.movie.description, 110)}
                       </span>
@@ -412,8 +350,7 @@ export function HubPage() {
                           <strong>{scoreLabel(night.clubScore)}</strong>
                           {night.scoreCount ? (
                             <span>
-                              {night.scoreCount}{" "}
-                              {night.scoreCount === 1 ? "score" : "scores"}
+                              {night.scoreCount} {night.scoreCount === 1 ? "score" : "scores"}
                             </span>
                           ) : null}
                         </span>
@@ -426,9 +363,7 @@ export function HubPage() {
             ) : null}
           </div>
         ) : (
-          <p className="hub-log-empty">
-            No nights logged yet. The first one is still ahead.
-          </p>
+          <p className="hub-log-empty">No nights logged yet. The first one is still ahead.</p>
         )}
       </section>
 

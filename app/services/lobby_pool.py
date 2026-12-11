@@ -1,47 +1,76 @@
-from collections.abc import Iterable
+from typing import cast
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
-from app.domain.lobby.exceptions import InvalidPoolError
-from app.models.group import Group, GroupMovie
-from app.models.movie import Movie
+from app.domain.lobby.exceptions import InvalidActionError
+from app.models.group import Group
+from app.services import recommendations
 
 
-def normalize_pool(movie_ids: Iterable[int]) -> tuple[int, ...]:
-    normalized: dict[int, None] = {}
-    for movie_id in movie_ids:
-        if isinstance(movie_id, bool) or not isinstance(movie_id, int) or movie_id <= 0:
-            raise InvalidPoolError(f"Invalid movie id in pool: {movie_id!r}")
-        normalized[movie_id] = None
-    return tuple(normalized)
+def validate_pool_request(
+    strategy: str,
+    group: Group | None,
+    model: str | None,
+    model_digest: str | None,
+) -> None:
+    if strategy not in rules.REQUESTED_POOL_STRATEGIES:
+        raise ValueError(f"Unsupported pool strategy: {strategy}")
+    if strategy == rules.POOL_TASTE and group is None:
+        raise InvalidActionError("Taste picks require a group.")
+    if strategy == rules.POOL_TASTE and (model is None or model_digest is None):
+        raise ValueError("Taste pools require an embedding model and digest")
 
 
-async def select_random_pool(db: AsyncSession, group: Group | None = None, size: int = rules.POOL_SIZE) -> list[int]:
-    if size < 1:
-        raise InvalidPoolError(f"Pool size must be at least 1, got {size}")
-    statement = select(Movie.id).where(Movie.adult.is_(False))
-    if group is not None:
-        statement = statement.where(Movie.id.not_in(select(GroupMovie.movie_id).where(GroupMovie.group_id == group.id)))
-    statement = statement.order_by(func.random()).limit(size)
-    return list(await db.scalars(statement))
-
-
-async def resolve_pool(
+async def select_pool(
     db: AsyncSession,
-    pool: Iterable[int] | None,
     group: Group | None = None,
     size: int = rules.POOL_SIZE,
-) -> list[int]:
-    if pool is None:
-        return await select_random_pool(db, group=group, size=size)
+    *,
+    strategy: str = rules.POOL_RANDOM,
+    model: str | None = None,
+    model_digest: str | None = None,
+) -> recommendations.PoolSelection:
+    if size < 1:
+        raise ValueError(f"Pool size must be at least 1, got {size}")
+    validate_pool_request(strategy, group, model, model_digest)
 
-    normalized = normalize_pool(pool)
-    if not normalized:
-        return []
-    existing = set(await db.scalars(select(Movie.id).where(Movie.id.in_(normalized))))
-    missing = [movie_id for movie_id in normalized if movie_id not in existing]
-    if missing:
-        raise InvalidPoolError(f"Unknown movie ids in pool: {missing}")
-    return list(normalized)
+    excluded = await recommendations.watched_movie_ids(db, group.id) if group is not None else set()
+    if strategy == rules.POOL_RANDOM:
+        return recommendations.PoolSelection(
+            movie_ids=await recommendations.random_pool(db, exclude_movie_ids=excluded, size=size),
+            strategy=rules.POOL_RANDOM,
+        )
+    taste_group = cast(Group, group)
+    taste_model = cast(str, model)
+    taste_model_digest = cast(str, model_digest)
+
+    centroid = await recommendations.taste_centroid(
+        db,
+        taste_group.id,
+        model=taste_model,
+        model_digest=taste_model_digest,
+    )
+    if centroid is None:
+        return recommendations.PoolSelection(
+            movie_ids=await recommendations.diverse_popular_pool(db, exclude_movie_ids=excluded, size=size),
+            strategy=rules.POOL_POPULAR,
+        )
+
+    movie_ids = await recommendations.rank_by_centroid(
+        db,
+        centroid,
+        exclude_movie_ids=excluded,
+        size=size,
+        model=taste_model,
+        model_digest=taste_model_digest,
+    )
+    if len(movie_ids) < size:
+        movie_ids.extend(
+            await recommendations.diverse_popular_pool(
+                db,
+                exclude_movie_ids=excluded | set(movie_ids),
+                size=size - len(movie_ids),
+            )
+        )
+    return recommendations.PoolSelection(movie_ids=movie_ids, strategy=rules.POOL_TASTE)

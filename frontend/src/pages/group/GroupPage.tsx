@@ -1,4 +1,3 @@
-import { useMemo, useState } from "react";
 import {
   ArrowRight,
   ChevronRight,
@@ -10,121 +9,72 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Avatar, AvatarStack } from "../../components/Avatar";
 import { Button, buttonClass } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { MoviePoster } from "../../components/MoviePoster";
+import { ScreenState } from "../../components/ScreenState";
 import { StartNightDialog } from "../../components/StartNightDialog";
-import { formatDate, type GroupFilmView } from "../../lib/adapters";
-import {
-  getGroupInviteLink,
-  useGroup,
-  useGroupStats,
-  useGroupWatchlist,
-  useSetFilmScore,
-} from "../../lib/api-groups";
+import type { GroupFilmView } from "../../lib/adapters";
+import { formatDate, movieMeta } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
+import { getGroupInviteLink, useSetFilmScore } from "../../lib/api-groups";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
+import type { GroupSort } from "../../lib/group-view";
+import { nightAction } from "../../lib/night-view";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { useToast } from "../../state/Toast";
 import { GroupFilmSheet } from "./GroupFilmSheet";
 import { GroupScoreDialog } from "./GroupScoreDialog";
+import { useGroupScreen } from "./useGroupScreen";
 import "./group.css";
-
-type Filter = "all" | "up_next" | "watched";
-type Sort = "recent" | "score" | "title";
-
-function filmMeta(film: GroupFilmView): string {
-  const movie = film.movie;
-  return [
-    movie.year,
-    movie.runtime ? `${movie.runtime} min` : null,
-    movie.genres.slice(0, 2).join(", "),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
 
 export function GroupPage() {
   const { id } = useParams<{ id: string }>();
-  const groupQuery = useGroup(id);
-  const watchlistQuery = useGroupWatchlist(id);
-  const statsQuery = useGroupStats(id);
+  const screen = useGroupScreen(id);
   const setScore = useSetFilmScore();
   const { showToast } = useToast();
 
-  const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<Sort>("recent");
   const [sheetId, setSheetId] = useState<number | null>(null);
   const [scoreId, setScoreId] = useState<number | null>(null);
   const [inviting, setInviting] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
 
-  const group = groupQuery.data ?? null;
-  const films = watchlistQuery.data ?? [];
+  const {
+    group,
+    films,
+    visibleFilms: visible,
+    stats,
+    filter,
+    setFilter,
+    query,
+    setQuery,
+    sort,
+    setSort,
+  } = screen;
   usePageTitle(group?.name ?? "Group");
 
   const sheetFilm = films.find((film) => film.id === sheetId) ?? null;
   const scoreFilm = films.find((film) => film.id === scoreId) ?? null;
 
-  const stats = useMemo(() => {
-    const upNext = films.filter((film) => film.status === "up_next").length;
-    const watched = films.filter((film) => film.status === "watched").length;
-    const scoreCount = films.reduce((sum, film) => sum + film.scoreCount, 0);
-    return {
-      total: statsQuery.data?.filmCount ?? films.length,
-      upNext: statsQuery.data?.upNextCount ?? upNext,
-      watched: statsQuery.data?.watchedCount ?? watched,
-      average: statsQuery.data?.averageScore ?? null,
-      scoreCount,
-    };
-  }, [films, statsQuery.data]);
-
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const filtered = films.filter((film) => {
-      if (filter !== "all" && film.status !== filter) return false;
-      if (!needle) return true;
-      const haystack = `${film.movie.title} ${film.movie.director ?? ""} ${film.movie.genres.join(" ")}`;
-      return haystack.toLowerCase().includes(needle);
-    });
-
-    if (sort === "title") {
-      return [...filtered].sort((a, b) => a.movie.title.localeCompare(b.movie.title));
-    }
-    if (sort === "score") {
-      return [...filtered].sort((a, b) => {
-        if (a.clubScore === null && b.clubScore === null) {
-          return a.movie.title.localeCompare(b.movie.title);
-        }
-        if (a.clubScore === null) return 1;
-        if (b.clubScore === null) return -1;
-        return b.clubScore - a.clubScore || a.movie.title.localeCompare(b.movie.title);
-      });
-    }
-    return filtered;
-  }, [films, filter, query, sort]);
-
-  if (groupQuery.isPending || watchlistQuery.isPending) {
+  if (screen.loading) {
     return (
       <div className="page-inner group-page">
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening the watchlist…</span>
-        </p>
+        <ScreenState state="loading" label="Opening the watchlist…" />
       </div>
     );
   }
 
-  if (groupQuery.isError || watchlistQuery.isError) {
-    const error = groupQuery.error ?? watchlistQuery.error;
+  if (screen.error) {
+    const error = screen.error;
     const denied = error instanceof ApiError && [403, 404].includes(error.status);
     return (
       <div className="page-inner group-page">
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Film size={24} />}
           title={denied ? "This group isn't here." : "The group didn't load."}
           body={
@@ -134,17 +84,11 @@ export function GroupPage() {
                 ? error.message
                 : "Try again in a moment."
           }
+          retry={denied ? undefined : () => void screen.retry()}
           action={
-            <div className="empty-actions">
-              {!denied ? (
-                <Button onClick={() => void Promise.all([groupQuery.refetch(), watchlistQuery.refetch()])}>
-                  Try again
-                </Button>
-              ) : null}
-              <Link to="/groups" className={buttonClass("primary", "md")}>
-                Back to groups
-              </Link>
-            </div>
+            <Link to="/groups" className={buttonClass("primary", "md")}>
+              Back to groups
+            </Link>
           }
         />
       </div>
@@ -152,6 +96,7 @@ export function GroupPage() {
   }
 
   if (!group) return null;
+  const action = nightAction(group.activeLobby);
 
   const handleInvite = async () => {
     setInviting(true);
@@ -160,9 +105,7 @@ export function GroupPage() {
       const copied = await copyText(link);
       showToast(copied ? "Invite link copied." : "Couldn't copy the link — try again.");
     } catch (error) {
-      showToast(
-        error instanceof ApiError ? error.message : "Couldn't create an invite link.",
-      );
+      showToast(error instanceof ApiError ? error.message : "Couldn't create an invite link.");
     } finally {
       setInviting(false);
     }
@@ -189,8 +132,8 @@ export function GroupPage() {
             <span>{group.name}</span>
           </p>
           <p className="eyebrow">
-            The watchlist <span className="dot-sep">·</span>{" "}
-            {group.memberCount} {group.memberCount === 1 ? "member" : "members"}
+            The watchlist <span className="dot-sep">·</span> {group.memberCount}{" "}
+            {group.memberCount === 1 ? "member" : "members"}
           </p>
           <h1 className="display group-title">{group.name}</h1>
           <p className="group-desc">
@@ -212,20 +155,13 @@ export function GroupPage() {
           <Link to={`/search?group=${group.id}`} className={buttonClass("secondary", "md")}>
             <Plus size={15} /> Add a movie
           </Link>
-          <Button onClick={() => setStartOpen(true)}>
-            {group.activeLobby
-              ? group.activeLobby.isParticipant
-                ? "Reopen the night"
-                : group.activeLobby.canJoin
-                  ? "Join the night"
-                  : "Night in progress"
-              : "Start a night"}{" "}
-            <ArrowRight size={16} />
+          <Button onClick={() => setStartOpen(true)} disabled={action.disabled}>
+            {action.label} <ArrowRight size={16} />
           </Button>
         </div>
       </header>
 
-      <div className="group-stats" aria-label="Watchlist summary">
+      <div className="group-stats">
         <div className="group-stat">
           <strong>{stats.total}</strong>
           <span>Movies</span>
@@ -246,7 +182,7 @@ export function GroupPage() {
       </div>
 
       <div className="group-toolbar">
-        <div className="group-tabs" role="group" aria-label="Filter the watchlist">
+        <fieldset className="group-tabs" aria-label="Filter the watchlist">
           <button
             type="button"
             className={cx("group-tab", filter === "all" && "is-active")}
@@ -271,7 +207,7 @@ export function GroupPage() {
           >
             Watched <span>{stats.watched}</span>
           </button>
-        </div>
+        </fieldset>
 
         <div className="search-field group-search">
           <Search size={16} aria-hidden="true" />
@@ -283,7 +219,12 @@ export function GroupPage() {
             aria-label="Search the watchlist"
           />
           {query ? (
-            <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+            <button
+              type="button"
+              className="search-clear"
+              aria-label="Clear search"
+              onClick={() => setQuery("")}
+            >
               <X size={14} />
             </button>
           ) : null}
@@ -291,7 +232,11 @@ export function GroupPage() {
 
         <label className="group-sort">
           <span>Sort</span>
-          <select value={sort} onChange={(event) => setSort(event.target.value as Sort)} aria-label="Sort the watchlist">
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as GroupSort)}
+            aria-label="Sort the watchlist"
+          >
             <option value="recent">Recently added</option>
             <option value="score">Highest score</option>
             <option value="title">Title</option>
@@ -302,10 +247,9 @@ export function GroupPage() {
       {visible.length ? (
         <>
           <div className="watch-grid">
-            {visible.map((film) => {
+            {visible.map((film, index) => {
               const movie = film.movie;
               const watched = film.status === "watched";
-              const addedBy = group.members.find((member) => member.name === film.addedBy);
               const average = film.clubScore;
 
               return (
@@ -319,7 +263,7 @@ export function GroupPage() {
                     }, ${film.scoreCount} ${film.scoreCount === 1 ? "score" : "scores"}`}
                   />
                   <div className="watch-card-poster">
-                    <MoviePoster src={movie.poster} title={movie.title} />
+                    <MoviePoster src={movie.poster} title={movie.title} priority={index < 3} />
                     <span className={cx("watch-card-status", `is-${film.status}`)}>
                       {watched ? "Watched" : "Up next"}
                     </span>
@@ -327,7 +271,7 @@ export function GroupPage() {
 
                   <div className="watch-card-body">
                     <h2>{movie.title}</h2>
-                    <p className="watch-card-meta">{filmMeta(film)}</p>
+                    <p className="watch-card-meta">{movieMeta(film.movie)}</p>
 
                     <div className={cx("watch-score", !watched && "is-up-next")}>
                       <div className="watch-score-top">
@@ -341,7 +285,10 @@ export function GroupPage() {
                             : "No scores yet"}
                         </span>
                       </div>
-                      <div className={cx("watch-score-track", !film.scoreCount && "is-empty")} aria-hidden="true">
+                      <div
+                        className={cx("watch-score-track", !film.scoreCount && "is-empty")}
+                        aria-hidden="true"
+                      >
                         {average !== null ? (
                           <span
                             className="watch-score-dot"
@@ -365,9 +312,9 @@ export function GroupPage() {
                     </div>
 
                     <div className="watch-card-added">
-                      {addedBy ? <Avatar person={addedBy} size={16} /> : null}
+                      {film.addedBy ? <Avatar person={film.addedBy} size={16} /> : null}
                       <span>
-                        {film.addedBy ? `${film.addedBy} · ` : ""}
+                        {film.addedBy ? `${film.addedBy.name} · ` : ""}
                         {formatDate(film.addedAt)}
                       </span>
                     </div>
@@ -438,11 +385,7 @@ export function GroupPage() {
         }}
       />
 
-      <StartNightDialog
-        open={startOpen}
-        onOpenChange={setStartOpen}
-        initialGroupId={group.id}
-      />
+      <StartNightDialog open={startOpen} onOpenChange={setStartOpen} initialGroupId={group.id} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import type { Person } from "../data";
 import { cx } from "../lib/cx";
+import type { Person } from "../lib/person";
 
 export function Avatar({
   person,

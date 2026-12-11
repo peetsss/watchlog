@@ -1,24 +1,23 @@
 import logging
-from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from sqlalchemy import func, select
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, SessionDataDep, SessionStoreDep, SettingsDep
-from app.core.db import SessionDep
-from app.core.errors import AppError
-from app.core.rate_limit import rate_limit
-from app.core.sessions import (
-    clear_auth_cookies,
-    new_session,
-    set_auth_cookies,
-    set_csrf_cookie,
-    set_session_cookie,
-    ttl_for,
+from app.api.deps import (
+    CurrentUser,
+    LobbyHubDep,
+    SessionDataDep,
+    SessionStoreDep,
+    SessionUnitDep,
+    SettingsDep,
 )
-from app.models.group import Review
+from app.core.config import Settings
+from app.core.db import SessionDep
+from app.core.errors import AppError, error_payload
+from app.core.rate_limit import rate_limit
+from app.core.sessions import SessionStore, new_session
 from app.models.guest import Guest
 from app.models.user import User
 from app.schemas.auth import (
@@ -31,67 +30,98 @@ from app.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     SessionEnvelope,
-    SessionViewer,
     VerifyEmailRequest,
-    ViewerEnvelope,
-    ViewerStats,
 )
 from app.services import account as account_service
-from app.services.auth import authenticate, create_user, ensure_session, start_member_session
-from app.services.guest import claim_guest, create_guest
-from app.services.scores import round_score
-from app.services.viewer import color_for, initials_for, viewer_for
-
-logger = logging.getLogger(__name__)
+from app.services.auth import authenticate, create_user, ensure_session, rotate_session, start_member_session
+from app.services.guest import claim_guest_for_session, create_guest
+from app.services.lobby_unit import LobbyUnit
+from app.services.request_session import request_session
+from app.services.session_service import SessionRevocation, SessionService
+from app.services.viewer import anonymous_session_envelope, guest_session_envelope, session_envelope
+from app.services.viewer_session import guest_is_active, resolve_guest, resolve_member
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
+logger = logging.getLogger(__name__)
+
 
 def _guest_id_from_request(request: Request) -> UUID | None:
-    session = getattr(request.state, "session", None)
+    session = request_session(request).data
     if session is None or session.kind != "guest":
         return None
     return session.guest_id
 
 
-async def _member_session(db: AsyncSession, user: User) -> SessionEnvelope:
-    count, average = (
-        await db.execute(select(func.count(Review.id), func.avg(Review.score)).where(Review.user_id == user.id))
-    ).one()
-    return SessionEnvelope(
-        mode="member",
-        viewer=SessionViewer(
-            mode="member",
-            id=str(user.id),
-            name=user.username,
-            initials=initials_for(user.username),
-            color=color_for(user.id),
-            is_guest=False,
-            email_verified=user.email_verified_at is not None,
-        ),
-        stats=ViewerStats(
-            titles_watched=int(count or 0),
-            average_score=round_score(average),
-        ),
-        email=user.email,
-    )
+async def _apply_revocation(
+    request: Request,
+    store: SessionStore,
+    settings: Settings,
+    revocation: SessionRevocation,
+) -> Response | None:
+    try:
+        await SessionService(store, settings).revoke_user(revocation.user_id)
+    except Exception:
+        logger.exception("Failed to revoke sessions for user %s", revocation.user_id)
+        failed = JSONResponse(
+            error_payload(
+                "session_revocation_failed",
+                "The password changed, but other sessions could not be revoked.",
+            ),
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+        request_session(request).clear()
+        return failed
+    return None
 
 
-def _guest_session(guest: Guest) -> SessionEnvelope:
-    return SessionEnvelope(
-        mode="guest",
-        viewer=SessionViewer(
-            mode="guest",
-            id=str(guest.id),
-            name=guest.display_name,
-            initials=initials_for(guest.display_name),
-            color=color_for(str(guest.id)),
-            is_guest=True,
-            email_verified=False,
-        ),
-        stats=None,
-        email=None,
+async def _finish_password_change(
+    request: Request,
+    store: SessionStore,
+    settings: Settings,
+    response: Response,
+    revocation: SessionRevocation,
+) -> Response:
+    failed = await _apply_revocation(request, store, settings, revocation)
+    if failed is not None:
+        return failed
+    request_session(request).clear()
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
+
+
+async def _claim_request_guest(
+    db: AsyncSession,
+    unit: LobbyUnit,
+    request: Request,
+    user: User,
+) -> None:
+    guest_id = _guest_id_from_request(request)
+    if guest_id is None:
+        return
+    _, outcomes = await claim_guest_for_session(db, guest_id, user)
+    for outcome in outcomes:
+        unit.record(outcome)
+
+
+async def _finish_member_sign_in(
+    db: AsyncSession,
+    request: Request,
+    settings: Settings,
+    store: SessionStore,
+    user: User,
+    *,
+    session_epoch: int,
+) -> SessionEnvelope:
+    session_id, data = await start_member_session(
+        request,
+        store,
+        settings,
+        user,
+        session_epoch=session_epoch,
     )
+    request_session(request).issue(session_id, data)
+    return await session_envelope(db, user)
 
 
 @router.get(
@@ -106,28 +136,33 @@ async def csrf(
     store: SessionStoreDep,
 ) -> CSRFResponse:
     session_id, data = await ensure_session(request, store, settings)
-    set_session_cookie(response, session_id, data, settings)
-    set_csrf_cookie(response, data, settings)
+    request_session(request).issue(session_id, data)
     response.headers["Cache-Control"] = "no-store"
     return CSRFResponse(csrf_token=data.csrf)
 
 
 @router.get("/session", response_model=SessionEnvelope)
-async def session(data: SessionDataDep, response: Response, db: SessionDep) -> SessionEnvelope:
+async def session(
+    request: Request,
+    data: SessionDataDep,
+    response: Response,
+    db: SessionDep,
+    settings: SettingsDep,
+    store: SessionStoreDep,
+) -> SessionEnvelope:
     response.headers["Cache-Control"] = "no-store"
-    if data is not None and data.kind == "member" and data.user_id is not None:
-        user = await db.get(User, data.user_id)
-        if user is not None and user.is_active:
-            return await _member_session(db, user)
-    if data is not None and data.kind == "guest" and data.guest_id is not None:
-        guest = await db.get(Guest, data.guest_id)
-        if (
-            guest is not None
-            and guest.claimed_by_user_id is None
-            and (guest.expires_at is None or guest.expires_at > datetime.now(UTC))
-        ):
-            return _guest_session(guest)
-    return SessionEnvelope(mode="anonymous", viewer=None, stats=None, email=None)
+    user = await resolve_member(db, data)
+    if user is not None:
+        return await session_envelope(db, user)
+    guest = await resolve_guest(db, data, settings, touch=False)
+    if guest is not None:
+        return guest_session_envelope(guest)
+    if data is not None:
+        record = request_session(request)
+        if record.session_id is not None:
+            await store.delete(record.session_id)
+        record.clear()
+    return anonymous_session_envelope()
 
 
 @router.post(
@@ -139,89 +174,89 @@ async def session(data: SessionDataDep, response: Response, db: SessionDep) -> S
 async def guest(
     payload: GuestCreateRequest,
     request: Request,
-    response: Response,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> SessionEnvelope:
-    current = getattr(request.state, "session", None)
+    current = request_session(request).data
     if current is not None and current.kind == "member":
         raise AppError("You are already signed in.", code="already_member", status_code=409)
     if current is not None and current.kind == "guest" and current.guest_id is not None:
-        existing = await db.get(Guest, current.guest_id)
-        if (
-            existing is not None
-            and existing.claimed_by_user_id is None
-            and (existing.expires_at is None or existing.expires_at > datetime.now(UTC))
-        ):
-            return _guest_session(existing)
+        existing = await unit.db.get(Guest, current.guest_id)
+        if guest_is_active(existing):
+            return guest_session_envelope(existing)
 
-    created = await create_guest(db, payload.display_name, settings.guest_session_ttl_seconds)
-    data = new_session("guest", guest_id=created.id)
-    ttl = ttl_for("guest", settings)
-    old_session_id = getattr(request.state, "session_id", None)
-    if old_session_id is not None:
-        session_id = await store.rotate(old_session_id, data, ttl)
-    else:
-        session_id = await store.create(data, ttl)
-    request.state.session = data
-    request.state.session_id = session_id
-    set_auth_cookies(response, session_id, data, settings)
-    return _guest_session(created)
+    async with unit.transaction():
+        created = await create_guest(unit.db, payload.display_name, settings.guest_session_ttl_seconds)
+    session_id, data = await rotate_session(
+        request,
+        store,
+        settings,
+        new_session("guest", guest_id=created.id),
+    )
+    request_session(request).issue(session_id, data)
+    return guest_session_envelope(created)
 
 
 @router.post(
     "/register",
-    response_model=ViewerEnvelope,
+    response_model=SessionEnvelope,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit("auth.register", 5, 3600, scope="ip"))],
 )
 async def register(
     payload: RegisterRequest,
     request: Request,
-    response: Response,
     db: SessionDep,
     settings: SettingsDep,
     store: SessionStoreDep,
-) -> ViewerEnvelope:
-    guest_id = _guest_id_from_request(request)
-    user = await create_user(db, payload.username, str(payload.email), payload.password)
-    await account_service.queue_verification_email(db, settings, user)
-    session_id, data = await start_member_session(request, store, settings, user)
-    set_auth_cookies(response, session_id, data, settings)
-    if guest_id is not None:
-        try:
-            await claim_guest(db, guest_id, user)
-        except Exception:
-            logger.exception("Failed to claim guest %s for user %s", guest_id, user.id)
-    return ViewerEnvelope(viewer=viewer_for(user))
+    hub: LobbyHubDep,
+) -> SessionEnvelope:
+    unit = LobbyUnit(db, hub.publish)
+    async with unit.transaction():
+        user = await create_user(db, payload.username, str(payload.email), payload.password)
+        await account_service.queue_verification_email(db, settings, user)
+        await _claim_request_guest(db, unit, request, user)
+    return await _finish_member_sign_in(
+        db,
+        request,
+        settings,
+        store,
+        user,
+        session_epoch=user.session_epoch,
+    )
 
 
 @router.post(
     "/login",
-    response_model=ViewerEnvelope,
+    response_model=SessionEnvelope,
     dependencies=[Depends(rate_limit("auth.login", 10, 900, scope="ip"))],
 )
 async def login(
     payload: LoginRequest,
     request: Request,
-    response: Response,
     db: SessionDep,
     settings: SettingsDep,
     store: SessionStoreDep,
-) -> ViewerEnvelope:
+    hub: LobbyHubDep,
+) -> SessionEnvelope:
     guest_id = _guest_id_from_request(request)
-    user = await authenticate(db, payload.identifier, payload.password)
-    if user is None:
+    authenticated = await authenticate(db, payload.identifier, payload.password)
+    if authenticated is None:
         raise AppError("Invalid username or password.", code="invalid_credentials", status_code=401)
-    session_id, data = await start_member_session(request, store, settings, user)
-    set_auth_cookies(response, session_id, data, settings)
+    user, session_epoch = authenticated
     if guest_id is not None:
-        try:
-            await claim_guest(db, guest_id, user)
-        except Exception:
-            logger.exception("Failed to claim guest %s for user %s", guest_id, user.id)
-    return ViewerEnvelope(viewer=viewer_for(user))
+        unit = LobbyUnit(db, hub.publish)
+        async with unit.transaction():
+            await _claim_request_guest(db, unit, request, user)
+    return await _finish_member_sign_in(
+        db,
+        request,
+        settings,
+        store,
+        user,
+        session_epoch=session_epoch,
+    )
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -231,10 +266,10 @@ async def logout(
     settings: SettingsDep,
     store: SessionStoreDep,
 ) -> None:
-    session_id = getattr(request.state, "session_id", None)
-    if session_id is not None:
-        await store.delete(session_id)
-    clear_auth_cookies(response, settings)
+    record = request_session(request)
+    if record.session_id is not None:
+        await store.delete(record.session_id)
+    record.clear()
 
 
 @router.post(
@@ -242,8 +277,9 @@ async def logout(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(rate_limit("auth.verify_email", 20, 3600, scope="ip"))],
 )
-async def verify_email(payload: VerifyEmailRequest, db: SessionDep) -> Response:
-    await account_service.verify_email(db, payload.token)
+async def verify_email(payload: VerifyEmailRequest, unit: SessionUnitDep) -> Response:
+    async with unit.transaction():
+        await account_service.verify_email(unit.db, payload.token)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -254,10 +290,11 @@ async def verify_email(payload: VerifyEmailRequest, db: SessionDep) -> Response:
 )
 async def resend_verification(
     payload: EmailRequest,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.resend_verification(db, settings, str(payload.email))
+    async with unit.transaction():
+        await account_service.resend_verification(unit.db, settings, str(payload.email))
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -268,10 +305,11 @@ async def resend_verification(
 )
 async def forgot_password(
     payload: EmailRequest,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.request_password_reset(db, settings, str(payload.email))
+    async with unit.transaction():
+        await account_service.request_password_reset(unit.db, settings, str(payload.email))
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -282,12 +320,15 @@ async def forgot_password(
 )
 async def reset_password(
     payload: ResetPasswordRequest,
-    db: SessionDep,
+    request: Request,
+    response: Response,
+    unit: SessionUnitDep,
+    settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
-    user = await account_service.reset_password(db, payload.token, payload.new_password)
-    await store.revoke_user_sessions(user.id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    async with unit.transaction():
+        revocation = await account_service.reset_password(unit.db, payload.token, payload.new_password)
+    return await _finish_password_change(request, store, settings, response, revocation)
 
 
 @router.post(
@@ -297,13 +338,21 @@ async def reset_password(
 )
 async def change_password(
     payload: ChangePasswordRequest,
+    request: Request,
+    response: Response,
     user: CurrentUser,
-    db: SessionDep,
+    unit: SessionUnitDep,
+    settings: SettingsDep,
     store: SessionStoreDep,
 ) -> Response:
-    await account_service.change_password(db, user, payload.current_password, payload.new_password)
-    await store.revoke_user_sessions(user.id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    async with unit.transaction():
+        revocation = await account_service.change_password(
+            unit.db,
+            user,
+            payload.current_password,
+            payload.new_password,
+        )
+    return await _finish_password_change(request, store, settings, response, revocation)
 
 
 @router.post(
@@ -314,8 +363,9 @@ async def change_password(
 async def change_email(
     payload: ChangeEmailRequest,
     user: CurrentUser,
-    db: SessionDep,
+    unit: SessionUnitDep,
     settings: SettingsDep,
 ) -> Response:
-    await account_service.change_email(db, settings, user, str(payload.new_email), payload.password)
+    async with unit.transaction():
+        await account_service.change_email(unit.db, settings, user, str(payload.new_email), payload.password)
     return Response(status_code=status.HTTP_202_ACCEPTED)

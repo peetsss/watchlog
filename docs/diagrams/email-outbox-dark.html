@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>watchlog email outbox lifecycle</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #2d3142;
+      --color-ink:     #f5f5f5;
+      --color-muted:   #bfc0c0;
+      --color-accent:  #f08a59;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Email</p>
+    <h1>the outbox is the queue</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="email-outbox-dark-title email-outbox-dark-desc">
+        <title id="email-outbox-dark-title">watchlog email outbox lifecycle</title>
+        <desc id="email-outbox-dark-desc">An account service writes an email token and an outbox row in the same transaction. Beat claims pending rows into queued with a 60 second lease, a worker claims queued rows into sending with an attempt increment, and completion writes either sent or failed. Retryable failures return to pending with backoff; the attempt ceiling and completion fences stop duplicate or slow attempts from overwriting newer state.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#2d3142"/>
+
+        <!-- Arrows -->
+        <path d="M 180,126 H 220" fill="none" stroke="#f08a59" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+        <path d="M 370,126 H 420" fill="none" stroke="#739fdf" stroke-width="1.3" marker-end="url(#arrow-link)"/>
+        <path d="M 570,126 H 620" fill="none" stroke="#739fdf" stroke-width="1.3" marker-end="url(#arrow-link)"/>
+        <path d="M 770,126 H 808" fill="none" stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <path d="M 695,160 V 220 Q 695,228 687,228 H 303 Q 295,228 295,220 V 160"
+              fill="none" stroke="#bfc0c0" stroke-width="1.1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <path d="M 760,160 V 300 H 770" fill="none" stroke="#bfc0c0" stroke-width="1.1" marker-end="url(#arrow)"/>
+        <path d="M 495,160 V 286 Q 495,294 503,294 H 620"
+              fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,4" marker-end="url(#arrow)"/>
+
+        <!-- Arrow labels -->
+        <rect x="376" y="112" width="38" height="14" rx="2" fill="#2d3142"/>
+        <text x="395" y="122" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">claim</text>
+
+        <rect x="576" y="112" width="38" height="14" rx="2" fill="#2d3142"/>
+        <text x="595" y="122" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">claim</text>
+
+        <rect x="470" y="220" width="88" height="14" rx="2" fill="#2d3142"/>
+        <text x="514" y="230" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">retry · backoff</text>
+
+        <rect x="702" y="224" width="106" height="14" rx="2" fill="#2d3142"/>
+        <text x="755" y="234" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">attempt 8 / fatal</text>
+
+        <rect x="528" y="280" width="92" height="14" rx="2" fill="#2d3142"/>
+        <text x="574" y="290" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">attempt ceiling</text>
+
+        <!-- Node: tokens -->
+        <rect x="40" y="90" width="140" height="72" rx="6" fill="#2d3142"/>
+        <rect x="40" y="90" width="140" height="72" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.25)" stroke-width="1"/>
+        <rect x="50" y="98" width="26" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.35)" stroke-width="0.8"/>
+        <text x="63" y="107" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SQL</text>
+        <text x="110" y="134" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">email_tokens</text>
+        <text x="110" y="150" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">hashed · single use</text>
+
+        <!-- Node: pending -->
+        <rect x="220" y="90" width="150" height="72" rx="6" fill="#2d3142"/>
+        <rect x="220" y="90" width="150" height="72" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
+        <rect x="230" y="98" width="42" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.55)" stroke-width="0.8"/>
+        <text x="251" y="107" fill="#739fdf" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PENDING</text>
+        <text x="295" y="134" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">pending</text>
+        <text x="295" y="150" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">retry clock</text>
+
+        <!-- Node: queued -->
+        <rect x="420" y="90" width="150" height="72" rx="6" fill="#2d3142"/>
+        <rect x="420" y="90" width="150" height="72" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
+        <rect x="430" y="98" width="40" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.55)" stroke-width="0.8"/>
+        <text x="450" y="107" fill="#739fdf" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">QUEUED</text>
+        <text x="495" y="134" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">queued</text>
+        <text x="495" y="150" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">60 s lease</text>
+
+        <!-- Node: sending -->
+        <rect x="620" y="90" width="150" height="72" rx="6" fill="#2d3142"/>
+        <rect x="620" y="90" width="150" height="72" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <rect x="630" y="98" width="48" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+        <text x="654" y="107" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SENDING</text>
+        <text x="695" y="134" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">sending</text>
+        <text x="695" y="150" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">5 min lease</text>
+
+        <!-- Node: sent -->
+        <rect x="808" y="90" width="112" height="72" rx="6" fill="#2d3142"/>
+        <rect x="808" y="90" width="112" height="72" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <rect x="818" y="98" width="34" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+        <text x="835" y="107" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DONE</text>
+        <text x="864" y="134" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">sent</text>
+        <text x="864" y="150" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">payload wiped</text>
+
+        <!-- Node: failed -->
+        <rect x="620" y="300" width="150" height="72" rx="6" fill="#2d3142"/>
+        <rect x="620" y="300" width="150" height="72" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <rect x="630" y="308" width="40" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+        <text x="650" y="317" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FAILED</text>
+        <text x="695" y="344" fill="#f5f5f5" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">failed</text>
+        <text x="695" y="360" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">terminal</text>
+
+        <!-- Guarantees -->
+        <rect x="40" y="396" width="520" height="150" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.16)" stroke-width="0.8"/>
+        <text x="60" y="420" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">GUARANTEES</text>
+        <text x="60" y="442" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">The token and outbox row commit together; mail cannot be lost at commit.</text>
+        <text x="60" y="460" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">At most 8 attempts; delay is 30 s, doubling to a 1 h cap.</text>
+        <text x="60" y="478" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">A queued lease recovers a crash before the broker enqueue.</text>
+        <text x="60" y="496" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Completion writes fence on status and attempt number.</text>
+        <text x="60" y="514" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">A future retry is skipped, so duplicate broker messages cannot bypass it.</text>
+        <text x="60" y="532" fill="#f08a59" font-size="9" font-family="'Geist Mono', monospace">admin requeue resets a failed row to pending.</text>
+
+        <!-- Failure path callout -->
+        <rect x="620" y="420" width="300" height="126" rx="6" fill="rgba(240,138,89,0.05)" stroke="rgba(240,138,89,0.45)" stroke-width="0.8"/>
+        <text x="640" y="444" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">FAILURE RULE</text>
+        <text x="640" y="466" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Retryable: back to pending with backoff.</text>
+        <text x="640" y="484" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Non-retryable or attempt 8: failed.</text>
+        <text x="640" y="502" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">A stale attempt cannot mark a newer one.</text>
+        <text x="640" y="520" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Resend errors keep their retryability.</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="574" x2="920" y2="574" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <text x="40" y="590" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+        <line x1="130" y1="587" x2="158" y2="587" stroke="#739fdf" stroke-width="1.3" marker-end="url(#arrow-link)"/>
+        <text x="166" y="590" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Claim</text>
+        <line x1="250" y1="587" x2="278" y2="587" stroke="#f08a59" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+        <text x="286" y="590" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Same transaction / success</text>
+        <line x1="480" y1="587" x2="508" y2="587" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="516" y="590" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Retry / failure</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

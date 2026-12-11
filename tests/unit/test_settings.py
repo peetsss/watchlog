@@ -32,6 +32,23 @@ def test_defaults_target_the_new_database() -> None:
     assert settings.celery_broker_url == "redis://127.0.0.1:6379/1"
     assert settings.max_request_body_bytes == 1_048_576
     assert settings.docs_enabled is False
+    assert settings.embedding_model == "harrier-0.6b:f16"
+    assert settings.embedding_model_digest == "harrier-0.6b-f16"
+    assert settings.embedding_dimensions == 1024
+    assert settings.embedding_query_timeout_seconds == 2.0
+    assert settings.embedding_batch_size == 250
+    assert settings.embedding_timeout_seconds == 600.0
+    assert settings.embedding_sweep_limit == 5000
+    assert settings.embedding_refresh_enabled is True
+    assert settings.embedding_query_enabled is False
+    assert settings.embedding_cache_ttl_seconds == 86400
+    assert settings.embedding_query_concurrency == 4
+    assert settings.search_event_retention_days == 90
+
+
+def test_embedding_dimensions_are_fixed() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, embedding_dimensions=2048)
 
 
 def test_database_url_override_wins() -> None:
@@ -88,9 +105,32 @@ def test_production_requires_a_real_secret() -> None:
         production_settings(secret_key=DEFAULT_SECRET)
 
 
-def test_production_rejects_the_default_secret_even_with_a_database() -> None:
-    with pytest.raises(ValidationError, match="WATCHLOG_SECRET_KEY"):
-        production_settings(secret_key=DEFAULT_SECRET)
+def test_production_rejects_a_short_or_empty_secret() -> None:
+    with pytest.raises(ValidationError, match="at least 32"):
+        production_settings(secret_key="short")
+    with pytest.raises(ValidationError, match="at least 32"):
+        production_settings(secret_key="")
+
+
+def test_production_rejects_empty_hosts_and_origins() -> None:
+    with pytest.raises(ValidationError, match="WATCHLOG_ALLOWED_HOSTS"):
+        production_settings(allowed_hosts="")
+    with pytest.raises(ValidationError, match="WATCHLOG_TRUSTED_ORIGINS"):
+        production_settings(trusted_origins="")
+
+
+def test_production_requires_the_public_origin_in_trusted_origins() -> None:
+    with pytest.raises(ValidationError, match="include WATCHLOG_PUBLIC_URL"):
+        production_settings(trusted_origins="https://other.example")
+
+
+def test_production_normalizes_origin_case_and_default_ports() -> None:
+    settings = production_settings(
+        public_url="https://Watchlog.example/",
+        trusted_origins="https://watchlog.example:443,http://localhost:5173/",
+    )
+
+    assert settings.public_url == "https://Watchlog.example"
 
 
 def test_production_requires_a_public_url() -> None:

@@ -5,18 +5,18 @@ from starlette.requests import Request
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.core.sessions import SessionData, SessionStore, new_session, ttl_for
+from app.core.sessions import SessionData, SessionStore, new_session
 from app.models.user import User
+from app.services.email_identity import normalize_email
 from app.services.moderation import is_allowed_name
 from app.services.passwords import hash_password, verify_dummy_password, verify_password
-
-
-def _normalize_email(email: str) -> str:
-    return email.strip().lower()
+from app.services.request_session import request_session
+from app.services.session_service import SessionService
+from app.services.viewer_session import user_is_active
 
 
 async def create_user(db: AsyncSession, username: str, email: str, password: str) -> User:
-    normalized_email = _normalize_email(email)
+    normalized_email = normalize_email(email)
     if not is_allowed_name(username):
         raise AppError(
             "That username isn't allowed. Pick another one.",
@@ -33,11 +33,11 @@ async def create_user(db: AsyncSession, username: str, email: str, password: str
         email=normalized_email,
         password_hash=await hash_password(password),
     )
-    db.add(user)
     try:
-        await db.commit()
+        async with db.begin_nested():
+            db.add(user)
+            await db.flush()
     except IntegrityError as exc:
-        await db.rollback()
         if await db.scalar(select(User.id).where(User.username == username)) is not None:
             raise AppError("That username is already taken.", code="username_taken", status_code=409) from exc
         if await db.scalar(select(User.id).where(User.email == normalized_email)) is not None:
@@ -47,23 +47,23 @@ async def create_user(db: AsyncSession, username: str, email: str, password: str
     return user
 
 
-async def authenticate(db: AsyncSession, identifier: str, password: str) -> User | None:
+async def authenticate(db: AsyncSession, identifier: str, password: str) -> tuple[User, int] | None:
     user = await db.scalar(
         select(User).where(
             or_(
                 User.username == identifier,
-                func.lower(User.email) == identifier.lower(),
+                func.lower(User.email) == normalize_email(identifier),
             )
         )
     )
     if user is None:
         await verify_dummy_password(password)
         return None
-    if not user.is_active:
+    if not user_is_active(user):
         return None
     if not await verify_password(password, user.password_hash):
         return None
-    return user
+    return user, user.session_epoch
 
 
 async def set_password(db: AsyncSession, user: User, password: str) -> None:
@@ -76,26 +76,32 @@ async def start_member_session(
     store: SessionStore,
     settings: Settings,
     user: User,
+    *,
+    session_epoch: int,
 ) -> tuple[str, SessionData]:
-    data = new_session("member", user_id=user.id)
-    ttl = ttl_for("member", settings)
-    old_session_id = getattr(request.state, "session_id", None)
-    if old_session_id:
-        session_id = await store.rotate(old_session_id, data, ttl)
-    else:
-        session_id = await store.create(data, ttl)
-    request.state.session = data
-    request.state.session_id = session_id
+    data = new_session("member", user_id=user.id, session_epoch=session_epoch)
+    return await rotate_session(request, store, settings, data)
+
+
+async def rotate_session(
+    request: Request,
+    store: SessionStore,
+    settings: Settings,
+    data: SessionData,
+) -> tuple[str, SessionData]:
+    record = request_session(request)
+    session_id = await SessionService(store, settings).rotate_or_create(record.session_id, data)
+    record.data = data
+    record.session_id = session_id
     return session_id, data
 
 
 async def ensure_session(request: Request, store: SessionStore, settings: Settings) -> tuple[str, SessionData]:
-    existing = getattr(request.state, "session", None)
-    existing_id = getattr(request.state, "session_id", None)
-    if existing is not None and existing_id is not None:
-        return existing_id, existing
+    record = request_session(request)
+    if record.data is not None and record.session_id is not None:
+        return record.session_id, record.data
     data = new_session("anonymous")
-    session_id = await store.create(data, ttl_for("anonymous", settings))
-    request.state.session = data
-    request.state.session_id = session_id
+    session_id = await SessionService(store, settings).rotate_or_create(None, data)
+    record.data = data
+    record.session_id = session_id
     return session_id, data

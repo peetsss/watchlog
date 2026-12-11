@@ -10,11 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sqlalchemy import create_engine, select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.core.config import Settings  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
-
-POSTER_BASE_URL = "https://image.tmdb.org/t/p/w500"
-BACKDROP_BASE_URL = "https://image.tmdb.org/t/p/original"
+from app.services.catalog import should_import  # noqa: E402
+from app.services.movies import create_movie_from_details  # noqa: E402
 
 
 def _to_int_or_none(value: str | None) -> int | None:
@@ -43,10 +42,6 @@ def _parse_date(value: str | None) -> date | None:
 
 def _split_names(value: str | None) -> list[str]:
     return [part.strip() for part in (value or "").split(",") if part.strip()]
-
-
-def _join_names(names: list[str]) -> str | None:
-    return ", ".join(names) if names else None
 
 
 @dataclass
@@ -78,10 +73,13 @@ class MovieRow:
 
     @classmethod
     def from_row(cls, row: dict[str, str], min_votes: int = 0) -> MovieRow | None:
-        if (row.get("status") or "").strip() != "Released":
-            return None
         overview = (row.get("overview") or "").strip()
-        if not overview:
+        policy = {
+            "status": (row.get("status") or "").strip(),
+            "overview": overview,
+            "adult": (row.get("adult") or "").strip() == "True",
+        }
+        if not should_import(policy, "movie"):
             return None
         vote_count = int(row.get("vote_count") or 0)
         if vote_count < min_votes:
@@ -119,36 +117,36 @@ class MovieRow:
             keywords=_split_names(row.get("keywords")),
         )
 
+    def to_details(self) -> dict[str, object]:
+        return {
+            "id": self.tmdb_id,
+            "title": self.title,
+            "original_title": self.original_title,
+            "overview": self.overview,
+            "tagline": self.tagline,
+            "status": self.status,
+            "runtime": self.runtime,
+            "release_date": self.release_date.isoformat() if self.release_date else None,
+            "adult": self.adult,
+            "genres": [{"name": name} for name in self.genres],
+            "keywords": {"keywords": [{"name": name} for name in self.keywords]},
+            "external_ids": {"imdb_id": self.imdb_id},
+            "production_countries": [{"name": name} for name in self.production_countries],
+            "original_language": self.original_language,
+            "spoken_languages": [{"name": name} for name in self.spoken_languages],
+            "production_companies": [{"name": name} for name in self.production_companies],
+            "poster_path": self.poster_path,
+            "backdrop_path": self.backdrop_path,
+            "vote_average": self.vote_average,
+            "vote_count": self.vote_count,
+            "popularity": self.popularity,
+            "revenue": self.revenue,
+            "budget": self.budget,
+            "homepage": self.homepage,
+        }
+
     def to_model(self) -> Movie:
-        imdb_url = f"https://www.imdb.com/title/{self.imdb_id}" if self.imdb_id else None
-        return Movie(
-            tmdb_id=self.tmdb_id,
-            imdb_id=self.imdb_id,
-            title=self.title,
-            original_title=self.original_title,
-            media_type="movie",
-            description=self.overview,
-            tagline=self.tagline,
-            status=self.status,
-            runtime=self.runtime,
-            release_date=self.release_date,
-            adult=self.adult,
-            genres=_join_names(self.genres),
-            keywords=_join_names(self.keywords),
-            country=_join_names(self.production_countries),
-            original_language=self.original_language,
-            spoken_languages=_join_names(self.spoken_languages),
-            production_companies=_join_names(self.production_companies),
-            poster_path=POSTER_BASE_URL + self.poster_path if self.poster_path else None,
-            backdrop_path=BACKDROP_BASE_URL + self.backdrop_path if self.backdrop_path else None,
-            tmdb_score=self.vote_average,
-            vote_count=self.vote_count,
-            popularity=self.popularity,
-            revenue=self.revenue,
-            budget=self.budget,
-            imdb_url=imdb_url,
-            homepage=self.homepage,
-        )
+        return create_movie_from_details(self.to_details(), "movie")
 
 
 def main() -> None:
@@ -167,12 +165,16 @@ def main() -> None:
     if not csv_path.is_file():
         raise SystemExit(f"CSV file not found: {csv_path}")
 
-    settings = Settings()
+    settings = get_settings()
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     existing: set[int] = set()
     if not args.dry_run:
         with Session(engine) as session:
-            existing = {int(value) for value in session.scalars(select(Movie.tmdb_id)).all() if value is not None}
+            existing = {
+                int(value)
+                for value in session.scalars(select(Movie.tmdb_id).where(Movie.media_type == "movie")).all()
+                if value is not None
+            }
 
     processed = submitted = skipped_filtered = skipped_malformed = skipped_existing = 0
     batch: list[Movie] = []

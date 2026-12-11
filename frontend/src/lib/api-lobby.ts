@@ -7,9 +7,11 @@ import {
   lobbySummaryToView,
   lobbyToView,
 } from "./adapters";
-import { api, ApiError, unwrap } from "./api";
+import { api, unwrap } from "./api";
 import type { components } from "./api-types";
 import { lobbyKeys } from "./query-keys";
+import { retryUnlessDenied } from "./query-policy";
+import { requiredValue } from "./required";
 
 export type LobbyAction =
   | "ready"
@@ -21,12 +23,9 @@ export type LobbyAction =
   | "next-round"
   | "finalize";
 
-type LobbyStateEnvelope = components["schemas"]["LobbyStateEnvelope"];
+export type PoolStrategy = "random" | "taste";
 
-function retryUnlessDenied(failureCount: number, error: Error): boolean {
-  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
-  return failureCount < 1;
-}
+type LobbyStateEnvelope = components["schemas"]["LobbyStateEnvelope"];
 
 async function fetchLobbyState(lobbyId: string): Promise<LobbyView> {
   const payload = await unwrap<LobbyStateEnvelope>(
@@ -55,15 +54,15 @@ async function fetchLobbyPreview(lobbyId: string): Promise<LobbyPreviewView> {
 
 export function useLobbyState(lobbyId: string | undefined) {
   const queryClient = useQueryClient();
-  const queryKey = lobbyKeys.state(lobbyId ?? "");
+  const queryKey = lobbyKeys.state(lobbyId);
   return useQuery({
     queryKey,
     queryFn: async () => {
-      const next = await fetchLobbyState(lobbyId as string);
+      const next = await fetchLobbyState(requiredValue(lobbyId));
       const cached = queryClient.getQueryData<LobbyView>(queryKey);
       return cached && cached.version > next.version ? cached : next;
     },
-    enabled: Boolean(lobbyId),
+    enabled: lobbyId !== undefined,
     staleTime: 30_000,
     retry: retryUnlessDenied,
   });
@@ -82,22 +81,28 @@ export function useActiveLobby(enabled = true) {
 
 export function useLobbyPreview(lobbyId: string | undefined) {
   return useQuery({
-    queryKey: lobbyKeys.preview(lobbyId ?? ""),
-    queryFn: () => fetchLobbyPreview(lobbyId as string),
-    enabled: Boolean(lobbyId),
+    queryKey: lobbyKeys.preview(lobbyId),
+    queryFn: () => fetchLobbyPreview(requiredValue(lobbyId)),
+    enabled: lobbyId !== undefined,
     staleTime: 15_000,
     retry: retryUnlessDenied,
   });
 }
 
-export async function createLobby(groupId?: string): Promise<LobbyView> {
+export async function createLobby(
+  groupId?: string,
+  poolStrategy: PoolStrategy = "random",
+): Promise<LobbyView> {
   const payload = groupId
     ? await unwrap<LobbyStateEnvelope>(
         api.POST("/api/groups/{group_id}/lobbies", {
           params: { path: { group_id: groupId } },
+          body: { pool_strategy: poolStrategy },
         }),
       )
-    : await unwrap<LobbyStateEnvelope>(api.POST("/api/lobby/", { body: {} }));
+    : await unwrap<LobbyStateEnvelope>(
+        api.POST("/api/lobby/", { body: { pool_strategy: "random" } }),
+      );
   return lobbyToView(payload.lobby);
 }
 
@@ -110,16 +115,19 @@ export async function joinLobby(lobbyId: string): Promise<LobbyView> {
   return lobbyToView(payload.lobby);
 }
 
+export type LobbyActionPayload = {
+  movie_id?: number | null;
+  choice?: string | null;
+};
+
 export async function performLobbyAction(
   lobbyId: string,
   action: string,
-  payload: Record<string, unknown> = {},
+  payload: LobbyActionPayload = {},
 ): Promise<LobbyView | null> {
   const result = await api.POST("/api/lobby/{lobby_uuid}/{action}/", {
     params: { path: { lobby_uuid: lobbyId, action } },
-    // The action router reads a raw JSON body, so the generated schema has no
-    // request body for this path.
-    body: payload as never,
+    body: payload,
   });
   const data = await unwrap<LobbyStateEnvelope | undefined>(Promise.resolve(result));
   return data ? lobbyToView(data.lobby) : null;
@@ -129,7 +137,7 @@ export async function leaveLobby(lobbyId: string): Promise<void> {
   await unwrap(
     api.POST("/api/lobby/{lobby_uuid}/{action}/", {
       params: { path: { lobby_uuid: lobbyId, action: "leave" } },
-      body: {} as never,
+      body: {},
     }),
   );
 }

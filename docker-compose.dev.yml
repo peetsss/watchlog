@@ -1,6 +1,6 @@
 x-dev-environment: &dev-environment
   WATCHLOG_ENV: dev
-  WATCHLOG_PUBLIC_URL: http://localhost:8001
+  WATCHLOG_PUBLIC_URL: http://localhost:5173
   WATCHLOG_DB: watchlog_v2
   POSTGRES_HOST: database
   POSTGRES_PORT: "5432"
@@ -17,6 +17,19 @@ x-dev-environment: &dev-environment
   WATCHLOG_TMDB_LANGUAGE: en-US
   WATCHLOG_DEFAULT_REGION: PL
   WATCHLOG_SUPPORTED_REGIONS: PL
+  WATCHLOG_OLLAMA_URL: ${WATCHLOG_OLLAMA_URL:-http://host.docker.internal:11434}
+  WATCHLOG_EMBEDDING_MODEL: ${WATCHLOG_EMBEDDING_MODEL:-harrier-0.6b:f16}
+  WATCHLOG_EMBEDDING_MODEL_DIGEST: ${WATCHLOG_EMBEDDING_MODEL_DIGEST:-harrier-0.6b-f16}
+  WATCHLOG_EMBEDDING_DIMENSIONS: ${WATCHLOG_EMBEDDING_DIMENSIONS:-1024}
+  WATCHLOG_EMBEDDING_TIMEOUT_SECONDS: ${WATCHLOG_EMBEDDING_TIMEOUT_SECONDS:-600}
+  WATCHLOG_EMBEDDING_QUERY_TIMEOUT_SECONDS: ${WATCHLOG_EMBEDDING_QUERY_TIMEOUT_SECONDS:-2}
+  WATCHLOG_EMBEDDING_BATCH_SIZE: ${WATCHLOG_EMBEDDING_BATCH_SIZE:-250}
+  WATCHLOG_EMBEDDING_SWEEP_LIMIT: ${WATCHLOG_EMBEDDING_SWEEP_LIMIT:-5000}
+  WATCHLOG_EMBEDDING_REFRESH_ENABLED: ${WATCHLOG_EMBEDDING_REFRESH_ENABLED:-false}
+  WATCHLOG_EMBEDDING_QUERY_ENABLED: ${WATCHLOG_EMBEDDING_QUERY_ENABLED:-false}
+  WATCHLOG_EMBEDDING_CACHE_TTL_SECONDS: ${WATCHLOG_EMBEDDING_CACHE_TTL_SECONDS:-86400}
+  WATCHLOG_EMBEDDING_QUERY_CONCURRENCY: ${WATCHLOG_EMBEDDING_QUERY_CONCURRENCY:-4}
+  WATCHLOG_SEARCH_EVENT_RETENTION_DAYS: ${WATCHLOG_SEARCH_EVENT_RETENTION_DAYS:-90}
   WATCHLOG_MAIL_BACKEND: console
   WATCHLOG_MAIL_FROM: ""
   WATCHLOG_MAIL_REPLY_TO: ""
@@ -57,6 +70,8 @@ services:
     ports:
       - "127.0.0.1:8001:8000"
     environment: *dev-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./app:/app/app
       - ./alembic:/app/alembic
@@ -86,6 +101,8 @@ services:
       - --concurrency=2
       - --max-tasks-per-child=100
     environment: *dev-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./app:/app/app
       - ./scripts:/app/scripts:ro
@@ -113,6 +130,8 @@ services:
       - --schedule=/tmp/celerybeat-schedule
       - --pidfile=/tmp/celerybeat.pid
     environment: *dev-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       migrate:
         condition: service_completed_successfully

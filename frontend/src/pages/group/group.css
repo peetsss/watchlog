@@ -19,15 +19,18 @@
 }
 
 .group-crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 4px 0;
   color: var(--muted);
   transition: color 0.18s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.group-crumbs a:hover {
-  color: var(--text);
-}
+  .group-crumbs a:hover {
+    color: var(--text);
+  }
 }
 
 .group-crumbs svg {
@@ -159,14 +162,20 @@
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.group-tab:hover {
-  color: var(--text);
-}
+  .group-tab:hover {
+    background: rgba(244, 239, 230, 0.06);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text);
+    transform: translateY(-1px);
+  }
 }
 
 .group-tab.is-active {
@@ -232,14 +241,30 @@
   animation: riseIn 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.watch-card:nth-child(2) { animation-delay: 0.025s; }
-.watch-card:nth-child(3) { animation-delay: 0.05s; }
-.watch-card:nth-child(4) { animation-delay: 0.075s; }
-.watch-card:nth-child(5) { animation-delay: 0.1s; }
-.watch-card:nth-child(6) { animation-delay: 0.125s; }
-.watch-card:nth-child(7) { animation-delay: 0.15s; }
-.watch-card:nth-child(8) { animation-delay: 0.175s; }
-.watch-card:nth-child(9) { animation-delay: 0.2s; }
+.watch-card:nth-child(2) {
+  animation-delay: 0.025s;
+}
+.watch-card:nth-child(3) {
+  animation-delay: 0.05s;
+}
+.watch-card:nth-child(4) {
+  animation-delay: 0.075s;
+}
+.watch-card:nth-child(5) {
+  animation-delay: 0.1s;
+}
+.watch-card:nth-child(6) {
+  animation-delay: 0.125s;
+}
+.watch-card:nth-child(7) {
+  animation-delay: 0.15s;
+}
+.watch-card:nth-child(8) {
+  animation-delay: 0.175s;
+}
+.watch-card:nth-child(9) {
+  animation-delay: 0.2s;
+}
 
 .watch-card-open {
   position: absolute;
@@ -258,15 +283,16 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface-2);
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.watch-card:hover .watch-card-poster {
-  transform: translateY(-2px);
-  border-color: var(--border-strong);
-}
+  .watch-card:hover .watch-card-poster {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+  }
 }
 
 .watch-card-poster img {
@@ -277,10 +303,9 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.watch-card:hover .watch-card-poster img {
-  transform: scale(1.018);
-}
+  .watch-card:hover .watch-card-poster img {
+    transform: scale(1.018);
+  }
 }
 
 .watch-card-status {
@@ -607,7 +632,9 @@
 }
 
 .group-score-dialog-range {
+  display: block;
   width: 100%;
+  margin: 0;
   accent-color: var(--amber);
   cursor: pointer;
 }

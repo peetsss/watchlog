@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
 import { Loader2, Plus } from "lucide-react";
+import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useCreateGroup } from "../lib/api-groups";
 import { ApiError } from "../lib/api";
+import { useCreateGroup } from "../lib/api-groups";
 import { useToast } from "../state/Toast";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
@@ -125,7 +125,9 @@ export function CreateGroupDialog({
         />
       </form>
 
-      <p className="field-help">You'll be the first member. You can invite people after the group exists.</p>
+      <p className="field-help">
+        You'll be the first member. You can invite people after the group exists.
+      </p>
     </Modal>
   );
 }

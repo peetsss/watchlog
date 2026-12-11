@@ -1,0 +1,61 @@
+import sys
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.models.embedding import MovieEmbedding
+from app.models.movie import Movie
+from app.services.embeddings import DEFAULT_MODEL, DEFAULT_MODEL_DIGEST, EMBED_DIMENSIONS
+from scripts.embed_movies import main, run_verify
+
+
+def test_rejects_zero_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["embed_movies.py", "--batch-size", "0"])
+
+    with pytest.raises(SystemExit, match="--batch-size must be positive"):
+        main()
+
+
+def test_rejects_wrong_dimensions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["embed_movies.py", "--dimensions", "2048"])
+
+    with pytest.raises(SystemExit, match="--dimensions"):
+        main()
+
+
+def test_rejects_non_positive_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["embed_movies.py", "--ollama-timeout", "0"])
+
+    with pytest.raises(SystemExit, match="--ollama-timeout must be positive"):
+        main()
+
+
+def test_rejects_negative_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["embed_movies.py", "--limit", "-1"])
+
+    with pytest.raises(SystemExit, match="--limit"):
+        main()
+
+
+def test_verify_exits_when_no_active_embeddings(sync_session: Session) -> None:
+    with pytest.raises(SystemExit, match="no embeddings"):
+        run_verify(sync_session, DEFAULT_MODEL, DEFAULT_MODEL_DIGEST)
+
+
+def test_verify_accepts_active_embeddings(sync_session: Session) -> None:
+    movie = Movie(tmdb_id=1, title="One")
+    sync_session.add(movie)
+    sync_session.commit()
+    sync_session.add(
+        MovieEmbedding(
+            movie_id=movie.id,
+            model=DEFAULT_MODEL,
+            model_digest=DEFAULT_MODEL_DIGEST,
+            dimensions=EMBED_DIMENSIONS,
+            source_digest="x",
+            embedding=[0.5] * EMBED_DIMENSIONS,
+        )
+    )
+    sync_session.commit()
+
+    run_verify(sync_session, DEFAULT_MODEL, DEFAULT_MODEL_DIGEST)

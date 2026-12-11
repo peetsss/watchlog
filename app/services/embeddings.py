@@ -1,16 +1,21 @@
+import hashlib
 import html
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from typing import Final
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from app.models.embedding import MovieEmbedding
 from app.models.movie import Movie
+from app.services.batch import BatchWriter
 
-OLLAMA_URL: Final[str] = "http://127.0.0.1:11434"
-EMBED_MODEL: Final[str] = "qwen3-embedding:latest"
+DEFAULT_OLLAMA_URL: Final[str] = "http://127.0.0.1:11434"
+DEFAULT_MODEL: Final[str] = "harrier-0.6b:f16"
+DEFAULT_MODEL_DIGEST: Final[str] = "harrier-0.6b-f16"
 EMBED_DIMENSIONS: Final[int] = 1024
 
 MAX_OVERVIEW_CHARS: Final[int] = 1500
@@ -91,6 +96,10 @@ def build_movie_document(movie: Movie) -> str:
     return document
 
 
+def movie_source_digest(movie: Movie) -> str:
+    return hashlib.sha256(build_movie_document(movie).encode("utf-8")).hexdigest()
+
+
 def format_query_for_embedding(query: str, task: str = DEFAULT_QUERY_TASK) -> str:
     cleaned_query = normalize_text(query)
     if not cleaned_query:
@@ -106,29 +115,13 @@ def validate_dimensions(vector: list[float], expected: int = EMBED_DIMENSIONS) -
         raise ValueError(f"Embedding dimension mismatch: expected {expected}, got {len(vector)}")
 
 
-def request_embeddings(
-    client: httpx.Client,
-    texts: list[str],
-    model: str = EMBED_MODEL,
-    ollama_url: str = OLLAMA_URL,
-    dimensions: int = EMBED_DIMENSIONS,
-    timeout: float = 600.0,
-) -> list[list[float]]:
-    if not texts:
-        return []
-    response = client.post(
-        f"{ollama_url}/api/embed",
-        json={"model": model, "input": texts, "dimensions": dimensions},
-        timeout=timeout,
-    )
-    response.raise_for_status()
-    payload = response.json()
+def _parse_embeddings(payload: object, expected_count: int, dimensions: int) -> list[list[float]]:
     if not isinstance(payload, dict) or "embeddings" not in payload:
         keys = sorted(payload.keys()) if isinstance(payload, dict) else []
         raise ValueError(f"Ollama response missing 'embeddings' field. Keys: {keys}")
     embeddings = payload["embeddings"]
-    if not isinstance(embeddings, list) or len(embeddings) != len(texts):
-        raise ValueError(f"Embedding count mismatch: requested {len(texts)}, received {len(embeddings)}")
+    if not isinstance(embeddings, list) or len(embeddings) != expected_count:
+        raise ValueError(f"Embedding count mismatch: requested {expected_count}, received {len(embeddings)}")
 
     validated: list[list[float]] = []
     for index, embedding in enumerate(embeddings):
@@ -140,11 +133,30 @@ def request_embeddings(
     return validated
 
 
+def request_embeddings(
+    client: httpx.Client,
+    texts: list[str],
+    model: str = DEFAULT_MODEL,
+    ollama_url: str = DEFAULT_OLLAMA_URL,
+    dimensions: int = EMBED_DIMENSIONS,
+    timeout: float = 600.0,
+) -> list[list[float]]:
+    if not texts:
+        return []
+    response = client.post(
+        f"{ollama_url}/api/embed",
+        json={"model": model, "input": texts},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    return _parse_embeddings(response.json(), len(texts), dimensions)
+
+
 def request_query_vector(
     client: httpx.Client,
     query: str,
-    model: str = EMBED_MODEL,
-    ollama_url: str = OLLAMA_URL,
+    model: str = DEFAULT_MODEL,
+    ollama_url: str = DEFAULT_OLLAMA_URL,
     dimensions: int = EMBED_DIMENSIONS,
     timeout: float = 600.0,
 ) -> list[float]:
@@ -155,47 +167,124 @@ def request_query_vector(
     return vectors[0]
 
 
+async def request_query_vector_async(
+    client: httpx.AsyncClient,
+    query: str,
+    model: str = DEFAULT_MODEL,
+    ollama_url: str = DEFAULT_OLLAMA_URL,
+    dimensions: int = EMBED_DIMENSIONS,
+    timeout: float = 2.0,
+) -> list[float]:
+    wrapped = format_query_for_embedding(query)
+    response = await client.post(
+        f"{ollama_url}/api/embed",
+        json={"model": model, "input": [wrapped]},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    vectors = _parse_embeddings(response.json(), 1, dimensions)
+    return vectors[0]
+
+
+def _iter_movie_batches(
+    session: Session,
+    movie_ids: Sequence[int] | None,
+    batch_size: int,
+) -> Iterator[list[Movie]]:
+    if movie_ids is not None:
+        movies = list(session.scalars(select(Movie).where(Movie.id.in_(movie_ids)).order_by(Movie.id)))
+        for index in range(0, len(movies), batch_size):
+            yield movies[index : index + batch_size]
+        return
+
+    cursor = 0
+    while True:
+        movies = list(session.scalars(select(Movie).where(Movie.id > cursor).order_by(Movie.id).limit(batch_size)))
+        if not movies:
+            return
+        cursor = movies[-1].id
+        yield movies
+
+
 def backfill_embeddings(
     session: Session,
     client: httpx.Client,
-    ollama_url: str = OLLAMA_URL,
-    model: str = EMBED_MODEL,
+    *,
+    model: str = DEFAULT_MODEL,
+    model_digest: str = DEFAULT_MODEL_DIGEST,
     dimensions: int = EMBED_DIMENSIONS,
+    movie_ids: Sequence[int] | None = None,
     batch_size: int = 250,
     limit: int | None = None,
+    ollama_url: str = DEFAULT_OLLAMA_URL,
     timeout: float = 600.0,
-    progress: Callable[[str], None] | None = None,
+    progress: Callable[[int], None] | None = None,
 ) -> dict[str, int]:
     if batch_size <= 0:
         raise ValueError(f"batch_size must be positive, got {batch_size}")
     if dimensions != EMBED_DIMENSIONS:
         raise ValueError(f"dimensions ({dimensions}) must match the embeddings column ({EMBED_DIMENSIONS})")
+    if limit is not None and limit < 0:
+        raise ValueError(f"limit must not be negative, got {limit}")
 
     processed = 0
     embedded = 0
-    while True:
-        remaining = None if limit is None else limit - processed
-        if remaining is not None and remaining <= 0:
+    writer = BatchWriter(session, commit_every=batch_size)
+    for movies in _iter_movie_batches(session, movie_ids, batch_size):
+        if limit is not None and embedded >= limit:
             break
-        chunk_size = batch_size if remaining is None else min(batch_size, remaining)
-        movies = list(
-            session.scalars(select(Movie).where(Movie.embeddings.is_(None)).order_by(Movie.tmdb_id).limit(chunk_size))
-        )
-        if not movies:
-            break
+        existing = {
+            row.movie_id: row
+            for row in session.scalars(
+                select(MovieEmbedding).where(
+                    MovieEmbedding.movie_id.in_([movie.id for movie in movies]),
+                    MovieEmbedding.model == model,
+                    MovieEmbedding.model_digest == model_digest,
+                )
+            )
+        }
+        stale: list[tuple[Movie, str]] = []
+        for movie in movies:
+            source_digest = movie_source_digest(movie)
+            current = existing.get(movie.id)
+            if current is None or current.source_digest != source_digest:
+                stale.append((movie, source_digest))
+        if limit is not None:
+            stale = stale[: limit - embedded]
+        if not stale:
+            processed += len(movies)
+            continue
         vectors = request_embeddings(
             client,
-            [build_movie_document(movie) for movie in movies],
+            [build_movie_document(movie) for movie, _ in stale],
             model,
             ollama_url,
             dimensions,
             timeout,
         )
-        for movie, vector in zip(movies, vectors, strict=True):
-            movie.embeddings = vector
-        session.commit()
+        for (movie, source_digest), vector in zip(stale, vectors, strict=True):
+            statement = pg_insert(MovieEmbedding).values(
+                movie_id=movie.id,
+                model=model,
+                model_digest=model_digest,
+                dimensions=dimensions,
+                source_digest=source_digest,
+                embedding=vector,
+            )
+            statement = statement.on_conflict_do_update(
+                constraint="uq_movie_embeddings_movie_model_digest",
+                set_={
+                    "dimensions": statement.excluded.dimensions,
+                    "source_digest": statement.excluded.source_digest,
+                    "embedding": statement.excluded.embedding,
+                    "updated_at": func.now(),
+                },
+            )
+            session.execute(statement)
+        writer.advance(len(stale))
+        embedded += len(stale)
         processed += len(movies)
-        embedded += len(movies)
         if progress is not None:
-            progress(f"embedded {embedded} movies...")
+            progress(embedded)
+    writer.finish()
     return {"processed": processed, "embedded": embedded}

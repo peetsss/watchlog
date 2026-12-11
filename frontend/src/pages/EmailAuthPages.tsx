@@ -1,38 +1,46 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, Loader2, MailWarning } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "../components/Button";
-import { LegalLinks } from "../components/LegalLinks";
+import { PublicFooter } from "../components/PublicFooter";
+import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { forgotPassword, resetPassword, verifyEmail } from "../lib/api-auth";
 import { usePageTitle } from "../lib/usePageTitle";
+import { clearSessionCache } from "../state/Session";
 import "./auth.css";
 
-function UtilityLayout({ title, eyebrow, children }: { title: string; eyebrow: string; children: ReactNode }) {
+function UtilityLayout({
+  title,
+  eyebrow,
+  children,
+}: {
+  title: string;
+  eyebrow: string;
+  children: ReactNode;
+}) {
   return (
-    <main className="auth-page">
+    <div className="auth-page">
+      <SkipLink />
       <header className="auth-top">
         <Wordmark />
         <Link to="/auth" className="text-link">
           Back to sign in
         </Link>
       </header>
-      <section className="auth-card auth-utility" aria-labelledby="utility-title">
-        <p className="eyebrow">{eyebrow}</p>
-        <h1 className="display auth-title" id="utility-title">
-          {title}
-        </h1>
-        {children}
-      </section>
-      <footer className="auth-foot">
-        <span className="foot-brand">
-          watchlog<span>.</span>
-        </span>
-        <span>For the people who stay for the credits.</span>
-        <LegalLinks className="auth-legal" />
-      </footer>
-    </main>
+      <main className="auth-main" id="main-content" tabIndex={-1}>
+        <section className="auth-card auth-utility" aria-labelledby="utility-title">
+          <p className="eyebrow">{eyebrow}</p>
+          <h1 className="display auth-title" id="utility-title">
+            {title}
+          </h1>
+          {children}
+        </section>
+      </main>
+      <PublicFooter className="auth-foot" />
+    </div>
   );
 }
 
@@ -48,7 +56,10 @@ function UtilityMessage({
   action: ReactNode;
 }) {
   return (
-    <div className={tone === "success" ? "utility-message is-success" : "utility-message is-error"} role="status">
+    <div
+      className={tone === "success" ? "utility-message is-success" : "utility-message is-error"}
+      role="status"
+    >
       <span className="utility-message-icon" aria-hidden="true">
         {tone === "success" ? <CheckCircle2 size={22} /> : <MailWarning size={22} />}
       </span>
@@ -128,7 +139,9 @@ export function ForgotPasswordPage() {
       await forgotPassword(email.trim());
       setSent(true);
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? submitError.message : "Couldn't send the reset email.");
+      setError(
+        submitError instanceof ApiError ? submitError.message : "Couldn't send the reset email.",
+      );
     } finally {
       setBusy(false);
     }
@@ -172,7 +185,7 @@ export function ForgotPasswordPage() {
                 {error}
               </p>
             ) : null}
-            <Button type="submit" size="lg" disabled={busy}>
+            <Button type="submit" size="lg" className="auth-submit" disabled={busy}>
               {busy ? <Loader2 className="spin" size={17} /> : null}
               Send reset link
             </Button>
@@ -185,12 +198,14 @@ export function ForgotPasswordPage() {
 
 export function ResetPasswordPage() {
   usePageTitle("Choose a new password");
+  const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const token = params.get("token");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent) => {
@@ -208,9 +223,18 @@ export function ResetPasswordPage() {
     setBusy(true);
     try {
       await resetPassword(token, password);
+      clearSessionCache(queryClient);
       setDone(true);
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? submitError.message : "Couldn't reset the password.");
+      if (submitError instanceof ApiError && submitError.code === "session_revocation_failed") {
+        clearSessionCache(queryClient);
+        setWarning(submitError.message);
+        setDone(true);
+        return;
+      }
+      setError(
+        submitError instanceof ApiError ? submitError.message : "Couldn't reset the password.",
+      );
     } finally {
       setBusy(false);
     }
@@ -237,9 +261,11 @@ export function ResetPasswordPage() {
     <UtilityLayout eyebrow="Your account" title="Choose a new password.">
       {done ? (
         <UtilityMessage
-          tone="success"
-          title="Password changed"
-          body="Your other sessions have been signed out. Use the new password to sign in."
+          tone={warning ? "error" : "success"}
+          title={warning ? "Password changed, with a warning" : "Password changed"}
+          body={
+            warning ?? "Your other sessions have been signed out. Use the new password to sign in."
+          }
           action={
             <Link to="/auth" className="btn btn-primary btn-md">
               Sign in <ArrowRight size={16} />
@@ -283,7 +309,7 @@ export function ResetPasswordPage() {
                 {error}
               </p>
             ) : null}
-            <Button type="submit" size="lg" disabled={busy}>
+            <Button type="submit" size="lg" className="auth-submit" disabled={busy}>
               {busy ? <Loader2 className="spin" size={17} /> : null}
               Change password
             </Button>

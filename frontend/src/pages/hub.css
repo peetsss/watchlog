@@ -320,6 +320,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 24px;
+  padding: 4px 0;
   color: var(--muted);
   letter-spacing: 0.08em;
   transition: color 0.18s ease;
@@ -335,10 +337,9 @@ button.hub-board-account {
 }
 
 @media (hover: hover) and (pointer: fine) {
-
-.hub-board-crews:hover {
-  color: var(--amber);
-}
+  .hub-board-crews:hover {
+    color: var(--amber);
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -469,7 +470,9 @@ button.hub-board-account {
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -623,7 +626,9 @@ button.hub-board-account {
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
 }
 
 .hub-log-archive-poster {

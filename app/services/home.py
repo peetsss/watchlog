@@ -1,18 +1,20 @@
+from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMovie
 from app.models.movie import Movie
 from app.models.user import User
-from app.schemas.groups import MovieSummary
+from app.schemas.groups import GroupDetail, MovieSummary
 from app.schemas.home import HomeCrews, HomeFeaturedGroup, HomeLogEntry, HomeResponse
-from app.services import groups as group_service
-from app.services import lobby as lobby_service
+from app.schemas.lobby import LobbySummary
+from app.services import lobby_projection
+from app.services.group_reads import GroupSnapshot, ReviewSummary, load_groups, review_summaries
+from app.services.group_status import active_review_rows
 from app.services.identity import Viewer
 from app.services.scores import round_score
-from app.services.viewer import viewer_for
 
 
 async def _log_entries(
@@ -25,12 +27,13 @@ async def _log_entries(
     if not group_ids:
         return []
 
-    last_review = func.max(Review.updated_at)
+    active_reviews = active_review_rows(group_ids=group_ids).subquery()
+    last_review = func.max(active_reviews.c.updated_at)
     statement = (
         select(GroupMovie, Group.name, Movie, last_review.label("last_review"))
         .join(Group, Group.id == GroupMovie.group_id)
         .join(Movie, Movie.id == GroupMovie.movie_id)
-        .outerjoin(Review, Review.group_movie_id == GroupMovie.id)
+        .outerjoin(active_reviews, active_reviews.c.group_movie_id == GroupMovie.id)
         .where(GroupMovie.status == "watched")
         .where(GroupMovie.group_id.in_(group_ids))
         .group_by(GroupMovie.id, Group.name, Movie.id)
@@ -41,20 +44,10 @@ async def _log_entries(
         statement = statement.where(GroupMovie.group_id == group_id)
 
     rows = (await db.execute(statement)).all()
+    stats = await review_summaries(db, [group_movie.id for group_movie, _, _, _ in rows])
     entries: list[HomeLogEntry] = []
     for group_movie, group_name, movie, last_review_at in rows:
-        stats = await db.execute(
-            select(func.avg(Review.score), func.count(Review.id))
-            .join(
-                GroupMembership,
-                and_(
-                    GroupMembership.user_id == Review.user_id,
-                    GroupMembership.group_id == group_movie.group_id,
-                ),
-            )
-            .where(Review.group_movie_id == group_movie.id)
-        )
-        average, count = stats.one()
+        summary = stats.get(group_movie.id, ReviewSummary(average=None, count=0))
         entries.append(
             HomeLogEntry(
                 film_id=group_movie.id,
@@ -62,58 +55,70 @@ async def _log_entries(
                 group_name=group_name,
                 movie=MovieSummary.model_validate(movie),
                 watched_at=last_review_at or group_movie.added_at,
-                club_score=round_score(average),
-                score_count=int(count),
+                club_score=round_score(summary.average),
+                score_count=summary.count,
             )
         )
     return entries
 
 
-async def get_home(db: AsyncSession, user: User) -> HomeResponse:
-    summaries = (await group_service.list_groups(db, user)).groups
-    group_ids = [summary.id for summary in summaries]
+@dataclass(frozen=True)
+class HomeSnapshot:
+    snapshots: list[GroupSnapshot]
+    summaries: list[GroupDetail]
+    log: list[HomeLogEntry]
+    featured_last_watched: HomeLogEntry | None
+    active_lobby: LobbySummary | None
 
-    watched_count = 0
-    if group_ids:
-        watched_count = int(
-            await db.scalar(
-                select(func.count())
-                .select_from(GroupMovie)
-                .where(
-                    GroupMovie.group_id.in_(group_ids),
-                    GroupMovie.status == "watched",
-                )
-            )
-            or 0
+    @property
+    def watched_count(self) -> int:
+        return sum(
+            1 for snapshot in self.snapshots for group_movie in snapshot.group_movies if group_movie.status == "watched"
         )
 
-    featured: HomeFeaturedGroup | None = None
-    if summaries:
-        summary = summaries[0]
-        group = await db.get(Group, summary.id)
-        up_next: list[MovieSummary] = []
-        if group is not None:
-            watchlist = await group_service.get_watchlist(db, group, user)
-            up_next = [film.movie for film in watchlist.films if film.status == "up_next"]
-        last_watched = await _log_entries(db, group_ids, group_id=summary.id, limit=1)
-        featured = HomeFeaturedGroup(
-            **summary.model_dump(),
+    @property
+    def featured(self) -> HomeFeaturedGroup | None:
+        if not self.snapshots:
+            return None
+        up_next = self.snapshots[0].up_next
+        return HomeFeaturedGroup(
+            **self.summaries[0].model_dump(),
             up_next_count=len(up_next),
             up_next=up_next[:4],
-            last_watched=last_watched[0] if last_watched else None,
+            last_watched=self.featured_last_watched,
         )
 
-    log = await _log_entries(db, group_ids, limit=8)
-    active = await lobby_service.get_active_lobby_for_viewer(db, Viewer.for_user(user))
+    @classmethod
+    async def load(cls, db: AsyncSession, user: User) -> HomeSnapshot:
+        groups = await load_groups(db, user)
+        snapshots = await GroupSnapshot.load_many(db, groups, user)
+        ordered = [snapshots[group.id] for group in groups]
+        group_ids = [group.id for group in groups]
+        log = await _log_entries(db, group_ids, limit=8)
+        featured_last_watched = None
+        if ordered:
+            latest = await _log_entries(db, group_ids, group_id=groups[0].id, limit=1)
+            featured_last_watched = latest[0] if latest else None
+        active_lobby = await lobby_projection.get_active_lobby_for_viewer(db, Viewer.for_user(user))
+        return cls(
+            snapshots=ordered,
+            summaries=[snapshot.detail() for snapshot in ordered],
+            log=log,
+            featured_last_watched=featured_last_watched,
+            active_lobby=active_lobby,
+        )
 
+
+async def get_home(db: AsyncSession, user: User) -> HomeResponse:
+    snapshot = await HomeSnapshot.load(db, user)
+    summaries = snapshot.summaries
     return HomeResponse(
-        viewer=viewer_for(user),
-        active_lobby=active,
+        active_lobby=snapshot.active_lobby,
         crews=HomeCrews(
             count=len(summaries),
             film_count=sum(summary.film_count for summary in summaries),
-            watched_count=watched_count,
+            watched_count=snapshot.watched_count,
         ),
-        featured_group=featured,
-        log=log,
+        featured_group=snapshot.featured,
+        log=snapshot.log,
     )

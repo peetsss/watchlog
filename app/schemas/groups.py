@@ -1,10 +1,11 @@
-from datetime import date, datetime
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.lobby import JoinPreview
+from app.schemas.movies import MovieSummary
 
 
 class GroupMember(BaseModel):
@@ -12,7 +13,6 @@ class GroupMember(BaseModel):
     username: str
     initials: str
     color: str
-    role: Literal["admin", "member"]
 
 
 class GroupSummary(BaseModel):
@@ -23,10 +23,6 @@ class GroupSummary(BaseModel):
     film_count: int
     members: list[GroupMember]
     active_lobby: JoinPreview | None = None
-
-
-class GroupList(BaseModel):
-    groups: list[GroupSummary]
 
 
 class GroupPreview(BaseModel):
@@ -42,19 +38,13 @@ class GroupDetail(GroupSummary):
     created_at: datetime
 
 
-class MovieSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class GroupCard(GroupDetail):
+    posters: list[MovieSummary]
+    last_watched: MovieSummary | None
 
-    id: int
-    tmdb_id: int | None
-    title: str
-    release_date: date | None
-    runtime: int | None
-    genres: str | None
-    director: str | None
-    description: str | None
-    poster_path: str | None
-    backdrop_path: str | None
+
+class GroupList(BaseModel):
+    groups: list[GroupCard]
 
 
 class GroupRef(BaseModel):
@@ -63,12 +53,19 @@ class GroupRef(BaseModel):
     status: Literal["up_next", "watched"]
 
 
+class PersonRef(BaseModel):
+    id: int
+    username: str
+    initials: str
+    color: str
+
+
 class GroupFilm(BaseModel):
     id: int
     movie: MovieSummary
     status: Literal["up_next", "watched"]
     added_at: datetime
-    added_by: str | None
+    added_by: PersonRef | None
     club_score: float | None
     score_count: int
     your_score: float | None
@@ -77,6 +74,7 @@ class GroupFilm(BaseModel):
 
 class GroupFilmList(BaseModel):
     films: list[GroupFilm]
+    average_score: float | None
 
 
 class MemberScore(BaseModel):
@@ -90,22 +88,6 @@ class MemberScore(BaseModel):
 class GroupFilmScores(BaseModel):
     film_id: int
     scores: list[MemberScore]
-
-
-class MemberScoreStats(BaseModel):
-    user_id: int
-    username: str
-    score_count: int
-    average_score: float | None
-
-
-class GroupStats(BaseModel):
-    film_count: int
-    watched_count: int
-    up_next_count: int
-    member_count: int
-    average_score: float | None
-    member_scores: list[MemberScoreStats]
 
 
 class CreateGroupRequest(BaseModel):
