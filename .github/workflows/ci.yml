@@ -5,10 +5,12 @@ on:
     branches:
       - dev
       - main
+      - design/public-front-door
   push:
     branches:
       - dev
       - main
+      - design/public-front-door
 
 permissions:
   contents: read
@@ -68,18 +70,27 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
       - run: npm audit --omit=dev --audit-level=high
         working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
       - run: npm run typecheck
+        working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+      - run: npm run verify:finalists
+        working-directory: frontend
+      - run: npm run verify:motion
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
@@ -160,12 +171,14 @@ jobs:
           chmod 600 .env
           docker compose pull
           docker compose up -d --remove-orphans
-          for attempt in $(seq 1 30); do
+          for attempt in {1..60}; do
             if curl -fsS http://127.0.0.1:8000/ready >/dev/null; then
               exit 0
             fi
             sleep 2
           done
           echo "API did not become ready" >&2
+          docker compose ps >&2 || true
+          docker compose logs --tail=50 api >&2 || true
           exit 1
           EOF

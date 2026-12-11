@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, ValidationInfo, field_validator
 
@@ -97,19 +99,6 @@ class ChangeEmailRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-class Viewer(BaseModel):
-    mode: Literal["member"]
-    id: int
-    username: str
-    initials: str
-    color: str
-    email_verified: bool
-
-
-class ViewerEnvelope(BaseModel):
-    viewer: Viewer
-
-
 class ViewerStats(BaseModel):
     titles_watched: int
     average_score: float | None
@@ -132,18 +121,41 @@ class SessionEnvelope(BaseModel):
     email: str | None
 
 
-class MeEnvelope(BaseModel):
-    viewer: Viewer
-    stats: ViewerStats
-    email: str | None
-
-
 class AccountEnvelope(BaseModel):
     username: str
     email: str | None
     email_verified: bool
     pending_email: str | None
     region: str
+
+
+class AccountExportGroup(BaseModel):
+    id: UUID
+    name: str
+    joined_at: datetime
+
+
+class AccountExportScore(BaseModel):
+    film_id: int
+    group_id: UUID
+    group_name: str
+    movie_title: str
+    score: float
+    comment: str | None
+    contains_spoilers: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ExportProfile(AccountEnvelope):
+    created_at: datetime
+
+
+class AccountExport(BaseModel):
+    exported_at: datetime
+    profile: ExportProfile
+    groups: list[AccountExportGroup]
+    film_scores: list[AccountExportScore]
 
 
 class CSRFResponse(BaseModel):

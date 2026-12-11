@@ -1,32 +1,36 @@
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useMemo,
-  type ReactNode,
+  useRef,
+  useState,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Person } from "../data";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, unwrap } from "../lib/api";
+import { createGuest } from "../lib/api-session";
 import type { components } from "../lib/api-types";
+import type { Person } from "../lib/person";
+import { invalidateSession } from "../lib/query-policy";
+import { clearSession, SESSION_QUERY_KEY, writeSession } from "../lib/session-cache";
 
-type Viewer = components["schemas"]["Viewer"];
 type ViewerStats = components["schemas"]["ViewerStats"];
 type SessionViewer = components["schemas"]["SessionViewer"];
-type SessionEnvelope = components["schemas"]["SessionEnvelope"];
 
-export const SESSION_QUERY_KEY = ["session", "me"] as const;
+import type { SessionEnvelope } from "../lib/session-cache";
 
-export type SessionStatus = "loading" | "member" | "guest" | "anonymous" | "error";
+export { SESSION_QUERY_KEY } from "../lib/session-cache";
 
-const ANONYMOUS_SESSION: SessionEnvelope = {
-  mode: "anonymous",
-  viewer: null,
-  stats: null,
-  email: null,
-};
+type SessionStatus = "loading" | "member" | "guest" | "anonymous" | "error";
 
-const EMPTY_STATS = { titles_watched: 0, average_score: null };
+const LOGOUT_TIMEOUT_MS = 10_000;
+
+export function clearSessionCache(queryClient: QueryClient) {
+  clearSession(queryClient);
+  void invalidateSession(queryClient);
+}
 
 type SessionContextValue = {
   status: SessionStatus;
@@ -37,8 +41,10 @@ type SessionContextValue = {
   /** Viewer shaped for the existing Avatar and member components. */
   person: Person | null;
   error: Error | null;
+  signingOut: boolean;
   signIn: (identifier: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
+  signInAsGuest: (displayName: string) => Promise<Person>;
   signOut: () => Promise<void>;
   retry: () => void;
 };
@@ -59,25 +65,12 @@ function toPerson(viewer: SessionViewer | null): Person | null {
   };
 }
 
-function memberSession(viewer: Viewer, email: string | null): SessionEnvelope {
-  return {
-    mode: "member",
-    viewer: {
-      mode: "member",
-      id: String(viewer.id),
-      name: viewer.username,
-      initials: viewer.initials,
-      color: viewer.color,
-      is_guest: false,
-      email_verified: viewer.email_verified,
-    },
-    stats: EMPTY_STATS,
-    email,
-  };
-}
-
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutInFlight = useRef<Promise<void> | null>(null);
   const session = useQuery({
     queryKey: SESSION_QUERY_KEY,
     queryFn: loadSession,
@@ -87,36 +80,61 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (identifier: string, password: string) => {
-      const payload = await unwrap<components["schemas"]["ViewerEnvelope"]>(
+      const payload = await unwrap<SessionEnvelope>(
         api.POST("/api/auth/login", { body: { identifier, password } }),
       );
-      queryClient.setQueryData(SESSION_QUERY_KEY, memberSession(payload.viewer, null));
-      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      writeSession(queryClient, payload);
     },
     [queryClient],
   );
 
   const register = useCallback(
     async (username: string, email: string, password: string) => {
-      const payload = await unwrap<components["schemas"]["ViewerEnvelope"]>(
+      const payload = await unwrap<SessionEnvelope>(
         api.POST("/api/auth/register", { body: { username, email, password } }),
       );
-      queryClient.setQueryData(SESSION_QUERY_KEY, memberSession(payload.viewer, email));
-      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      writeSession(queryClient, payload);
     },
     [queryClient],
   );
 
-  const signOut = useCallback(async () => {
-    try {
-      await unwrap(api.POST("/api/auth/logout"));
-    } finally {
-      queryClient.removeQueries({
-        predicate: (query) => query.queryKey[0] !== "session",
-      });
-      queryClient.setQueryData(SESSION_QUERY_KEY, ANONYMOUS_SESSION);
-    }
-  }, [queryClient]);
+  const signInAsGuest = useCallback(
+    async (displayName: string) => {
+      await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
+      const payload = await createGuest(displayName);
+      const person = toPerson(payload.viewer);
+      if (!person) throw new Error("The guest session did not return a viewer.");
+      writeSession(queryClient, payload, { seedOnly: true });
+      return person;
+    },
+    [queryClient],
+  );
+
+  const signOut = useCallback(() => {
+    if (signOutInFlight.current) return signOutInFlight.current;
+    const operation = (async () => {
+      setSigningOut(true);
+      void queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
+      clearSession(queryClient);
+      try {
+        await unwrap(
+          api.POST("/api/auth/logout", {
+            signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+            keepalive: true,
+          }),
+        );
+      } finally {
+        await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
+        clearSession(queryClient);
+        setSigningOut(false);
+        if (location.pathname !== "/") navigate("/auth", { replace: true });
+      }
+    })();
+    signOutInFlight.current = operation.finally(() => {
+      signOutInFlight.current = null;
+    });
+    return signOutInFlight.current;
+  }, [location.pathname, navigate, queryClient]);
 
   const retry = useCallback(() => {
     void session.refetch();
@@ -136,12 +154,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       emailVerified: session.data?.viewer?.email_verified ?? false,
       person: toPerson(session.data?.viewer ?? null),
       error: session.error instanceof Error ? session.error : null,
+      signingOut,
       signIn,
       register,
+      signInAsGuest,
       signOut,
       retry,
     };
-  }, [session.isPending, session.isError, session.data, session.error, signIn, register, signOut, retry]);
+  }, [
+    session.isPending,
+    session.isError,
+    session.data,
+    session.error,
+    signingOut,
+    signIn,
+    register,
+    signInAsGuest,
+    signOut,
+    retry,
+  ]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

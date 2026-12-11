@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
 import { ArrowRight, Check, Film, Info, Loader2, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { RoomBackdrop } from "../../components/RoomBackdrop";
 import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView } from "../../lib/adapters";
-import type { LobbyAction } from "../../lib/api-lobby";
+import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { cx } from "../../lib/cx";
 import "./premiere.css";
 
@@ -17,7 +17,7 @@ export function FinalRoom({
   onLeave,
 }: {
   lobby: LobbyView;
-  send: (action: LobbyAction, payload?: Record<string, unknown>) => Promise<boolean>;
+  send: (action: LobbyAction, payload?: LobbyActionPayload) => Promise<boolean>;
   pendingAction: string | null;
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
   onLeave: () => void;
@@ -61,8 +61,7 @@ export function FinalRoom({
       <div className="premiere-final-inner">
         <header className="premiere-final-head">
           <p className="eyebrow">
-            Final round <span className="dot-sep">·</span>{" "}
-            {lobby.groupName ?? "Open room"}
+            Final round <span className="dot-sep">·</span> {lobby.groupName ?? "Open room"}
           </p>
           <h1 className="display">
             {finalists.length} {finalists.length === 1 ? "movie" : "movies"}. <em>One stage.</em>
@@ -100,7 +99,14 @@ export function FinalRoom({
                   <span className="premiere-num">{String(index + 1).padStart(2, "0")}</span>
                   <span className="premiere-poster">
                     {movie.poster ? (
-                      <img src={movie.poster} alt={`${movie.title} poster`} />
+                      <img
+                        src={movie.poster}
+                        alt={`${movie.title} poster`}
+                        width={300}
+                        height={450}
+                        decoding="async"
+                        fetchPriority="high"
+                      />
                     ) : (
                       <span className="movie-poster-fallback" aria-hidden="true">
                         <Film size={22} />
@@ -115,12 +121,19 @@ export function FinalRoom({
                   <span className="premiere-card-copy">
                     <strong>{movie.title}</strong>
                     <span>
-                      {[movie.year, movie.runtime ? `${movie.runtime} min` : null, movie.genres.slice(0, 2).join(", ")]
+                      {[
+                        movie.year,
+                        movie.runtime ? `${movie.runtime} min` : null,
+                        movie.genres.slice(0, 2).join(", "),
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
                     {picksRevealed && finalist.pickCount !== null ? (
-                      <span className="premiere-pick-count">
+                      <span
+                        className="premiere-pick-count"
+                        style={{ animationDelay: `${index * 30}ms` }}
+                      >
                         {finalist.pickCount} {finalist.pickCount === 1 ? "pick" : "picks"}
                       </span>
                     ) : null}
@@ -146,9 +159,7 @@ export function FinalRoom({
           {myPick === null ? (
             <>
               <Sparkles size={15} aria-hidden="true" />
-              <span>
-                {selectedId ? "Lock it in when you're ready." : "Pick a movie to begin."}
-              </span>
+              <span>{selectedId ? "Lock it in when you're ready." : "Pick a movie to begin."}</span>
             </>
           ) : !picksRevealed ? (
             <>
@@ -168,9 +179,7 @@ export function FinalRoom({
 
         {myPick === null ? (
           <Button
-            onClick={() =>
-              selectedId !== null && void send("pick", { movie_id: selectedId })
-            }
+            onClick={() => selectedId !== null && void send("pick", { movie_id: selectedId })}
             disabled={selectedId === null || pendingAction === "pick"}
           >
             {pendingAction === "pick" ? (
@@ -184,10 +193,7 @@ export function FinalRoom({
             )}
           </Button>
         ) : canFinalize ? (
-          <Button
-            onClick={() => void send("finalize")}
-            disabled={pendingAction === "finalize"}
-          >
+          <Button onClick={() => void send("finalize")} disabled={pendingAction === "finalize"}>
             {pendingAction === "finalize" ? (
               <>
                 <Loader2 className="spin" size={15} /> Rolling…

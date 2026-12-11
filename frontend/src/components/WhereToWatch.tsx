@@ -1,5 +1,6 @@
 import { ExternalLink, Tv } from "lucide-react";
 import type { WatchAvailabilityView, WatchProviderView } from "../lib/adapters";
+import { safeExternalUrl } from "../lib/url";
 
 const JUSTWATCH_PATHS: Record<string, string> = {
   GB: "uk",
@@ -25,16 +26,6 @@ function regionName(region: string): string {
   if (region === "US") return "the US";
   if (region === "GB") return "the UK";
   return region;
-}
-
-function safeExternalUrl(value: string | null): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
-  } catch {
-    return null;
-  }
 }
 
 function ProviderChip({ provider }: { provider: WatchProviderView }) {
@@ -68,9 +59,9 @@ export function WhereToWatch({
     );
   }
 
-  const grouped = (Object.keys(GROUP_LABELS) as Array<keyof WatchAvailabilityView["offers"]>).filter(
-    (type) => watch.offers[type].length > 0,
-  );
+  const grouped = (
+    Object.keys(GROUP_LABELS) as Array<keyof WatchAvailabilityView["offers"]>
+  ).filter((type) => watch.offers[type].length > 0);
   const flat = [...watch.offers.flatrate, ...watch.offers.free];
   const fallback = watch.offers.rent.length ? watch.offers.rent : watch.offers.buy;
   const compactProviders = (flat.length ? flat : fallback).slice(0, 3);
@@ -87,13 +78,7 @@ export function WhereToWatch({
             <ProviderChip key={`${provider.id}-${provider.name}`} provider={provider} />
           ))}
         </span>
-        <a
-          className="watch-source-link"
-          href={justwatch}
-          target="_blank"
-          rel="noopener"
-          aria-label="Watch options by JustWatch"
-        >
+        <a className="watch-source-link" href={justwatch} target="_blank" rel="noopener">
           via JustWatch
         </a>
       </div>
@@ -114,7 +99,10 @@ export function WhereToWatch({
               <span className="watch-group-label">{GROUP_LABELS[type]}</span>
               <div className="watch-providers">
                 {watch.offers[type].map((provider) => (
-                  <ProviderChip key={`${type}-${provider.id}-${provider.name}`} provider={provider} />
+                  <ProviderChip
+                    key={`${type}-${provider.id}-${provider.name}`}
+                    provider={provider}
+                  />
                 ))}
               </div>
             </div>

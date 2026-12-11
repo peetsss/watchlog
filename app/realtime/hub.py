@@ -1,10 +1,12 @@
 import asyncio
 import json
 import logging
+from collections.abc import Iterable
 from contextlib import suppress
 from typing import Protocol
 from uuid import UUID
 
+from redis import Redis as SyncRedis
 from redis.asyncio import Redis
 
 from app.realtime.events import LobbyCallback, LobbyChanged, LobbyEvent, LobbyRestarted
@@ -27,9 +29,35 @@ class LobbyHub(Protocol):
     async def publish(self, event: LobbyEvent) -> None: ...
 
 
-class MemoryLobbyHub:
+class CallbackRegistry:
     def __init__(self) -> None:
         self._callbacks: dict[UUID, set[LobbyCallback]] = {}
+
+    def clear(self) -> None:
+        self._callbacks.clear()
+
+    def register(self, lobby_id: UUID, callback: LobbyCallback) -> None:
+        self._callbacks.setdefault(lobby_id, set()).add(callback)
+
+    def unregister(self, lobby_id: UUID, callback: LobbyCallback) -> None:
+        callbacks = self._callbacks.get(lobby_id)
+        if callbacks is None:
+            return
+        callbacks.discard(callback)
+        if not callbacks:
+            self._callbacks.pop(lobby_id, None)
+
+    async def dispatch(self, event: LobbyEvent) -> None:
+        callbacks = list(self._callbacks.get(event.lobby_id, ()))
+        results = await asyncio.gather(*(callback(event) for callback in callbacks), return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                logger.error("Lobby callback failed", exc_info=result)
+
+
+class MemoryLobbyHub:
+    def __init__(self) -> None:
+        self._callbacks = CallbackRegistry()
 
     async def start(self) -> None:
         pass
@@ -38,22 +66,13 @@ class MemoryLobbyHub:
         self._callbacks.clear()
 
     async def register(self, lobby_id: UUID, callback: LobbyCallback) -> None:
-        self._callbacks.setdefault(lobby_id, set()).add(callback)
+        self._callbacks.register(lobby_id, callback)
 
     async def unregister(self, lobby_id: UUID, callback: LobbyCallback) -> None:
-        callbacks = self._callbacks.get(lobby_id)
-        if callbacks is None:
-            return
-        callbacks.discard(callback)
-        if not callbacks:
-            self._callbacks.pop(lobby_id, None)
+        self._callbacks.unregister(lobby_id, callback)
 
     async def publish(self, event: LobbyEvent) -> None:
-        for callback in list(self._callbacks.get(event.lobby_id, ())):
-            try:
-                await callback(event)
-            except Exception:
-                logger.exception("Memory lobby callback failed")
+        await self._callbacks.dispatch(event)
 
 
 def serialize_event(event: LobbyEvent) -> str:
@@ -99,18 +118,55 @@ def deserialize_event(raw: str) -> LobbyEvent | None:
     return None
 
 
+def channel_for(lobby_id: UUID, prefix: str = LOBBY_CHANNEL_PREFIX) -> str:
+    return f"{prefix}{lobby_id}"
+
+
+def publish_events_sync(
+    redis: SyncRedis,
+    events: Iterable[LobbyEvent],
+    prefix: str = LOBBY_CHANNEL_PREFIX,
+) -> None:
+    for event in events:
+        redis.publish(channel_for(event.lobby_id, prefix), serialize_event(event))
+
+
+class SyncLobbyPublisher:
+    def __init__(self, redis_url: str, prefix: str = LOBBY_CHANNEL_PREFIX) -> None:
+        self._redis_url = redis_url
+        self._prefix = prefix
+
+    def publish(self, events: Iterable[LobbyEvent]) -> None:
+        batch = list(events)
+        if not batch:
+            return
+        client: SyncRedis | None = None
+        try:
+            client = SyncRedis.from_url(
+                self._redis_url,
+                socket_timeout=2.0,
+                socket_connect_timeout=2.0,
+            )
+            publish_events_sync(client, batch, self._prefix)
+        except Exception:
+            logger.exception("Failed to publish lobby events")
+        finally:
+            if client is not None:
+                client.close()
+
+
 class RedisLobbyHub:
     def __init__(self, redis: Redis, prefix: str = LOBBY_CHANNEL_PREFIX) -> None:
         self._redis = redis
         self._prefix = prefix
-        self._callbacks: dict[UUID, set[LobbyCallback]] = {}
+        self._callbacks = CallbackRegistry()
         self._pubsub = None
         self._task: asyncio.Task[None] | None = None
         self._closed = False
         self._ready = asyncio.Event()
 
     def _channel(self, lobby_id: UUID) -> str:
-        return f"{self._prefix}{lobby_id}"
+        return channel_for(lobby_id, self._prefix)
 
     async def start(self) -> None:
         self._closed = False
@@ -156,22 +212,13 @@ class RedisLobbyHub:
                 await asyncio.sleep(1)
 
     async def _dispatch(self, event: LobbyEvent) -> None:
-        for callback in list(self._callbacks.get(event.lobby_id, ())):
-            try:
-                await callback(event)
-            except Exception:
-                logger.exception("Redis lobby callback failed")
+        await self._callbacks.dispatch(event)
 
     async def register(self, lobby_id: UUID, callback: LobbyCallback) -> None:
-        self._callbacks.setdefault(lobby_id, set()).add(callback)
+        self._callbacks.register(lobby_id, callback)
 
     async def unregister(self, lobby_id: UUID, callback: LobbyCallback) -> None:
-        callbacks = self._callbacks.get(lobby_id)
-        if callbacks is None:
-            return
-        callbacks.discard(callback)
-        if not callbacks:
-            self._callbacks.pop(lobby_id, None)
+        self._callbacks.unregister(lobby_id, callback)
 
     async def publish(self, event: LobbyEvent) -> None:
         try:

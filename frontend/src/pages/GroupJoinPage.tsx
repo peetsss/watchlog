@@ -1,17 +1,13 @@
-import { useState } from "react";
 import { ArrowRight, Film, Link2, Loader2, Lock, Users } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/Button";
-import { EmptyState } from "../components/EmptyState";
-import { LegalLinks } from "../components/LegalLinks";
-import { Wordmark } from "../components/Wordmark";
-import { movies } from "../data";
-import { useGroupInvitePreview, useJoinGroupInvite } from "../lib/api-groups";
+import { InvitePage } from "../components/InvitePage";
 import { ApiError } from "../lib/api";
+import { useGroupInvitePreview, useJoinGroupInvite } from "../lib/api-groups";
 import { usePageTitle } from "../lib/usePageTitle";
 
 export function GroupJoinPage() {
-  usePageTitle("You're invited");
   const { token } = useParams<{ token: string }>();
   const preview = useGroupInvitePreview(token);
   const joinGroup = useJoinGroupInvite();
@@ -19,56 +15,29 @@ export function GroupJoinPage() {
   const [error, setError] = useState<string | null>(null);
 
   const group = preview.data ?? null;
+  usePageTitle(
+    group ? `Join ${group.name}` : "Join a group",
+    "You're invited to a watchlog group. Open the link to see the crew and its watchlist.",
+    { canonical: false },
+  );
 
-  if (preview.isPending) {
-    return (
-      <main className="closed-room">
-        <div className="closed-room-top">
-          <Wordmark />
-        </div>
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening the invite…</span>
-        </p>
-      </main>
-    );
-  }
+  if (preview.isPending) return <InvitePage state="pending" />;
 
   if (preview.isError || !group) {
-    const missing =
-      preview.error instanceof ApiError && [404, 422].includes(preview.error.status);
+    const missing = preview.error instanceof ApiError && [404, 422].includes(preview.error.status);
     return (
-      <main className="join-page">
-        <header className="join-top">
-          <Wordmark />
-          <Link to="/" className="text-link">
-            Back home
-          </Link>
-        </header>
-        <div className="join-invalid">
-          <EmptyState
-            icon={<Link2 size={24} />}
-            title={missing ? "This invite has expired." : "The invite didn't load."}
-            body={
-              missing
-                ? "Group invites are unique to the group. Ask for a fresh link, or start a crew of your own."
-                : preview.error instanceof Error
-                  ? preview.error.message
-                  : "Try again in a moment."
-            }
-            action={
-              <div className="empty-actions">
-                {!missing ? (
-                  <Button onClick={() => void preview.refetch()}>Try again</Button>
-                ) : null}
-                <Button variant="ghost" onClick={() => navigate("/")}>
-                  Back home
-                </Button>
-              </div>
-            }
-          />
-        </div>
-      </main>
+      <InvitePage
+        state="invalid"
+        problem={{
+          title: missing ? "This invite has expired." : "The invite didn't load.",
+          body: missing
+            ? "Group invites are unique to the group. Ask for a fresh link, or start a crew of your own."
+            : preview.error instanceof Error
+              ? preview.error.message
+              : "Try again in a moment.",
+          retry: missing ? undefined : () => void preview.refetch(),
+        }}
+      />
     );
   }
 
@@ -85,16 +54,11 @@ export function GroupJoinPage() {
   };
 
   return (
-    <main className="join-page">
-      <header className="join-top">
-        <Wordmark />
-        <Link to="/" className="text-link">
-          Back home
-        </Link>
-      </header>
-
-      <div className="join-layout">
-        <section className="join-card">
+    <InvitePage
+      state="ready"
+      aside={{ kicker: "The crew", line: "One link. Your people. One pick." }}
+      card={
+        <>
           <p className="eyebrow">You're invited</p>
           <h1 className="display join-title">A seat in {group.name}.</h1>
           <p className="lede join-lede">
@@ -156,27 +120,8 @@ export function GroupJoinPage() {
             <Lock size={14} aria-hidden="true" />
             The link is the only key. This group never appears in a public list.
           </p>
-        </section>
-
-        <aside className="join-visual" aria-hidden="true">
-          <div
-            className="join-visual-image"
-            style={{ backgroundImage: `url(${movies["past-lives"].backdrop})` }}
-          />
-          <div className="join-visual-scrim" />
-          <div className="join-visual-copy">
-            <span className="section-kicker">The crew</span>
-            <p className="display">One link. Your people. One pick.</p>
-            <span className="join-visual-note">
-              No group chat. No spreadsheet. Just the room.
-            </span>
-          </div>
-          <div className="join-visual-poster">
-            <img src={movies["past-lives"].poster} alt="" />
-          </div>
-        </aside>
-      </div>
-      <LegalLinks className="join-legal" />
-    </main>
+        </>
+      }
+    />
   );
 }

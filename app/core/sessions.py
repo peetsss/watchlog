@@ -30,6 +30,7 @@ class SessionData(BaseModel):
     kind: SessionKind
     user_id: int | None = None
     guest_id: UUID | None = None
+    session_epoch: int | None = None
     csrf: str
     created_at: datetime
     last_seen: datetime
@@ -42,6 +43,10 @@ class SessionData(BaseModel):
             raise ValueError("A guest session requires guest_id and no user_id")
         if self.kind == "anonymous" and (self.user_id is not None or self.guest_id is not None):
             raise ValueError("An anonymous session cannot have an identity")
+        if self.kind != "member" and self.session_epoch is not None:
+            raise ValueError("Only a member session carries a session epoch")
+        if self.session_epoch is not None and self.session_epoch < 1:
+            raise ValueError("A session epoch must be positive")
         return self
 
 
@@ -57,12 +62,21 @@ def hash_session_id(session_id: str) -> str:
     return hashlib.sha256(session_id.encode("utf-8")).hexdigest()
 
 
-def new_session(kind: SessionKind, *, user_id: int | None = None, guest_id: UUID | None = None) -> SessionData:
+def new_session(
+    kind: SessionKind,
+    *,
+    user_id: int | None = None,
+    guest_id: UUID | None = None,
+    session_epoch: int | None = None,
+) -> SessionData:
+    if kind == "member" and session_epoch is None:
+        raise ValueError("A member session requires a session epoch")
     now = datetime.now(UTC)
     return SessionData(
         kind=kind,
         user_id=user_id,
         guest_id=guest_id,
+        session_epoch=session_epoch,
         csrf=new_csrf_token(),
         created_at=now,
         last_seen=now,
@@ -83,6 +97,8 @@ class SessionStore(Protocol):
     async def get(self, session_id: str) -> SessionData | None: ...
 
     async def save(self, session_id: str, data: SessionData, ttl: int) -> None: ...
+
+    async def refresh(self, session_id: str, data: SessionData, ttl: int) -> bool: ...
 
     async def touch(self, session_id: str, ttl: int) -> None: ...
 
@@ -132,6 +148,13 @@ class RedisSessionStore:
     async def save(self, session_id: str, data: SessionData, ttl: int) -> None:
         await self._redis.set(self._key(session_id), data.model_dump_json(), ex=ttl)
         await self._index_user(session_id, data, ttl)
+
+    async def refresh(self, session_id: str, data: SessionData, ttl: int) -> bool:
+        updated = await self._redis.set(self._key(session_id), data.model_dump_json(), ex=ttl, xx=True)
+        if not updated:
+            return False
+        await self._index_user(session_id, data, ttl)
+        return True
 
     async def touch(self, session_id: str, ttl: int) -> None:
         await self._redis.expire(self._key(session_id), ttl)
@@ -193,6 +216,14 @@ class MemorySessionStore:
     async def save(self, session_id: str, data: SessionData, ttl: int) -> None:
         self._entries[session_id] = _MemoryEntry(data=data, expires_at=self._clock() + ttl)
         self._index_user(session_id, data)
+
+    async def refresh(self, session_id: str, data: SessionData, ttl: int) -> bool:
+        entry = self._entries.get(session_id)
+        if entry is None or entry.expires_at <= self._clock():
+            return False
+        self._entries[session_id] = _MemoryEntry(data=data, expires_at=self._clock() + ttl)
+        self._index_user(session_id, data)
+        return True
 
     async def touch(self, session_id: str, ttl: int) -> None:
         entry = self._entries.get(session_id)

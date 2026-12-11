@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable
+from threading import Event
 from uuid import UUID, uuid4
 
 import psycopg
@@ -10,6 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import Settings
 from app.core.sessions import new_session
+from app.realtime.events import LobbyChanged
 from tests.conftest import _database_url
 
 
@@ -64,7 +66,7 @@ def add_participant(test_database: Settings, lobby_id: str, user_id: int, userna
 
 
 def member_session(app: FastAPI, user_id: int) -> str:
-    data = new_session("member", user_id=user_id)
+    data = new_session("member", user_id=user_id, session_epoch=1)
     return asyncio.run(app.state.session_store.create(data, 3600))
 
 
@@ -85,6 +87,180 @@ def websocket_for(
 def insert_movies(movie_factory: Callable[..., int], count: int) -> None:
     for index in range(count):
         movie_factory(tmdb_id=200000 + index, title=f"WebSocket Movie {index}")
+
+
+def test_disabled_user_is_rejected_mid_socket(
+    ws_client: TestClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        welcome = websocket.receive_json()
+        assert welcome["type"] == "lobby.state"
+        with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+            connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
+        websocket.send_json({"action": "state.get"})
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 4401
+
+
+def test_disabled_user_socket_is_closed_on_broadcast(
+    ws_client: TestClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    alice_session = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], alice_session) as alice_socket:
+        assert alice_socket.receive_json()["type"] == "lobby.state"
+        with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+            row = connection.execute(
+                "INSERT INTO users (username, password_hash) VALUES ('bob', 'unused') RETURNING id"
+            ).fetchone()
+        assert row is not None
+        bob_session = member_session(app, int(row[0]))
+        add_participant(test_database, lobby["uuid"], int(row[0]), "bob")
+
+        with websocket_for(ws_client, lobby["uuid"], bob_session) as bob_socket:
+            assert bob_socket.receive_json()["type"] == "lobby.state"
+            with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+                connection.execute("UPDATE users SET is_active = false WHERE username = 'alice'")
+            bob_socket.send_json({"action": "ready"})
+            with pytest.raises(WebSocketDisconnect) as exc_info:
+                alice_socket.receive_json()
+
+    assert exc_info.value.code == 4401
+
+
+def test_validator_failure_does_not_report_unauthorized(
+    ws_client: TestClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    async def failing_get(_session_id: str) -> None:
+        raise RuntimeError("session store unavailable")
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+        monkeypatch.setattr(app.state.session_store, "get", failing_get)
+        websocket.send_json({"action": "state.get"})
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1011
+
+
+def test_validator_failure_on_broadcast_closes_internal(
+    ws_client: TestClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    async def failing_get(_session_id: str) -> None:
+        raise RuntimeError("session store unavailable")
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        welcome = websocket.receive_json()
+        monkeypatch.setattr(app.state.session_store, "get", failing_get)
+        event = LobbyChanged(UUID(lobby["uuid"]), welcome["lobby"]["version"] + 1, "test")
+        asyncio.run(app.state.hub.publish(event))
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1011
+
+
+def test_initial_validator_failure_closes_internal(
+    ws_client: TestClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    async def failing_get(_session_id: str) -> None:
+        raise RuntimeError("session store unavailable")
+
+    monkeypatch.setattr(app.state.session_store, "get", failing_get)
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1011
+
+
+def test_duplicate_ready_gets_an_acknowledgement(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        websocket.receive_json()
+        websocket.send_json({"action": "ready"})
+        first = websocket.receive_json()["lobby"]
+        websocket.send_json({"action": "ready"})
+        second = websocket.receive_json()["lobby"]
+
+    assert first["version"] == second["version"]
+    assert second["viewer_ready"] is True
+
+
+def test_websocket_payload_actions_and_final_round_prefetch(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+    prefetched: list[UUID] = []
+    prefetch_done = Event()
+
+    def record_prefetch(lobby_id: UUID) -> None:
+        prefetched.append(lobby_id)
+        prefetch_done.set()
+
+    ws_client.app.state.prefetch_finalists = record_prefetch
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        websocket.receive_json()
+        websocket.send_json({"action": "ready"})
+        websocket.receive_json()
+        websocket.send_json({"action": "start"})
+        playing = websocket.receive_json()["lobby"]
+        current = playing["current_movie"]["id"]
+        websocket.send_json({"action": "vote", "movie_id": current, "choice": "interested"})
+        revealed = websocket.receive_json()["lobby"]
+        assert revealed["revealed"] is True
+        websocket.send_json({"action": "next-round"})
+        final = websocket.receive_json()["lobby"]
+
+    assert final["status"] == "final_round"
+    assert prefetch_done.wait(10)
+    assert prefetched == [UUID(lobby["uuid"])]
 
 
 def test_guest_can_connect_to_an_open_lobby(
@@ -168,6 +344,27 @@ def test_leave_sends_left_and_closes(
         with pytest.raises(WebSocketDisconnect) as exc_info:
             bob_ws.receive_json()
         assert exc_info.value.code == 4000
+
+
+def test_failed_leave_keeps_the_socket_open(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    alice_session = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], alice_session) as alice_ws:
+        alice_ws.receive_json()
+        alice_ws.send_json({"action": "leave"})
+        error = alice_ws.receive_json()
+
+        assert error["type"] == "lobby.error"
+        assert error["code"] == "not_a_member"
+
+        alice_ws.send_json({"action": "state.get"})
+        state = alice_ws.receive_json()
+        assert state["type"] == "lobby.state"
 
 
 def test_restart_sends_restarted_and_closes(
@@ -299,3 +496,159 @@ def test_state_get_and_invalid_action_keep_the_socket_open(
 
         alice_ws.send_json({"action": "state.get"})
         assert alice_ws.receive_json()["type"] == "lobby.state"
+
+
+def test_invalid_json_keeps_the_socket_open(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        websocket.send_text("{not json")
+        error = websocket.receive_json()
+        assert error["type"] == "lobby.error"
+        assert error["code"] == "invalid_action"
+        assert error["message"]
+
+        websocket.send_bytes(b"\x00")
+        binary_error = websocket.receive_json()
+        assert binary_error["type"] == "lobby.error"
+        assert binary_error["code"] == "invalid_action"
+
+        websocket.send_json({"action": "state.get"})
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+
+def test_repeated_invalid_frames_close_the_socket(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_text("{not json")
+            error = websocket.receive_json()
+            assert error["code"] == "invalid_action"
+
+        websocket.send_text("{not json")
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1008
+
+
+def test_valid_frame_resets_the_invalid_frame_counter(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_text("{not json")
+            assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_json({"action": "state.get"})
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_text("{not json")
+            assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_text("{not json")
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1008
+
+
+def test_unknown_action_does_not_reset_the_invalid_frame_counter(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_text("{not json")
+            assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_json({"action": "dance"})
+        assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_text("{not json")
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1008
+
+
+def test_binary_frames_also_close_the_socket(
+    ws_client: TestClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    session_id = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    with websocket_for(ws_client, lobby["uuid"], session_id) as websocket:
+        assert websocket.receive_json()["type"] == "lobby.state"
+
+        for _ in range(20):
+            websocket.send_bytes(b"\x00")
+            assert websocket.receive_json()["code"] == "invalid_action"
+
+        websocket.send_bytes(b"\x00")
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            websocket.receive_json()
+
+    assert exc_info.value.code == 1008
+
+
+def test_restart_outcome_sends_restarted_without_the_hub(
+    ws_client: TestClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    alice_session = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+
+    async def no_publish(event: object) -> None:
+        return None
+
+    monkeypatch.setattr(app.state.hub, "publish", no_publish)
+
+    with websocket_for(ws_client, lobby["uuid"], alice_session) as alice_ws:
+        alice_ws.receive_json()
+        alice_ws.send_json({"action": "end"})
+        ended = alice_ws.receive_json()
+        assert ended["lobby"]["status"] == "finished"
+
+        alice_ws.send_json({"action": "restart"})
+        restarted = alice_ws.receive_json()
+
+        assert restarted["type"] == "lobby.restarted"
+        assert restarted["previous_uuid"] == lobby["uuid"]
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            alice_ws.receive_json()
+        assert exc_info.value.code == 4001

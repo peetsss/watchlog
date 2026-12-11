@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, ApiError, unwrap } from "./api";
+import { api, unwrap } from "./api";
 import type { components } from "./api-types";
-
-export const ACCOUNT_QUERY_KEY = ["account"] as const;
+import { accountKeys } from "./query-keys";
 
 type AccountEnvelope = components["schemas"]["AccountEnvelope"];
+type AccountExport = components["schemas"]["AccountExport"];
 
 async function fetchAccount(): Promise<AccountEnvelope> {
   return unwrap<AccountEnvelope>(api.GET("/api/account"));
@@ -12,7 +12,7 @@ async function fetchAccount(): Promise<AccountEnvelope> {
 
 export function useAccount() {
   return useQuery({
-    queryKey: ACCOUNT_QUERY_KEY,
+    queryKey: accountKeys.all,
     queryFn: fetchAccount,
     staleTime: 30_000,
   });
@@ -35,12 +35,8 @@ export async function changePassword(currentPassword: string, newPassword: strin
 }
 
 export async function downloadAccountExport(): Promise<void> {
-  const base = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
-  const response = await fetch(`${base}/api/account/export`, { credentials: "include" });
-  if (!response.ok) {
-    throw new ApiError("Could not prepare your export.", "export_failed", response.status);
-  }
-  const blob = await response.blob();
+  const payload = await unwrap<AccountExport>(api.GET("/api/account/export"));
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

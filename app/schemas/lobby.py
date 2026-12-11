@@ -1,25 +1,11 @@
-from datetime import date, datetime
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
+from app.schemas.movies import MovieSummary
 from app.schemas.watch import WatchAvailability
-
-
-class MovieRef(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    tmdb_id: int | None
-    title: str
-    release_date: date | None
-    poster_path: str | None
-    backdrop_path: str | None
-    description: str | None
-    runtime: int | None
-    genres: str | None
-    director: str | None
 
 
 class PlayerRef(BaseModel):
@@ -46,7 +32,7 @@ class VoteTally(BaseModel):
 
 
 class FinalistRef(BaseModel):
-    movie: MovieRef
+    movie: MovieSummary
     pick_count: int | None
     viewer_picked: bool
     watch: WatchAvailability | None = None
@@ -80,26 +66,35 @@ class LobbyState(BaseModel):
     players: list[PlayerRef]
     player_count: int
     ready_count: int
+    pool_strategy: Literal["random", "taste", "popular"]
     pool_size: int
     pool_index: int
     round_number: int
     remaining_count: int
-    current_movie: MovieRef | None
+    current_movie: MovieSummary | None
     submitted_count: int
     viewer_vote: str | None
     revealed: bool
+    shortlisted: bool
     vote_tally: VoteTally | None
     ballot: list[BallotEntry]
     finalists: list[FinalistRef]
     picks_revealed: bool
+    tie: bool
     viewer_pick: int | None
-    winner: MovieRef | None
+    winner: MovieSummary | None
     winner_watch: WatchAvailability | None = None
     capabilities: Capabilities
 
 
 class LobbyStateEnvelope(BaseModel):
     lobby: LobbyState
+    previous_uuid: UUID | None = None
+
+
+class LobbyActionRequest(BaseModel):
+    movie_id: int | None = None
+    choice: str | None = None
 
 
 class JoinPreview(BaseModel):
@@ -137,3 +132,4 @@ class ActiveEnvelope(BaseModel):
 
 class CreateLobbyRequest(BaseModel):
     group_uuid: str | None = None
+    pool_strategy: Literal["random", "taste"] = "random"

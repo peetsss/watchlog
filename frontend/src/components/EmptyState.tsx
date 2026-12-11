@@ -5,18 +5,20 @@ export function EmptyState({
   title,
   body,
   action,
+  titleAs: Title = "h2",
 }: {
   icon: ReactNode;
   title: string;
   body: string;
   action?: ReactNode;
+  titleAs?: "h1" | "h2";
 }) {
   return (
     <div className="empty-state">
       <span className="empty-state-icon" aria-hidden="true">
         {icon}
       </span>
-      <h2>{title}</h2>
+      <Title>{title}</Title>
       <p>{body}</p>
       {action ? <div className="empty-state-action">{action}</div> : null}
     </div>

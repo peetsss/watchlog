@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID
 
+from app.core.identity import identity_key
 from app.models.guest import Guest
 from app.models.user import User
 
@@ -13,6 +15,13 @@ class Viewer:
     def __post_init__(self) -> None:
         if (self.user is None) == (self.guest is None):
             raise ValueError("A viewer must be exactly one of a member or a guest")
+        if self.user is not None and self.user.is_active is False:
+            raise ValueError("A viewer cannot be an inactive member")
+        if self.guest is not None:
+            if self.guest.claimed_by_user_id is not None:
+                raise ValueError("A viewer cannot be a claimed guest")
+            if self.guest.expires_at is not None and self.guest.expires_at <= datetime.now(UTC):
+                raise ValueError("A viewer cannot be an expired guest")
 
     @classmethod
     def for_user(cls, user: User) -> Viewer:
@@ -44,8 +53,4 @@ class Viewer:
 
     @property
     def identity_key(self) -> str:
-        if self.user is not None:
-            return f"user:{self.user.id}"
-        if self.guest is not None:
-            return f"guest:{self.guest.id}"
-        raise RuntimeError("A viewer must have an identity")
+        return identity_key(self.user_id, self.guest_id)

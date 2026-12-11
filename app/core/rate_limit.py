@@ -10,6 +10,8 @@ from redis.asyncio import Redis
 from starlette.requests import Request
 
 from app.core.errors import RateLimitExceeded
+from app.core.identity import identity_key
+from app.services.request_session import request_session
 
 RATE_LIMIT_PREFIX: Final[str] = "watchlog:rate:"
 _IDENTITY_HASH_LENGTH: Final[int] = 32
@@ -115,11 +117,11 @@ def request_identity(
 ) -> str:
     if scope == "ip":
         return f"ip:{client_ip(request, trusted_proxy_ips)}"
-    session = getattr(request.state, "session", None)
+    session = request_session(request).data
     if session is not None and session.kind == "member" and session.user_id is not None:
-        return f"user:{session.user_id}"
+        return identity_key(session.user_id, None)
     if session is not None and session.kind == "guest" and session.guest_id is not None:
-        return f"guest:{session.guest_id}"
+        return identity_key(None, session.guest_id)
     return f"ip:{client_ip(request, trusted_proxy_ips)}"
 
 

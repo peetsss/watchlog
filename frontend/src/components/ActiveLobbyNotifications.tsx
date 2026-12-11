@@ -1,12 +1,16 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { useActiveLobby } from "../lib/api-lobby";
+import { useOverlayOpen } from "../state/Overlay";
+import { useSession } from "../state/Session";
 import { useToast } from "../state/Toast";
 
 export function ActiveLobbyNotifications() {
   const activeLobby = useActiveLobby().data ?? null;
   const location = useLocation();
+  const { person } = useSession();
   const { showToast } = useToast();
+  const overlayOpen = useOverlayOpen();
   const lastSeen = useRef<string | null>(null);
 
   useEffect(() => {
@@ -15,6 +19,8 @@ export function ActiveLobbyNotifications() {
       return;
     }
     if (location.pathname === `/lobby/${activeLobby.uuid}`) return;
+    if (person?.name && activeLobby.hostUsername === person.name) return;
+    if (overlayOpen) return;
     if (lastSeen.current === activeLobby.uuid) return;
 
     lastSeen.current = activeLobby.uuid;
@@ -29,8 +35,9 @@ export function ActiveLobbyNotifications() {
     showToast(`${activeLobby.groupName ?? "A movie night"} is live.`, {
       label: "Join the room",
       href: `/lobby/${activeLobby.uuid}`,
+      kicker: "Movie night",
     });
-  }, [activeLobby, location.pathname, showToast]);
+  }, [activeLobby, location.pathname, overlayOpen, person?.name, showToast]);
 
   return null;
 }

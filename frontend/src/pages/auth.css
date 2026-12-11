@@ -9,8 +9,7 @@
   padding: 24px 32px 28px;
   background:
     radial-gradient(circle at 18% 10%, rgba(231, 180, 90, 0.07), transparent 34%),
-    radial-gradient(circle at 88% 92%, rgba(155, 179, 154, 0.05), transparent 38%),
-    var(--bg);
+    radial-gradient(circle at 88% 92%, rgba(155, 179, 154, 0.05), transparent 38%), var(--bg);
 }
 
 .auth-top {
@@ -18,8 +17,14 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1320px;
   margin: 0 auto 24px;
+}
+
+.auth-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 
 .auth-top-note {
@@ -213,7 +218,10 @@
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
 .auth-tab.is-active {
@@ -224,7 +232,19 @@
 
 @media (hover: hover) and (pointer: fine) {
   .auth-tab:not(.is-active):hover {
-    color: var(--text-soft);
+    background: rgba(244, 239, 230, 0.06);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text);
+  }
+
+  .auth-tab.is-active:hover {
+    background: var(--surface-2);
+  }
+
+  .auth-switch:hover {
+    color: var(--amber-strong);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 }
 
@@ -257,7 +277,9 @@
   color: var(--muted-2);
   cursor: pointer;
   transform: translateY(-50%);
-  transition: color 0.18s ease, background 0.18s ease;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -292,7 +314,10 @@
 }
 
 .auth-switch {
-  min-height: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding-block: 3px;
   color: var(--amber);
   font-size: 11.5px;
   vertical-align: baseline;
@@ -309,8 +334,11 @@
 .auth-visual-image {
   position: absolute;
   inset: 0;
-  background-position: center;
-  background-size: cover;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
   filter: brightness(0.55) saturate(0.9);
   transform: scale(1.02);
 }
@@ -383,16 +411,7 @@
 }
 
 .auth-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  max-width: 1120px;
-  margin: 24px auto 0;
-  color: var(--muted-2);
-  font-size: 10.5px;
+  margin-top: 24px;
 }
 
 @media (max-width: 900px) {
@@ -452,8 +471,7 @@
   }
 
   .auth-visual {
-    min-height: 240px;
-    border-radius: 14px;
+    display: none;
   }
 
   .auth-visual-copy p {

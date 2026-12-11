@@ -56,9 +56,7 @@ export function WinnerRoom({
     );
   }
 
-  const winnerFinalist = lobby.finalists.find(
-    (finalist) => finalist.movie.id === winner.id,
-  );
+  const winnerFinalist = lobby.finalists.find((finalist) => finalist.movie.id === winner.id);
   const winnerPicks = winnerFinalist?.pickCount ?? 0;
 
   return (
@@ -68,7 +66,14 @@ export function WinnerRoom({
       <div className="premiere-winner-inner">
         <div className="premiere-winner-poster">
           {winner.poster ? (
-            <img src={winner.poster} alt={`${winner.title} poster`} />
+            <img
+              src={winner.poster}
+              alt={`${winner.title} poster`}
+              width={300}
+              height={450}
+              decoding="async"
+              fetchPriority="high"
+            />
           ) : (
             <span className="movie-poster-fallback" aria-hidden="true">
               <Film size={28} />
@@ -77,12 +82,15 @@ export function WinnerRoom({
         </div>
 
         <div className="premiere-winner-copy">
-          <p className="eyebrow">
-            Tonight's pick · {lobby.groupName ?? "Open room"}
-          </p>
+          <p className="eyebrow">Tonight's pick · {lobby.groupName ?? "Open room"}</p>
           <h1 className="display premiere-title">{winner.title}</h1>
           <p className="premiere-meta">
-            {[winner.year, winner.runtime ? `${winner.runtime} min` : null, winner.genres.join(", "), winner.director ? `Dir. ${winner.director}` : null]
+            {[
+              winner.year,
+              winner.runtime ? `${winner.runtime} min` : null,
+              winner.genres.join(", "),
+              winner.director ? `Dir. ${winner.director}` : null,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -107,10 +115,7 @@ export function WinnerRoom({
 
           <div className="premiere-winner-actions">
             {lobby.groupId ? (
-              <Link
-                to={`/groups/${lobby.groupId}`}
-                className="btn btn-secondary btn-md"
-              >
+              <Link to={`/groups/${lobby.groupId}`} className="btn btn-secondary btn-md">
                 <Check size={16} /> On the watchlist
               </Link>
             ) : null}
@@ -137,14 +142,11 @@ export function WinnerRoom({
             </p>
           ) : null}
 
-          <div className="premiere-winner-tally" aria-label="How the shortlist finished">
+          <div className="premiere-winner-tally">
             {lobby.finalists.map((finalist) => (
               <span
                 key={finalist.movie.id}
-                className={cx(
-                  "premiere-chip",
-                  finalist.movie.id === winner.id && "is-winner",
-                )}
+                className={cx("premiere-chip", finalist.movie.id === winner.id && "is-winner")}
               >
                 {finalist.movie.title} <strong>{finalist.pickCount ?? 0}</strong>
               </span>

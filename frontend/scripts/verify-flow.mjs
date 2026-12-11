@@ -1,15 +1,18 @@
+import fs from "node:fs";
+import { createRequire } from "node:module";
 import {
   apiGroups,
   base,
   createRecorder,
+  csrfHeaders,
   deleteLobbies,
   launchBrowser,
   login,
+  movieIdByTmdbId,
   outputDir,
   resetLobbies,
   setLobbyPool,
   settle,
-  startGroupNight,
   unexpectedErrors,
 } from "./lib/verify.mjs";
 
@@ -17,6 +20,161 @@ const out = await outputDir("flow");
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const lobbyIds = [];
+const axeSource = fs.readFileSync(
+  createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
+  "utf8",
+);
+
+const visualStyle = (page, selector) =>
+  page.locator(selector).evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [
+      style.backgroundColor,
+      style.borderColor,
+      style.color,
+      style.transform,
+      style.textDecorationLine,
+      style.opacity,
+    ].join("|");
+  });
+
+const assertHoverChanges = async (page, label, selector) => {
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(120);
+  const before = await visualStyle(page, selector);
+  await page.locator(selector).hover();
+  await page.waitForTimeout(300);
+  const after = await visualStyle(page, selector);
+  await page.mouse.move(0, 0);
+  check(`${label} hover is visible`, before !== after, `${selector}: ${before} -> ${after}`);
+};
+
+const assertTargets = async (page, label, selectors) => {
+  const targets = await page.evaluate((selectors) => {
+    return selectors.flatMap((selector) => {
+      const elements = Array.from(document.querySelectorAll(selector));
+      if (!elements.length) return [{ selector, missing: true }];
+      return elements.map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { selector, width: Math.round(rect.width), height: Math.round(rect.height) };
+      });
+    });
+  }, selectors);
+  check(
+    label,
+    targets.every((target) => !target.missing && target.width >= 24 && target.height >= 24),
+    JSON.stringify(targets),
+  );
+};
+
+const runAxe = async (page, label) => {
+  await page.addScriptTag({ content: axeSource });
+  const violations = await page.evaluate(async () => {
+    const result = await window.axe.run(document, {
+      runOnly: {
+        type: "tag",
+        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+      },
+    });
+    return result.violations.map((violation) => ({
+      id: violation.id,
+      impact: violation.impact,
+      nodes: violation.nodes.map((node) => node.target),
+    }));
+  });
+  const serious = violations.filter(
+    (violation) => violation.impact === "serious" || violation.impact === "critical",
+  );
+  check(`${label} has no serious axe violations`, serious.length === 0, JSON.stringify(serious));
+};
+
+const resetScroll = async (page) => {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.querySelector(".lobby-shell")?.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(250);
+};
+
+const assertReelFits = async (page, label) => {
+  await resetScroll(page);
+  const data = await page.evaluate(() => {
+    const choices = document.querySelector(".reel-choices");
+    const info = document.querySelector(".reel-synopsis");
+    const panel = document.querySelector(".reel-panel");
+    const shell = document.querySelector(".lobby-shell");
+    return {
+      bottom: Math.round(choices.getBoundingClientRect().bottom),
+      height: Math.round(choices.getBoundingClientRect().height),
+      infoHeight: Math.round(info?.getBoundingClientRect().height ?? 0),
+      panelHeight: Math.round(panel?.getBoundingClientRect().height ?? 0),
+      viewport: innerHeight,
+      scrollY: window.scrollY,
+      shellScroll: shell?.scrollTop ?? 0,
+    };
+  });
+  if (label === "390x844") {
+    check(
+      `${label} reel shows decision info and the vote controls`,
+      data.height > 0 && data.infoHeight > 0 && data.panelHeight > 0,
+      JSON.stringify(data),
+    );
+    return;
+  }
+  check(
+    `${label} lobby vote choices fit the first screen`,
+    data.bottom <= data.viewport + 1 && data.scrollY === 0 && data.shellScroll === 0,
+    JSON.stringify(data),
+  );
+};
+
+const assertFinalFits = async (page, label) => {
+  await resetScroll(page);
+  const data = await page.evaluate(() => {
+    const bar = document.querySelector(".premiere-bar");
+    const about = document.querySelector(".premiere-about");
+    const copy = document.querySelector(".premiere-card-copy");
+    const shell = document.querySelector(".lobby-shell");
+    return {
+      barTop: Math.round(bar.getBoundingClientRect().top),
+      aboutBottom: Math.round(about.getBoundingClientRect().bottom),
+      copyBottom: Math.round(copy.getBoundingClientRect().bottom),
+      scrollY: window.scrollY,
+      shellScroll: shell?.scrollTop ?? 0,
+    };
+  });
+  check(
+    `${label} final bar clears the cards`,
+    data.barTop >= Math.max(data.aboutBottom, data.copyBottom) &&
+      data.scrollY === 0 &&
+      data.shellScroll === 0,
+    JSON.stringify(data),
+  );
+};
+
+const assertSkipLink = async (page, label) => {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  await page.keyboard.press("Tab");
+  const first = await page.evaluate(() => ({
+    text: document.activeElement?.textContent?.trim() ?? "",
+    tag: document.activeElement?.tagName ?? "",
+  }));
+  check(
+    `${label} skip link is the first stop`,
+    first.text.includes("Skip to content"),
+    JSON.stringify(first),
+  );
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(120);
+  const mainId = await page.evaluate(() => document.activeElement?.id ?? "");
+  check(`${label} skip link targets main`, mainId === "main-content", mainId);
+  await page.keyboard.press("Tab");
+  const next = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+  check(`${label} next Tab leaves the skip link`, !next.includes("Skip to content"), next);
+};
 
 try {
   resetLobbies();
@@ -30,21 +188,117 @@ try {
 
   await login(alice, "alice");
   await alice.getByText("Friday Film Club").first().waitFor();
-  const seedFilm = alice.getByText(/The Dark Knight|Interstellar/).first();
-  await seedFilm.waitFor({ timeout: 10_000 });
-  check("home shows the seed club", await seedFilm.isVisible());
+  const upNextTitle = alice.locator(".hub-board-up-next strong").first();
+  await upNextTitle.waitFor({ timeout: 10_000 });
+  check(
+    "home shows the featured club's next film",
+    (await upNextTitle.innerText()).trim().length > 0,
+  );
   await settle(alice);
   await alice.screenshot({ path: `${out}/01-home.png`, fullPage: true });
+
+  await assertTargets(alice, "hub utility links are 24x24", [
+    ".side-label-link",
+    ".side-signout",
+    ".side-group",
+    ".sidebar .legal-links-nav > a",
+    ".hub-board-crews",
+  ]);
+  await assertHoverChanges(alice, "hub sign-out", ".side-signout");
+  await runAxe(alice, "hub");
+
+  const seedGroup = (await apiGroups(aliceContext)).find(
+    (group) => group.name === "Friday Film Club",
+  );
+  await alice.goto(`${base}/groups`, { waitUntil: "networkidle" });
+  await alice.getByText("Friday Film Club").first().waitFor();
+  await assertTargets(alice, "groups page watchlist link is 24x24", [".group-open-link"]);
+  await alice.goto(`${base}/groups/${seedGroup.id}`, { waitUntil: "networkidle" });
+  await alice.getByRole("heading", { name: "Friday Film Club" }).waitFor();
+  await assertTargets(alice, "group crumb link is 24x24", [".group-crumbs a"]);
+  await alice.goto(`${base}/about`, { waitUntil: "networkidle" });
+  await alice.getByRole("heading", { name: "A quieter place for movie people." }).waitFor();
+  await assertTargets(alice, "legal links are 24x24", [".legal-body a", ".legal-links-nav > a"]);
+  await alice.goto(`${base}/`, { waitUntil: "networkidle" });
+  await alice.getByRole("button", { name: /Start a movie night/i }).waitFor();
+
+  let releaseGroups;
+  const groupsGate = new Promise((resolve) => {
+    releaseGroups = resolve;
+  });
+  let groupsIntercepted = false;
+  await alice.route("**/api/groups*", async (route) => {
+    if (!groupsIntercepted) {
+      groupsIntercepted = true;
+      await groupsGate;
+      const response = await route.fetch();
+      const body = await response.json();
+      if (Array.isArray(body.groups) && body.groups.length) {
+        body.groups[0].name = `${body.groups[0].name} (refetched)`;
+      }
+      await route.fulfill({ response, json: body });
+      return;
+    }
+    await route.continue();
+  });
 
   await alice.getByRole("button", { name: /Start a movie night/i }).click();
   const dialog = alice.getByRole("dialog");
   await dialog.waitFor();
-  check("start dialog lists the seed group", (await dialog.locator(".choice-list .choice").count()) === 1);
-  await dialog.getByRole("button", { name: /Start the room/i }).click();
+  const groupChoices = dialog.locator('fieldset[aria-label="Choose a group"] .choice');
+  check("start dialog lists the seed group", (await groupChoices.count()) === 1);
+  check(
+    "start dialog defaults to surprise picks",
+    (await dialog.getByRole("button", { name: /Surprise us/ }).getAttribute("aria-pressed")) ===
+      "true",
+  );
+
+  for (let attempt = 0; attempt < 40 && !groupsIntercepted; attempt += 1) {
+    await alice.waitForTimeout(50);
+  }
+  check("start dialog refetch was intercepted", groupsIntercepted);
+  await dialog.locator(".choice-open").click();
+  const groupsResponse = alice.waitForResponse(
+    (response) => response.url().includes("/api/groups") && response.request().method() === "GET",
+    { timeout: 10_000 },
+  );
+  releaseGroups();
+  await groupsResponse;
+  await dialog.getByText(/\(refetched\)/).waitFor({ timeout: 10_000 });
+  check(
+    "open mode survives a group refetch",
+    (await dialog.locator(".choice-open").getAttribute("aria-pressed")) === "true",
+  );
+  await alice.unroute("**/api/groups*");
+
+  await groupChoices.first().click();
+  await dialog.getByRole("button", { name: /Start a night/i }).click();
   await alice.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   const lobbyId = new URL(alice.url()).pathname.split("/").pop();
   lobbyIds.push(lobbyId);
-  setLobbyPool(lobbyId, [1, 2]);
+  setLobbyPool(lobbyId, [movieIdByTmdbId(27205), movieIdByTmdbId(157336)]);
+  await alice.getByText("The room is filling up.").waitFor();
+  check(
+    "room header shows the resolved pool style",
+    (await alice
+      .locator(".room-meta")
+      .getByText(/Popular picks|Group taste/)
+      .count()) === 1,
+  );
+
+  const roomUrl = alice.url();
+  await alice.goto(`${base}/`, { waitUntil: "networkidle" });
+  await alice.getByRole("button", { name: /Start a movie night/i }).click();
+  const reopenDialog = alice.getByRole("dialog");
+  await reopenDialog
+    .getByRole("button", { name: /Reopen the night/i })
+    .waitFor({ timeout: 10_000 });
+  check(
+    "existing group room is offered as reopen",
+    await reopenDialog.getByRole("button", { name: /Reopen the night/i }).isVisible(),
+  );
+  await reopenDialog.getByRole("button", { name: /Reopen the night/i }).click();
+  await alice.waitForURL(roomUrl, { timeout: 10_000 });
   await alice.getByText("The room is filling up.").waitFor();
 
   await login(bob, "bob");
@@ -62,17 +316,79 @@ try {
   await alice.getByRole("button", { name: /Start with 2 ready/i }).click();
   await alice.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
   await bob.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
-  check("start keeps only ready players", (await bob.locator(".reel-head").innerText()).toLowerCase().includes("2 in the room"));
+  check(
+    "start keeps only ready players",
+    (await bob.locator(".reel-head").innerText()).toLowerCase().includes("2 in the room"),
+  );
+
+  await alice.setViewportSize({ width: 1440, height: 900 });
+  await assertReelFits(alice, "1440x900");
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await assertReelFits(alice, "390x844");
+  await alice.setViewportSize({ width: 1440, height: 1000 });
+
+  await alice.goto(roomUrl, { waitUntil: "networkidle" });
+  await alice.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
+  await assertSkipLink(alice, "lobby");
+  await assertHoverChanges(alice, "lobby poster", ".reel-poster");
+  await assertHoverChanges(alice, "lobby End", ".room-exit");
+  await assertHoverChanges(alice, "lobby skip film", ".reel-panel .text-button.subtle");
+  await runAxe(alice, "lobby");
+
+  const reelPanelVoteHeight = await alice
+    .locator(".reel-panel")
+    .evaluate((panel) => Math.round(panel.getBoundingClientRect().height));
 
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.getByText(/You chose/).waitFor({ timeout: 10_000 });
+  check(
+    "vote choices remain available after voting",
+    (await alice.locator(".reel-choice").count()) === 3,
+  );
+
+  await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.locator(".reel-choice", { hasText: "Seen it" }).click();
+  await alice.locator('.reel-choice[aria-pressed="true"]', { hasText: "Seen it" }).waitFor();
+  await alice.getByText(/You chose “Seen it”/).waitFor();
+  check(
+    "vote can change before the reveal",
+    await alice.getByText(/You chose “Seen it”/).isVisible(),
+  );
+
+  await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.locator('.reel-choice[aria-pressed="true"]', { hasText: "I'm in" }).waitFor();
   await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
   await bob.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
+  const reelPanelRevealHeight = await alice
+    .locator(".reel-panel")
+    .evaluate((panel) => Math.round(panel.getBoundingClientRect().height));
+  check(
+    "reel panel keeps its height through the reveal",
+    reelPanelRevealHeight === reelPanelVoteHeight,
+    JSON.stringify({ vote: reelPanelVoteHeight, reveal: reelPanelRevealHeight }),
+  );
   await settle(alice);
   await alice.screenshot({ path: `${out}/04-playing-reveal.png`, fullPage: true });
 
   await alice.getByRole("button", { name: /Next movie/ }).click();
-  await bob.locator(".room-stage").getByText("Movie 2 of 2", { exact: true }).waitFor({ timeout: 10_000 });
+  await bob
+    .locator(".room-stage")
+    .getByText("Movie 2 of 2", { exact: true })
+    .waitFor({ timeout: 10_000 });
+  const secondFilm = bob
+    .locator(".reel-copy")
+    .getByRole("heading", { name: "Interstellar", exact: true });
+  await secondFilm.waitFor({ timeout: 10_000 });
+  check("second reel film is Interstellar", await secondFilm.isVisible());
+  const reelPanelNextHeight = await alice
+    .locator(".reel-panel")
+    .evaluate((panel) => Math.round(panel.getBoundingClientRect().height));
+  check(
+    "reel panel keeps its height on the next movie",
+    reelPanelNextHeight === reelPanelVoteHeight,
+    JSON.stringify({ vote: reelPanelVoteHeight, next: reelPanelNextHeight }),
+  );
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
@@ -83,6 +399,44 @@ try {
   await settle(alice);
   await alice.screenshot({ path: `${out}/05-final.png`, fullPage: true });
 
+  await alice.setViewportSize({ width: 1440, height: 900 });
+  await assertFinalFits(alice, "1440x900");
+  await alice.setViewportSize({ width: 1024, height: 768 });
+  await assertFinalFits(alice, "1024x768");
+  await alice.setViewportSize({ width: 900, height: 900 });
+  await assertFinalFits(alice, "900x900");
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await assertFinalFits(alice, "390x844");
+  const mobileFinal = await alice.evaluate(() => {
+    const lineup = document.querySelector(".premiere-lineup");
+    const style = lineup ? getComputedStyle(lineup) : null;
+    const cards = [...document.querySelectorAll(".premiere-card")].map((card) => {
+      const rect = card.getBoundingClientRect();
+      return { left: Math.round(rect.left), right: Math.round(rect.right) };
+    });
+    const posters = [...document.querySelectorAll(".premiere-poster img")].map(
+      (poster) => getComputedStyle(poster).objectFit,
+    );
+    return {
+      display: style?.display ?? "",
+      overflowX: style?.overflowX ?? "",
+      cards,
+      posters,
+      innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    };
+  });
+  check(
+    "390x844 finalists are a contained grid",
+    mobileFinal.display === "grid" &&
+      mobileFinal.overflowX === "visible" &&
+      mobileFinal.cards.every((card) => card.left >= 0 && card.right <= mobileFinal.innerWidth) &&
+      mobileFinal.posters.every((fit) => fit === "contain") &&
+      mobileFinal.scrollWidth <= mobileFinal.innerWidth,
+    JSON.stringify(mobileFinal),
+  );
+  await alice.setViewportSize({ width: 1440, height: 1000 });
+
   await alice.getByRole("button", { name: "Select Inception" }).click();
   await alice.getByRole("button", { name: /Lock in Inception/ }).click();
   await bob.getByRole("button", { name: "Select Inception" }).click();
@@ -91,9 +445,18 @@ try {
   await alice.screenshot({ path: `${out}/06-final-picks.png`, fullPage: true });
 
   await alice.getByRole("button", { name: /Roll the pick/ }).click();
-  await alice.locator(".premiere-winner").getByRole("heading", { name: "Inception" }).waitFor({ timeout: 10_000 });
-  await bob.locator(".premiere-winner").getByRole("heading", { name: "Inception" }).waitFor({ timeout: 10_000 });
-  check("winner shows two picks", (await alice.locator(".premiere-picked").innerText()).includes("2 of 2"));
+  await alice
+    .locator(".premiere-winner")
+    .getByRole("heading", { name: "Inception" })
+    .waitFor({ timeout: 10_000 });
+  await bob
+    .locator(".premiere-winner")
+    .getByRole("heading", { name: "Inception" })
+    .waitFor({ timeout: 10_000 });
+  check(
+    "winner shows two picks",
+    (await alice.locator(".premiere-picked").innerText()).includes("2 of 2"),
+  );
   check("group winner is on the watchlist", await alice.getByText("On the watchlist").isVisible());
   await settle(alice);
   await alice.screenshot({ path: `${out}/07-winner.png`, fullPage: true });
@@ -113,14 +476,33 @@ try {
   check("restart opens a fresh room for both players", true);
 
   await alice.locator(".room-exit").click();
-  await alice.waitForURL(base + "/", { timeout: 10_000 });
+  await alice.waitForURL(`${base}/`, { timeout: 10_000 });
   await alice.getByRole("heading", { name: "The log." }).waitFor({ timeout: 10_000 });
-  check("ending the room returns home", await alice.getByText("Friday Film Club").first().isVisible());
+  check(
+    "ending the room returns home",
+    await alice.getByText("Friday Film Club").first().isVisible(),
+  );
   await settle(alice);
   await alice.screenshot({ path: `${out}/08-home-after-night.png`, fullPage: true });
 
   const groups = await apiGroups(aliceContext);
-  check("seed club still exists", groups.some((group) => group.name === "Friday Film Club"));
+  check(
+    "seed club still exists",
+    groups.some((group) => group.name === "Friday Film Club"),
+  );
+
+  const inviteResponse = await aliceContext.request.post(
+    `${base}/api/groups/${seedGroup.id}/invite`,
+    { headers: await csrfHeaders(aliceContext) },
+  );
+  check("group invite link is available", inviteResponse.ok(), `${inviteResponse.status()}`);
+  const invitePath = new URL((await inviteResponse.json()).invite_link).pathname;
+  await alice.goto(`${base}${invitePath}`, { waitUntil: "networkidle" });
+  await alice.getByRole("heading", { name: "A seat in Friday Film Club." }).waitFor({
+    timeout: 10_000,
+  });
+  await assertSkipLink(alice, "join-group");
+  await runAxe(alice, "join-group");
 
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));

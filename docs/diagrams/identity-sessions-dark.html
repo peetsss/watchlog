@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>watchlog identity and sessions</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #2d3142;
+      --color-ink:     #f5f5f5;
+      --color-muted:   #bfc0c0;
+      --color-accent:  #f08a59;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Identity</p>
+    <h1>sessions, guests and the claim path</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="identity-sessions-dark-title identity-sessions-dark-desc">
+        <title id="identity-sessions-dark-title">watchlog identity and session states</title>
+        <desc id="identity-sessions-dark-desc">Three session kinds: anonymous for CSRF bootstrap, guest for a display-name room seat, and member for an account. Login, registration and guest creation rotate the session; claiming a guest merges the seat into the member account. Logout deletes the current session, expiry returns a guest to anonymous, and password reset or change revokes every member session.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#2d3142"/>
+
+        <!-- Arrows first -->
+        <path d="M 290,150 H 654" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 195,200 V 260 Q 195,268 203,268 H 472 Q 480,268 480,276 V 304"
+              fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 575,340 H 620 Q 628,340 628,332 V 202 Q 628,194 636,194 H 654"
+              fill="none" stroke="#f08a59" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 380,340 H 195 V 216" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <path d="M 765,116 V 76 Q 765,68 757,68 H 203 Q 195,68 195,76 V 104"
+              fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <path d="M 575,360 H 616 Q 624,360 624,368 V 400 Q 624,408 616,408 H 583"
+              fill="none" stroke="#739fdf" stroke-width="1" stroke-dasharray="4,4" marker-end="url(#arrow-link)"/>
+
+        <!-- Arrow labels -->
+        <rect x="438" y="132" width="94" height="14" rx="2" fill="#2d3142"/>
+        <text x="485" y="142" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">register · login</text>
+
+        <rect x="286" y="250" width="70" height="14" rx="2" fill="#2d3142"/>
+        <text x="321" y="260" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">guest start</text>
+
+        <rect x="586" y="252" width="84" height="14" rx="2" fill="#2d3142"/>
+        <text x="628" y="262" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">claim seat</text>
+
+        <rect x="248" y="332" width="92" height="14" rx="2" fill="#2d3142"/>
+        <text x="294" y="342" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">expiry · logout</text>
+
+        <rect x="430" y="60" width="80" height="14" rx="2" fill="#2d3142"/>
+        <text x="470" y="70" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">logout · revoke</text>
+
+        <rect x="626" y="366" width="120" height="14" rx="2" fill="#2d3142"/>
+        <text x="686" y="376" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">active play extends</text>
+
+        <!-- Node: Anonymous -->
+        <rect x="100" y="104" width="190" height="112" rx="6" fill="#2d3142"/>
+        <rect x="100" y="104" width="190" height="112" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <rect x="110" y="112" width="40" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+        <text x="130" y="121" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ANON</text>
+        <text x="195" y="154" fill="#f5f5f5" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Anonymous</text>
+        <text x="195" y="174" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">no account</text>
+        <text x="195" y="192" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">1 hour · CSRF bootstrap</text>
+
+        <!-- Node: Member -->
+        <rect x="654" y="104" width="220" height="112" rx="6" fill="#2d3142"/>
+        <rect x="654" y="104" width="220" height="112" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
+        <rect x="664" y="112" width="44" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.55)" stroke-width="0.8"/>
+        <text x="686" y="121" fill="#739fdf" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MEMBER</text>
+        <text x="764" y="154" fill="#f5f5f5" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Member</text>
+        <text x="764" y="174" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">user_id · account</text>
+        <text x="764" y="192" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">14 days</text>
+
+        <!-- Node: Guest -->
+        <rect x="380" y="304" width="195" height="112" rx="6" fill="#2d3142"/>
+        <rect x="380" y="304" width="195" height="112" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <rect x="390" y="312" width="40" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+        <text x="410" y="321" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">GUEST</text>
+        <text x="477" y="354" fill="#f5f5f5" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Guest</text>
+        <text x="477" y="374" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">guest_id · display name</text>
+        <text x="477" y="392" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">24 hours · extends in play</text>
+
+        <!-- Claim callout -->
+        <rect x="280" y="468" width="400" height="82" rx="6" fill="rgba(240,138,89,0.05)" stroke="rgba(240,138,89,0.45)" stroke-width="0.8"/>
+        <text x="300" y="490" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">CLAIM</text>
+        <text x="300" y="510" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Ready flags, votes and the final pick merge into the member seat.</text>
+        <text x="300" y="528" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">A claimed guest host becomes the host of the surviving seat.</text>
+        <text x="300" y="544" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">The guest row is marked claimed and never reused.</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="576" x2="920" y2="576" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <text x="40" y="592" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="130" y="584" width="14" height="10" rx="2" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
+        <text x="150" y="592" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Member session</text>
+        <rect x="270" y="584" width="14" height="10" rx="2" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="290" y="592" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Guest session</text>
+        <rect x="405" y="584" width="14" height="10" rx="2" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <text x="425" y="592" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Anonymous session</text>
+        <line x1="560" y1="589" x2="588" y2="589" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="596" y="592" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Auth transition</text>
+        <line x1="710" y1="589" x2="738" y2="589" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="746" y="592" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Expiry / revoke</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

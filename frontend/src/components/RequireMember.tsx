@@ -1,22 +1,18 @@
+import { WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Loader2, WifiOff } from "lucide-react";
+import { sessionGate } from "../lib/session-gate";
+import { useSession } from "../state/Session";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
-import { Wordmark } from "./Wordmark";
-import { useSession } from "../state/Session";
+import { PublicFrame } from "./PublicFrame";
+import { ScreenState } from "./ScreenState";
 
-export function SessionLoading() {
+export function SessionLoading({ label = "Finding your seat…" }: { label?: string }) {
   return (
-    <main className="closed-room">
-      <div className="closed-room-top">
-        <Wordmark />
-      </div>
-      <p className="session-loading" role="status">
-        <Loader2 className="spin" size={17} aria-hidden="true" />
-        <span>Finding your seat…</span>
-      </p>
-    </main>
+    <PublicFrame footer={false}>
+      <ScreenState state="loading" label={label} />
+    </PublicFrame>
   );
 }
 
@@ -25,17 +21,12 @@ export function SessionError() {
   const navigate = useNavigate();
 
   return (
-    <main className="closed-room">
-      <div className="closed-room-top">
-        <Wordmark />
-      </div>
+    <PublicFrame footer={false}>
       <EmptyState
         icon={<WifiOff size={24} />}
         title="watchlog is out of reach."
-        body={
-          error?.message ??
-          "The API did not answer. Check that it is running, then try again."
-        }
+        titleAs="h1"
+        body={error?.message ?? "The API did not answer. Check that it is running, then try again."}
         action={
           <div className="empty-actions">
             <Button onClick={retry}>Try again</Button>
@@ -45,37 +36,30 @@ export function SessionError() {
           </div>
         }
       />
-    </main>
+    </PublicFrame>
   );
 }
 
 export function RequireMember({ children }: { children: ReactNode }) {
-  const { status } = useSession();
+  const { status, signingOut } = useSession();
   const location = useLocation();
+  const gate = sessionGate(status, signingOut, location, "member");
 
-  if (status === "loading") return <SessionLoading />;
-  if (status === "error") return <SessionError />;
-  if (status === "guest") return <Navigate to="/start" replace />;
-  if (status === "anonymous") {
-    const next =
-      location.pathname === "/"
-        ? ""
-        : `?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
-    return <Navigate to={`/auth${next}`} replace />;
-  }
+  if (gate.kind === "loading") return <SessionLoading />;
+  if (gate.kind === "error") return <SessionError />;
+  if (gate.kind === "redirect") return <Navigate to={gate.to} replace />;
 
   return <>{children}</>;
 }
 
 export function RequirePlayer({ children }: { children: ReactNode }) {
-  const { status } = useSession();
+  const { status, signingOut } = useSession();
   const location = useLocation();
+  const gate = sessionGate(status, signingOut, location, "player");
 
-  if (status === "loading") return <SessionLoading />;
-  if (status === "error") return <SessionError />;
-  if (status === "anonymous") {
-    return <Navigate to={`/auth?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`} replace />;
-  }
+  if (gate.kind === "loading") return <SessionLoading />;
+  if (gate.kind === "error") return <SessionError />;
+  if (gate.kind === "redirect") return <Navigate to={gate.to} replace />;
 
   return <>{children}</>;
 }

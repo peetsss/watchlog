@@ -2,7 +2,6 @@ from app.domain.lobby.exceptions import (
     AlreadyActiveLobbyError,
     InvalidActionError,
     InvalidChoiceError,
-    InvalidPoolError,
     InvalidStateError,
     LobbyError,
     LobbyNotFoundError,
@@ -18,7 +17,6 @@ _ERROR_DETAILS: tuple[tuple[type[LobbyError], int, str], ...] = (
     (NotJoinableError, 409, "not_joinable"),
     (InvalidStateError, 409, "invalid_state"),
     (InvalidChoiceError, 400, "invalid_choice"),
-    (InvalidPoolError, 400, "invalid_pool"),
     (InvalidActionError, 400, "invalid_action"),
     (AlreadyActiveLobbyError, 409, "already_active"),
 )

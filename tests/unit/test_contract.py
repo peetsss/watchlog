@@ -1,11 +1,15 @@
+import json
+from pathlib import Path
+
 from app.core.errors import ErrorBody, ErrorEnvelope
 from app.schemas.auth import (
+    AccountExport,
+    AccountExportGroup,
     CSRFResponse,
     LoginRequest,
-    MeEnvelope,
     RegisterRequest,
-    Viewer,
-    ViewerEnvelope,
+    SessionEnvelope,
+    SessionViewer,
     ViewerStats,
 )
 from app.schemas.groups import (
@@ -19,9 +23,7 @@ from app.schemas.groups import (
     GroupList,
     GroupMember,
     GroupPreview,
-    GroupStats,
     MemberScore,
-    MemberScoreStats,
     MovieSummary,
     ScoreRequest,
 )
@@ -37,11 +39,10 @@ from app.schemas.lobby import (
     LobbyState,
     LobbyStateEnvelope,
     LobbySummary,
-    MovieRef,
     PlayerRef,
     VoteTally,
 )
-from app.schemas.movies import MovieDetail, MovieSearchEnvelope, MovieSearchResult
+from app.schemas.movies import MovieDetail, MovieSearchEnvelope, MovieSearchResult, SearchInteractionIn
 
 EXPECTED_PATHS = {
     "/",
@@ -70,7 +71,6 @@ EXPECTED_PATHS = {
     "/api/groups/{group_id}/members",
     "/api/groups/{group_id}/members/me",
     "/api/groups/{group_id}/preview",
-    "/api/groups/{group_id}/stats",
     "/api/groups/{group_id}/watchlist",
     "/api/group-invites/{token}",
     "/api/group-invites/{token}/join",
@@ -83,6 +83,7 @@ EXPECTED_PATHS = {
     "/api/lobby/{lobby_uuid}/{action}/",
     "/api/me",
     "/api/movies/search",
+    "/api/movies/search/events",
     "/api/movies/{movie_id}",
 }
 
@@ -91,25 +92,48 @@ def _fields(model: type) -> set[str]:
     return set(model.model_fields)
 
 
+ROOT = Path(__file__).resolve().parents[2]
+
+
 def test_documented_paths_are_frozen() -> None:
     from app.main import app
 
     assert set(app.openapi()["paths"]) == EXPECTED_PATHS
 
 
+def test_openapi_snapshot_matches_the_app() -> None:
+    from app.main import app
+
+    snapshot = json.loads((ROOT / "docs/openapi.json").read_text(encoding="utf-8"))
+
+    assert snapshot == app.openapi()
+
+
 def test_auth_contract_fields() -> None:
-    assert _fields(Viewer) == {"mode", "id", "username", "initials", "color", "email_verified"}
+    assert _fields(SessionViewer) == {
+        "mode",
+        "id",
+        "name",
+        "initials",
+        "color",
+        "is_guest",
+        "email_verified",
+    }
     assert _fields(ViewerStats) == {"titles_watched", "average_score"}
-    assert _fields(ViewerEnvelope) == {"viewer"}
-    assert _fields(MeEnvelope) == {"viewer", "stats", "email"}
+    assert _fields(SessionEnvelope) == {"mode", "viewer", "stats", "email"}
+    assert _fields(AccountExport) == {"exported_at", "profile", "groups", "film_scores"}
     assert _fields(CSRFResponse) == {"csrf_token"}
     assert CSRFResponse.model_fields["csrf_token"].serialization_alias == "csrfToken"
     assert _fields(RegisterRequest) == {"username", "email", "password"}
     assert _fields(LoginRequest) == {"identifier", "password"}
 
 
+def test_account_export_group_has_no_role() -> None:
+    assert _fields(AccountExportGroup) == {"id", "name", "joined_at"}
+
+
 def test_group_contract_fields() -> None:
-    assert _fields(GroupMember) == {"id", "username", "initials", "color", "role"}
+    assert _fields(GroupMember) == {"id", "username", "initials", "color"}
     assert _fields(GroupDetail) == {
         "id",
         "name",
@@ -133,6 +157,7 @@ def test_group_contract_fields() -> None:
         "id",
         "tmdb_id",
         "title",
+        "media_type",
         "release_date",
         "runtime",
         "genres",
@@ -152,18 +177,9 @@ def test_group_contract_fields() -> None:
         "your_score",
         "also_in_groups",
     }
-    assert _fields(GroupFilmList) == {"films"}
     assert _fields(GroupFilmScores) == {"film_id", "scores"}
     assert _fields(MemberScore) == {"user_id", "username", "initials", "color", "score"}
-    assert _fields(MemberScoreStats) == {"user_id", "username", "score_count", "average_score"}
-    assert _fields(GroupStats) == {
-        "film_count",
-        "watched_count",
-        "up_next_count",
-        "member_count",
-        "average_score",
-        "member_scores",
-    }
+    assert _fields(GroupFilmList) == {"films", "average_score"}
     assert _fields(CreateGroupRequest) == {"name", "description"}
     assert _fields(AddFilmRequest) == {"tmdb_id", "media_type"}
     assert _fields(ScoreRequest) == {"score"}
@@ -194,7 +210,6 @@ def test_home_contract_fields() -> None:
         "last_watched",
     }
     assert _fields(HomeResponse) == {
-        "viewer",
         "active_lobby",
         "crews",
         "featured_group",
@@ -204,18 +219,6 @@ def test_home_contract_fields() -> None:
 
 def test_lobby_contract_fields() -> None:
     assert _fields(PlayerRef) == {"id", "name", "initials", "color", "is_host", "is_guest", "is_ready"}
-    assert _fields(MovieRef) == {
-        "id",
-        "tmdb_id",
-        "title",
-        "release_date",
-        "poster_path",
-        "backdrop_path",
-        "description",
-        "runtime",
-        "genres",
-        "director",
-    }
     assert _fields(BallotEntry) == {"participant_id", "name", "choice"}
     assert _fields(VoteTally) == {"interested", "watched", "not_interested", "total"}
     assert _fields(FinalistRef) == {"movie", "pick_count", "viewer_picked", "watch"}
@@ -246,6 +249,7 @@ def test_lobby_contract_fields() -> None:
         "players",
         "player_count",
         "ready_count",
+        "pool_strategy",
         "pool_size",
         "pool_index",
         "round_number",
@@ -254,16 +258,18 @@ def test_lobby_contract_fields() -> None:
         "submitted_count",
         "viewer_vote",
         "revealed",
+        "shortlisted",
         "vote_tally",
         "ballot",
         "finalists",
         "picks_revealed",
+        "tie",
         "viewer_pick",
         "winner",
         "winner_watch",
         "capabilities",
     }
-    assert _fields(LobbyStateEnvelope) == {"lobby"}
+    assert _fields(LobbyStateEnvelope) == {"lobby", "previous_uuid"}
     assert _fields(JoinPreview) == {
         "uuid",
         "type",
@@ -289,7 +295,7 @@ def test_lobby_contract_fields() -> None:
         "created_at",
     }
     assert _fields(ActiveEnvelope) == {"active"}
-    assert _fields(CreateLobbyRequest) == {"group_uuid"}
+    assert _fields(CreateLobbyRequest) == {"group_uuid", "pool_strategy"}
 
 
 def test_movie_contract_fields() -> None:
@@ -302,8 +308,17 @@ def test_movie_contract_fields() -> None:
         "movie_id",
         "overview",
         "tmdb_score",
+        "source",
     }
     assert _fields(MovieSearchEnvelope) == {"movies"}
+    assert _fields(SearchInteractionIn) == {
+        "event_type",
+        "query",
+        "movie_id",
+        "tmdb_id",
+        "media_type",
+        "position",
+    }
     assert _fields(MovieDetail) == {
         "id",
         "tmdb_id",

@@ -58,13 +58,33 @@ migrate:
 revision message:
     uv run alembic revision --autogenerate -m "{{message}}"
 
-# seed the demo users and Friday Film Club
+# seed the demo users, films and Friday Film Club
 seed:
     uv run python scripts/seed_dev_data.py
 
 # import TMDB data
 ingest *args:
     uv run python scripts/ingest_tmdb.py {{args}}
+
+# backfill movie search documents for lexical retrieval
+backfill-retrieval *args:
+    uv run python scripts/backfill_retrieval_fields.py {{args}}
+
+# compare retrieval strategies against the golden query set
+eval-retrieval *args:
+    uv run python scripts/eval_retrieval.py {{args}}
+
+# compare embedding models against the golden query set
+benchmark-embeddings *args:
+    uv run python scripts/benchmark_embeddings.py {{args}}
+
+# seed the reproducible synthetic recommendation corpus (requires --reset; disposable database only)
+seed-recommendation-eval *args:
+    uv run python scripts/seed_recommendation_eval.py {{args}}
+
+# compare group recommendation pools against popularity and random baselines
+eval-recommendations *args:
+    uv run python scripts/eval_recommendations.py {{args}}
 
 # build movie embeddings
 embed *args:
@@ -73,6 +93,10 @@ embed *args:
 # backfill TMDB/JustWatch watch availability
 watch-providers *args:
     uv run python scripts/backfill_watch_providers.py {{args}}
+
+# backfill the movie catalogue from TMDB
+sync-catalog *args:
+    uv run python scripts/sync_catalog.py {{args}}
 
 # copy the bundled movie dataset into the app database
 copy-movies *args:
@@ -94,11 +118,11 @@ admin *args:
 test *args:
     uv run pytest {{args}}
 
-# lint, format-check, migration-drift check and tests
+# lint, format-check, migration-drift check and tests (migration check uses a disposable database)
 check:
     uv run ruff check app tests alembic scripts
     uv run ruff format --check app tests alembic scripts
-    uv run alembic check
+    uv run python scripts/check_migrations.py
     uv run pytest
 
 # start the Vite dev server
@@ -109,12 +133,17 @@ frontend:
 frontend-build:
     cd frontend && npm run build
 
-# typecheck and build the SPA
+# lint the SPA
+frontend-lint:
+    cd frontend && npm run lint
+
+# lint, typecheck, test and build the SPA
 frontend-check:
-    cd frontend && npm run typecheck && npm run build
+    cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 
 # run the API-backed Playwright flows
 frontend-verify:
+    cd frontend && npm run check:node && npm run check:server
     cd frontend && npm run verify:all
 
 # build the production image locally and start it on :8000

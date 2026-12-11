@@ -1,11 +1,15 @@
-import { useEffect } from "react";
 import { ArrowRight, Check, Eye, Info, Loader2, X } from "lucide-react";
+import { useCallback, useEffect, useRef } from "react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
+import { MovieRatings } from "../../components/MovieRatings";
+import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView, LobbyVote } from "../../lib/adapters";
 import { VOTE_TO_API } from "../../lib/adapters";
-import type { LobbyAction } from "../../lib/api-lobby";
+import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
+import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
+import { useOverlayOpen } from "../../state/Overlay";
 import "./reel.css";
 
 const VOTE_LABEL: Record<LobbyVote, string> = {
@@ -38,29 +42,47 @@ export function PlayingRoom({
   onOpenFilm,
 }: {
   lobby: LobbyView;
-  send: (action: LobbyAction, payload?: Record<string, unknown>) => Promise<boolean>;
+  send: (action: LobbyAction, payload?: LobbyActionPayload) => Promise<boolean>;
   pendingAction: string | null;
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
 }) {
   const movie = lobby.currentMovie;
+  const movieDetail = useMovieDetail(movie?.id ?? null);
+  const overlayOpen = useOverlayOpen();
+  const votingRef = useRef(false);
 
   useEffect(() => {
-    if (!movie || lobby.revealed || lobby.viewerVote) return;
+    if (pendingAction !== "vote") votingRef.current = false;
+  }, [pendingAction]);
+
+  const castVote = useCallback(
+    (choice: LobbyVote) => {
+      if (!movie || lobby.revealed || lobby.viewerVote === choice || votingRef.current) return;
+      votingRef.current = true;
+      void send("vote", {
+        movie_id: movie.id,
+        choice: VOTE_TO_API[choice],
+      }).then((ok) => {
+        if (!ok) votingRef.current = false;
+      });
+    },
+    [lobby.revealed, lobby.viewerVote, movie, send],
+  );
+
+  useEffect(() => {
+    if (!movie || lobby.revealed || pendingAction === "vote") return;
 
     const handleKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (overlayOpen) return;
       const option = VOTE_OPTIONS[Number(event.key) - 1];
       if (!option) return;
-      void send("vote", {
-        movie_id: movie.id,
-        choice: VOTE_TO_API[option.choice],
-      });
+      castVote(option.choice);
     };
 
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [lobby.revealed, lobby.viewerVote, movie, send]);
+  }, [castVote, lobby.revealed, movie, overlayOpen, pendingAction]);
 
   if (!movie) {
     return (
@@ -88,6 +110,7 @@ export function PlayingRoom({
   return (
     <section className="reel-room">
       <div
+        key={movie.id}
         className="reel-bg is-active"
         style={movie.backdrop ? { backgroundImage: `url(${movie.backdrop})` } : undefined}
         aria-hidden="true"
@@ -105,27 +128,38 @@ export function PlayingRoom({
         </header>
 
         <div className="reel-deck">
-          <article className="reel-card is-current">
-            <div className="reel-poster">
+          <article key={movie.id} className="reel-card is-current">
+            <button
+              type="button"
+              className="reel-poster"
+              style={movie.poster ? { backgroundImage: `url(${movie.poster})` } : undefined}
+              onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
+              aria-label={`Open details for ${movie.title}`}
+            >
               {movie.poster ? (
-                <img src={movie.poster} alt={`${movie.title} poster`} draggable={false} />
+                <img
+                  src={movie.poster}
+                  alt={`${movie.title} poster`}
+                  width={300}
+                  height={450}
+                  draggable={false}
+                  decoding="async"
+                  fetchPriority="high"
+                />
               ) : (
                 <span className="movie-poster-fallback" aria-hidden="true">
                   <Info size={24} />
                 </span>
               )}
-              <button
-                type="button"
-                className="reel-info"
-                onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
-                aria-label={`About ${movie.title}`}
-              >
-                <Info size={14} />
-              </button>
-
               {myVote && !reveal ? (
                 <span className="reel-stamp is-waiting">
-                  <Loader2 className="spin" size={14} /> Vote in — waiting
+                  {pendingAction === "vote" ? (
+                    <>
+                      <Loader2 className="spin" size={14} /> Saving vote…
+                    </>
+                  ) : (
+                    "Vote in — change anytime"
+                  )}
                 </span>
               ) : null}
 
@@ -135,22 +169,30 @@ export function PlayingRoom({
                   {lobby.shortlisted ? "On the shortlist" : "Skipped tonight"}
                 </span>
               ) : null}
-            </div>
+            </button>
 
             <div className="reel-copy">
               <h2 className="display">{movie.title}</h2>
-              <p>
-                {[movie.year, movie.runtime ? `${movie.runtime} min` : null, movie.genres.join(", ")]
+              <p className="reel-meta">
+                {[
+                  movie.year,
+                  movie.runtime ? `${movie.runtime} min` : null,
+                  movie.genres.join(", "),
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </p>
-              <button
-                type="button"
-                className="text-button reel-about"
-                onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
-              >
-                <Info size={13} /> About the movie
-              </button>
+              {movie.director ? (
+                <p className="reel-director">Directed by {movie.director}</p>
+              ) : null}
+              {movie.description ? <p className="reel-synopsis">{movie.description}</p> : null}
+              {movieDetail.data ? (
+                <div className="reel-details">
+                  <MovieRatings movie={movieDetail.data} />
+                  <WhereToWatch watch={movieDetail.data.watch} compact />
+                </div>
+              ) : null}
+              <p className="reel-open-hint">Tap the poster for cast, links and full details.</p>
             </div>
           </article>
         </div>
@@ -158,6 +200,7 @@ export function PlayingRoom({
         <div className="reel-progress" aria-hidden="true">
           {Array.from({ length: segments }, (_, index) => (
             <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: the progress dots are a fixed-length decorative list
               key={index}
               className={cx(
                 "reel-dot",
@@ -169,11 +212,11 @@ export function PlayingRoom({
         </div>
 
         <div className="reel-panel">
-          {!myVote && !reveal ? (
+          {!reveal ? (
             <>
               <div className="reel-call">
                 <span className="section-kicker">Your call</span>
-                <p>Are you in?</p>
+                <p>{myVote ? "Change your mind?" : "Are you in?"}</p>
               </div>
               <div className="reel-choices">
                 {VOTE_OPTIONS.map((option, index) => {
@@ -182,13 +225,13 @@ export function PlayingRoom({
                     <button
                       key={option.choice}
                       type="button"
-                      className={cx("reel-choice", option.choice === "in" && "is-in")}
-                      onClick={() =>
-                        void send("vote", {
-                          movie_id: movie.id,
-                          choice: VOTE_TO_API[option.choice],
-                        })
-                      }
+                      className={cx(
+                        "reel-choice",
+                        option.choice === "in" && "is-in",
+                        myVote === option.choice && "is-selected",
+                      )}
+                      aria-pressed={myVote === option.choice}
+                      onClick={() => castVote(option.choice)}
                       disabled={pendingAction === "vote"}
                     >
                       <Icon size={17} strokeWidth={2.2} aria-hidden="true" />
@@ -198,17 +241,14 @@ export function PlayingRoom({
                   );
                 })}
               </div>
-              <p className="reel-hint">
-                A unanimous yes puts it on the shortlist. Votes reveal together.
+              <p className="reel-hint" role="status" aria-live="polite">
+                {pendingAction === "vote"
+                  ? "Saving your vote…"
+                  : myVote
+                    ? `You chose “${VOTE_LABEL[myVote]}”. You can change it until the reveal.`
+                    : "A unanimous yes puts it on the shortlist. Votes reveal together."}
               </p>
             </>
-          ) : myVote && !reveal ? (
-            <div className="reel-wait" role="status" aria-live="polite">
-              <Loader2 className="spin" size={18} aria-hidden="true" />
-              <p>
-                You chose <strong>{VOTE_LABEL[myVote]}</strong>. Waiting for the room…
-              </p>
-            </div>
           ) : (
             <div
               className={cx("reel-result", lobby.shortlisted ? "is-yes" : "is-no")}
@@ -229,11 +269,12 @@ export function PlayingRoom({
                 </p>
               </div>
 
-              <div className="reel-ballot-strip" aria-label="How the room voted">
-                {lobby.ballot.map(({ person, choice }) => (
+              <div className="reel-ballot-strip">
+                {lobby.ballot.map(({ person, choice }, index) => (
                   <span
                     key={person.id}
                     className={cx("reel-ballot-line", `is-${choice}`)}
+                    style={{ animationDelay: `${Math.min(index, 5) * 25}ms` }}
                     role="img"
                     aria-label={`${person.name}: ${VOTE_LABEL[choice]}`}
                     title={`${person.name}: ${VOTE_LABEL[choice]}`}

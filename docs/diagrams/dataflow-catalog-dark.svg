@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="680" viewBox="0 0 960 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dataflow-catalog-dark-title dataflow-catalog-dark-desc">
+        <title id="dataflow-catalog-dark-title">watchlog catalogue and watch availability dataflow</title>
+        <desc id="dataflow-catalog-dark-desc">Celery beat drives two pipelines: CatalogSync discovers titles and details from TMDB into the local movies table, while watch refresh pulls JustWatch offers through TMDB into the movie watch region and provider snapshot tables; the API reads those local snapshots and flags stale rows, and a detail request can trigger an on-demand refresh.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#2d3142"/>
+
+        <!-- Arrows first -->
+        <path d="M 112,288 V 144 Q 112,136 120,136 H 232"
+              fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <line x1="184" y1="328" x2="232" y2="328" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <line x1="392" y1="136" x2="440" y2="136" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <line x1="592" y1="136" x2="648" y2="136" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <line x1="392" y1="328" x2="440" y2="328" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <line x1="592" y1="328" x2="648" y2="328" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <path d="M 800,136 H 824 V 504 H 800"
+              fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <line x1="724" y1="368" x2="724" y2="464" stroke="#f08a59" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+
+        <line x1="648" y1="504" x2="592" y2="504" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <path d="M 516,464 V 408 Q 516,400 508,400 H 320 Q 312,400 312,392 V 368"
+              fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <!-- Arrow labels -->
+        <rect x="152" y="118" width="40" height="12" rx="2" fill="#2d3142"/>
+        <text x="172" y="127" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">05:15</text>
+
+        <rect x="188" y="310" width="40" height="12" rx="2" fill="#2d3142"/>
+        <text x="208" y="319" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">04:00</text>
+
+        <rect x="600" y="118" width="32" height="12" rx="2" fill="#2d3142"/>
+        <text x="616" y="127" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">insert</text>
+
+        <rect x="598" y="310" width="44" height="12" rx="2" fill="#2d3142"/>
+        <text x="620" y="319" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">upsert</text>
+
+        <rect x="832" y="312" width="40" height="12" rx="2" fill="#2d3142"/>
+        <text x="852" y="321" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">films</text>
+
+        <rect x="736" y="410" width="64" height="12" rx="2" fill="#2d3142"/>
+        <text x="768" y="419" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">stale TTL</text>
+
+        <rect x="600" y="486" width="44" height="12" rx="2" fill="#2d3142"/>
+        <text x="622" y="495" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">cached</text>
+
+        <rect x="356" y="382" width="72" height="12" rx="2" fill="#2d3142"/>
+        <text x="392" y="391" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">on demand</text>
+
+        <!-- Nodes -->
+        <rect x="40" y="288" width="144" height="80" rx="6" fill="#2d3142"/>
+        <rect x="40" y="288" width="144" height="80" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <rect x="48" y="294" width="28" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+        <text x="62" y="303" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">JOB</text>
+        <text x="112" y="330" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Celery beat</text>
+        <text x="112" y="346" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">cron · interval</text>
+
+        <rect x="232" y="96" width="160" height="80" rx="6" fill="#2d3142"/>
+        <rect x="232" y="96" width="160" height="80" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <rect x="240" y="102" width="28" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+        <text x="254" y="111" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">JOB</text>
+        <text x="312" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">CatalogSync</text>
+        <text x="312" y="154" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">discover · details</text>
+
+        <rect x="232" y="288" width="160" height="80" rx="6" fill="#2d3142"/>
+        <rect x="232" y="288" width="160" height="80" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <rect x="240" y="294" width="28" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+        <text x="254" y="303" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">JOB</text>
+        <text x="312" y="330" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Watch refresh</text>
+        <text x="312" y="346" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">group list · finalists</text>
+
+        <rect x="440" y="96" width="152" height="80" rx="6" fill="#2d3142"/>
+        <rect x="440" y="96" width="152" height="80" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <rect x="448" y="102" width="28" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+        <text x="462" y="111" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="516" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">TMDB discover</text>
+        <text x="516" y="154" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">release window</text>
+
+        <rect x="440" y="288" width="152" height="80" rx="6" fill="#2d3142"/>
+        <rect x="440" y="288" width="152" height="80" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <rect x="448" y="294" width="28" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+        <text x="462" y="303" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="516" y="330" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">TMDB watch</text>
+        <text x="516" y="346" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">JustWatch offers</text>
+
+        <rect x="648" y="96" width="152" height="80" rx="6" fill="#2d3142"/>
+        <rect x="648" y="96" width="152" height="80" rx="6" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
+        <rect x="656" y="102" width="28" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.50)" stroke-width="0.8"/>
+        <text x="670" y="111" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">SQL</text>
+        <text x="724" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">movies</text>
+        <text x="724" y="154" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">catalogue rows</text>
+
+        <rect x="648" y="288" width="152" height="80" rx="6" fill="#2d3142"/>
+        <rect x="648" y="288" width="152" height="80" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <rect x="656" y="294" width="28" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+        <text x="670" y="303" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">SQL</text>
+        <text x="724" y="330" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">watch snapshots</text>
+        <text x="724" y="346" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">regions · providers</text>
+
+        <rect x="648" y="464" width="152" height="80" rx="6" fill="#2d3142"/>
+        <rect x="648" y="464" width="152" height="80" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <rect x="656" y="470" width="28" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+        <text x="670" y="479" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="724" y="506" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Lobby · detail</text>
+        <text x="724" y="522" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">cached, stale flag</text>
+
+        <rect x="440" y="464" width="152" height="80" rx="6" fill="#2d3142"/>
+        <rect x="440" y="464" width="152" height="80" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <rect x="448" y="470" width="28" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+        <text x="462" y="479" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.08em">SPA</text>
+        <text x="516" y="506" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
+              text-anchor="middle">Browser SPA</text>
+        <text x="516" y="522" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
+              text-anchor="middle">group sheet · lobby</text>
+
+        <!-- Callout -->
+        <text x="40" y="580" fill="#bfc0c0" font-size="14" font-style="italic" font-family="'Instrument Serif', serif">
+          Lists and lobby renders read local tables; only a detail request refreshes a stale offer.
+        </text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="612" x2="920" y2="612" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <text x="40" y="630" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace"
+              letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="40" y="642" width="14" height="10" rx="2" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="60" y="650" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Job</text>
+
+        <rect x="140" y="642" width="14" height="10" rx="2" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="160" y="650" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Table</text>
+
+        <rect x="250" y="642" width="14" height="10" rx="2" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <text x="270" y="650" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">External</text>
+
+        <rect x="380" y="642" width="14" height="10" rx="2" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
+        <text x="400" y="650" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Focal snapshot</text>
+
+        <line x1="530" y1="647" x2="558" y2="647" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="566" y="650" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Schedule</text>
+
+        <line x1="680" y1="647" x2="708" y2="647" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="716" y="650" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">HTTP call</text>
+      </svg>

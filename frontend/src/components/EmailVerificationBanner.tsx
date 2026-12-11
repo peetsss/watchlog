@@ -45,7 +45,12 @@ export function EmailVerificationBanner() {
         )}
       </span>
       {email ? (
-        <button type="button" className="verify-banner-action" onClick={handleResend} disabled={busy || sent}>
+        <button
+          type="button"
+          className="verify-banner-action"
+          onClick={handleResend}
+          disabled={busy || sent}
+        >
           {busy ? (
             <Loader2 className="spin" size={13} aria-hidden="true" />
           ) : sent ? (

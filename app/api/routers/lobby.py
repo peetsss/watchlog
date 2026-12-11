@@ -1,11 +1,16 @@
 import json
-import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from app.api.deps import LobbySessionDep, LobbyViewer, OptionalLobbyViewer, SettingsDep
+from app.api.deps import (
+    LobbyHubDep,
+    LobbyViewer,
+    OptionalLobbyViewer,
+    PrefetchFinalistsDep,
+    SettingsDep,
+)
 from app.core.db import SessionDep
 from app.core.rate_limit import rate_limit
 from app.domain.lobby.exceptions import InvalidActionError, LobbyNotFoundError, NotAMemberError
@@ -14,28 +19,13 @@ from app.schemas.lobby import (
     ActiveEnvelope,
     CreateLobbyRequest,
     JoinPreviewEnvelope,
+    LobbyActionRequest,
     LobbyState,
     LobbyStateEnvelope,
 )
-from app.services import lobby as lobby_service
-from app.services import lobby_actions
+from app.services import lobby_actions, lobby_intents, lobby_projection
 
 router = APIRouter(prefix="/api/lobby", tags=["lobby"])
-logger = logging.getLogger(__name__)
-
-_ACTION_ALIASES = {
-    "ready": "ready",
-    "unready": "unready",
-    "start": "start",
-    "vote": "vote",
-    "pick": "pick",
-    "advance": "advance",
-    "next-round": "next_round",
-    "finalize": "finalize",
-    "leave": "leave",
-    "end": "end",
-    "restart": "restart",
-}
 
 
 async def _json_body(request: Request) -> dict[str, object]:
@@ -76,7 +66,7 @@ def _not_modified(version: int) -> Response:
     dependencies=[Depends(rate_limit("lobby.active", 60, 60, scope="viewer"))],
 )
 async def active(viewer: LobbyViewer, db: SessionDep) -> ActiveEnvelope:
-    summary = await lobby_service.get_active_lobby_for_viewer(db, viewer)
+    summary = await lobby_projection.get_active_lobby_for_viewer(db, viewer)
     return ActiveEnvelope(active=summary)
 
 
@@ -88,7 +78,9 @@ async def active(viewer: LobbyViewer, db: SessionDep) -> ActiveEnvelope:
 )
 async def create(
     viewer: LobbyViewer,
-    db: LobbySessionDep,
+    db: SessionDep,
+    settings: SettingsDep,
+    hub: LobbyHubDep,
     payload: CreateLobbyRequest | None = None,
 ) -> Response:
     group_uuid: UUID | None = None
@@ -102,9 +94,16 @@ async def create(
         group = await db.get(Group, group_uuid)
         if group is None:
             raise LobbyNotFoundError(f"Group {group_uuid} not found.")
-    lobby = await lobby_service.create_lobby(db, viewer, group=group)
-    state = await lobby_service.get_state(db, lobby.id, viewer)
-    return _state_response(state, status_code=status.HTTP_201_CREATED)
+    pool_strategy = payload.pool_strategy if payload is not None else "random"
+    lobby = await lobby_intents.create_lobby(
+        db,
+        viewer,
+        settings,
+        group=group,
+        publisher=hub.publish,
+        pool_strategy=pool_strategy,
+    )
+    return _state_response(lobby, status_code=status.HTTP_201_CREATED)
 
 
 @router.get(
@@ -113,7 +112,7 @@ async def create(
     dependencies=[Depends(rate_limit("lobby.preview", 60, 60, scope="ip"))],
 )
 async def preview(lobby_uuid: UUID, viewer: OptionalLobbyViewer, db: SessionDep) -> JoinPreviewEnvelope:
-    preview_data = await lobby_service.get_join_preview(db, lobby_uuid, viewer)
+    preview_data = await lobby_projection.get_join_preview(db, lobby_uuid, viewer)
     if not preview_data.is_participant and not preview_data.is_group_member and preview_data.type == "group":
         raise NotAMemberError("This room is private to its group.")
     return JoinPreviewEnvelope(preview=preview_data)
@@ -124,9 +123,14 @@ async def preview(lobby_uuid: UUID, viewer: OptionalLobbyViewer, db: SessionDep)
     response_model=LobbyStateEnvelope,
     dependencies=[Depends(rate_limit("lobby.join", 60, 3600, scope="viewer"))],
 )
-async def join(lobby_uuid: UUID, viewer: LobbyViewer, db: LobbySessionDep) -> Response:
-    await lobby_service.join_lobby(db, lobby_uuid, viewer)
-    state = await lobby_service.get_state(db, lobby_uuid, viewer)
+async def join(
+    lobby_uuid: UUID,
+    viewer: LobbyViewer,
+    db: SessionDep,
+    settings: SettingsDep,
+    hub: LobbyHubDep,
+) -> Response:
+    state = await lobby_intents.join_lobby(db, hub.publish, lobby_uuid, viewer, settings)
     return _state_response(state)
 
 
@@ -135,8 +139,14 @@ async def join(lobby_uuid: UUID, viewer: LobbyViewer, db: LobbySessionDep) -> Re
     response_model=LobbyStateEnvelope,
     dependencies=[Depends(rate_limit("lobby.state", 120, 60, scope="viewer"))],
 )
-async def state(lobby_uuid: UUID, request: Request, viewer: LobbyViewer, db: SessionDep) -> Response:
-    current = await lobby_service.get_state(db, lobby_uuid, viewer)
+async def state(
+    lobby_uuid: UUID,
+    request: Request,
+    viewer: LobbyViewer,
+    db: SessionDep,
+    settings: SettingsDep,
+) -> Response:
+    current = await lobby_projection.get_state(db, lobby_uuid, viewer, settings)
     etag = f'"v{current.version}"'
     if request.headers.get("if-none-match") == etag:
         return _not_modified(current.version)
@@ -147,33 +157,44 @@ async def state(lobby_uuid: UUID, request: Request, viewer: LobbyViewer, db: Ses
     "/{lobby_uuid}/{action}/",
     response_model=LobbyStateEnvelope,
     dependencies=[Depends(rate_limit("lobby.action", 120, 60, scope="viewer"))],
+    openapi_extra={
+        "requestBody": {
+            "required": False,
+            "content": {"application/json": {"schema": LobbyActionRequest.model_json_schema()}},
+        }
+    },
 )
 async def action(
     lobby_uuid: UUID,
     action: str,
     request: Request,
     viewer: LobbyViewer,
-    db: LobbySessionDep,
+    db: SessionDep,
     settings: SettingsDep,
+    prefetch_finalists: PrefetchFinalistsDep,
+    hub: LobbyHubDep,
 ) -> Response:
-    action_name = _ACTION_ALIASES.get(action)
+    action_name = lobby_actions.resolve_action(action)
     if action_name is None:
         raise InvalidActionError(f"Unknown lobby action: {action!r}")
     payload = await _json_body(request)
-    lobby = await lobby_actions.perform_action(db, lobby_uuid, viewer, action_name, payload)
-    if action_name == "leave":
-        return Response(status_code=status.HTTP_204_NO_CONTENT)
-    if settings.env != "test" and lobby.status in {"final_round", "finished"}:
-        try:
-            from app.tasks.watch_providers import prefetch_finalist_watch_providers
-
-            prefetch_finalist_watch_providers.delay(str(lobby.id))
-        except Exception:
-            logger.exception("Failed to enqueue finalist watch-provider prefetch")
-    current = await lobby_service.get_state(db, lobby.id, viewer)
-    extra = {"previous_uuid": str(lobby_uuid)} if action_name == "restart" else {}
-    return _state_response(
-        current,
-        status_code=status.HTTP_201_CREATED if action_name == "restart" else status.HTTP_200_OK,
-        **extra,
+    outcome = await lobby_intents.execute_action(
+        db,
+        hub.publish,
+        lobby_uuid,
+        viewer,
+        action_name,
+        payload,
+        settings,
+        prefetch=prefetch_finalists,
     )
+    if isinstance(outcome, lobby_intents.LeftOutcome):
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    if isinstance(outcome, lobby_intents.RestartedOutcome):
+        return _state_response(
+            outcome.state,
+            status_code=status.HTTP_201_CREATED,
+            previous_uuid=str(outcome.previous_lobby_id),
+        )
+    assert isinstance(outcome, lobby_intents.StateOutcome)
+    return _state_response(outcome.state)

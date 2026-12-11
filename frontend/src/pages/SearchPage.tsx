@@ -1,23 +1,17 @@
+import { ArrowLeft, Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import {
-  ArrowLeft,
-  Check,
-  ChevronDown,
-  Loader2,
-  Plus,
-  Search,
-  X,
-} from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { MoviePoster } from "../components/MoviePoster";
+import { ScreenState } from "../components/ScreenState";
 import { SearchMovieDialog } from "../components/SearchMovieDialog";
-import { type MovieSearchView } from "../lib/adapters";
-import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
-import { useMovieSearch } from "../lib/api-movies";
+import type { MovieSearchView } from "../lib/adapters";
 import { ApiError } from "../lib/api";
-import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
+import { recordSearchEvent, useMovieSearch } from "../lib/api-movies";
 import { cx } from "../lib/cx";
+import { resolveTargetGroupId } from "../lib/group-selection";
+import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { usePageTitle } from "../lib/usePageTitle";
 import { useToast } from "../state/Toast";
 
@@ -31,7 +25,8 @@ export function SearchPage() {
   const requestedGroup = params.get("group");
   const [query, setQuery] = useState("");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
-  const [targetGroupId, setTargetGroupId] = useState("");
+  const [yearInput, setYearInput] = useState("");
+  const [manualGroupId, setManualGroupId] = useState("");
   const [addedKeys, setAddedKeys] = useState<Set<string>>(new Set());
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
@@ -39,27 +34,29 @@ export function SearchPage() {
 
   const groups = groupsQuery.data ?? [];
   const debouncedQuery = useDebouncedValue(query.trim(), 350);
-  const search = useMovieSearch(debouncedQuery);
+  const parsedYear = /^\d{4}$/.test(yearInput) ? Number(yearInput) : null;
+  const year = parsedYear !== null && parsedYear >= 1888 && parsedYear <= 2100 ? parsedYear : null;
+  const search = useMovieSearch(debouncedQuery, year);
   const addFilm = useAddFilm();
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset the manual pick when the URL group changes
   useEffect(() => {
-    if (requestedGroup && groups.some((group) => group.id === requestedGroup)) {
-      setTargetGroupId(requestedGroup);
-    }
-  }, [groups, requestedGroup]);
+    setManualGroupId("");
+  }, [requestedGroup]);
 
-  useEffect(() => {
-    if (!groups.some((group) => group.id === targetGroupId)) {
-      setTargetGroupId(groups[0]?.id ?? "");
-    }
-  }, [groups, targetGroupId]);
+  const targetGroupId = resolveTargetGroupId({
+    manualGroupId,
+    requestedGroupId: requestedGroup,
+    groupIds: groups.map((group) => group.id),
+  });
 
   const targetGroup = groups.find((group) => group.id === targetGroupId);
   const watchlist = useGroupWatchlist(targetGroup?.id);
 
   const results = search.data ?? [];
   const filtered = useMemo(
-    () => (mediaFilter === "all" ? results : results.filter((movie) => movie.mediaType === mediaFilter)),
+    () =>
+      mediaFilter === "all" ? results : results.filter((movie) => movie.mediaType === mediaFilter),
     [mediaFilter, results],
   );
   const movieCount = results.filter((movie) => movie.mediaType === "movie").length;
@@ -67,10 +64,25 @@ export function SearchPage() {
 
   const isAdded = (movie: MovieSearchView) => {
     if (addedKeys.has(`${targetGroupId}:${movie.key}`)) return true;
-    return watchlist.data?.some((film) => film.movie.tmdbId === movie.tmdbId) ?? false;
+    return (
+      watchlist.data?.films.some(
+        (film) => film.movie.tmdbId === movie.tmdbId && film.movie.mediaType === movie.mediaType,
+      ) ?? false
+    );
   };
 
-  const handleAdd = async (movie: MovieSearchView): Promise<boolean> => {
+  const recordEvent = (eventType: "click" | "add", movie: MovieSearchView, position?: number) => {
+    void recordSearchEvent({
+      event_type: eventType,
+      query: debouncedQuery,
+      movie_id: movie.movieId,
+      tmdb_id: movie.tmdbId,
+      media_type: movie.mediaType,
+      position,
+    }).catch(() => undefined);
+  };
+
+  const handleAdd = async (movie: MovieSearchView, position?: number): Promise<boolean> => {
     if (!targetGroup) return false;
     setAddError(null);
     setPendingKey(movie.key);
@@ -85,12 +97,11 @@ export function SearchPage() {
         next.add(`${targetGroup.id}:${movie.key}`);
         return next;
       });
+      recordEvent("add", movie, position);
       showToast(`Added ${movie.title} to ${targetGroup.name}.`);
       return true;
     } catch (error) {
-      setAddError(
-        error instanceof ApiError ? error.message : "Couldn't add the movie. Try again.",
-      );
+      setAddError(error instanceof ApiError ? error.message : "Couldn't add the movie. Try again.");
       return false;
     } finally {
       setPendingKey(null);
@@ -98,6 +109,9 @@ export function SearchPage() {
   };
 
   const searchError = search.error instanceof ApiError ? search.error : null;
+  const detailPosition = detailMovie
+    ? results.findIndex((result) => result.key === detailMovie.key)
+    : -1;
 
   return (
     <div className="page-inner search-page">
@@ -127,18 +141,41 @@ export function SearchPage() {
             onChange={(event) => setQuery(event.target.value)}
           />
           {query ? (
-            <button type="button" className="search-clear" onClick={() => setQuery("")} aria-label="Clear search">
+            <button
+              type="button"
+              className="search-clear"
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+            >
               <X size={16} />
             </button>
           ) : null}
         </div>
+
+        <label className="year-field">
+          <span>Year</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1888}
+            max={2100}
+            placeholder="Any"
+            value={yearInput}
+            onChange={(event) => {
+              const next = event.target.value.replace(/\D/g, "").slice(0, 4);
+              if (next.length === 4 && (Number(next) < 1888 || Number(next) > 2100)) return;
+              setYearInput(next);
+            }}
+            aria-label="Filter by release year"
+          />
+        </label>
 
         <label className="group-select">
           <span>Adding to</span>
           <span className="select-wrap">
             <select
               value={targetGroupId}
-              onChange={(event) => setTargetGroupId(event.target.value)}
+              onChange={(event) => setManualGroupId(event.target.value)}
               aria-label="Choose a group to add movies to"
               disabled={!groups.length}
             >
@@ -154,7 +191,7 @@ export function SearchPage() {
       </div>
 
       {results.length ? (
-        <div className="filter-row" role="group" aria-label="Filter by type">
+        <fieldset className="filter-row" aria-label="Filter by type">
           {(
             [
               { value: "all", label: "All", count: results.length },
@@ -173,7 +210,7 @@ export function SearchPage() {
               <span className="chip-count">{item.count}</span>
             </button>
           ))}
-        </div>
+        </fieldset>
       ) : null}
 
       {addError ? (
@@ -183,26 +220,29 @@ export function SearchPage() {
       ) : null}
 
       {!debouncedQuery ? (
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Search size={24} />}
           title="Start with a title."
           body="Search the catalog for a movie or series, then add it to the watchlist you're planning for."
         />
       ) : search.isPending ? (
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Searching the catalog…</span>
-        </p>
+        <ScreenState state="loading" label="Searching the catalog…" />
       ) : search.isError ? (
-        <EmptyState
+        <ScreenState
+          state="problem"
           icon={<Search size={24} />}
-          title={searchError?.code === "tmdb_unavailable" ? "Movie search is offline." : "Search didn't answer."}
+          title={
+            searchError?.code === "tmdb_unavailable"
+              ? "Movie search is offline."
+              : "Search didn't answer."
+          }
           body={
             searchError?.code === "tmdb_unavailable"
               ? "The catalog service isn't configured or reachable right now. Add a TMDB API key to the API, then try again."
               : (searchError?.message ?? "Try again in a moment.")
           }
-          action={<button type="button" className="btn btn-secondary btn-md" onClick={() => void search.refetch()}>Try again</button>}
+          retry={() => void search.refetch()}
         />
       ) : filtered.length ? (
         <>
@@ -222,20 +262,25 @@ export function SearchPage() {
           </div>
 
           <div className="search-grid">
-            {filtered.map((movie) => {
+            {filtered.map((movie, index) => {
               const added = isAdded(movie);
               const pending = pendingKey === movie.key;
+              const position = results.findIndex((result) => result.key === movie.key);
+              const eventPosition = position >= 0 ? position : undefined;
 
               return (
                 <article className="search-card" key={movie.key}>
                   <button
                     type="button"
                     className="search-card-open"
-                    onClick={() => setDetailMovie(movie)}
+                    onClick={() => {
+                      recordEvent("click", movie, eventPosition);
+                      setDetailMovie(movie);
+                    }}
                     aria-label={`Details for ${movie.title}`}
                   />
                   <div className="search-poster">
-                    <MoviePoster src={movie.poster} title={movie.title} />
+                    <MoviePoster src={movie.poster} title={movie.title} priority={index < 6} />
                   </div>
                   <div className="search-card-body">
                     <h2 className="display">{movie.title}</h2>
@@ -244,9 +289,7 @@ export function SearchPage() {
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
-                    {movie.overview ? (
-                      <p className="search-overview">{movie.overview}</p>
-                    ) : null}
+                    {movie.overview ? <p className="search-overview">{movie.overview}</p> : null}
                     {movie.tmdbScore !== null ? (
                       <p className="search-rating">
                         TMDB <strong>{movie.tmdbScore.toFixed(1)}</strong>
@@ -255,7 +298,7 @@ export function SearchPage() {
                     <button
                       type="button"
                       className={cx("add-button", added && "is-added")}
-                      onClick={() => handleAdd(movie)}
+                      onClick={() => handleAdd(movie, eventPosition)}
                       disabled={added || pending || !targetGroup}
                       aria-label={
                         added
@@ -289,7 +332,11 @@ export function SearchPage() {
           title="Nothing in this cut."
           body="No result matches this type. Clear the filter and the rest of the search is still there."
           action={
-            <button type="button" className="btn btn-secondary btn-md" onClick={() => setMediaFilter("all")}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-md"
+              onClick={() => setMediaFilter("all")}
+            >
               Clear filter
             </button>
           }
@@ -311,9 +358,11 @@ export function SearchPage() {
         }}
         onAdd={() => {
           if (!detailMovie) return;
-          void handleAdd(detailMovie).then((addedMovie) => {
-            if (addedMovie) setDetailMovie(null);
-          });
+          void handleAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined).then(
+            (addedMovie) => {
+              if (addedMovie) setDetailMovie(null);
+            },
+          );
         }}
       />
     </div>

@@ -1,7 +1,8 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { cx } from "../lib/cx";
+import { useOverlayRegistration } from "../state/Overlay";
 
 export function Modal({
   open,
@@ -21,6 +22,7 @@ export function Modal({
   className?: string;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  useOverlayRegistration(open);
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>

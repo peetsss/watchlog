@@ -7,7 +7,15 @@ from app.core.logging import configure_logging
 from app.core.observability import init_sentry
 from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
 
-TASK_MODULES = ("app.tasks.health", "app.tasks.email", "app.tasks.guests", "app.tasks.watch_providers")
+TASK_MODULES = (
+    "app.tasks.health",
+    "app.tasks.email",
+    "app.tasks.guests",
+    "app.tasks.watch_providers",
+    "app.tasks.catalog",
+    "app.tasks.embeddings",
+    "app.tasks.search_events",
+)
 
 
 def create_celery_app(settings: Settings | None = None) -> Celery:
@@ -57,6 +65,22 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "prefetch-active-finalists": {
                 "task": "watchlog.watch.prefetch_active_finalists",
                 "schedule": 120.0,
+            },
+            "sync-recent-movies": {
+                "task": "watchlog.catalog.sync_recent_movies",
+                "schedule": crontab(hour=5, minute=15),
+            },
+            "sync-recent-series": {
+                "task": "watchlog.catalog.sync_recent_series",
+                "schedule": crontab(hour=5, minute=25),
+            },
+            "sweep-movie-embeddings": {
+                "task": "watchlog.embeddings.sweep",
+                "schedule": crontab(hour=3, minute=0),
+            },
+            "cleanup-search-events": {
+                "task": "watchlog.search.cleanup_events",
+                "schedule": crontab(hour=3, minute=30),
             },
         },
     )

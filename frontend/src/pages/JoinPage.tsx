@@ -1,95 +1,57 @@
-import { useState } from "react";
 import { ArrowRight, Clock, Link2, Loader2, Lock, Users } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/Button";
-import { EmptyState } from "../components/EmptyState";
-import { LegalLinks } from "../components/LegalLinks";
-import { Wordmark } from "../components/Wordmark";
-import { movies } from "../data";
-import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
+import { InvitePage } from "../components/InvitePage";
 import { ApiError } from "../lib/api";
-import { createGuest } from "../lib/api-session";
+import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
+import { joinStatusLabel } from "../lib/night-view";
 import { usePageTitle } from "../lib/usePageTitle";
-import { SESSION_QUERY_KEY, useSession } from "../state/Session";
-
-function statusLabel(status: string): string {
-  if (status === "ready") return "Waiting to start";
-  if (status === "playing") return "In progress";
-  if (status === "final_round") return "Final round";
-  return "Finished";
-}
+import { useSession } from "../state/Session";
 
 export function JoinPage() {
-  usePageTitle("You're invited");
   const { lobbyId } = useParams<{ lobbyId: string }>();
   const preview = useLobbyPreview(lobbyId);
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const { status, person } = useSession();
+  const { status, person, signInAsGuest } = useSession();
   const [joining, setJoining] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const room = preview.data ?? null;
+  const host = room?.hostUsername
+    ? `${room.hostUsername.charAt(0).toUpperCase()}${room.hostUsername.slice(1)}`
+    : null;
+  usePageTitle(
+    host ? `Join ${host}'s movie night` : "Join a movie night",
+    "You have a seat in a watchlog movie night. Open the link, pick a name and join the room.",
+    { canonical: false },
+  );
 
-  if (preview.isPending) {
-    return (
-      <main className="closed-room">
-        <div className="closed-room-top">
-          <Wordmark />
-        </div>
-        <p className="session-loading" role="status">
-          <Loader2 className="spin" size={17} aria-hidden="true" />
-          <span>Opening the invite…</span>
-        </p>
-      </main>
-    );
-  }
+  if (preview.isPending) return <InvitePage state="pending" />;
 
   if (preview.isError || !room) {
     const privateRoom = preview.error instanceof ApiError && preview.error.status === 403;
     const missing = preview.error instanceof ApiError && [404, 422].includes(preview.error.status);
     return (
-      <main className="join-page">
-        <header className="join-top">
-          <Wordmark />
-          <Link to="/" className="text-link">
-            Back home
-          </Link>
-        </header>
-        <div className="join-invalid">
-          <EmptyState
-            icon={<Link2 size={24} />}
-            title={
-              privateRoom
-                ? "This room is private."
-                : missing
-                  ? "This invite has expired."
-                  : "The invite didn't load."
-            }
-            body={
-              privateRoom
-                ? "Group rooms are only open to their members. Ask the host for a group invite."
-                : missing
-                  ? "Room invites are unique to the night. Ask the host for a fresh one."
-                  : preview.error instanceof Error
-                    ? preview.error.message
-                    : "Try again in a moment."
-            }
-            action={
-              <div className="empty-actions">
-                {!missing && !privateRoom ? (
-                  <Button onClick={() => void preview.refetch()}>Try again</Button>
-                ) : null}
-                <Button variant="ghost" onClick={() => navigate("/")}>
-                  Back home
-                </Button>
-              </div>
-            }
-          />
-        </div>
-      </main>
+      <InvitePage
+        state="invalid"
+        problem={{
+          title: privateRoom
+            ? "This room is private."
+            : missing
+              ? "This invite has expired."
+              : "The invite didn't load.",
+          body: privateRoom
+            ? "Group rooms are only open to their members. Ask the host for a group invite."
+            : missing
+              ? "Room invites are unique to the night. Ask the host for a fresh one."
+              : preview.error instanceof Error
+                ? preview.error.message
+                : "Try again in a moment.",
+          retry: !missing && !privateRoom ? () => void preview.refetch() : undefined,
+        }}
+      />
     );
   }
 
@@ -102,9 +64,7 @@ export function JoinPage() {
     setJoining(true);
     try {
       if (status === "anonymous") {
-        await createGuest(displayName.trim());
-        await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
-        await queryClient.refetchQueries({ queryKey: SESSION_QUERY_KEY });
+        await signInAsGuest(displayName.trim());
       }
       if (!room.isParticipant) await joinLobby(room.uuid);
       navigate(`/lobby/${room.uuid}`, { replace: true });
@@ -118,21 +78,13 @@ export function JoinPage() {
   };
 
   const canEnter = room.isParticipant || room.canJoin;
-  const host = room.hostUsername
-    ? `${room.hostUsername.charAt(0).toUpperCase()}${room.hostUsername.slice(1)}`
-    : null;
 
   return (
-    <main className="join-page">
-      <header className="join-top">
-        <Wordmark />
-        <Link to="/" className="text-link">
-          Back home
-        </Link>
-      </header>
-
-      <div className="join-layout">
-        <section className="join-card">
+    <InvitePage
+      state="ready"
+      aside={{ kicker: "Tonight's plan", line: "One room. One link. One pick." }}
+      card={
+        <>
           <p className="eyebrow">You're invited</p>
           <h1 className="display join-title">
             {host ? `${host} saved you a seat.` : "A seat is waiting."}
@@ -147,7 +99,7 @@ export function JoinPage() {
               <Users size={18} />
             </span>
             <div>
-              <span>Hosted by</span>
+              <span className="join-host-label">Hosted by</span>
               <strong>{host ?? "A member"}</strong>
             </div>
             <span className="tag tag-amber">Host</span>
@@ -169,7 +121,7 @@ export function JoinPage() {
             <div className="join-row">
               <Clock size={17} aria-hidden="true" />
               <span>Status</span>
-              <strong>{statusLabel(room.status)}</strong>
+              <strong>{joinStatusLabel(room.status)}</strong>
             </div>
           </div>
 
@@ -183,6 +135,7 @@ export function JoinPage() {
                 className="text-input"
                 type="text"
                 autoComplete="nickname"
+                aria-label="Your display name"
                 value={displayName}
                 onChange={(event) => {
                   setDisplayName(event.target.value);
@@ -235,27 +188,8 @@ export function JoinPage() {
             <Lock size={14} aria-hidden="true" />
             The link is the only key. This room never appears in a public list.
           </p>
-        </section>
-
-        <aside className="join-visual" aria-hidden="true">
-          <div
-            className="join-visual-image"
-            style={{ backgroundImage: `url(${movies["past-lives"].backdrop})` }}
-          />
-          <div className="join-visual-scrim" />
-          <div className="join-visual-copy">
-            <span className="section-kicker">Tonight's plan</span>
-            <p className="display">One room. Five people. One movie.</p>
-            <span className="join-visual-note">
-              No group chat. No spreadsheet. Just the room.
-            </span>
-          </div>
-          <div className="join-visual-poster">
-            <img src={movies["past-lives"].poster} alt="" />
-          </div>
-        </aside>
-      </div>
-      <LegalLinks className="join-legal" />
-    </main>
+        </>
+      }
+    />
   );
 }

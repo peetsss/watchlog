@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
-import { ArrowRight, Check, Info, Link2, Loader2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { useGroupList } from "../lib/api-groups";
-import { createLobby, joinLobby } from "../lib/api-lobby";
+import { ArrowRight, Check, Info, Link2, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { ApiError } from "../lib/api";
-import { homeKeys, groupKeys, lobbyKeys } from "../lib/query-keys";
+import { useGroupList } from "../lib/api-groups";
+import { createLobby, joinLobby, type PoolStrategy } from "../lib/api-lobby";
 import { cx } from "../lib/cx";
+import { nightAction } from "../lib/night-view";
+import { invalidateNightEntry, invalidateNightStarted } from "../lib/query-policy";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 
@@ -24,32 +25,76 @@ export function StartNightDialog({
   const navigate = useNavigate();
   const [mode, setMode] = useState<"group" | "open">("group");
   const [groupId, setGroupId] = useState(initialGroupId ?? "");
+  const [poolStrategy, setPoolStrategy] = useState<PoolStrategy>("taste");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const seededRef = useRef(false);
+  const modeTouchedRef = useRef(false);
+  const userPickedGroupRef = useRef(false);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      seededRef.current = false;
+      modeTouchedRef.current = false;
+      userPickedGroupRef.current = false;
+      setPoolStrategy("taste");
+      return;
+    }
+    if (!seededRef.current) {
+      seededRef.current = true;
+      userPickedGroupRef.current = false;
+      setError(null);
+      setBusy(false);
+      setPoolStrategy("taste");
+      setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
+      setGroupId(
+        initialGroupId && groups.some((group) => group.id === initialGroupId)
+          ? initialGroupId
+          : (groups[0]?.id ?? ""),
+      );
+      return;
+    }
+    setGroupId((current) => {
+      if (
+        !userPickedGroupRef.current &&
+        initialGroupId &&
+        groups.some((group) => group.id === initialGroupId)
+      ) {
+        return initialGroupId;
+      }
+      if (current && groups.some((group) => group.id === current)) return current;
+      return initialGroupId && groups.some((group) => group.id === initialGroupId)
+        ? initialGroupId
+        : (groups[0]?.id ?? "");
+    });
+  }, [groups, initialGroupId, open]);
+
+  useEffect(() => {
+    if (!open || modeTouchedRef.current) return;
+    setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
+  }, [groups, initialGroupId, open]);
 
   useEffect(() => {
     if (!open) return;
-    setError(null);
-    setBusy(false);
-    setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
-    setGroupId(
-      initialGroupId && groups.some((group) => group.id === initialGroupId)
-        ? initialGroupId
-        : (groups[0]?.id ?? ""),
-    );
-  }, [groups, initialGroupId, open]);
+    invalidateNightEntry(queryClient);
+  }, [open, queryClient]);
 
   const selectedGroup = groups.find((group) => group.id === groupId) ?? null;
-  const activeLobby = mode === "group" ? selectedGroup?.activeLobby ?? null : null;
+  const activeLobby = mode === "group" ? (selectedGroup?.activeLobby ?? null) : null;
   const canJoinActive = Boolean(activeLobby && (activeLobby.isParticipant || activeLobby.canJoin));
-  const canStart = !busy && (mode === "open" || Boolean(selectedGroup) && (!activeLobby || canJoinActive));
-  const primaryLabel = activeLobby
-    ? activeLobby.isParticipant
-      ? "Reopen the room"
-      : activeLobby.canJoin
-        ? "Join the room"
-        : "Night in progress"
-    : "Start the room";
+  const canStart =
+    !busy && (mode === "open" || (Boolean(selectedGroup) && (!activeLobby || canJoinActive)));
+  const primaryLabel = nightAction(activeLobby).label;
+
+  useEffect(() => {
+    if (activeLobby && error?.startsWith("That group already has an active room.")) setError(null);
+  }, [activeLobby, error]);
+
+  const chooseMode = (nextMode: "group" | "open") => {
+    modeTouchedRef.current = true;
+    setMode(nextMode);
+  };
 
   const openLobby = (uuid: string) => {
     onOpenChange(false);
@@ -57,7 +102,8 @@ export function StartNightDialog({
   };
 
   const handleStart = async () => {
-    if (!canStart) return;
+    if (!canStart || submittingRef.current) return;
+    submittingRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -68,23 +114,25 @@ export function StartNightDialog({
         }
         if (activeLobby.canJoin) {
           await joinLobby(activeLobby.uuid);
-          void queryClient.invalidateQueries({ queryKey: homeKeys.all });
-          void queryClient.invalidateQueries({ queryKey: groupKeys.all });
-          void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
+          invalidateNightStarted(queryClient);
           openLobby(activeLobby.uuid);
           return;
         }
       }
-      const lobby = await createLobby(mode === "group" ? selectedGroup?.id : undefined);
-      void queryClient.invalidateQueries({ queryKey: homeKeys.all });
-      void queryClient.invalidateQueries({ queryKey: groupKeys.all });
-      void queryClient.invalidateQueries({ queryKey: lobbyKeys.active() });
+      const lobby = await createLobby(
+        mode === "group" ? selectedGroup?.id : undefined,
+        mode === "group" ? poolStrategy : "random",
+      );
+      invalidateNightStarted(queryClient);
       openLobby(lobby.uuid);
     } catch (startError) {
       if (startError instanceof ApiError && startError.code === "already_active") {
-        setError("That group already has an active room. Rejoin it from the group page.");
+        setError("That group already has an active room. Refreshing the room…");
+        invalidateNightEntry(queryClient);
       } else if (startError instanceof ApiError && startError.code === "rate_limited") {
-        const minutes = startError.retryAfter ? Math.max(1, Math.ceil(startError.retryAfter / 60)) : null;
+        const minutes = startError.retryAfter
+          ? Math.max(1, Math.ceil(startError.retryAfter / 60))
+          : null;
         setError(
           minutes
             ? `Too many room attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
@@ -98,6 +146,7 @@ export function StartNightDialog({
         );
       }
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -130,7 +179,7 @@ export function StartNightDialog({
       }
     >
       <div className="choice-label">With a group</div>
-      <div className="choice-list" role="group" aria-label="Choose a group">
+      <fieldset className="choice-list" aria-label="Choose a group">
         {groups.map((group) => {
           const selected = mode === "group" && group.id === groupId;
           return (
@@ -140,7 +189,8 @@ export function StartNightDialog({
               className={cx("choice", selected && "is-selected")}
               aria-pressed={selected}
               onClick={() => {
-                setMode("group");
+                userPickedGroupRef.current = true;
+                chooseMode("group");
                 setGroupId(group.id);
               }}
             >
@@ -163,7 +213,45 @@ export function StartNightDialog({
         {!groups.length ? (
           <p className="field-help">No groups yet — open the door and start with a link.</p>
         ) : null}
-      </div>
+      </fieldset>
+
+      {mode === "group" && selectedGroup && !activeLobby ? (
+        <div className="choice-strategy">
+          <div className="choice-label">How should we pick?</div>
+          <fieldset className="choice-list" aria-label="How should we pick?">
+            <button
+              type="button"
+              className={cx("choice", poolStrategy === "taste" && "is-selected")}
+              aria-pressed={poolStrategy === "taste"}
+              onClick={() => setPoolStrategy("taste")}
+            >
+              <span className="choice-copy">
+                <strong>Surprise us</strong>
+                <span>
+                  Picks from what your group rates highly. New groups start with popular picks.
+                </span>
+              </span>
+              <span className="choice-check" aria-hidden="true">
+                {poolStrategy === "taste" ? <Check size={15} strokeWidth={2.6} /> : null}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={cx("choice", poolStrategy === "random" && "is-selected")}
+              aria-pressed={poolStrategy === "random"}
+              onClick={() => setPoolStrategy("random")}
+            >
+              <span className="choice-copy">
+                <strong>Random</strong>
+                <span>A blind shuffle from the catalogue.</span>
+              </span>
+              <span className="choice-check" aria-hidden="true">
+                {poolStrategy === "random" ? <Check size={15} strokeWidth={2.6} /> : null}
+              </span>
+            </button>
+          </fieldset>
+        </div>
+      ) : null}
 
       <div className="choice-divider">
         <span>or</span>
@@ -173,7 +261,7 @@ export function StartNightDialog({
         type="button"
         className={cx("choice choice-open", mode === "open" && "is-selected")}
         aria-pressed={mode === "open"}
-        onClick={() => setMode("open")}
+        onClick={() => chooseMode("open")}
       >
         <span className="choice-icon" aria-hidden="true">
           <Link2 size={19} />

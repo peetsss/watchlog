@@ -48,6 +48,128 @@
         "title": "AccountEnvelope",
         "type": "object"
       },
+      "AccountExport": {
+        "properties": {
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "film_scores": {
+            "items": {
+              "$ref": "#/components/schemas/AccountExportScore"
+            },
+            "title": "Film Scores",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/AccountExportGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ExportProfile"
+          }
+        },
+        "required": [
+          "exported_at",
+          "profile",
+          "groups",
+          "film_scores"
+        ],
+        "title": "AccountExport",
+        "type": "object"
+      },
+      "AccountExportGroup": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "joined_at": {
+            "format": "date-time",
+            "title": "Joined At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "joined_at"
+        ],
+        "title": "AccountExportGroup",
+        "type": "object"
+      },
+      "AccountExportScore": {
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "contains_spoilers": {
+            "title": "Contains Spoilers",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "film_id": {
+            "title": "Film Id",
+            "type": "integer"
+          },
+          "group_id": {
+            "format": "uuid",
+            "title": "Group Id",
+            "type": "string"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "movie_title": {
+            "title": "Movie Title",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "film_id",
+          "group_id",
+          "group_name",
+          "movie_title",
+          "score",
+          "comment",
+          "contains_spoilers",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AccountExportScore",
+        "type": "object"
+      },
       "ActiveEnvelope": {
         "properties": {
           "active": {
@@ -256,6 +378,15 @@
               }
             ],
             "title": "Group Uuid"
+          },
+          "pool_strategy": {
+            "default": "random",
+            "enum": [
+              "random",
+              "taste"
+            ],
+            "title": "Pool Strategy",
+            "type": "string"
           }
         },
         "title": "CreateLobbyRequest",
@@ -273,6 +404,59 @@
           "email"
         ],
         "title": "EmailRequest",
+        "type": "object"
+      },
+      "ExportProfile": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "email_verified": {
+            "title": "Email Verified",
+            "type": "boolean"
+          },
+          "pending_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Email"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "email",
+          "email_verified",
+          "pending_email",
+          "region",
+          "created_at"
+        ],
+        "title": "ExportProfile",
         "type": "object"
       },
       "FilmStatusRequest": {
@@ -295,7 +479,7 @@
       "FinalistRef": {
         "properties": {
           "movie": {
-            "$ref": "#/components/schemas/MovieRef"
+            "$ref": "#/components/schemas/MovieSummary"
           },
           "pick_count": {
             "anyOf": [
@@ -329,6 +513,90 @@
           "viewer_picked"
         ],
         "title": "FinalistRef",
+        "type": "object"
+      },
+      "GroupCard": {
+        "properties": {
+          "active_lobby": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JoinPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "film_count": {
+            "title": "Film Count",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_watched": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovieSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/GroupMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "posters": {
+            "items": {
+              "$ref": "#/components/schemas/MovieSummary"
+            },
+            "title": "Posters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "member_count",
+          "film_count",
+          "members",
+          "created_at",
+          "posters",
+          "last_watched"
+        ],
+        "title": "GroupCard",
         "type": "object"
       },
       "GroupDetail": {
@@ -406,13 +674,12 @@
           "added_by": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/PersonRef"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Added By"
+            ]
           },
           "also_in_groups": {
             "items": {
@@ -478,6 +745,17 @@
       },
       "GroupFilmList": {
         "properties": {
+          "average_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Score"
+          },
           "films": {
             "items": {
               "$ref": "#/components/schemas/GroupFilm"
@@ -487,7 +765,8 @@
           }
         },
         "required": [
-          "films"
+          "films",
+          "average_score"
         ],
         "title": "GroupFilmList",
         "type": "object"
@@ -517,7 +796,7 @@
         "properties": {
           "groups": {
             "items": {
-              "$ref": "#/components/schemas/GroupSummary"
+              "$ref": "#/components/schemas/GroupCard"
             },
             "title": "Groups",
             "type": "array"
@@ -543,14 +822,6 @@
             "title": "Initials",
             "type": "string"
           },
-          "role": {
-            "enum": [
-              "admin",
-              "member"
-            ],
-            "title": "Role",
-            "type": "string"
-          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -560,8 +831,7 @@
           "id",
           "username",
           "initials",
-          "color",
-          "role"
+          "color"
         ],
         "title": "GroupMember",
         "type": "object"
@@ -638,113 +908,6 @@
           "status"
         ],
         "title": "GroupRef",
-        "type": "object"
-      },
-      "GroupStats": {
-        "properties": {
-          "average_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Average Score"
-          },
-          "film_count": {
-            "title": "Film Count",
-            "type": "integer"
-          },
-          "member_count": {
-            "title": "Member Count",
-            "type": "integer"
-          },
-          "member_scores": {
-            "items": {
-              "$ref": "#/components/schemas/MemberScoreStats"
-            },
-            "title": "Member Scores",
-            "type": "array"
-          },
-          "up_next_count": {
-            "title": "Up Next Count",
-            "type": "integer"
-          },
-          "watched_count": {
-            "title": "Watched Count",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "film_count",
-          "watched_count",
-          "up_next_count",
-          "member_count",
-          "average_score",
-          "member_scores"
-        ],
-        "title": "GroupStats",
-        "type": "object"
-      },
-      "GroupSummary": {
-        "properties": {
-          "active_lobby": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/JoinPreview"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "film_count": {
-            "title": "Film Count",
-            "type": "integer"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "member_count": {
-            "title": "Member Count",
-            "type": "integer"
-          },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/GroupMember"
-            },
-            "title": "Members",
-            "type": "array"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "member_count",
-          "film_count",
-          "members"
-        ],
-        "title": "GroupSummary",
         "type": "object"
       },
       "GuestCreateRequest": {
@@ -963,13 +1126,9 @@
             },
             "title": "Log",
             "type": "array"
-          },
-          "viewer": {
-            "$ref": "#/components/schemas/Viewer"
           }
         },
         "required": [
-          "viewer",
           "active_lobby",
           "crews",
           "featured_group",
@@ -1108,7 +1267,7 @@
           "current_movie": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MovieRef"
+                "$ref": "#/components/schemas/MovieSummary"
               },
               {
                 "type": "null"
@@ -1191,6 +1350,15 @@
             "title": "Pool Size",
             "type": "integer"
           },
+          "pool_strategy": {
+            "enum": [
+              "random",
+              "taste",
+              "popular"
+            ],
+            "title": "Pool Strategy",
+            "type": "string"
+          },
           "ready_count": {
             "title": "Ready Count",
             "type": "integer"
@@ -1206,6 +1374,10 @@
           "round_number": {
             "title": "Round Number",
             "type": "integer"
+          },
+          "shortlisted": {
+            "title": "Shortlisted",
+            "type": "boolean"
           },
           "started_at": {
             "anyOf": [
@@ -1226,6 +1398,10 @@
           "submitted_count": {
             "title": "Submitted Count",
             "type": "integer"
+          },
+          "tie": {
+            "title": "Tie",
+            "type": "boolean"
           },
           "type": {
             "title": "Type",
@@ -1287,7 +1463,7 @@
           "winner": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MovieRef"
+                "$ref": "#/components/schemas/MovieSummary"
               },
               {
                 "type": "null"
@@ -1322,6 +1498,7 @@
           "players",
           "player_count",
           "ready_count",
+          "pool_strategy",
           "pool_size",
           "pool_index",
           "round_number",
@@ -1330,10 +1507,12 @@
           "submitted_count",
           "viewer_vote",
           "revealed",
+          "shortlisted",
           "vote_tally",
           "ballot",
           "finalists",
           "picks_revealed",
+          "tie",
           "viewer_pick",
           "winner",
           "capabilities"
@@ -1345,6 +1524,18 @@
         "properties": {
           "lobby": {
             "$ref": "#/components/schemas/LobbyState"
+          },
+          "previous_uuid": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Uuid"
           }
         },
         "required": [
@@ -1463,34 +1654,6 @@
         "title": "LoginRequest",
         "type": "object"
       },
-      "MeEnvelope": {
-        "properties": {
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "stats": {
-            "$ref": "#/components/schemas/ViewerStats"
-          },
-          "viewer": {
-            "$ref": "#/components/schemas/Viewer"
-          }
-        },
-        "required": [
-          "viewer",
-          "stats",
-          "email"
-        ],
-        "title": "MeEnvelope",
-        "type": "object"
-      },
       "MemberScore": {
         "properties": {
           "color": {
@@ -1522,41 +1685,6 @@
           "score"
         ],
         "title": "MemberScore",
-        "type": "object"
-      },
-      "MemberScoreStats": {
-        "properties": {
-          "average_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Average Score"
-          },
-          "score_count": {
-            "title": "Score Count",
-            "type": "integer"
-          },
-          "user_id": {
-            "title": "User Id",
-            "type": "integer"
-          },
-          "username": {
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "required": [
-          "user_id",
-          "username",
-          "score_count",
-          "average_score"
-        ],
-        "title": "MemberScoreStats",
         "type": "object"
       },
       "MovieDetail": {
@@ -2022,121 +2150,6 @@
         "title": "MovieDetail",
         "type": "object"
       },
-      "MovieRef": {
-        "properties": {
-          "backdrop_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backdrop Path"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "director": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Director"
-          },
-          "genres": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Genres"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "poster_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Poster Path"
-          },
-          "release_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Release Date"
-          },
-          "runtime": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Runtime"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "tmdb_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tmdb Id"
-          }
-        },
-        "required": [
-          "id",
-          "tmdb_id",
-          "title",
-          "release_date",
-          "poster_path",
-          "backdrop_path",
-          "description",
-          "runtime",
-          "genres",
-          "director"
-        ],
-        "title": "MovieRef",
-        "type": "object"
-      },
       "MovieSearchEnvelope": {
         "properties": {
           "movies": {
@@ -2195,6 +2208,21 @@
               }
             ],
             "title": "Poster Url"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "local",
+                  "tmdb"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "title": {
             "title": "Title",
@@ -2287,6 +2315,14 @@
             "title": "Id",
             "type": "integer"
           },
+          "media_type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
           "poster_path": {
             "anyOf": [
               {
@@ -2341,6 +2377,7 @@
           "id",
           "tmdb_id",
           "title",
+          "media_type",
           "release_date",
           "runtime",
           "genres",
@@ -2350,6 +2387,34 @@
           "backdrop_path"
         ],
         "title": "MovieSummary",
+        "type": "object"
+      },
+      "PersonRef": {
+        "properties": {
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "initials": {
+            "title": "Initials",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "initials",
+          "color"
+        ],
+        "title": "PersonRef",
         "type": "object"
       },
       "PlayerRef": {
@@ -2459,6 +2524,84 @@
           "score"
         ],
         "title": "ScoreRequest",
+        "type": "object"
+      },
+      "SearchInteractionIn": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "click",
+              "add"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "movie",
+                  "series"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "movie_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movie Id"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "tmdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Id"
+          }
+        },
+        "required": [
+          "event_type"
+        ],
+        "title": "SearchInteractionIn",
         "type": "object"
       },
       "ServiceInfo": {
@@ -2645,57 +2788,6 @@
         "title": "VerifyEmailRequest",
         "type": "object"
       },
-      "Viewer": {
-        "properties": {
-          "color": {
-            "title": "Color",
-            "type": "string"
-          },
-          "email_verified": {
-            "title": "Email Verified",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "initials": {
-            "title": "Initials",
-            "type": "string"
-          },
-          "mode": {
-            "const": "member",
-            "title": "Mode",
-            "type": "string"
-          },
-          "username": {
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "required": [
-          "mode",
-          "id",
-          "username",
-          "initials",
-          "color",
-          "email_verified"
-        ],
-        "title": "Viewer",
-        "type": "object"
-      },
-      "ViewerEnvelope": {
-        "properties": {
-          "viewer": {
-            "$ref": "#/components/schemas/Viewer"
-          }
-        },
-        "required": [
-          "viewer"
-        ],
-        "title": "ViewerEnvelope",
-        "type": "object"
-      },
       "ViewerStats": {
         "properties": {
           "average_score": {
@@ -2876,7 +2968,7 @@
   },
   "info": {
     "title": "watchlog API",
-    "version": "0.1.1"
+    "version": "0.2.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2929,7 +3021,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AccountExport"
+                }
               }
             },
             "description": "Successful Response"
@@ -3133,7 +3227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ViewerEnvelope"
+                  "$ref": "#/components/schemas/SessionEnvelope"
                 }
               }
             },
@@ -3188,7 +3282,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ViewerEnvelope"
+                  "$ref": "#/components/schemas/SessionEnvelope"
                 }
               }
             },
@@ -3793,8 +3887,8 @@
           "groups"
         ]
       },
-      "get": {
-        "operationId": "get_invite_link_api_groups__group_id__invite_get",
+      "post": {
+        "operationId": "create_invite_link_api_groups__group_id__invite_post",
         "parameters": [
           {
             "in": "path",
@@ -3829,7 +3923,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Invite Link",
+        "summary": "Create Invite Link",
         "tags": [
           "groups"
         ]
@@ -3850,6 +3944,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CreateLobbyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {
@@ -3995,49 +4106,6 @@
           }
         },
         "summary": "Preview Group",
-        "tags": [
-          "groups"
-        ]
-      }
-    },
-    "/api/groups/{group_id}/stats": {
-      "get": {
-        "operationId": "get_group_stats_api_groups__group_id__stats_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "group_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Group Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GroupStats"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Group Stats",
         "tags": [
           "groups"
         ]
@@ -4329,6 +4397,41 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "choice": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Choice"
+                  },
+                  "movie_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Movie Id"
+                  }
+                },
+                "title": "LobbyActionRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -4365,7 +4468,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MeEnvelope"
+                  "$ref": "#/components/schemas/SessionEnvelope"
                 }
               }
             },
@@ -4392,6 +4495,63 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "media_type",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "movie",
+                "series"
+              ],
+              "title": "Media Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 1888,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -4417,6 +4577,40 @@
           }
         },
         "summary": "Search Movies",
+        "tags": [
+          "movies"
+        ]
+      }
+    },
+    "/api/movies/search/events": {
+      "post": {
+        "operationId": "record_search_interaction_api_movies_search_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchInteractionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Search Interaction",
         "tags": [
           "movies"
         ]

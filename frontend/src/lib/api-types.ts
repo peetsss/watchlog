@@ -403,10 +403,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Invite Link */
-        get: operations["get_invite_link_api_groups__group_id__invite_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Create Invite Link */
+        post: operations["create_invite_link_api_groups__group_id__invite_post"];
         /** Revoke Invite Link */
         delete: operations["revoke_invite_link_api_groups__group_id__invite_delete"];
         options?: never;
@@ -474,23 +474,6 @@ export interface paths {
         };
         /** Preview Group */
         get: operations["preview_group_api_groups__group_id__preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/groups/{group_id}/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Group Stats */
-        get: operations["get_group_stats_api_groups__group_id__stats_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -669,6 +652,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/movies/search/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Search Interaction */
+        post: operations["record_search_interaction_api_movies_search_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/movies/{movie_id}": {
         parameters: {
             query?: never;
@@ -702,6 +702,64 @@ export interface components {
             region: string;
             /** Username */
             username: string;
+        };
+        /** AccountExport */
+        AccountExport: {
+            /**
+             * Exported At
+             * Format: date-time
+             */
+            exported_at: string;
+            /** Film Scores */
+            film_scores: components["schemas"]["AccountExportScore"][];
+            /** Groups */
+            groups: components["schemas"]["AccountExportGroup"][];
+            profile: components["schemas"]["ExportProfile"];
+        };
+        /** AccountExportGroup */
+        AccountExportGroup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Joined At
+             * Format: date-time
+             */
+            joined_at: string;
+            /** Name */
+            name: string;
+        };
+        /** AccountExportScore */
+        AccountExportScore: {
+            /** Comment */
+            comment: string | null;
+            /** Contains Spoilers */
+            contains_spoilers: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Film Id */
+            film_id: number;
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+            /** Group Name */
+            group_name: string;
+            /** Movie Title */
+            movie_title: string;
+            /** Score */
+            score: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** ActiveEnvelope */
         ActiveEnvelope: {
@@ -779,6 +837,12 @@ export interface components {
         CreateLobbyRequest: {
             /** Group Uuid */
             group_uuid?: string | null;
+            /**
+             * Pool Strategy
+             * @default random
+             * @enum {string}
+             */
+            pool_strategy: "random" | "taste";
         };
         /** EmailRequest */
         EmailRequest: {
@@ -787,6 +851,24 @@ export interface components {
              * Format: email
              */
             email: string;
+        };
+        /** ExportProfile */
+        ExportProfile: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string | null;
+            /** Email Verified */
+            email_verified: boolean;
+            /** Pending Email */
+            pending_email: string | null;
+            /** Region */
+            region: string;
+            /** Username */
+            username: string;
         };
         /** FilmStatusRequest */
         FilmStatusRequest: {
@@ -798,12 +880,39 @@ export interface components {
         };
         /** FinalistRef */
         FinalistRef: {
-            movie: components["schemas"]["MovieRef"];
+            movie: components["schemas"]["MovieSummary"];
             /** Pick Count */
             pick_count: number | null;
             /** Viewer Picked */
             viewer_picked: boolean;
             watch?: components["schemas"]["WatchAvailability"] | null;
+        };
+        /** GroupCard */
+        GroupCard: {
+            active_lobby?: components["schemas"]["JoinPreview"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string | null;
+            /** Film Count */
+            film_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            last_watched: components["schemas"]["MovieSummary"] | null;
+            /** Member Count */
+            member_count: number;
+            /** Members */
+            members: components["schemas"]["GroupMember"][];
+            /** Name */
+            name: string;
+            /** Posters */
+            posters: components["schemas"]["MovieSummary"][];
         };
         /** GroupDetail */
         GroupDetail: {
@@ -836,8 +945,7 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
-            /** Added By */
-            added_by: string | null;
+            added_by: components["schemas"]["PersonRef"] | null;
             /** Also In Groups */
             also_in_groups?: components["schemas"]["GroupRef"][];
             /** Club Score */
@@ -857,6 +965,8 @@ export interface components {
         };
         /** GroupFilmList */
         GroupFilmList: {
+            /** Average Score */
+            average_score: number | null;
             /** Films */
             films: components["schemas"]["GroupFilm"][];
         };
@@ -870,7 +980,7 @@ export interface components {
         /** GroupList */
         GroupList: {
             /** Groups */
-            groups: components["schemas"]["GroupSummary"][];
+            groups: components["schemas"]["GroupCard"][];
         };
         /** GroupMember */
         GroupMember: {
@@ -880,11 +990,6 @@ export interface components {
             id: number;
             /** Initials */
             initials: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "admin" | "member";
             /** Username */
             username: string;
         };
@@ -920,40 +1025,6 @@ export interface components {
              * @enum {string}
              */
             status: "up_next" | "watched";
-        };
-        /** GroupStats */
-        GroupStats: {
-            /** Average Score */
-            average_score: number | null;
-            /** Film Count */
-            film_count: number;
-            /** Member Count */
-            member_count: number;
-            /** Member Scores */
-            member_scores: components["schemas"]["MemberScoreStats"][];
-            /** Up Next Count */
-            up_next_count: number;
-            /** Watched Count */
-            watched_count: number;
-        };
-        /** GroupSummary */
-        GroupSummary: {
-            active_lobby?: components["schemas"]["JoinPreview"] | null;
-            /** Description */
-            description: string | null;
-            /** Film Count */
-            film_count: number;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Member Count */
-            member_count: number;
-            /** Members */
-            members: components["schemas"]["GroupMember"][];
-            /** Name */
-            name: string;
         };
         /** GuestCreateRequest */
         GuestCreateRequest: {
@@ -1027,7 +1098,6 @@ export interface components {
             featured_group: components["schemas"]["HomeFeaturedGroup"] | null;
             /** Log */
             log: components["schemas"]["HomeLogEntry"][];
-            viewer: components["schemas"]["Viewer"];
         };
         /** InviteLinkResponse */
         InviteLinkResponse: {
@@ -1080,7 +1150,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            current_movie: components["schemas"]["MovieRef"] | null;
+            current_movie: components["schemas"]["MovieSummary"] | null;
             /** Finalists */
             finalists: components["schemas"]["FinalistRef"][];
             /** Finished At */
@@ -1101,6 +1171,11 @@ export interface components {
             pool_index: number;
             /** Pool Size */
             pool_size: number;
+            /**
+             * Pool Strategy
+             * @enum {string}
+             */
+            pool_strategy: "random" | "taste" | "popular";
             /** Ready Count */
             ready_count: number;
             /** Remaining Count */
@@ -1109,12 +1184,16 @@ export interface components {
             revealed: boolean;
             /** Round Number */
             round_number: number;
+            /** Shortlisted */
+            shortlisted: boolean;
             /** Started At */
             started_at: string | null;
             /** Status */
             status: string;
             /** Submitted Count */
             submitted_count: number;
+            /** Tie */
+            tie: boolean;
             /** Type */
             type: string;
             /**
@@ -1135,12 +1214,14 @@ export interface components {
             /** Viewer Vote */
             viewer_vote: string | null;
             vote_tally: components["schemas"]["VoteTally"] | null;
-            winner: components["schemas"]["MovieRef"] | null;
+            winner: components["schemas"]["MovieSummary"] | null;
             winner_watch?: components["schemas"]["WatchAvailability"] | null;
         };
         /** LobbyStateEnvelope */
         LobbyStateEnvelope: {
             lobby: components["schemas"]["LobbyState"];
+            /** Previous Uuid */
+            previous_uuid?: string | null;
         };
         /** LobbySummary */
         LobbySummary: {
@@ -1179,13 +1260,6 @@ export interface components {
             /** Password */
             password: string;
         };
-        /** MeEnvelope */
-        MeEnvelope: {
-            /** Email */
-            email: string | null;
-            stats: components["schemas"]["ViewerStats"];
-            viewer: components["schemas"]["Viewer"];
-        };
         /** MemberScore */
         MemberScore: {
             /** Color */
@@ -1194,17 +1268,6 @@ export interface components {
             initials: string;
             /** Score */
             score: number;
-            /** User Id */
-            user_id: number;
-            /** Username */
-            username: string;
-        };
-        /** MemberScoreStats */
-        MemberScoreStats: {
-            /** Average Score */
-            average_score: number | null;
-            /** Score Count */
-            score_count: number;
             /** User Id */
             user_id: number;
             /** Username */
@@ -1303,29 +1366,6 @@ export interface components {
             /** Writers */
             writers: string | null;
         };
-        /** MovieRef */
-        MovieRef: {
-            /** Backdrop Path */
-            backdrop_path: string | null;
-            /** Description */
-            description: string | null;
-            /** Director */
-            director: string | null;
-            /** Genres */
-            genres: string | null;
-            /** Id */
-            id: number;
-            /** Poster Path */
-            poster_path: string | null;
-            /** Release Date */
-            release_date: string | null;
-            /** Runtime */
-            runtime: number | null;
-            /** Title */
-            title: string;
-            /** Tmdb Id */
-            tmdb_id: number | null;
-        };
         /** MovieSearchEnvelope */
         MovieSearchEnvelope: {
             /** Movies */
@@ -1344,6 +1384,8 @@ export interface components {
             overview?: string | null;
             /** Poster Url */
             poster_url: string | null;
+            /** Source */
+            source?: ("local" | "tmdb") | null;
             /** Title */
             title: string;
             /** Tmdb Id */
@@ -1365,6 +1407,11 @@ export interface components {
             genres: string | null;
             /** Id */
             id: number;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "movie" | "series";
             /** Poster Path */
             poster_path: string | null;
             /** Release Date */
@@ -1375,6 +1422,17 @@ export interface components {
             title: string;
             /** Tmdb Id */
             tmdb_id: number | null;
+        };
+        /** PersonRef */
+        PersonRef: {
+            /** Color */
+            color: string;
+            /** Id */
+            id: number;
+            /** Initials */
+            initials: string;
+            /** Username */
+            username: string;
         };
         /** PlayerRef */
         PlayerRef: {
@@ -1416,6 +1474,24 @@ export interface components {
         ScoreRequest: {
             /** Score */
             score: number;
+        };
+        /** SearchInteractionIn */
+        SearchInteractionIn: {
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "click" | "add";
+            /** Media Type */
+            media_type?: ("movie" | "series") | null;
+            /** Movie Id */
+            movie_id?: number | null;
+            /** Position */
+            position?: number | null;
+            /** Query */
+            query?: string | null;
+            /** Tmdb Id */
+            tmdb_id?: number | null;
         };
         /** ServiceInfo */
         ServiceInfo: {
@@ -1478,28 +1554,6 @@ export interface components {
         VerifyEmailRequest: {
             /** Token */
             token: string;
-        };
-        /** Viewer */
-        Viewer: {
-            /** Color */
-            color: string;
-            /** Email Verified */
-            email_verified: boolean;
-            /** Id */
-            id: number;
-            /** Initials */
-            initials: string;
-            /**
-             * Mode
-             * @constant
-             */
-            mode: "member";
-            /** Username */
-            username: string;
-        };
-        /** ViewerEnvelope */
-        ViewerEnvelope: {
-            viewer: components["schemas"]["Viewer"];
         };
         /** ViewerStats */
         ViewerStats: {
@@ -1619,7 +1673,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AccountExport"];
                 };
             };
         };
@@ -1793,7 +1847,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViewerEnvelope"];
+                    "application/json": components["schemas"]["SessionEnvelope"];
                 };
             };
             /** @description Validation Error */
@@ -1844,7 +1898,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViewerEnvelope"];
+                    "application/json": components["schemas"]["SessionEnvelope"];
                 };
             };
             /** @description Validation Error */
@@ -2258,7 +2312,7 @@ export interface operations {
             };
         };
     };
-    get_invite_link_api_groups__group_id__invite_get: {
+    create_invite_link_api_groups__group_id__invite_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -2327,7 +2381,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CreateLobbyRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {
@@ -2427,37 +2485,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupPreview"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_group_stats_api_groups__group_id__stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                group_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GroupStats"];
                 };
             };
             /** @description Validation Error */
@@ -2678,7 +2705,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Choice */
+                    choice?: string | null;
+                    /** Movie Id */
+                    movie_id?: number | null;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -2715,7 +2751,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MeEnvelope"];
+                    "application/json": components["schemas"]["SessionEnvelope"];
                 };
             };
         };
@@ -2724,6 +2760,10 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
+                media_type?: "all" | "movie" | "series";
+                year?: number | null;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -2739,6 +2779,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MovieSearchEnvelope"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_search_interaction_api_movies_search_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchInteractionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

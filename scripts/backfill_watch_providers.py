@@ -1,6 +1,6 @@
 import argparse
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -8,12 +8,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sqlalchemy import create_engine, select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.clients.tmdb import SyncTMDBWatchProviderClient  # noqa: E402
-from app.core.config import Settings  # noqa: E402
+from app.clients.tmdb import sync_watch_provider_client  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
 from app.models.group import GroupMovie  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
-from app.models.watch import MovieWatchRegion  # noqa: E402
-from app.services.watch_providers import parse_watch_providers, upsert_watch_region_sync  # noqa: E402
+from app.services.watch_providers import (  # noqa: E402
+    RefreshOutcome,
+    mark_watch_region_failed_sync,
+    refresh_watch_availability_sync,
+)
 
 
 def _movies(session: Session, scope: str, limit: int) -> list[Movie]:
@@ -29,24 +32,17 @@ def _movies(session: Session, scope: str, limit: int) -> list[Movie]:
     return list(session.scalars(statement.limit(limit)))
 
 
-def _fresh_region(session: Session, movie_id: int, region: str, ttl_seconds: int) -> bool:
-    row = session.get(MovieWatchRegion, (movie_id, region))
-    if row is None or row.fetched_at is None:
-        return False
-    return row.fetched_at >= datetime.now(UTC) - timedelta(seconds=ttl_seconds)
-
-
 def main() -> None:
+    settings = get_settings()
     parser = argparse.ArgumentParser(description="Backfill TMDB/JustWatch availability into Postgres.")
-    parser.add_argument("--region", default=None)
+    parser.add_argument("--region", choices=settings.supported_regions, default=settings.default_region)
     parser.add_argument("--scope", choices=("watchlists", "popular", "all"), default="watchlists")
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    settings = Settings()
-    region = args.region or settings.default_region
+    region = args.region
     api_key = settings.tmdb_api_key.get_secret_value()
     access_token = settings.tmdb_access_token.get_secret_value()
 
@@ -63,26 +59,43 @@ def main() -> None:
             raise SystemExit("TMDB_ACCESS_TOKEN or TMDB_API_KEY is required")
 
         updated = skipped = failed = 0
-        with SyncTMDBWatchProviderClient(
-            api_key=api_key,
-            access_token=access_token,
-            language=settings.tmdb_language,
-        ) as client:
+        with sync_watch_provider_client(settings) as client:
             for index, movie in enumerate(movies, start=1):
                 if movie.tmdb_id is None:
                     continue
-                if not args.force and _fresh_region(session, movie.id, region, settings.watch_provider_ttl_seconds):
-                    skipped += 1
-                    continue
-                payload = client.get_watch_providers(movie.tmdb_id, movie.media_type)
-                parsed = parse_watch_providers(payload, region) if payload is not None else None
-                if parsed is None:
+                movie_id = movie.id
+                attempt_started_at = datetime.now(UTC)
+                try:
+                    outcome = refresh_watch_availability_sync(
+                        session,
+                        movie,
+                        region,
+                        client,
+                        ttl_seconds=settings.watch_provider_ttl_seconds,
+                        force=args.force,
+                        now=attempt_started_at,
+                    )
+                except Exception:
+                    session.rollback()
+                    mark_watch_region_failed_sync(
+                        session,
+                        movie_id,
+                        region,
+                        attempt_started_at=attempt_started_at,
+                    )
+                    session.commit()
                     failed += 1
                     print(f"failed: {movie.tmdb_id} {movie.title}")
                     continue
-                upsert_watch_region_sync(session, movie.id, region, parsed)
-                session.commit()
-                updated += 1
+                if outcome is RefreshOutcome.UPDATED:
+                    session.commit()
+                    updated += 1
+                elif outcome is RefreshOutcome.FAILED:
+                    session.commit()
+                    failed += 1
+                    print(f"failed: {movie.tmdb_id} {movie.title}")
+                else:
+                    skipped += 1
                 if index % 50 == 0:
                     print(f"processed {index}/{len(movies)}; updated={updated} skipped={skipped} failed={failed}")
 
