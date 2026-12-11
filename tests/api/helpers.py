@@ -111,9 +111,17 @@ async def set_film_status(client: AsyncClient, group_id: str, film_id: int, stat
     return response.json()
 
 
-async def create_group_lobby(client: AsyncClient, group_id: str) -> dict:
+async def create_group_lobby(
+    client: AsyncClient,
+    group_id: str,
+    pool_strategy: str | None = None,
+) -> dict:
+    payload: dict[str, object] = {}
+    if pool_strategy is not None:
+        payload["pool_strategy"] = pool_strategy
     response = await client.post(
         f"/api/groups/{group_id}/lobbies",
+        json=payload,
         headers=csrf_headers(current_csrf(client)),
     )
     assert response.status_code == 201

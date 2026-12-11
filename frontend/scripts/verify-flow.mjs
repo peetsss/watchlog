@@ -245,9 +245,12 @@ try {
   await alice.getByRole("button", { name: /Start a movie night/i }).click();
   const dialog = alice.getByRole("dialog");
   await dialog.waitFor();
+  const groupChoices = dialog.locator('fieldset[aria-label="Choose a group"] .choice');
+  check("start dialog lists the seed group", (await groupChoices.count()) === 1);
   check(
-    "start dialog lists the seed group",
-    (await dialog.locator(".choice-list .choice").count()) === 1,
+    "start dialog defaults to surprise picks",
+    (await dialog.getByRole("button", { name: /Surprise us/ }).getAttribute("aria-pressed")) ===
+      "true",
   );
 
   for (let attempt = 0; attempt < 40 && !groupsIntercepted; attempt += 1) {
@@ -268,13 +271,20 @@ try {
   );
   await alice.unroute("**/api/groups*");
 
-  await dialog.locator(".choice-list .choice").first().click();
+  await groupChoices.first().click();
   await dialog.getByRole("button", { name: /Start a night/i }).click();
   await alice.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   const lobbyId = new URL(alice.url()).pathname.split("/").pop();
   lobbyIds.push(lobbyId);
   setLobbyPool(lobbyId, [movieIdByTmdbId(27205), movieIdByTmdbId(157336)]);
   await alice.getByText("The room is filling up.").waitFor();
+  check(
+    "room header shows the resolved pool style",
+    (await alice
+      .locator(".room-meta")
+      .getByText(/Popular picks|Group taste/)
+      .count()) === 1,
+  );
 
   const roomUrl = alice.url();
   await alice.goto(`${base}/`, { waitUntil: "networkidle" });

@@ -27,6 +27,7 @@ class Lobby(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("type IN ('group', 'open')", name="type"),
         CheckConstraint("status IN ('ready', 'playing', 'final_round', 'finished')", name="status"),
+        CheckConstraint("pool_strategy IN ('random', 'taste', 'popular')", name="pool_strategy"),
         CheckConstraint(
             "(type = 'group' AND group_id IS NOT NULL) OR (type = 'open' AND group_id IS NULL)",
             name="group_matches_type",
@@ -50,6 +51,12 @@ class Lobby(TimestampMixin, Base):
     type: Mapped[str] = mapped_column(String(8), default="open", server_default="open", nullable=False)
     host_participant_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
     status: Mapped[str] = mapped_column(String(12), default="ready", server_default="ready", nullable=False)
+    pool_strategy: Mapped[str] = mapped_column(
+        String(10),
+        default="random",
+        server_default="random",
+        nullable=False,
+    )
     pool: Mapped[list[int]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"), nullable=False)
     pool_index: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     finalists: Mapped[list[int]] = mapped_column(

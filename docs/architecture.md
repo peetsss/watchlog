@@ -154,9 +154,12 @@ a vote, reveal or winner.
 
 - `group` rooms are members-only; `open` rooms allow guests. Group rooms seat
   every active member; members may rejoin while `ready`, then seats lock.
-- The pool is 25 random non-adult movies, excluding the group watchlist. Ready
-  players are the players; unready non-host members are removed on start. The
-  host always keeps a seat and cannot leave.
+- The pool is 25 non-adult movies. Group rooms can use a taste centroid from
+  reviews of 7 or more plus past winners; random remains available. Watched
+  group films are excluded, while `up_next` watchlist films stay eligible. With
+  no signals or embeddings the pool is popularity plus genre diversity
+  ("Popular picks"). Ready players are the players; unready non-host members are
+  removed on start. The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
   finalist, up to 10.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten

@@ -1,12 +1,13 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.embedding import MovieEmbedding
 from app.models.movie import Movie
 from app.services.embeddings import EMBED_DIMENSIONS
+from app.services.vector_index import configure_hnsw
 
 from .filters import SearchFilters
 from .fusion import reciprocal_rank_fusion
@@ -98,8 +99,7 @@ async def search(
         )
         lexical_rows = list((await db.execute(statement)).all())
     if strategy in {"vector", "hybrid"} and vector_ready:
-        await db.execute(select(func.set_config("hnsw.ef_search", str(candidate_limit), True)))
-        await db.execute(select(func.set_config("hnsw.iterative_scan", "strict_order", True)))
+        await configure_hnsw(db, candidate_limit)
         statement = build_vector_statement(
             query_vector,
             resolved_filters,

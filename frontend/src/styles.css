@@ -2242,6 +2242,10 @@ button {
   gap: 6px;
 }
 
+.choice-strategy {
+  margin-top: 16px;
+}
+
 .choice {
   display: flex;
   align-items: center;

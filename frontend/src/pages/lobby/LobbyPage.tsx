@@ -24,6 +24,12 @@ import { PlayingRoom } from "./PlayingRoom";
 import { WaitingRoom } from "./WaitingRoom";
 import { WinnerRoom } from "./WinnerRoom";
 
+const POOL_LABELS = {
+  random: "Random",
+  taste: "Group taste",
+  popular: "Popular picks",
+} as const;
+
 function stageLabel(lobby: LobbyView): string {
   if (lobby.status === "ready") return "Waiting room";
   if (lobby.status === "playing") return `Movie ${lobby.roundNumber} of ${lobby.poolSize}`;
@@ -186,6 +192,7 @@ export function LobbyPage() {
             {lobby.groupName ??
               `Hosted by ${lobby.players.find((player) => player.isHost)?.name ?? "a member"}`}
           </span>
+          <span className="tag">{POOL_LABELS[lobby.poolStrategy]}</span>
           {room.connection === "offline" ? <span className="tag">Reconnecting</span> : null}
           <span className="room-stage">{stageLabel(lobby)}</span>
         </div>

@@ -378,6 +378,15 @@
               }
             ],
             "title": "Group Uuid"
+          },
+          "pool_strategy": {
+            "default": "random",
+            "enum": [
+              "random",
+              "taste"
+            ],
+            "title": "Pool Strategy",
+            "type": "string"
           }
         },
         "title": "CreateLobbyRequest",
@@ -1341,6 +1350,15 @@
             "title": "Pool Size",
             "type": "integer"
           },
+          "pool_strategy": {
+            "enum": [
+              "random",
+              "taste",
+              "popular"
+            ],
+            "title": "Pool Strategy",
+            "type": "string"
+          },
           "ready_count": {
             "title": "Ready Count",
             "type": "integer"
@@ -1480,6 +1498,7 @@
           "players",
           "player_count",
           "ready_count",
+          "pool_strategy",
           "pool_size",
           "pool_index",
           "round_number",
@@ -3925,6 +3944,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CreateLobbyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {

@@ -66,6 +66,7 @@ class LobbyState(BaseModel):
     players: list[PlayerRef]
     player_count: int
     ready_count: int
+    pool_strategy: Literal["random", "taste", "popular"]
     pool_size: int
     pool_index: int
     round_number: int
@@ -131,3 +132,4 @@ class ActiveEnvelope(BaseModel):
 
 class CreateLobbyRequest(BaseModel):
     group_uuid: str | None = None
+    pool_strategy: Literal["random", "taste"] = "random"

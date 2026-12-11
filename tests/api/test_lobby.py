@@ -9,6 +9,8 @@ from httpx import AsyncClient
 
 from app.api.deps import get_prefetch_finalists
 from app.core.config import Settings
+from app.models.embedding import MovieEmbedding
+from app.services.embeddings import EMBED_DIMENSIONS
 from tests.api.helpers import (
     create_group,
     create_group_lobby,
@@ -29,6 +31,51 @@ from tests.conftest import _database_url
 def insert_movies(movie_factory: Callable[..., int], count: int) -> None:
     for index in range(count):
         movie_factory(tmdb_id=100000 + index, title=f"Movie {index}")
+
+
+async def seed_taste_signal(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> dict:
+    liked = movie_factory(tmdb_id=510, title="Liked", media_type="movie", adult=False)
+    candidate = movie_factory(tmdb_id=511, title="Candidate", media_type="movie", adult=False)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        group_movie_id = connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'watched') RETURNING id",
+            (group["id"], liked),
+        ).fetchone()[0]
+        user_id = connection.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()[0]
+        connection.execute(
+            "INSERT INTO reviews (group_movie_id, user_id, score) VALUES (%s, %s, 8)",
+            (group_movie_id, user_id),
+        )
+    async with app.state.sessionmaker() as session:
+        session.add_all(
+            [
+                MovieEmbedding(
+                    movie_id=liked,
+                    model=app.state.settings.embedding_model,
+                    model_digest=app.state.settings.embedding_model_digest,
+                    dimensions=EMBED_DIMENSIONS,
+                    source_digest="test",
+                    embedding=[1.0] + [0.0] * (EMBED_DIMENSIONS - 1),
+                ),
+                MovieEmbedding(
+                    movie_id=candidate,
+                    model=app.state.settings.embedding_model,
+                    model_digest=app.state.settings.embedding_model_digest,
+                    dimensions=EMBED_DIMENSIONS,
+                    source_digest="test",
+                    embedding=[0.9, 0.1] + [0.0] * (EMBED_DIMENSIONS - 2),
+                ),
+            ]
+        )
+        await session.commit()
+    return group
 
 
 async def test_active_is_null(client: AsyncClient) -> None:
@@ -592,27 +639,167 @@ async def test_group_lobby_skips_inactive_members(
     assert [player["name"] for player in lobby["players"]] == ["alice"]
 
 
-async def test_group_lobby_pool_excludes_the_group_watchlist(
+async def test_group_lobby_pool_keeps_up_next_and_excludes_watched(
     client: AsyncClient,
     test_database: Settings,
     movie_factory: Callable[..., int],
 ) -> None:
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
-    kept = movie_factory(tmdb_id=501, title="Keep", media_type="movie", adult=False)
+    up_next = movie_factory(tmdb_id=501, title="Up next", media_type="movie", adult=False)
     movie_factory(tmdb_id=502, title="Adult", media_type="movie", adult=True)
     watched = movie_factory(tmdb_id=503, title="Watched", media_type="movie", adult=False)
     with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
         connection.execute(
             "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group["id"], up_next),
+        )
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'watched')",
             (group["id"], watched),
         )
 
     lobby = await create_group_lobby(client, group["id"])
 
+    assert lobby["pool_strategy"] == "random"
     assert lobby["pool_size"] == 1
     started = await lobby_action(client, lobby["uuid"], "start")
-    assert started["current_movie"]["id"] == kept
+    assert started["current_movie"]["id"] == up_next
+
+
+async def test_group_lobby_falls_back_to_popular_without_taste_signals(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 3)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    lobby = await create_group_lobby(client, group["id"], "taste")
+
+    assert lobby["pool_strategy"] == "popular"
+    assert lobby["pool_size"] == 3
+
+
+async def test_group_lobby_resolves_a_taste_pool(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    group = await seed_taste_signal(client, app, test_database, movie_factory)
+
+    lobby = await create_group_lobby(client, group["id"], "taste")
+
+    assert lobby["pool_strategy"] == "taste"
+    assert lobby["pool_size"] == 1
+
+
+async def test_group_lobby_random_ignores_taste_history(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    group = await seed_taste_signal(client, app, test_database, movie_factory)
+
+    lobby = await create_group_lobby(client, group["id"], "random")
+
+    assert lobby["pool_strategy"] == "random"
+    assert lobby["pool_size"] == 1
+
+
+async def test_group_lobby_defaults_to_random_with_taste_history(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    group = await seed_taste_signal(client, app, test_database, movie_factory)
+
+    lobby = await create_group_lobby(client, group["id"])
+
+    assert lobby["pool_strategy"] == "random"
+
+
+async def test_group_lobby_restarts_a_taste_pool(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    group = await seed_taste_signal(client, app, test_database, movie_factory)
+    lobby = await create_group_lobby(client, group["id"], "taste")
+    await lobby_action(client, lobby["uuid"], "end")
+
+    response = await client.post(
+        f"/api/lobby/{lobby['uuid']}/restart/",
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 201
+    restarted = response.json()["lobby"]
+    assert restarted["pool_strategy"] == "taste"
+    assert restarted["pool_size"] == 1
+
+
+@pytest.mark.parametrize("strategy", ["popular", "garbage"])
+async def test_group_lobby_rejects_an_unknown_strategy(
+    client: AsyncClient,
+    strategy: str,
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    response = await client.post(
+        f"/api/groups/{group['id']}/lobbies",
+        json={"pool_strategy": strategy},
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 422
+
+
+async def test_open_lobby_rejects_the_taste_strategy(client: AsyncClient) -> None:
+    await register_member(client)
+
+    response = await client.post(
+        "/api/lobby/",
+        json={"pool_strategy": "taste"},
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_action"
+
+
+async def test_open_lobby_uses_a_random_pool(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 3)
+    await register_member(client)
+
+    lobby = await create_lobby(client)
+
+    assert lobby["pool_strategy"] == "random"
+    assert lobby["pool_size"] == 3
+
+
+@pytest.mark.parametrize("strategy", ["popular", "garbage"])
+async def test_open_lobby_rejects_an_unknown_strategy(
+    client: AsyncClient,
+    strategy: str,
+) -> None:
+    await register_member(client)
+
+    response = await client.post(
+        "/api/lobby/",
+        json={"pool_strategy": strategy},
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 422
 
 
 async def test_group_lobby_restart_skips_inactive_members(

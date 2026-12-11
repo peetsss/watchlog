@@ -837,6 +837,12 @@ export interface components {
         CreateLobbyRequest: {
             /** Group Uuid */
             group_uuid?: string | null;
+            /**
+             * Pool Strategy
+             * @default random
+             * @enum {string}
+             */
+            pool_strategy: "random" | "taste";
         };
         /** EmailRequest */
         EmailRequest: {
@@ -1165,6 +1171,11 @@ export interface components {
             pool_index: number;
             /** Pool Size */
             pool_size: number;
+            /**
+             * Pool Strategy
+             * @enum {string}
+             */
+            pool_strategy: "random" | "taste" | "popular";
             /** Ready Count */
             ready_count: number;
             /** Remaining Count */
@@ -2370,7 +2381,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CreateLobbyRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {

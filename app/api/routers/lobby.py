@@ -94,7 +94,15 @@ async def create(
         group = await db.get(Group, group_uuid)
         if group is None:
             raise LobbyNotFoundError(f"Group {group_uuid} not found.")
-    lobby = await lobby_intents.create_lobby(db, viewer, settings, group=group, publisher=hub.publish)
+    pool_strategy = payload.pool_strategy if payload is not None else "random"
+    lobby = await lobby_intents.create_lobby(
+        db,
+        viewer,
+        settings,
+        group=group,
+        publisher=hub.publish,
+        pool_strategy=pool_strategy,
+    )
     return _state_response(lobby, status_code=status.HTTP_201_CREATED)
 
 

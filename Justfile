@@ -78,6 +78,14 @@ eval-retrieval *args:
 benchmark-embeddings *args:
     uv run python scripts/benchmark_embeddings.py {{args}}
 
+# seed the reproducible synthetic recommendation corpus (requires --reset; disposable database only)
+seed-recommendation-eval *args:
+    uv run python scripts/seed_recommendation_eval.py {{args}}
+
+# compare group recommendation pools against popularity and random baselines
+eval-recommendations *args:
+    uv run python scripts/eval_recommendations.py {{args}}
+
 # build movie embeddings
 embed *args:
     uv run python scripts/embed_movies.py {{args}}

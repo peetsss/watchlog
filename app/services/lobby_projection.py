@@ -246,6 +246,7 @@ class LobbySnapshot:
             players=players,
             player_count=len(players),
             ready_count=sum(1 for player in players if player.is_ready),
+            pool_strategy=lobby.pool_strategy,
             pool_size=len(lobby.pool or []),
             pool_index=lobby.pool_index,
             round_number=round_number,

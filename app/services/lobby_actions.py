@@ -32,7 +32,6 @@ from app.domain.lobby.exceptions import (
 )
 from app.models.lobby import Lobby, LobbyParticipant
 from app.services.identity import Viewer
-from app.services.lobby_lifecycle import restart_lobby
 from app.services.lobby_pipeline import perform_game_action, perform_removal
 from app.services.lobby_store import SaveOutcome, host_participant, load_game, participants
 
@@ -132,7 +131,12 @@ async def start_lobby(
     )
 
 
-async def vote(db: AsyncSession, lobby_id: UUID, viewer: Viewer, payload: Payload) -> SaveOutcome:
+async def vote(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> SaveOutcome:
     movie_id = _movie_id(payload)
     choice = _choice(payload)
     if choice not in rules.VOTE_CHOICES:
@@ -181,7 +185,12 @@ async def next_round(
     )
 
 
-async def pick(db: AsyncSession, lobby_id: UUID, viewer: Viewer, payload: Payload) -> SaveOutcome:
+async def pick(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+) -> SaveOutcome:
     movie_id = _movie_id(payload)
 
     def precondition(lobby: Lobby, _: LobbyParticipant) -> None:
@@ -281,16 +290,7 @@ async def end_lobby(
 @dataclass(frozen=True)
 class LobbyCommand:
     spec: LobbyActionSpec
-    handler: ActionHandler
-
-
-async def _restart_lobby(
-    db: AsyncSession,
-    lobby_id: UUID,
-    viewer: Viewer,
-    payload: Payload,
-) -> SaveOutcome:
-    return await restart_lobby(db, lobby_id, viewer)
+    handler: ActionHandler | None = None
 
 
 LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
@@ -334,10 +334,7 @@ LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
         END,
         end_lobby,
     ),
-    LobbyCommand(
-        RESTART,
-        _restart_lobby,
-    ),
+    LobbyCommand(RESTART),
 )
 
 _COMMANDS_BY_NAME: Final[Mapping[str, LobbyCommand]] = MappingProxyType(
@@ -367,6 +364,8 @@ async def perform_command(
     viewer: Viewer,
     payload: Payload,
 ) -> SaveOutcome:
+    if command.handler is None:
+        raise InvalidActionError(f"No handler for lobby action: {command.spec.name!r}")
     return await command.handler(db, lobby_id, viewer, payload)
 
 
