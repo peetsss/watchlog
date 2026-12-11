@@ -223,11 +223,13 @@ async def test_search_records_hybrid_when_embeddings_exist(
     client: AsyncClient,
     app: FastAPI,
     movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await register_member(client)
     movie_id = movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
     vector = [1.0] + [0.0] * 1023
     app.dependency_overrides[get_query_embedding] = lambda: FakeEmbeddings(vector)
+    monkeypatch.setattr(app.state.settings, "embedding_query_enabled", True)
     async with app.state.sessionmaker() as session:
         session.add(
             MovieEmbedding(
@@ -254,12 +256,14 @@ async def test_search_records_lexical_when_vector_candidates_are_filtered(
     client: AsyncClient,
     app: FastAPI,
     movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await register_member(client)
     movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
     adult = movie_factory(tmdb_id=222, title="Dune Adult", adult=True, release_date=date(2021, 10, 22))
     vector = [1.0] + [0.0] * 1023
     app.dependency_overrides[get_query_embedding] = lambda: FakeEmbeddings(vector)
+    monkeypatch.setattr(app.state.settings, "embedding_query_enabled", True)
     async with app.state.sessionmaker() as session:
         session.add(
             MovieEmbedding(
@@ -551,11 +555,13 @@ async def test_search_falls_back_to_lexical_when_embeddings_are_missing(
     client: AsyncClient,
     app: FastAPI,
     movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await register_member(client)
     movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
     fake = FakeEmbeddings([1.0] + [0.0] * 1023)
     app.dependency_overrides[get_query_embedding] = lambda: fake
+    monkeypatch.setattr(app.state.settings, "embedding_query_enabled", True)
 
     response = await client.get("/api/movies/search", params={"q": "Dune"})
 
@@ -568,17 +574,15 @@ async def test_search_falls_back_to_lexical_when_embeddings_are_missing(
     assert event.strategy == "lexical"
 
 
-async def test_search_can_disable_query_embeddings(
+async def test_search_skips_query_embeddings_by_default(
     client: AsyncClient,
     app: FastAPI,
     movie_factory: Callable[..., int],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await register_member(client)
     movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
     fake = FakeEmbeddings([1.0] + [0.0] * 1023)
     app.dependency_overrides[get_query_embedding] = lambda: fake
-    monkeypatch.setattr(app.state.settings, "embedding_query_enabled", False)
 
     response = await client.get("/api/movies/search", params={"q": "Dune"})
 
