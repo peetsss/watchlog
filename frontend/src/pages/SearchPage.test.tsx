@@ -245,6 +245,43 @@ describe("SearchPage", () => {
     );
   });
 
+  it("uses the server position when adding a filtered card", async () => {
+    addFilmMock.mockResolvedValue({});
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Series\s*1$/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add Inception Series to Friday Film Club" }),
+    );
+
+    expect(recordSearchEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "add",
+        movie_id: 2,
+        position: 1,
+      }),
+    );
+  });
+
+  it("uses the server position when adding from a filtered dialog", async () => {
+    addFilmMock.mockResolvedValue({});
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Series\s*1$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception Series" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add to Friday Film Club" }));
+
+    expect(recordSearchEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "add",
+        movie_id: 2,
+        position: 1,
+      }),
+    );
+  });
+
   it("passes the result position when adding from the detail dialog", async () => {
     addFilmMock.mockResolvedValue({});
     renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });

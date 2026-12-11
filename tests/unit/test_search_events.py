@@ -85,9 +85,24 @@ def test_cleanup_search_events_keeps_recent_rows(sync_session: Session) -> None:
 def test_search_event_columns_exclude_pii() -> None:
     fields = set(SearchEvent.__table__.columns.keys())
 
-    assert "viewer_key" in fields
-    assert "ip" not in fields
-    assert "user_agent" not in fields
+    assert fields == {
+        "id",
+        "viewer_key",
+        "event_type",
+        "query",
+        "media_type",
+        "year",
+        "strategy",
+        "result_movie_ids",
+        "result_count",
+        "used_tmdb_fallback",
+        "movie_id",
+        "tmdb_id",
+        "position",
+        "latency_ms",
+        "created_at",
+        "updated_at",
+    }
 
 
 def test_cleanup_search_events_uses_the_configured_retention(sync_session: Session) -> None:

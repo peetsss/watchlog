@@ -277,8 +277,9 @@ delete from movie_embeddings where model_digest <> :active;
 
 The API searches the local catalogue (lexical, or hybrid when a query embedding
 is available) and falls back to TMDB when fewer than three local hits remain.
-Query embeddings are cached in Redis for 24 hours; if Ollama is unavailable or
-slow, the request stays lexical.
+Query embeddings are cached in Redis for 24 hours. If Redis is unavailable, the
+cache is bypassed and Ollama is still used; if Ollama is unavailable or slow,
+the request stays lexical.
 
 `search_events` records the query, media type, year, strategy, result ids,
 latency and TMDB fallback, plus frontend click/add interactions. Rows older than

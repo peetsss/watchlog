@@ -250,6 +250,67 @@ async def test_search_records_hybrid_when_embeddings_exist(
     assert event.strategy == "hybrid"
 
 
+async def test_search_records_lexical_when_vector_candidates_are_filtered(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_factory(tmdb_id=111, title="Dune", release_date=date(2021, 10, 22))
+    adult = movie_factory(tmdb_id=222, title="Dune Adult", adult=True, release_date=date(2021, 10, 22))
+    vector = [1.0] + [0.0] * 1023
+    app.dependency_overrides[get_query_embedding] = lambda: FakeEmbeddings(vector)
+    async with app.state.sessionmaker() as session:
+        session.add(
+            MovieEmbedding(
+                movie_id=adult,
+                model=app.state.settings.embedding_model,
+                model_digest=app.state.settings.embedding_model_digest,
+                dimensions=1024,
+                source_digest="test",
+                embedding=vector,
+            )
+        )
+        await session.commit()
+
+    response = await client.get("/api/movies/search", params={"q": "Dune"})
+
+    assert response.status_code == 200
+    assert [movie["tmdb_id"] for movie in response.json()["movies"]] == [111]
+    async with app.state.sessionmaker() as session:
+        event = await session.scalar(select(SearchEvent).order_by(SearchEvent.id.desc()))
+    assert event is not None
+    assert event.strategy == "lexical"
+
+
+async def test_search_records_no_fallback_when_tmdb_only_duplicates(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_factory(tmdb_id=438631, title="Dune", release_date=date(2021, 10, 22))
+    duplicate = [
+        MovieSearchResult(
+            tmdb_id=438631,
+            title="Dune",
+            year="2021",
+            poster_url=None,
+            media_type="movie",
+        )
+    ]
+    app.dependency_overrides[get_tmdb_client] = lambda: FakeTMDB(duplicate)
+
+    response = await client.get("/api/movies/search", params={"q": "Dune"})
+
+    assert response.status_code == 200
+    assert [movie["tmdb_id"] for movie in response.json()["movies"]] == [438631]
+    async with app.state.sessionmaker() as session:
+        event = await session.scalar(select(SearchEvent).order_by(SearchEvent.id.desc()))
+    assert event is not None
+    assert event.used_tmdb_fallback is False
+
+
 async def test_search_fallback_filters_media_type_and_year(
     client: AsyncClient,
     app: FastAPI,
@@ -358,17 +419,19 @@ async def test_search_paginates_past_the_candidate_cap(
     movie_factory: Callable[..., int],
 ) -> None:
     await register_member(client)
-    for index in range(110):
+    ids = [
         movie_factory(
             tmdb_id=1000 + index,
             title=f"Dune {index:03d}",
             release_date=date(2021, 1, 1),
             vote_count=1000 - index,
         )
+        for index in range(110)
+    ]
 
     response = await client.get("/api/movies/search", params={"q": "Dune", "offset": 100, "limit": 20})
 
-    assert len(response.json()["movies"]) == 10
+    assert [movie["movie_id"] for movie in response.json()["movies"]] == ids[100:]
 
 
 async def test_search_records_an_event(
@@ -452,6 +515,16 @@ async def test_search_returns_local_page_when_tmdb_fails(
     assert movies[0]["movie_id"] == movie_id
 
 
+async def test_search_returns_empty_when_tmdb_fails_with_no_local_hits(client: AsyncClient, app: FastAPI) -> None:
+    await register_member(client)
+    app.dependency_overrides[get_tmdb_client] = lambda: FakeTMDB(None)
+
+    response = await client.get("/api/movies/search", params={"q": "Dune"})
+
+    assert response.status_code == 200
+    assert response.json()["movies"] == []
+
+
 async def test_search_rejects_a_whitespace_query(client: AsyncClient) -> None:
     await register_member(client)
 
@@ -520,6 +593,41 @@ async def test_search_validates_the_query(client: AsyncClient) -> None:
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_request"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"q": "Dune", "limit": 0},
+        {"q": "Dune", "limit": 51},
+        {"q": "Dune", "offset": 101},
+        {"q": "Dune", "year": 1800},
+        {"q": "Dune", "year": 2101},
+        {"q": "Dune", "media_type": "book"},
+    ],
+)
+async def test_search_rejects_invalid_parameters(client: AsyncClient, params: dict[str, object]) -> None:
+    await register_member(client)
+
+    response = await client.get("/api/movies/search", params=params)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"event_type": "search"},
+        {"event_type": "click", "position": -1},
+    ],
+)
+async def test_search_event_rejects_invalid_payloads(client: AsyncClient, body: dict[str, object]) -> None:
+    await register_member(client)
+    headers = csrf_headers(current_csrf(client))
+
+    response = await client.post("/api/movies/search/events", json=body, headers=headers)
+
+    assert response.status_code == 422
 
 
 async def test_movie_detail(
