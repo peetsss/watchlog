@@ -111,19 +111,21 @@ const assertReelFits = async (page, label) => {
       viewport: innerHeight,
       scrollY: window.scrollY,
       shellScroll: shell?.scrollTop ?? 0,
+      shellClientHeight: shell?.clientHeight ?? 0,
+      shellScrollHeight: shell?.scrollHeight ?? 0,
     };
   });
-  if (label === "390x844") {
-    check(
-      `${label} reel shows decision info and the vote controls`,
-      data.height > 0 && data.infoHeight > 0 && data.panelHeight > 0,
-      JSON.stringify(data),
-    );
-    return;
-  }
+  check(
+    `${label} reel shows decision info and the vote controls`,
+    data.height > 0 && data.infoHeight > 0 && data.panelHeight > 0,
+    JSON.stringify(data),
+  );
   check(
     `${label} lobby vote choices fit the first screen`,
-    data.bottom <= data.viewport + 1 && data.scrollY === 0 && data.shellScroll === 0,
+    data.bottom <= data.viewport + 1 &&
+      data.scrollY === 0 &&
+      data.shellScroll === 0 &&
+      data.shellScrollHeight <= data.shellClientHeight + 1,
     JSON.stringify(data),
   );
 };
@@ -325,6 +327,8 @@ try {
   await assertReelFits(alice, "1440x900");
   await alice.setViewportSize({ width: 390, height: 844 });
   await assertReelFits(alice, "390x844");
+  await alice.setViewportSize({ width: 375, height: 667 });
+  await assertReelFits(alice, "375x667");
   await alice.setViewportSize({ width: 1440, height: 1000 });
 
   await alice.goto(roomUrl, { waitUntil: "networkidle" });
