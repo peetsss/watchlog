@@ -201,7 +201,7 @@
             "type": "string"
           },
           "tmdb_id": {
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Tmdb Id",
             "type": "integer"
           }
@@ -2514,8 +2514,8 @@
       "ScoreRequest": {
         "properties": {
           "score": {
-            "maximum": 10,
-            "minimum": 1,
+            "maximum": 10.0,
+            "minimum": 1.0,
             "title": "Score",
             "type": "number"
           }
@@ -2565,7 +2565,7 @@
           "position": {
             "anyOf": [
               {
-                "minimum": 0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {

@@ -64,6 +64,8 @@ jobs:
       - run: uv run ruff check app tests alembic scripts
       - run: uv run --with pip-audit pip-audit
       - run: uv run ruff format --check app tests alembic scripts
+      - run: uv run python scripts/export_openapi.py
+      - run: git diff --exit-code docs/openapi.json
       - run: uv run alembic upgrade head
       - run: uv run alembic check
       - run: uv run pytest
@@ -92,8 +94,110 @@ jobs:
         working-directory: frontend
       - run: npm run verify:motion
         working-directory: frontend
+      - run: npm run api:types
+        working-directory: frontend
+      - run: git diff --exit-code src/lib/api-types.ts
+        working-directory: frontend
       - run: npm run build
         working-directory: frontend
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs:
+      - backend
+      - frontend
+    env:
+      WATCHLOG_ENV: dev
+      WATCHLOG_PUBLIC_URL: http://127.0.0.1:5173
+      WATCHLOG_ALLOWED_HOSTS: 127.0.0.1,localhost
+      WATCHLOG_TRUSTED_ORIGINS: http://127.0.0.1:5173
+      WATCHLOG_DOCS_ENABLED: "true"
+      WATCHLOG_SECRET_KEY: ci-secret-key
+      WATCHLOG_DB: watchlog_v2
+      POSTGRES_DB: watchlog_v2
+      POSTGRES_USER: watchlog
+      POSTGRES_PASSWORD: watchlog_password
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+      WATCHLOG_REDIS_URL: redis://127.0.0.1:6379/0
+      WATCHLOG_CELERY_BROKER_URL: redis://127.0.0.1:6379/1
+      WATCHLOG_MAIL_BACKEND: console
+      WATCHLOG_REQUIRE_VERIFIED_EMAIL: "true"
+      WATCHLOG_RATE_LIMIT_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+          enable-cache: true
+      - run: uv python install 3.14.2
+      - run: uv sync --frozen
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - name: Start database and Redis
+        run: docker compose -f docker-compose.dev.yml up -d database redis
+      - name: Wait for Postgres
+        run: |
+          for attempt in {1..30}; do
+            if docker compose -f docker-compose.dev.yml exec -T database \
+              pg_isready -U watchlog -d watchlog_v2; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Migrate and seed
+        run: |
+          uv run alembic upgrade head
+          uv run python scripts/seed_dev_data.py
+      - name: Start API
+        run: |
+          uv run uvicorn app.main:app --host 127.0.0.1 --port 8001 \
+            --no-access-log --ws-max-size 65536 > /tmp/api.log 2>&1 &
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:8001/ready >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/api.log
+          exit 1
+      - name: Start SPA
+        working-directory: frontend
+        run: |
+          npm run dev -- --host 127.0.0.1 > /tmp/vite.log 2>&1 &
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:5173/ >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/vite.log
+          exit 1
+      - name: Run API-backed browser flows
+        working-directory: frontend
+        env:
+          WATCHLOG_URL: http://127.0.0.1:5173
+        run: npm run verify:all
+      - name: Upload browser artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-artifacts
+          path: |
+            /tmp/api.log
+            /tmp/vite.log
+            /tmp/watchlog-verify
+          if-no-files-found: ignore
+      - name: Stop database and Redis
+        if: always()
+        run: docker compose -f docker-compose.dev.yml down
 
   image-check:
     if: github.event_name == 'pull_request'
@@ -101,6 +205,7 @@ jobs:
     needs:
       - backend
       - frontend
+      - browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build -t watchlog:ci .
@@ -111,6 +216,7 @@ jobs:
     needs:
       - backend
       - frontend
+      - browser
     environment: production
     concurrency:
       group: production-deploy

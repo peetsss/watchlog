@@ -21,6 +21,8 @@ const { checks, errors, check, watch } = createRecorder();
 const lobbyIds = [];
 const inceptionId = movieIdByTmdbId(27205);
 
+seedWatchProviders(inceptionId);
+
 try {
   resetLobbies();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -36,7 +38,6 @@ try {
   await page.locator(".room-actions .text-button", { hasText: "I'm in" }).click();
   await page.getByRole("button", { name: /Start with 1 ready/i }).click();
   await page.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
-  seedWatchProviders(inceptionId);
 
   const trigger = page.getByRole("button", { name: /Open details for Inception/ });
   await trigger.click();
