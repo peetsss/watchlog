@@ -40,6 +40,10 @@ def test_defaults_target_the_new_database() -> None:
     assert settings.embedding_timeout_seconds == 600.0
     assert settings.embedding_sweep_limit == 5000
     assert settings.embedding_refresh_enabled is True
+    assert settings.embedding_query_enabled is True
+    assert settings.embedding_cache_ttl_seconds == 86400
+    assert settings.embedding_query_concurrency == 4
+    assert settings.search_event_retention_days == 90
 
 
 def test_embedding_dimensions_are_fixed() -> None:

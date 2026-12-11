@@ -251,7 +251,10 @@ just embed --verify      # exits non-zero when coverage is zero
 `just embed --verify` reports coverage and nearest neighbours for the configured
 model and digest. Do not enable the Phase 4 dense search until it passes. Set
 `WATCHLOG_EMBEDDING_REFRESH_ENABLED=true` only after the backfill; it gates both
-the per-insert refresh and the nightly sweep.
+the per-insert refresh and the nightly sweep. `WATCHLOG_EMBEDDING_QUERY_ENABLED`
+gates query-time hybrid; it defaults true and falls back to lexical when the
+table is empty, so set it false to skip the embedding call until verification
+passes.
 
 Compose passes the embedding settings to the API, worker and beat;
 `WATCHLOG_OLLAMA_URL` defaults to `host.docker.internal:11434`. Ollama listens

@@ -109,6 +109,9 @@ export function SearchPage() {
   };
 
   const searchError = search.error instanceof ApiError ? search.error : null;
+  const detailPosition = detailMovie
+    ? results.findIndex((result) => result.key === detailMovie.key)
+    : -1;
 
   return (
     <div className="page-inner search-page">
@@ -355,9 +358,11 @@ export function SearchPage() {
         }}
         onAdd={() => {
           if (!detailMovie) return;
-          void handleAdd(detailMovie).then((addedMovie) => {
-            if (addedMovie) setDetailMovie(null);
-          });
+          void handleAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined).then(
+            (addedMovie) => {
+              if (addedMovie) setDetailMovie(null);
+            },
+          );
         }}
       />
     </div>
