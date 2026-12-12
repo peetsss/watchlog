@@ -183,31 +183,22 @@ describe("WaitingRoom ideas", () => {
     expect(screen.getByLabelText("Add a genre, decade or movie title")).toBeEnabled();
   });
 
-  it("rejects invalid decade-like text instead of sending a title", async () => {
-    const onUpdateIdeas = renderRoom();
+  it.each(["2100s", "1990S"])(
+    "rejects invalid decade-like text %s instead of sending a title",
+    async (value) => {
+      const onUpdateIdeas = renderRoom();
 
-    await userEvent.type(
-      screen.getByLabelText("Add a genre, decade or movie title"),
-      "2100s{Enter}",
-    );
+      await userEvent.type(
+        screen.getByLabelText("Add a genre, decade or movie title"),
+        `${value}{Enter}`,
+      );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Use a decade like 1990s or an exact year like 1999.",
-    );
-    expect(onUpdateIdeas).not.toHaveBeenCalled();
-  });
-
-  it("rejects an uppercase decade suffix", async () => {
-    const onUpdateIdeas = renderRoom();
-
-    await userEvent.type(
-      screen.getByLabelText("Add a genre, decade or movie title"),
-      "1990S{Enter}",
-    );
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Use a decade like 1990s");
-    expect(onUpdateIdeas).not.toHaveBeenCalled();
-  });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Use a decade like 1990s or an exact year like 1999.",
+      );
+      expect(onUpdateIdeas).not.toHaveBeenCalled();
+    },
+  );
 
   it("adds an exact year from the keyboard", async () => {
     const onUpdateIdeas = renderRoom();

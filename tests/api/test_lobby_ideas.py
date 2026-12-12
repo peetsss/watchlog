@@ -168,7 +168,10 @@ async def test_idea_cap_and_dedupe(client: AsyncClient, movie_factory: Callable[
         ],
     )
     assert too_many.status_code == 400
-    assert too_many.json()["error"]["code"] == "invalid_choice"
+    assert too_many.json()["error"] == {
+        "code": "invalid_choice",
+        "message": "Pick at most 3 ideas.",
+    }
 
     too_many_duplicates = await put_ideas(
         client,
@@ -176,6 +179,7 @@ async def test_idea_cap_and_dedupe(client: AsyncClient, movie_factory: Callable[
         [{"kind": "genre", "value": "Comedy"}] * 4,
     )
     assert too_many_duplicates.status_code == 400
+    assert too_many_duplicates.json()["error"]["message"] == "Pick at most 3 ideas."
 
     deduped = await put_ideas(
         client,
@@ -201,19 +205,23 @@ async def test_idea_validation(client: AsyncClient, movie_factory: Callable[...,
     await register_member(client)
     lobby = await create_lobby(client)
 
-    for payload in [
-        [{"kind": "genre", "value": "Nope"}],
-        [{"kind": "decade", "value": "sometime"}],
-        [{"kind": "decade", "value": "1999s"}],
-        [{"kind": "decade", "value": "15s"}],
-        [{"kind": "title", "value": "shit"}],
-        [{"kind": "title", "value": "x" * 81}],
-        [{"kind": "title", "value": "  "}],
-        [{"kind": "garbage", "value": "Heat"}],
-    ]:
+    cases = [
+        ([{"kind": "genre", "value": "Nope"}], "That genre is not in the list."),
+        ([{"kind": "decade", "value": "sometime"}], "Use a decade like 1990s or an exact year like 1999."),
+        ([{"kind": "decade", "value": "1999s"}], "Use a decade like 1990s or an exact year like 1999."),
+        ([{"kind": "decade", "value": "15s"}], "Use a decade like 1990s or an exact year like 1999."),
+        ([{"kind": "title", "value": "shit"}], "That idea cannot be used."),
+        ([{"kind": "title", "value": "x" * 81}], "An idea can be at most 80 characters."),
+        ([{"kind": "title", "value": "  "}], "An idea cannot be empty."),
+        ([{"kind": "garbage", "value": "Heat"}], "That idea type is not supported."),
+    ]
+    for payload, message in cases:
         response = await put_ideas(client, lobby["uuid"], payload)
         assert response.status_code == 400, payload
-        assert response.json()["error"]["code"] == "invalid_choice", payload
+        assert response.json()["error"] == {
+            "code": "invalid_choice",
+            "message": f"Idea 1: {message}",
+        }, payload
 
     accepted = await put_ideas(
         client,
@@ -225,6 +233,63 @@ async def test_idea_validation(client: AsyncClient, movie_factory: Callable[...,
     )
     assert accepted.status_code == 200
     assert [idea["value"] for idea in accepted.json()["lobby"]["viewer_ideas"]] == ["1990s", "1999"]
+
+
+async def test_idea_boundaries(client: AsyncClient, movie_factory: Callable[..., int]) -> None:
+    seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+
+    accepted = await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "decade", "value": "1880s"},
+            {"kind": "decade", "value": "2090s"},
+            {"kind": "decade", "value": "1888"},
+        ],
+    )
+    assert accepted.status_code == 200
+    assert [idea["value"] for idea in accepted.json()["lobby"]["viewer_ideas"]] == [
+        "1880s",
+        "2090s",
+        "1888",
+    ]
+
+    latest = await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "decade", "value": "2100"},
+            {"kind": "title", "value": "x" * 80},
+        ],
+    )
+    assert latest.status_code == 200
+    assert [idea["value"] for idea in latest.json()["lobby"]["viewer_ideas"]] == [
+        "2100",
+        "x" * 80,
+    ]
+
+    whitespace = await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "genre", "value": "Comedy"},
+            {"kind": "genre", "value": "  comedy  "},
+        ],
+    )
+    assert whitespace.status_code == 200
+    assert [idea["value"] for idea in whitespace.json()["lobby"]["viewer_ideas"]] == ["Comedy"]
+
+    for payload in [
+        [{"kind": "decade", "value": "1870s"}],
+        [{"kind": "decade", "value": "2100s"}],
+        [{"kind": "decade", "value": "1887"}],
+        [{"kind": "decade", "value": "2101"}],
+    ]:
+        response = await put_ideas(client, lobby["uuid"], payload)
+        assert response.status_code == 400, payload
+        assert response.json()["error"]["code"] == "invalid_choice", payload
 
 
 async def test_valid_film_titles_pass_moderation(
@@ -293,6 +358,7 @@ async def test_ideas_are_anonymous_and_count_distinct_people(
         assert host_state["word_cloud"] == [
             {"kind": "genre", "label": "Comedy", "normalized": "genre:comedy", "count": 2}
         ]
+        assert host_state["idea_count"] == 1
         assert set(host_state["word_cloud"][0]) == {"kind", "label", "normalized", "count"}
 
         left = await bob_client.post(
@@ -374,6 +440,29 @@ async def test_ideas_broadcast_the_new_version(
     events = [event for event in published if isinstance(event, LobbyChanged)]
     assert events[-1].reason == "ideas"
     assert events[-1].version == response.json()["lobby"]["version"]
+
+
+async def test_noop_ideas_put_does_not_publish(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    first = await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Comedy"}])
+    published: list[object] = []
+
+    async def fake_publish(event: object) -> None:
+        published.append(event)
+
+    monkeypatch.setattr(app.state.hub, "publish", fake_publish)
+    again = await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "comedy"}])
+
+    assert again.status_code == 200
+    assert again.json()["lobby"]["version"] == first.json()["lobby"]["version"]
+    assert [event for event in published if isinstance(event, LobbyChanged)] == []
 
 
 async def test_idea_vocabulary_comes_from_genres_and_the_catalogue(
@@ -681,6 +770,41 @@ async def test_titles_do_not_consume_the_filter_budget(
     assert filler in pool
 
 
+async def test_filter_match_cap_is_five(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    matches = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=10 + index,
+            title=f"Comedy {index}",
+            year=2000 + index,
+            genres=["Comedy"],
+            popularity=60 - index * 10,
+        )
+        for index in range(6)
+    ]
+    filler = seed_movie(
+        movie_factory,
+        tmdb_id=30,
+        title="Filler",
+        year=2010,
+        genres=["Western"],
+        popularity=100,
+    )
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Comedy"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert pool[:6] == [*matches[:5], filler]
+    assert pool[6] == matches[5]
+
+
 async def test_exact_year_filter_leads_the_deck(
     client: AsyncClient,
     test_database: Settings,
@@ -830,23 +954,6 @@ async def test_group_idea_deck_excludes_watched_and_keeps_up_next(
     pool = lobby_pool(test_database, lobby["uuid"])
     assert up_next in pool
     assert watched not in pool
-
-
-async def test_short_idea_deck_is_topped_up_from_the_normal_pool(
-    client: AsyncClient,
-    test_database: Settings,
-    movie_factory: Callable[..., int],
-) -> None:
-    match = seed_movie(movie_factory, tmdb_id=1, title="Match", year=2001, genres=["Comedy"])
-    filler = seed_movie(movie_factory, tmdb_id=2, title="Filler", year=2002, genres=["Drama"])
-    await register_member(client)
-    lobby = await create_lobby(client)
-    await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Comedy"}])
-
-    started = await lobby_action(client, lobby["uuid"], "start")
-
-    assert started["pool_size"] == 2
-    assert lobby_pool(test_database, lobby["uuid"]) == [match, filler]
 
 
 async def test_group_normal_deck_interleaves_taste_and_diverse(
