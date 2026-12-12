@@ -330,6 +330,7 @@ try {
         watch: Array.from(watchByRow.values()).flatMap((row) =>
           row.tops.map((top, index) => ({ top, height: row.heights[index] })),
         ),
+        about: Array.from(aboutByRow.values()).flat(),
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;
@@ -360,7 +361,7 @@ try {
     check(
       `${test.label}: about buttons bottom-align`,
       result.aboutAligned,
-      JSON.stringify(result.watch),
+      JSON.stringify(result.about),
     );
     check(
       `${test.label}: cards inside the viewport`,
