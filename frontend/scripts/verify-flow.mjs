@@ -353,7 +353,7 @@ try {
   const lobbyId = new URL(alice.url()).pathname.split("/").pop();
   lobbyIds.push(lobbyId);
   setLobbyPool(lobbyId, [movieIdByTmdbId(27205), movieIdByTmdbId(157336)]);
-  await alice.getByText("The room is filling up.").waitFor();
+  await alice.getByText("What should we watch?").waitFor();
   check(
     "room header shows the resolved pool style",
     (await alice
@@ -375,11 +375,11 @@ try {
   );
   await reopenDialog.getByRole("button", { name: /Reopen the night/i }).click();
   await alice.waitForURL(roomUrl, { timeout: 10_000 });
-  await alice.getByText("The room is filling up.").waitFor();
+  await alice.getByText("What should we watch?").waitFor();
 
   await login(bob, "bob");
   await bob.goto(`${base}/lobby/${lobbyId}`, { waitUntil: "networkidle" });
-  await bob.getByText("The room is filling up.").waitFor();
+  await bob.getByText("What should we watch?").waitFor();
   await settle(alice);
   await alice.screenshot({ path: `${out}/02-waiting.png`, fullPage: true });
 
@@ -571,7 +571,7 @@ try {
     { timeout: 10_000 },
   );
   lobbyIds.push(new URL(alice.url()).pathname.split("/").pop());
-  await alice.getByText("The room is filling up.").waitFor();
+  await alice.getByText("What should we watch?").waitFor();
   check("restart opens a fresh room for both players", true);
 
   await alice.locator(".room-exit").click();
