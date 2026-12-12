@@ -34,4 +34,5 @@ export const lobbyKeys = {
   active: () => [...lobbyKeys.all, "active"] as const,
   state: (lobbyId: string | undefined) => [...lobbyKeys.all, "state", lobbyId] as const,
   preview: (lobbyId: string | undefined) => [...lobbyKeys.all, "preview", lobbyId] as const,
+  ideaVocabulary: () => [...lobbyKeys.all, "idea-vocabulary"] as const,
 };

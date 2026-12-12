@@ -5,8 +5,10 @@ import { ApiError } from "./api";
 import {
   type LobbyAction,
   type LobbyActionPayload,
+  type LobbyIdeaInput,
   leaveLobby,
   performLobbyAction,
+  replaceLobbyIdeas,
   useLobbyState,
 } from "./api-lobby";
 import {
@@ -170,6 +172,23 @@ export function useLobbyRoom(lobbyId: string | undefined) {
     [applyState, beginAction, failAction, lobbyId, run],
   );
 
+  const updateIdeas = useCallback(
+    async (ideas: LobbyIdeaInput[]): Promise<string | null> => {
+      if (!lobbyId) return "The room is not ready.";
+      beginAction("ideas");
+      try {
+        const next = await replaceLobbyIdeas(lobbyId, ideas);
+        applyState(next);
+        return null;
+      } catch (error) {
+        return actionError(error);
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [applyState, beginAction, lobbyId],
+  );
+
   const leave = useCallback(async (): Promise<boolean> => {
     if (!lobbyId) return false;
     const done = await run("leave", async () => {
@@ -212,6 +231,7 @@ export function useLobbyRoom(lobbyId: string | undefined) {
     closed,
     restartedTo,
     send,
+    updateIdeas,
     leave,
     end,
     restart,

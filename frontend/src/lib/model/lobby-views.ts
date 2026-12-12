@@ -14,6 +14,20 @@ type ApiLobbyPreview = components["schemas"]["JoinPreview"];
 
 export type LobbyStatus = "ready" | "playing" | "final_round" | "finished";
 export type LobbyStage = "waiting" | "playing" | "final" | "winner";
+export type LobbyIdeaKind = "genre" | "decade" | "title";
+
+export type LobbyIdeaView = {
+  kind: LobbyIdeaKind;
+  value: string;
+  normalized: string;
+};
+
+export type WordCloudEntryView = {
+  kind: LobbyIdeaKind;
+  label: string;
+  normalized: string;
+  count: number;
+};
 
 export type LobbyPlayerView = Person & {
   isHost: boolean;
@@ -60,6 +74,9 @@ export type LobbyView = {
   playerCount: number;
   readyCount: number;
   poolStrategy: "random" | "taste" | "popular";
+  viewerIdeas: LobbyIdeaView[];
+  wordCloud: WordCloudEntryView[];
+  ideaCount: number;
   poolSize: number;
   poolIndex: number;
   roundNumber: number;
@@ -190,6 +207,18 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     playerCount: state.player_count,
     readyCount: state.ready_count,
     poolStrategy: state.pool_strategy,
+    viewerIdeas: state.viewer_ideas.map((idea) => ({
+      kind: idea.kind,
+      value: idea.value,
+      normalized: idea.normalized,
+    })),
+    wordCloud: state.word_cloud.map((idea) => ({
+      kind: idea.kind,
+      label: idea.label,
+      normalized: idea.normalized,
+      count: idea.count,
+    })),
+    ideaCount: state.idea_count,
     poolSize: state.pool_size,
     poolIndex: state.pool_index,
     roundNumber: state.round_number,
