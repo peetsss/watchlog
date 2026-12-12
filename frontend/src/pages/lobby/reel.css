@@ -886,6 +886,7 @@
 
   .reel-panel {
     width: min(1080px, 100%);
+    min-height: 216px;
   }
 
   .reel-call p {
