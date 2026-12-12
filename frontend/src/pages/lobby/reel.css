@@ -933,7 +933,7 @@
 
 /* Short desktops use the row layout and drop the secondary blocks so the vote
    panel keeps its place on the first screen. */
-@media (min-width: 1000px) and (max-height: 700px) and (min-height: 521px) {
+@media (min-width: 1000px) and (max-height: 750px) and (min-height: 521px) {
   .reel-content {
     padding-top: 48px;
     padding-bottom: 8px;

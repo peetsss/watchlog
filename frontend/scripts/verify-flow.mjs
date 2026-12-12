@@ -458,6 +458,12 @@ try {
   await assertReelFits(alice, "1024x500");
   await alice.setViewportSize({ width: 1024, height: 768 });
   await assertReelFits(alice, "1024x768");
+  await assertReelScale(alice, "1024x768", {
+    poster: 232,
+    card: 932,
+    title: 46.08,
+    synopsis: 17,
+  });
   await assertReelDetails(alice, "1024x768");
   await alice.setViewportSize({ width: 1024, height: 600 });
   await assertReelFits(alice, "1024x600");
