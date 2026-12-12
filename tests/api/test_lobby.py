@@ -924,6 +924,30 @@ async def test_repeated_next_round_is_a_no_op(
     assert second["round_number"] == first["round_number"]
     assert second["current_movie"]["id"] == first["current_movie"]["id"]
 
+    await lobby_action(
+        client,
+        lobby["uuid"],
+        "vote",
+        {"movie_id": second["current_movie"]["id"], "choice": "interested"},
+    )
+    final = await lobby_action(client, lobby["uuid"], "next-round")
+    duplicate_final = await lobby_action(client, lobby["uuid"], "next-round")
+
+    assert final["status"] == "final_round"
+    assert duplicate_final["status"] == "final_round"
+    assert duplicate_final["version"] == final["version"]
+    assert duplicate_final["finalists"] == final["finalists"]
+
+    target = final["finalists"][0]["movie"]["id"]
+    await lobby_action(client, lobby["uuid"], "pick", {"movie_id": target})
+    finished = await lobby_action(client, lobby["uuid"], "finalize")
+    duplicate_finished = await lobby_action(client, lobby["uuid"], "next-round")
+
+    assert finished["status"] == "finished"
+    assert duplicate_finished["status"] == "finished"
+    assert duplicate_finished["version"] == finished["version"]
+    assert duplicate_finished["winner"]["id"] == target
+
 
 async def test_a_pre_existing_manual_row_stays_a_member_entry(
     client: AsyncClient,
