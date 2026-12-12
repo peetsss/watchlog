@@ -131,7 +131,7 @@ async def test_restart_reevaluates_popular_with_taste_signals(
     assert candidate.id in outcome.lobby.pool
 
 
-async def test_restart_keeps_a_random_pool(
+async def test_restart_uses_the_normal_group_pool(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -150,7 +150,7 @@ async def test_restart_keeps_a_random_pool(
         embedding_model_digest=test_settings.embedding_model_digest,
     )
 
-    assert outcome.lobby.pool_strategy == rules.POOL_RANDOM
+    assert outcome.lobby.pool_strategy == rules.POOL_POPULAR
 
 
 async def test_restart_rejects_a_non_host(db_session: AsyncSession) -> None:

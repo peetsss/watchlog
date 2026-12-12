@@ -550,6 +550,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lobby/ideas/vocabulary/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Idea Vocabulary */
+        get: operations["idea_vocabulary_api_lobby_ideas_vocabulary__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lobby/{lobby_uuid}/": {
         parameters: {
             query?: never;
@@ -560,6 +577,23 @@ export interface paths {
         /** State */
         get: operations["state_api_lobby__lobby_uuid___get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lobby/{lobby_uuid}/ideas/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace Ideas */
+        put: operations["replace_ideas_api_lobby__lobby_uuid__ideas__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -837,12 +871,6 @@ export interface components {
         CreateLobbyRequest: {
             /** Group Uuid */
             group_uuid?: string | null;
-            /**
-             * Pool Strategy
-             * @default random
-             * @enum {string}
-             */
-            pool_strategy: "random" | "taste";
         };
         /** EmailRequest */
         EmailRequest: {
@@ -1099,6 +1127,13 @@ export interface components {
             /** Log */
             log: components["schemas"]["HomeLogEntry"][];
         };
+        /** IdeaVocabulary */
+        IdeaVocabulary: {
+            /** Decades */
+            decades: string[];
+            /** Genres */
+            genres: string[];
+        };
         /** InviteLinkResponse */
         InviteLinkResponse: {
             /** Invite Link */
@@ -1140,6 +1175,30 @@ export interface components {
         JoinPreviewEnvelope: {
             preview: components["schemas"]["JoinPreview"];
         };
+        /** LobbyIdeaIn */
+        LobbyIdeaIn: {
+            /** Kind */
+            kind: string;
+            /** Value */
+            value: string;
+        };
+        /** LobbyIdeaRef */
+        LobbyIdeaRef: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "genre" | "decade" | "title";
+            /** Normalized */
+            normalized: string;
+            /** Value */
+            value: string;
+        };
+        /** LobbyIdeasRequest */
+        LobbyIdeasRequest: {
+            /** Ideas */
+            ideas?: components["schemas"]["LobbyIdeaIn"][];
+        };
         /** LobbyState */
         LobbyState: {
             /** Ballot */
@@ -1161,6 +1220,8 @@ export interface components {
             group_uuid: string | null;
             /** Host Id */
             host_id: string | null;
+            /** Idea Count */
+            idea_count: number;
             /** Picks Revealed */
             picks_revealed: boolean;
             /** Player Count */
@@ -1205,6 +1266,8 @@ export interface components {
             version: number;
             /** Viewer Id */
             viewer_id: string;
+            /** Viewer Ideas */
+            viewer_ideas: components["schemas"]["LobbyIdeaRef"][];
             /** Viewer Is Host */
             viewer_is_host: boolean;
             /** Viewer Pick */
@@ -1216,6 +1279,8 @@ export interface components {
             vote_tally: components["schemas"]["VoteTally"] | null;
             winner: components["schemas"]["MovieSummary"] | null;
             winner_watch?: components["schemas"]["WatchAvailability"] | null;
+            /** Word Cloud */
+            word_cloud: components["schemas"]["WordCloudEntry"][];
         };
         /** LobbyStateEnvelope */
         LobbyStateEnvelope: {
@@ -1608,6 +1673,20 @@ export interface components {
             priority: number;
             /** Provider Id */
             provider_id: number;
+        };
+        /** WordCloudEntry */
+        WordCloudEntry: {
+            /** Count */
+            count: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "genre" | "decade" | "title";
+            /** Label */
+            label: string;
+            /** Normalized */
+            normalized: string;
         };
     };
     responses: never;
@@ -2381,11 +2460,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["CreateLobbyRequest"] | null;
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             201: {
@@ -2602,6 +2677,26 @@ export interface operations {
             };
         };
     };
+    idea_vocabulary_api_lobby_ideas_vocabulary__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeaVocabulary"];
+                };
+            };
+        };
+    };
     state_api_lobby__lobby_uuid___get: {
         parameters: {
             query?: never;
@@ -2612,6 +2707,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LobbyStateEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_ideas_api_lobby__lobby_uuid__ideas__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lobby_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LobbyIdeasRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

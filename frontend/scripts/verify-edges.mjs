@@ -48,7 +48,7 @@ try {
   await bob.screenshot({ path: `${out}/02-join-preview.png`, fullPage: true });
   await bob.getByRole("button", { name: /^Join the room/ }).click();
   await bob.waitForURL(`${base}/lobby/${openLobby}`, { timeout: 10_000 });
-  await bob.getByText("The room is filling up.").waitFor();
+  await bob.getByText("What should we watch?").waitFor();
   await bob.locator(".players-list").getByText("bob").waitFor();
   check("invite join adds the member", true);
 
@@ -57,7 +57,7 @@ try {
 
   const groupLobby = await startGroupNight(alice);
   lobbyIds.push(groupLobby);
-  await alice.getByText("The room is filling up.").waitFor();
+  await alice.getByText("What should we watch?").waitFor();
 
   const socketContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   await socketContext.addInitScript(() => {
@@ -74,7 +74,7 @@ try {
   watch(socketPage, "socket-close");
   await login(socketPage, "alice");
   await socketPage.goto(`${base}/lobby/${groupLobby}`, { waitUntil: "networkidle" });
-  await socketPage.getByText("The room is filling up.").waitFor({ timeout: 10_000 });
+  await socketPage.getByText("What should we watch?").waitFor({ timeout: 10_000 });
   await socketPage.waitForFunction(() =>
     window.__lobbySockets?.some(
       (socket) => socket.url.includes("/ws/lobby/") && socket.readyState === 1,

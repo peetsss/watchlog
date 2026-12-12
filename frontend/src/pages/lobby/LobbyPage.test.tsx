@@ -26,6 +26,7 @@ function roomState(overrides: Record<string, unknown> = {}) {
     connection: "connecting",
     pendingAction: null,
     send: vi.fn(),
+    updateIdeas: vi.fn(),
     refetch: vi.fn(),
     leave: vi.fn(),
     end: vi.fn(),

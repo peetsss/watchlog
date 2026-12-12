@@ -32,7 +32,7 @@ try {
   await host.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   const lobbyId = new URL(host.url()).pathname.split("/").pop();
   lobbyIds.push(lobbyId);
-  await host.getByText("The room is filling up.").waitFor();
+  await host.getByText("What should we watch?").waitFor();
   check("guest can open an open room", true);
   check(
     "guest sees the save-this-night prompt",
@@ -50,7 +50,7 @@ try {
   await joiner.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
   check("guest home shows the landing page", new URL(joiner.url()).pathname === "/");
   await joiner.goto(`${base}/lobby/${lobbyId}`, { waitUntil: "networkidle" });
-  await joiner.getByText("The room is filling up.").waitFor({ timeout: 10_000 });
+  await joiner.getByText("What should we watch?").waitFor({ timeout: 10_000 });
   check("guest can return to the room", new URL(joiner.url()).pathname === `/lobby/${lobbyId}`);
 
   await host.getByRole("button", { name: "I'm in", exact: true }).click();

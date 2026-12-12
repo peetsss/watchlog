@@ -9,7 +9,7 @@ from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
-from app.services.lobby_pool import select_pool
+from app.services.lobby_pool import select_normal_pool
 from app.services.recommendations import (
     diverse_popular_pool,
     genre_diversity,
@@ -218,11 +218,10 @@ async def test_taste_pool_excludes_watched_and_keeps_up_next(
     )
     await db_session.flush()
 
-    selection = await select_pool(
+    selection = await select_normal_pool(
         db_session,
-        group=group,
+        group_id=group.id,
         size=2,
-        strategy=rules.POOL_TASTE,
         model=test_settings.embedding_model,
         model_digest=test_settings.embedding_model_digest,
     )
@@ -248,11 +247,10 @@ async def test_taste_pool_falls_back_to_diverse_popular_picks(
     await db_session.flush()
     await _group_movie(db_session, group, watched)
 
-    selection = await select_pool(
+    selection = await select_normal_pool(
         db_session,
-        group=group,
+        group_id=group.id,
         size=3,
-        strategy=rules.POOL_TASTE,
         model=test_settings.embedding_model,
         model_digest=test_settings.embedding_model_digest,
     )
@@ -287,11 +285,10 @@ async def test_taste_pool_tops_up_with_diverse_popular_picks(
     )
     await db_session.flush()
 
-    selection = await select_pool(
+    selection = await select_normal_pool(
         db_session,
-        group=group,
+        group_id=group.id,
         size=3,
-        strategy=rules.POOL_TASTE,
         model=test_settings.embedding_model,
         model_digest=test_settings.embedding_model_digest,
     )
@@ -412,11 +409,10 @@ async def test_taste_pool_falls_back_when_signals_have_no_embeddings(
     await db_session.flush()
     await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
 
-    selection = await select_pool(
+    selection = await select_normal_pool(
         db_session,
-        group=group,
+        group_id=group.id,
         size=1,
-        strategy=rules.POOL_TASTE,
         model=test_settings.embedding_model,
         model_digest=test_settings.embedding_model_digest,
     )
@@ -446,10 +442,9 @@ async def test_taste_pool_uses_the_default_size(
         db_session.add(_embedding(candidate.id, _vector(0.9, 0.1), test_settings))
     await db_session.flush()
 
-    selection = await select_pool(
+    selection = await select_normal_pool(
         db_session,
-        group=group,
-        strategy=rules.POOL_TASTE,
+        group_id=group.id,
         model=test_settings.embedding_model,
         model_digest=test_settings.embedding_model_digest,
     )
@@ -458,7 +453,7 @@ async def test_taste_pool_uses_the_default_size(
     assert len(selection.movie_ids) == rules.POOL_SIZE
 
 
-async def test_random_pool_ignores_taste_history(
+async def test_group_pool_uses_taste_history_by_default(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -480,15 +475,14 @@ async def test_random_pool_ignores_taste_history(
     )
     await db_session.flush()
 
-    selection = await select_pool(
+    selection = await select_normal_pool(
         db_session,
-        group=group,
-        strategy=rules.POOL_RANDOM,
+        group_id=group.id,
         model=test_settings.embedding_model,
         model_digest=test_settings.embedding_model_digest,
     )
 
-    assert selection.strategy == rules.POOL_RANDOM
+    assert selection.strategy == rules.POOL_TASTE
     assert selection.movie_ids == [candidate.id]
 
 

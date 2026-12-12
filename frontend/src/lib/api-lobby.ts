@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type LobbyIdeaKind,
+  type LobbyIdeaView,
   type LobbyPreviewView,
   type LobbySummaryView,
   type LobbyView,
@@ -23,7 +25,10 @@ export type LobbyAction =
   | "next-round"
   | "finalize";
 
-export type PoolStrategy = "random" | "taste";
+export type LobbyIdeaInput = {
+  kind: LobbyIdeaKind;
+  value: string;
+};
 
 type LobbyStateEnvelope = components["schemas"]["LobbyStateEnvelope"];
 
@@ -79,6 +84,21 @@ export function useActiveLobby(enabled = true) {
   });
 }
 
+export function useIdeaVocabulary(enabled = true) {
+  return useQuery({
+    queryKey: lobbyKeys.ideaVocabulary(),
+    queryFn: async () => {
+      const payload = await unwrap<components["schemas"]["IdeaVocabulary"]>(
+        api.GET("/api/lobby/ideas/vocabulary/"),
+      );
+      return { genres: payload.genres, decades: payload.decades };
+    },
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: retryUnlessDenied,
+  });
+}
+
 export function useLobbyPreview(lobbyId: string | undefined) {
   return useQuery({
     queryKey: lobbyKeys.preview(lobbyId),
@@ -89,20 +109,27 @@ export function useLobbyPreview(lobbyId: string | undefined) {
   });
 }
 
-export async function createLobby(
-  groupId?: string,
-  poolStrategy: PoolStrategy = "random",
-): Promise<LobbyView> {
+export async function createLobby(groupId?: string): Promise<LobbyView> {
   const payload = groupId
     ? await unwrap<LobbyStateEnvelope>(
         api.POST("/api/groups/{group_id}/lobbies", {
           params: { path: { group_id: groupId } },
-          body: { pool_strategy: poolStrategy },
         }),
       )
-    : await unwrap<LobbyStateEnvelope>(
-        api.POST("/api/lobby/", { body: { pool_strategy: "random" } }),
-      );
+    : await unwrap<LobbyStateEnvelope>(api.POST("/api/lobby/", { body: {} }));
+  return lobbyToView(payload.lobby);
+}
+
+export async function replaceLobbyIdeas(
+  lobbyId: string,
+  ideas: LobbyIdeaView[] | LobbyIdeaInput[],
+): Promise<LobbyView> {
+  const payload = await unwrap<LobbyStateEnvelope>(
+    api.PUT("/api/lobby/{lobby_uuid}/ideas/", {
+      params: { path: { lobby_uuid: lobbyId } },
+      body: { ideas: ideas.map((idea) => ({ kind: idea.kind, value: idea.value })) },
+    }),
+  );
   return lobbyToView(payload.lobby);
 }
 

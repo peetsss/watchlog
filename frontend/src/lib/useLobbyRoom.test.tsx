@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./api-lobby", () => ({
   useLobbyState: vi.fn(),
   performLobbyAction: vi.fn(),
+  replaceLobbyIdeas: vi.fn(),
   leaveLobby: vi.fn(),
   lobbySocketUrl: (lobbyId: string) => `ws://test/${lobbyId}`,
 }));
@@ -14,7 +15,7 @@ import { lobbyState } from "../test/fixtures";
 import { createTestQueryClient } from "../test/render";
 import { lobbyToView } from "./adapters";
 import { ApiError } from "./api";
-import { leaveLobby, performLobbyAction, useLobbyState } from "./api-lobby";
+import { leaveLobby, performLobbyAction, replaceLobbyIdeas, useLobbyState } from "./api-lobby";
 import { lobbyKeys, sessionKeys } from "./query-keys";
 import { useLobbyRoom } from "./useLobbyRoom";
 
@@ -62,6 +63,7 @@ class FakeWebSocket {
 
 const useLobbyStateMock = vi.mocked(useLobbyState);
 const performLobbyActionMock = vi.mocked(performLobbyAction);
+const replaceLobbyIdeasMock = vi.mocked(replaceLobbyIdeas);
 const leaveLobbyMock = vi.mocked(leaveLobby);
 
 function renderRoom(
@@ -101,6 +103,7 @@ describe("useLobbyRoom", () => {
     vi.stubGlobal("WebSocket", FakeWebSocket);
     vi.spyOn(Math, "random").mockReturnValue(0);
     performLobbyActionMock.mockReset();
+    replaceLobbyIdeasMock.mockReset();
     leaveLobbyMock.mockReset();
   });
 
@@ -305,6 +308,50 @@ describe("useLobbyRoom", () => {
     expect(sent).toBe(false);
     expect(result.current.actionMessage).toBe("Room rejected that.");
     expect(result.current.pendingAction).toBeNull();
+  });
+
+  it("applies idea updates to the cache", async () => {
+    replaceLobbyIdeasMock.mockResolvedValue(
+      lobbyToView(
+        lobbyState({
+          version: 7,
+          viewer_ideas: [{ kind: "genre", value: "Comedy", normalized: "genre:comedy" }],
+          word_cloud: [{ kind: "genre", label: "Comedy", normalized: "genre:comedy", count: 1 }],
+          idea_count: 1,
+        }),
+      ),
+    );
+    const { result, queryClient } = renderRoom();
+
+    let error: string | null = "unexpected";
+    await act(async () => {
+      error = await result.current.updateIdeas([{ kind: "genre", value: "Comedy" }]);
+    });
+
+    expect(error).toBeNull();
+    expect(replaceLobbyIdeasMock).toHaveBeenCalledWith("lobby-1", [
+      { kind: "genre", value: "Comedy" },
+    ]);
+    expect(queryClient.getQueryData(lobbyKeys.state("lobby-1"))).toMatchObject({
+      version: 7,
+      viewerIdeas: [{ kind: "genre", value: "Comedy", normalized: "genre:comedy" }],
+    });
+  });
+
+  it("returns idea errors without replacing the cache", async () => {
+    replaceLobbyIdeasMock.mockRejectedValue(
+      new ApiError("That genre is not in the list.", "invalid_choice", 400),
+    );
+    const { result, queryClient } = renderRoom();
+    const before = queryClient.getQueryData(lobbyKeys.state("lobby-1"));
+
+    let error: string | null = null;
+    await act(async () => {
+      error = await result.current.updateIdeas([{ kind: "genre", value: "Nope" }]);
+    });
+
+    expect(error).toBe("That genre is not in the list.");
+    expect(queryClient.getQueryData(lobbyKeys.state("lobby-1"))).toBe(before);
   });
 
   it("surfaces restart errors through the shared runner", async () => {

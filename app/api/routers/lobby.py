@@ -18,12 +18,14 @@ from app.models.group import Group
 from app.schemas.lobby import (
     ActiveEnvelope,
     CreateLobbyRequest,
+    IdeaVocabulary,
     JoinPreviewEnvelope,
     LobbyActionRequest,
+    LobbyIdeasRequest,
     LobbyState,
     LobbyStateEnvelope,
 )
-from app.services import lobby_actions, lobby_intents, lobby_projection
+from app.services import lobby_actions, lobby_ideas, lobby_intents, lobby_projection
 
 router = APIRouter(prefix="/api/lobby", tags=["lobby"])
 
@@ -94,16 +96,40 @@ async def create(
         group = await db.get(Group, group_uuid)
         if group is None:
             raise LobbyNotFoundError(f"Group {group_uuid} not found.")
-    pool_strategy = payload.pool_strategy if payload is not None else "random"
     lobby = await lobby_intents.create_lobby(
         db,
         viewer,
         settings,
         group=group,
         publisher=hub.publish,
-        pool_strategy=pool_strategy,
     )
     return _state_response(lobby, status_code=status.HTTP_201_CREATED)
+
+
+@router.get(
+    "/ideas/vocabulary/",
+    response_model=IdeaVocabulary,
+    dependencies=[Depends(rate_limit("lobby.idea_vocabulary", 120, 60, scope="viewer"))],
+)
+async def idea_vocabulary(viewer: LobbyViewer, db: SessionDep) -> IdeaVocabulary:
+    return await lobby_ideas.vocabulary(db)
+
+
+@router.put(
+    "/{lobby_uuid}/ideas/",
+    response_model=LobbyStateEnvelope,
+    dependencies=[Depends(rate_limit("lobby.ideas", 30, 60, scope="viewer"))],
+)
+async def replace_ideas(
+    lobby_uuid: UUID,
+    payload: LobbyIdeasRequest,
+    viewer: LobbyViewer,
+    db: SessionDep,
+    settings: SettingsDep,
+    hub: LobbyHubDep,
+) -> Response:
+    state = await lobby_intents.replace_ideas(db, hub.publish, lobby_uuid, viewer, payload, settings)
+    return _state_response(state)
 
 
 @router.get(

@@ -120,7 +120,9 @@ authority for the retrieval tables.
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
 - **Search** — `search_events` for query, click and add analytics.
 - **Lobby** — `lobbies` (including `pool_strategy`), `lobby_participants`,
-  `lobby_votes`, `lobby_picks`.
+  `lobby_ideas`, `lobby_votes`, `lobby_picks`. `lobby_ideas` holds a
+  participant's pre-start genre, decade or title suggestion; it cascades with
+  the participant and lobby.
 - **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
   `movie_watch_regions`, `movie_watch_providers`.
 
@@ -156,14 +158,26 @@ a vote, reveal or winner.
 
 - `group` rooms are members-only; `open` rooms allow guests. Group rooms seat
   every active member; members may rejoin while `ready`, then seats lock.
-- The pool is 25 non-adult movies. Group rooms can use a taste centroid from
-  reviews of 7 or more plus past winners; random remains available. Watched
-  group films are excluded, while `up_next` watchlist films stay eligible. With
-  no signals or embeddings the pool is popularity plus genre diversity
-  ("Popular picks"). The resolved strategy is stored on
-  `lobbies.pool_strategy`; restart reuses it and re-evaluates `popular` as
-  `taste`. Ready players are the players; unready non-host members are removed
-  on start. The host always keeps a seat and cannot leave.
+- The creation-time pool is the normal deck: 25 non-adult movies, excluding
+  watched group films while `up_next` watchlist films stay eligible. Group rooms
+  interleave a taste half from reviews of 7 or more plus past winners with a
+  diverse popular half; without signals or embeddings they fall back to diverse
+  popular. Open rooms always use diverse popular. The resolved strategy is
+  stored on `lobbies.pool_strategy`; `random` remains only on legacy rows.
+- The waiting room accepts up to three lobby ideas per participant while the
+  room is `ready`. `PUT /api/lobby/{uuid}/ideas/` replaces the viewer's set,
+  bumps `version`, and broadcasts a `lobby.changed` event with reason `ideas`.
+  The cloud aggregates by normalised value and counts distinct people; it never
+  carries identities. Ideas cascade away when the participant leaves and reset
+  with the next night.
+- On start, exact titles resolve through local retrieval and lead the deck.
+  Genre/decade filters are OR-matched with a weight equal to the number of
+  distinct people who suggested them; up to five of those matches follow the
+  titles. The normal mix fills the rest, so both halves can reach the
+  ten-finalist cap. Short decks top up from the normal pool; with no ideas the
+  creation-time pool is kept.
+- Ready players are the players; unready non-host members are removed on start.
+  The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
   finalist, up to 10.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
@@ -324,3 +338,12 @@ one Redis; WebSockets are best-effort with REST recovery.
 - **Schema:** model → `just revision "<message>"` → review/apply → `alembic check`.
 - **Job:** add to `TASK_MODULES`, schedule in `app/celery_app.py`, test `.apply()`.
 - Update the matching diagram when a flow changes.
+
+## 15. Domain vocabulary
+
+- **Movie** — a catalogue title; code and user-facing copy both say "movie".
+- **Lobby idea** — a participant's pre-start `genre`, `decade` (or exact year) or
+  `title` suggestion. The cloud aggregates normalised ideas and counts distinct
+  people; identities never leave the server.
+- **Finalist** — a movie that survives the vote rounds and reaches the final
+  pick; **Winner** is the group's final choice recorded on the lobby.

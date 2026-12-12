@@ -34,7 +34,7 @@ try {
   const lobbyId = await startGroupNight(page);
   lobbyIds.push(lobbyId);
   setLobbyPool(lobbyId, [inceptionId]);
-  await page.getByText("The room is filling up.").waitFor();
+  await page.getByText("What should we watch?").waitFor();
   await page.locator(".room-actions .text-button", { hasText: "I'm in" }).click();
   await page.getByRole("button", { name: /Start with 1 ready/i }).click();
   await page.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
