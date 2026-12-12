@@ -181,6 +181,55 @@ def test_backfill_marks_a_host_created_winner_row(sync_session: Session) -> None
     assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == group.id)) == "movie_night"
 
 
+def test_backfill_respects_the_early_boundary(sync_session: Session) -> None:
+    finished_at = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)
+    host = User(username="boundary-host", email="boundary-host@example.com", password_hash="unused")
+    early_group = Group(name="Early add")
+    inside_group = Group(name="Inside window")
+    early_movie = Movie(tmdb_id=920009, title="Early", media_type="movie")
+    inside_movie = Movie(tmdb_id=920010, title="Inside", media_type="movie")
+    sync_session.add_all([host, early_group, inside_group, early_movie, inside_movie])
+    sync_session.flush()
+    for group, movie, added_at in (
+        (early_group, early_movie, finished_at - timedelta(seconds=11)),
+        (inside_group, inside_movie, finished_at - timedelta(seconds=9)),
+    ):
+        lobby = Lobby(
+            type=rules.GROUP_LOBBY,
+            group_id=group.id,
+            status=rules.FINISHED,
+            pool=[movie.id],
+            finalists=[movie.id],
+            winner_movie_id=movie.id,
+            finished_at=finished_at,
+            version=0,
+        )
+        sync_session.add(lobby)
+        sync_session.flush()
+        seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+        sync_session.add(seat)
+        sync_session.flush()
+        lobby.host_participant_id = seat.id
+        sync_session.add(
+            GroupMovie(
+                group_id=group.id,
+                movie_id=movie.id,
+                suggested_by_id=host.id,
+                status="up_next",
+                source="member",
+                added_at=added_at,
+            )
+        )
+    sync_session.commit()
+
+    updated = sync_session.execute(text(BACKFILL_SQL)).rowcount
+    sync_session.commit()
+
+    assert updated == 1
+    assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == early_group.id)) == "member"
+    assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == inside_group.id)) == "movie_night"
+
+
 def test_backfill_leaves_another_members_in_window_add_manual(sync_session: Session) -> None:
     finished_at = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)
     host = User(username="host", email="host@example.com", password_hash="unused")
