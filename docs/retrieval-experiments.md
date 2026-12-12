@@ -18,8 +18,6 @@ skipped when the catalogue has no credits.
   production `movie_embeddings` backfill covers the catalogue.
 - The recommendation table below is a synthetic corpus benchmark; a production
   leave-one-out run is still pending.
-- Next: V4 query understanding, V5 search reranking and hybrid cutover, V7
-  recommendation MMR/fairness, then the bounded agentic lobby RAG layer.
 
 ![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
 
@@ -70,9 +68,9 @@ just eval-retrieval --strategies naive,lexical,vector,hybrid
 ```
 
 The Phase B benchmark is the reference: harrier recall@10 **0.541**, MRR@10
-**0.663**, nDCG@10 **0.650**. Full-catalogue V2/V3 numbers are not recorded here
-yet; run the evaluation against a populated catalogue to produce them. Polish
-and vibe are the expected gains.
+**0.663**, nDCG@10 **0.650**. Full-catalogue V2/V3 numbers are not recorded
+here; the dense stage targets Polish and vibe, where lexical retrieval returns
+zero.
 
 ## V6 — group recommendation pools
 
@@ -94,8 +92,7 @@ a `popular` room re-evaluates as `taste` on restart.
   embeddings, the pool falls back to popularity plus a primary-genre
   round-robin, labelled **Popular picks**. A short taste pool is topped up with
   the same popular picks.
-- **Not in V1**: fairness, per-member profiles, a negative centroid, MMR,
-  collaborative filtering and LLM curation.
+- **V1 scope**: the aggregate group centroid only.
 
 `just eval-recommendations` runs a leave-one-out check: hold out one liked film,
 build the centroid from the rest, allow the held-out film, exclude the group's
@@ -124,13 +121,11 @@ embeddings; it does not create a corpus.
 | fallback (genre-diverse) | 0.448 | **0.644** |
 | random | 0.273 | 0.607 |
 
-The taste pool wins on relevance and loses on diversity, which is the expected
-V1 trade-off: no MMR or fairness reranking is applied. The pure popularity
-baseline is less diverse than the genre-diverse cold-start fallback, which is
-why the two are reported separately. Re-run against the deployed catalogue once
-embeddings are populated; `--source synthetic` samples existing embeddings when
-there are too few rated groups. The production eval is pending, so this table
-validates the mechanics, not production taste.
+The taste pool wins on relevance and loses on diversity. V1 does not rerank the
+candidates. The pure popularity baseline is less diverse than the genre-diverse
+cold-start fallback, which is why the two are reported separately. The
+production eval is pending, so this table validates the mechanics, not
+production taste.
 
 ## What V1 teaches
 
@@ -138,12 +133,3 @@ validates the mechanics, not production taste.
 - The zero rows show the ceiling: no cross-lingual or subjective queries.
 - Genre needs query understanding, not only text matching.
 - The backfill is mandatory; the trigger covers only new and updated rows.
-
-## Next
-
-- V4: deterministic query parsing into `SearchFilters`.
-- V5: reranking and hybrid cutover for search.
-- V7: MMR and per-member fairness for recommendation diversity once production
-  taste data exists.
-- Agentic lobby RAG: bounded, read-only workflows; one structured LLM call;
-  night recap first, watchlist nights deterministic.
