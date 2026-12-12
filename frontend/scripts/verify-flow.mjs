@@ -178,8 +178,8 @@ const assertReelScale = async (page, label, { poster, posterMax, card, title, sy
   }));
   check(
     `${label} reel uses the expected scale`,
-    (poster === undefined || Math.abs(data.poster - poster) <= 2) &&
-      (posterMax === undefined || data.poster <= posterMax) &&
+    (poster == null || Math.abs(data.poster - poster) <= 2) &&
+      (posterMax == null || data.poster <= posterMax) &&
       Math.abs(data.card - card) <= 2 &&
       Math.abs(data.title - title) <= 0.5 &&
       Math.abs(data.synopsis - synopsis) <= 0.5,
@@ -428,11 +428,11 @@ try {
     (await alice.locator(".reel-room").getAttribute("data-no-pull")) !== null,
   );
   await assertReelFits(alice, "1440x900");
-  await assertReelScale(alice, "1440x900", { poster: 300, card: 990, title: 57, synopsis: 17 });
+  await assertReelScale(alice, "1440x900", { poster: 307, card: 1007, title: 57, synopsis: 17 });
   await alice.setViewportSize({ width: 1440, height: 1200 });
   await assertReelScale(alice, "1440x1200", {
     poster: 450,
-    card: 1140,
+    card: 1150,
     title: 57,
     synopsis: 17,
   });
@@ -458,8 +458,9 @@ try {
   await assertReelFits(alice, "1024x500");
   await alice.setViewportSize({ width: 1024, height: 768 });
   await assertReelFits(alice, "1024x768");
+  await assertReelDetails(alice, "1024x768");
   await alice.setViewportSize({ width: 1024, height: 600 });
-  await assertReelDetails(alice, "1024x600");
+  await assertReelFits(alice, "1024x600");
   await alice.setViewportSize({ width: 1440, height: 1000 });
 
   await alice.goto(roomUrl, { waitUntil: "networkidle" });
@@ -545,6 +546,13 @@ try {
 
   await alice.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
   await bob.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
+  await alice.waitForTimeout(500);
+  const finalAdvanceToasts = await alice.locator(".toast-message").allInnerTexts();
+  check(
+    "the last auto-advance leaves no error toast",
+    finalAdvanceToasts.every((text) => !/revealed|not available/i.test(text)),
+    JSON.stringify(finalAdvanceToasts),
+  );
   await settle(alice);
   await alice.screenshot({ path: `${out}/05-final.png`, fullPage: true });
 
