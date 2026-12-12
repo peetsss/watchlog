@@ -5,6 +5,20 @@ golden query set. The manual set has 69 queries (20 title, 11 typo, 20 Polish,
 18 vibe); the CLI adds 10 title and 10 genre queries. People queries are
 skipped when the catalogue has no credits.
 
+## Current state (2026-12-12)
+
+- Lexical retrieval is live in the search API: local-first, with TMDB fallback
+  when fewer than three local hits remain. Query-time hybrid is opt-in and
+  defaults off (`WATCHLOG_EMBEDDING_QUERY_ENABLED=false`).
+- Dense retrieval infrastructure is implemented: `movie_embeddings`, the Ollama
+  embedding pipeline, vector/hybrid strategies and HNSW.
+- Group recommendations V1 is merged (#40) and deployed as v0.2.1. Group rooms
+  persist `pool_strategy` (`random`, `taste` or `popular`) and show the resolved
+  label in the room header. Taste pools fall back to **Popular picks** until the
+  production `movie_embeddings` backfill covers the catalogue.
+- The recommendation table below is a synthetic corpus benchmark; a production
+  leave-one-out run is still pending.
+
 ![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
 
 ## V1 — lexical retrieval (Postgres FTS + trigram)
@@ -54,15 +68,17 @@ just eval-retrieval --strategies naive,lexical,vector,hybrid
 ```
 
 The Phase B benchmark is the reference: harrier recall@10 **0.541**, MRR@10
-**0.663**, nDCG@10 **0.650**. Record the full-catalogue V2/V3 numbers here after
-the run; Polish and vibe are the expected gains.
+**0.663**, nDCG@10 **0.650**. Full-catalogue V2/V3 numbers are not recorded
+here; the dense stage targets Polish and vibe, where lexical retrieval returns
+zero.
 
 ## V6 — group recommendation pools
 
 The lobby pool is no longer only a blind shuffle. A host can start a group room
 with **Surprise us** (taste) or **Random**; open lobbies stay random. The
-resolved strategy is stored on the lobby and shown in the room header as
-**Group taste** or **Popular picks**.
+resolved strategy is stored as `lobbies.pool_strategy` and shown in the room
+header as **Group taste** or **Popular picks**. Restart reuses the strategy;
+a `popular` room re-evaluates as `taste` on restart.
 
 ![Group recommendation dataflow](diagrams/dataflow-recommendations-dark.svg)
 
@@ -76,8 +92,7 @@ resolved strategy is stored on the lobby and shown in the room header as
   embeddings, the pool falls back to popularity plus a primary-genre
   round-robin, labelled **Popular picks**. A short taste pool is topped up with
   the same popular picks.
-- **Not in V1**: fairness, per-member profiles, a negative centroid, MMR,
-  collaborative filtering and LLM curation.
+- **V1 scope**: the aggregate group centroid only.
 
 `just eval-recommendations` runs a leave-one-out check: hold out one liked film,
 build the centroid from the rest, allow the held-out film, exclude the group's
@@ -85,9 +100,8 @@ other watched films, and rank the top 25. Baselines are popularity and seeded
 random. It reports hit rate@25 and primary-genre diversity (normalised Shannon
 entropy).
 
-The local dev database had no `movie_embeddings` at implementation time, so the
-table below uses the committed synthetic corpus. Run it against a disposable
-database:
+The implementation environment had no `movie_embeddings`, so the table below
+uses the committed synthetic corpus. Run it against a disposable database:
 
 ```bash
 just seed-recommendation-eval --reset
@@ -107,12 +121,11 @@ embeddings; it does not create a corpus.
 | fallback (genre-diverse) | 0.448 | **0.644** |
 | random | 0.273 | 0.607 |
 
-The taste pool wins on relevance and loses on diversity, which is the expected
-V1 trade-off: no MMR or fairness reranking is applied. The pure popularity
-baseline is less diverse than the genre-diverse cold-start fallback, which is
-why the two are reported separately. Re-run against the deployed catalogue once
-embeddings are populated; `--source synthetic` samples existing embeddings when
-there are too few rated groups.
+The taste pool wins on relevance and loses on diversity. V1 does not rerank the
+candidates. The pure popularity baseline is less diverse than the genre-diverse
+cold-start fallback, which is why the two are reported separately. The
+production eval is pending, so this table validates the mechanics, not
+production taste.
 
 ## What V1 teaches
 
@@ -120,10 +133,3 @@ there are too few rated groups.
 - The zero rows show the ceiling: no cross-lingual or subjective queries.
 - Genre needs query understanding, not only text matching.
 - The backfill is mandatory; the trigger covers only new and updated rows.
-
-## Next
-
-- V4: deterministic query parsing into `SearchFilters`.
-- V5: reranking and MMR once recall is strong.
-- V7: MMR and per-member fairness for recommendation diversity once production
-  taste data exists.

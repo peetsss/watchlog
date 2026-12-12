@@ -23,7 +23,7 @@ disagree.
 | `app/api/routers/` | Thin HTTP/WebSocket endpoints; parsing and response schemas |
 | `app/api/deps.py` | Auth, viewer resolution, TMDB client, settings and DB dependencies |
 | `app/services/` | Accounts, groups, lobbies, invites, email and watch logic |
-| `app/services/retrieval/` | Lexical catalogue retrieval: filters, FTS and trigram scoring |
+| `app/services/retrieval/` | Catalogue retrieval: filters, FTS/trigram, vector and hybrid ranking |
 | `app/domain/lobby/` | Pure immutable `Game` state machine, stdlib only |
 | `app/models/` | SQLAlchemy 2 models and constraints |
 | `app/schemas/` | Pydantic contracts; the OpenAPI source |
@@ -119,7 +119,8 @@ authority for the retrieval tables.
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
 - **Search** — `search_events` for query, click and add analytics.
-- **Lobby** — `lobbies`, `lobby_participants`, `lobby_votes`, `lobby_picks`.
+- **Lobby** — `lobbies` (including `pool_strategy`), `lobby_participants`,
+  `lobby_votes`, `lobby_picks`.
 - **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
   `movie_watch_regions`, `movie_watch_providers`.
 
@@ -138,11 +139,12 @@ dense:   query -> query vector -> movie_embeddings (HNSW) -> cosine -> limit
 hybrid:  lexical + dense -> RRF -> limit
 ```
 
-The search endpoint uses local retrieval, hybrid when a query vector is
-available, and falls back to TMDB when fewer than three local hits qualify. It
-records search events for queries, clicks and adds. Run
-`just backfill-retrieval` and `just embed` after the migration. Alembic is the
-only schema authority; `alembic check` fails CI on drift.
+The search endpoint uses local lexical retrieval by default. Hybrid is used
+only when `WATCHLOG_EMBEDDING_QUERY_ENABLED` is on and a query vector is
+available; otherwise it stays lexical. It falls back to TMDB when fewer than
+three local hits qualify and records search events for queries, clicks and
+adds. Run `just backfill-retrieval` and `just embed` after the migration.
+Alembic is the only schema authority; `alembic check` fails CI on drift.
 
 ## 6. Lobby state machine
 
@@ -158,8 +160,10 @@ a vote, reveal or winner.
   reviews of 7 or more plus past winners; random remains available. Watched
   group films are excluded, while `up_next` watchlist films stay eligible. With
   no signals or embeddings the pool is popularity plus genre diversity
-  ("Popular picks"). Ready players are the players; unready non-host members are
-  removed on start. The host always keeps a seat and cannot leave.
+  ("Popular picks"). The resolved strategy is stored on
+  `lobbies.pool_strategy`; restart reuses it and re-evaluates `popular` as
+  `taste`. Ready players are the players; unready non-host members are removed
+  on start. The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
   finalist, up to 10.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
