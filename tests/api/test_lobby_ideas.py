@@ -517,6 +517,133 @@ async def test_more_than_five_titles_are_all_included(
     assert filler in pool
 
 
+async def test_watched_exact_title_is_skipped(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    watched = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="The Matrix",
+        year=1999,
+        genres=["Science Fiction"],
+        popularity=1,
+    )
+    sequel = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="The Matrix Reloaded",
+        year=2003,
+        genres=["Science Fiction"],
+        popularity=2,
+    )
+    filler = seed_movie(
+        movie_factory,
+        tmdb_id=3,
+        title="Filler",
+        year=2010,
+        genres=["Comedy"],
+        popularity=100,
+    )
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'watched')",
+            (group["id"], watched),
+        )
+    lobby = await create_group_lobby(client, group["id"])
+    await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "The Matrix"}])
+    await lobby_action(client, lobby["uuid"], "ready")
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert watched not in pool
+    assert pool[0] == filler
+    assert sequel in pool
+
+
+async def test_adult_exact_title_is_skipped(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    adult = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="The Matrix",
+        year=1999,
+        genres=["Science Fiction"],
+        popularity=100,
+        adult=True,
+    )
+    sequel = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="The Matrix Reloaded",
+        year=2003,
+        genres=["Science Fiction"],
+        popularity=2,
+    )
+    filler = seed_movie(
+        movie_factory,
+        tmdb_id=3,
+        title="Filler",
+        year=2010,
+        genres=["Comedy"],
+        popularity=50,
+    )
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "The Matrix"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert adult not in pool
+    assert pool[0] == filler
+    assert sequel in pool
+
+
+async def test_removed_player_ideas_do_not_shape_the_deck(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    heat = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Heat",
+        year=1995,
+        genres=["Action"],
+        popularity=1,
+    )
+    filler = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="Filler",
+        year=2010,
+        genres=["Comedy"],
+        popularity=100,
+    )
+    await register_member(client)
+    lobby = await create_lobby(client)
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_open_lobby(bob_client, lobby["uuid"])
+        await put_ideas(bob_client, lobby["uuid"], [{"kind": "title", "value": "Heat"}])
+        await lobby_action(client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert pool[0] == filler
+    assert heat in pool
+
+
 async def test_titles_do_not_consume_the_filter_budget(
     client: AsyncClient,
     test_database: Settings,
@@ -855,6 +982,92 @@ async def test_guest_claim_keeps_the_guest_ideas(
         claimed = await lobby_state(client, lobby["uuid"])
 
     assert claimed["viewer_ideas"] == [{"kind": "title", "value": "Heat", "normalized": "title:heat"}]
+
+
+async def test_guest_claim_dedupes_overlapping_ideas(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
+    await create_guest(client, "Riley")
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "title", "value": "Alpha"},
+            {"kind": "title", "value": "Beta"},
+            {"kind": "title", "value": "Gamma"},
+        ],
+    )
+
+    async with new_client(app) as member_client:
+        await register_member(member_client, "alice")
+        await join_open_lobby(member_client, lobby["uuid"])
+        await put_ideas(member_client, lobby["uuid"], [{"kind": "title", "value": "Gamma"}])
+        await lobby_action(member_client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "start")
+
+        login = await client.post(
+            "/api/auth/login",
+            json={"identifier": "alice", "password": "correct horse"},
+            headers=csrf_headers(current_csrf(client)),
+        )
+        assert login.status_code == 200
+        claimed = await lobby_state(client, lobby["uuid"])
+
+    assert [idea["value"] for idea in claimed["viewer_ideas"]] == ["Gamma", "Alpha", "Beta"]
+
+
+async def test_guest_claim_keeps_the_target_ideas_when_full(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
+    await create_guest(client, "Riley")
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "title", "value": "Alpha"},
+            {"kind": "title", "value": "Beta"},
+            {"kind": "title", "value": "Gamma"},
+        ],
+    )
+
+    async with new_client(app) as member_client:
+        await register_member(member_client, "alice")
+        await join_open_lobby(member_client, lobby["uuid"])
+        await put_ideas(
+            member_client,
+            lobby["uuid"],
+            [
+                {"kind": "title", "value": "Delta"},
+                {"kind": "title", "value": "Epsilon"},
+                {"kind": "title", "value": "Zeta"},
+            ],
+        )
+        await lobby_action(member_client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "start")
+
+        login = await client.post(
+            "/api/auth/login",
+            json={"identifier": "alice", "password": "correct horse"},
+            headers=csrf_headers(current_csrf(client)),
+        )
+        assert login.status_code == 200
+        claimed = await lobby_state(client, lobby["uuid"])
+
+    assert [idea["value"] for idea in claimed["viewer_ideas"]] == [
+        "Delta",
+        "Epsilon",
+        "Zeta",
+    ]
 
 
 async def test_group_ideas_require_group_membership(

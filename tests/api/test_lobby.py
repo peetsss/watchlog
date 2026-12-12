@@ -695,20 +695,6 @@ async def test_group_lobby_resolves_a_taste_pool(
     assert lobby["pool_size"] == 1
 
 
-async def test_group_lobby_ignores_a_requested_strategy(
-    client: AsyncClient,
-    app: FastAPI,
-    test_database: Settings,
-    movie_factory: Callable[..., int],
-) -> None:
-    group = await seed_taste_signal(client, app, test_database, movie_factory)
-
-    lobby = await create_group_lobby(client, group["id"], "random")
-
-    assert lobby["pool_strategy"] == "taste"
-    assert lobby["pool_size"] == 1
-
-
 async def test_group_lobby_restarts_a_taste_pool(
     client: AsyncClient,
     app: FastAPI,

@@ -170,20 +170,15 @@ def _filter_condition(idea: idea_rules.ParsedIdea) -> ColumnElement[bool]:
 
 
 async def _resolve_title(db: AsyncSession, value: str, excluded: Collection[int]) -> int | None:
-    statement = (
-        select(Movie.id)
-        .where(
-            func.lower(Movie.title) == value.casefold(),
-            Movie.adult.is_(False),
-        )
-        .order_by(func.coalesce(Movie.popularity, 0.0).desc(), Movie.id)
-        .limit(1)
-    )
+    exact = select(Movie.id).where(func.lower(Movie.title) == value.casefold())
+    eligible = exact.where(Movie.adult.is_(False))
     if excluded:
-        statement = statement.where(Movie.id.not_in(excluded))
-    exact = await db.scalar(statement)
-    if exact is not None:
-        return int(exact)
+        eligible = eligible.where(Movie.id.not_in(excluded))
+    eligible_id = await db.scalar(eligible.order_by(func.coalesce(Movie.popularity, 0.0).desc(), Movie.id).limit(1))
+    if eligible_id is not None:
+        return int(eligible_id)
+    if await db.scalar(exact.limit(1)) is not None:
+        return None
     hits = await search(
         db,
         value,
