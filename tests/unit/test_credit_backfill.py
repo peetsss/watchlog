@@ -1,8 +1,12 @@
+import sys
+
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.models.movie import Movie
-from scripts.backfill_credits import CreditBackfillStats, _movies, backfill_credits
+from scripts.backfill_credits import CreditBackfillStats, _movies, backfill_credits, main
 
 DETAILS = {
     "credits": {
@@ -80,3 +84,22 @@ def test_backfill_credits_updates_missing_and_counts_failures(sync_session: Sess
     assert refreshed[missing.id].actors == "Timothée Chalamet, Rebecca Ferguson"
     assert refreshed[partial.id].director == "Existing Director"
     assert refreshed[partial.id].writers == "Jon Spaihts"
+
+
+def test_main_dry_run_lists_the_missing_scope(
+    monkeypatch: pytest.MonkeyPatch,
+    sync_session: Session,
+    test_database: Settings,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    movie = Movie(tmdb_id=920301, title="Dry run", media_type="movie")
+    sync_session.add(movie)
+    sync_session.commit()
+    monkeypatch.setattr("scripts.backfill_credits.get_settings", lambda: test_database)
+    monkeypatch.setattr(sys, "argv", ["backfill_credits.py", "--dry-run", "--limit", "10"])
+
+    main()
+
+    output = capsys.readouterr().out
+    assert "dry run: 1 movies in scope=missing" in output
+    assert "920301 Dry run" in output

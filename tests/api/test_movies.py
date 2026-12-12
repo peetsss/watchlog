@@ -732,6 +732,22 @@ async def test_movie_detail_fills_partial_credits(
     assert fake.detail_calls == 1
 
 
+async def test_movie_detail_retries_credits_when_tmdb_has_none(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_id = movie_factory(tmdb_id=438631, title="Dune")
+    fake = FakeTMDB([], details_payload={"id": 438631, "credits": {}})
+    app.dependency_overrides[get_tmdb_client] = lambda: fake
+
+    await client.get(f"/api/movies/{movie_id}")
+    await client.get(f"/api/movies/{movie_id}")
+
+    assert fake.detail_calls == 2
+
+
 async def test_movie_detail_keeps_existing_credits(
     client: AsyncClient,
     app: FastAPI,
