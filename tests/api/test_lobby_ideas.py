@@ -360,6 +360,7 @@ async def test_idea_vocabulary_comes_from_genres_and_the_catalogue(
 ) -> None:
     seed_movie(movie_factory, tmdb_id=1, title="Nineties", year=1994, genres=["Drama"])
     seed_movie(movie_factory, tmdb_id=2, title="Thousands", year=2001, genres=["Comedy"])
+    seed_movie(movie_factory, tmdb_id=3, title="Too far", year=2100, genres=["Drama"])
     await register_member(client)
 
     response = await client.get("/api/lobby/ideas/vocabulary/")
@@ -369,6 +370,7 @@ async def test_idea_vocabulary_comes_from_genres_and_the_catalogue(
     assert "Comedy" in body["genres"]
     assert "Science Fiction" in body["genres"]
     assert body["decades"] == ["1990s", "2000s"]
+    assert "2100s" not in body["decades"]
 
 
 async def test_open_lobby_start_puts_ideas_first_and_tops_up(

@@ -128,7 +128,7 @@ async def vocabulary(db: AsyncSession) -> IdeaVocabulary:
         {
             f"{year // 10 * 10}s"
             for year in years
-            if year is not None and idea_rules.MIN_YEAR <= year <= idea_rules.MAX_YEAR
+            if year is not None and idea_rules.MIN_YEAR <= year < idea_rules.MAX_YEAR
         }
     )
     return IdeaVocabulary(genres=list(GENRES), decades=decades)
