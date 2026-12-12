@@ -8,10 +8,10 @@ import pytest
 import time_machine
 from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy import text
 
 from app.api.deps import get_tmdb_client
 from app.core.config import Settings
-from app.services.lobby_finished import backfill_movie_night_sources
 from tests.api.helpers import (
     add_film,
     create_group,
@@ -27,6 +27,9 @@ from tests.api.helpers import (
     set_film_status,
 )
 from tests.conftest import _database_url
+from tests.migrations import load_migration
+
+BACKFILL_SQL = load_migration("000j_group_movie_source").BACKFILL_MOVIE_NIGHT_SOURCES_SQL
 
 
 class FailingTMDB:
@@ -567,7 +570,7 @@ async def test_watchlist_backfills_movie_night_sources(
             ),
         )
     async with app.state.sessionmaker() as session:
-        await session.run_sync(backfill_movie_night_sources)
+        await session.execute(text(BACKFILL_SQL))
         await session.commit()
 
     watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")

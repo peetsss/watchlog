@@ -2,7 +2,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -11,13 +11,11 @@ from app.models.group import Group, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.user import User
-from app.services.lobby_finished import (
-    LobbyFinished,
-    backfill_movie_night_sources,
-    finished_event,
-    record_group_winner,
-)
+from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner
 from app.services.lobby_store import prepare_save
+from tests.migrations import load_migration
+
+BACKFILL_SQL = load_migration("000j_group_movie_source").BACKFILL_MOVIE_NIGHT_SOURCES_SQL
 
 
 def _finished_game(winner: int | None) -> engine.Game:
@@ -133,7 +131,7 @@ def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -
     )
     sync_session.commit()
 
-    updated = backfill_movie_night_sources(sync_session)
+    updated = sync_session.execute(text(BACKFILL_SQL)).rowcount
     sync_session.commit()
 
     assert updated == 1
@@ -177,11 +175,66 @@ def test_backfill_leaves_another_members_in_window_add_manual(sync_session: Sess
     )
     sync_session.commit()
 
-    updated = backfill_movie_night_sources(sync_session)
+    updated = sync_session.execute(text(BACKFILL_SQL)).rowcount
     sync_session.commit()
 
     assert updated == 0
     assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == group.id)) == "member"
+
+
+def test_backfill_ignores_late_rows_and_unfinished_lobbies(sync_session: Session) -> None:
+    finished_at = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)
+    late_group = Group(name="Late add")
+    live_group = Group(name="Still playing")
+    late_movie = Movie(tmdb_id=920006, title="Late", media_type="movie")
+    live_movie = Movie(tmdb_id=920007, title="Live", media_type="movie")
+    sync_session.add_all([late_group, live_group, late_movie, live_movie])
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            Lobby(
+                type=rules.GROUP_LOBBY,
+                group_id=late_group.id,
+                status=rules.FINISHED,
+                pool=[late_movie.id],
+                finalists=[late_movie.id],
+                winner_movie_id=late_movie.id,
+                finished_at=finished_at,
+                version=0,
+            ),
+            Lobby(
+                type=rules.GROUP_LOBBY,
+                group_id=live_group.id,
+                status=rules.PLAYING,
+                pool=[live_movie.id],
+                finalists=[],
+                winner_movie_id=live_movie.id,
+                version=0,
+            ),
+            GroupMovie(
+                group_id=late_group.id,
+                movie_id=late_movie.id,
+                status="up_next",
+                source="member",
+                added_at=finished_at + timedelta(minutes=2),
+            ),
+            GroupMovie(
+                group_id=live_group.id,
+                movie_id=live_movie.id,
+                status="up_next",
+                source="member",
+                added_at=finished_at + timedelta(seconds=1),
+            ),
+        ]
+    )
+    sync_session.commit()
+
+    updated = sync_session.execute(text(BACKFILL_SQL)).rowcount
+    sync_session.commit()
+
+    assert updated == 0
+    assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == late_group.id)) == "member"
+    assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == live_group.id)) == "member"
 
 
 async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> None:
