@@ -325,9 +325,8 @@ try {
   const groupChoices = dialog.locator('fieldset[aria-label="Choose a group"] .choice');
   check("start dialog lists the seed group", (await groupChoices.count()) === 1);
   check(
-    "start dialog defaults to surprise picks",
-    (await dialog.getByRole("button", { name: /Surprise us/ }).getAttribute("aria-pressed")) ===
-      "true",
+    "start dialog has no pool chooser",
+    (await dialog.getByText(/How should we pick/).count()) === 0,
   );
 
   for (let attempt = 0; attempt < 40 && !groupsIntercepted; attempt += 1) {
