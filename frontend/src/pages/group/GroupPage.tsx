@@ -18,12 +18,13 @@ import { MoviePoster } from "../../components/MoviePoster";
 import { ScreenState } from "../../components/ScreenState";
 import { StartNightDialog } from "../../components/StartNightDialog";
 import type { GroupFilmView } from "../../lib/adapters";
-import { formatDate, movieMeta } from "../../lib/adapters";
+import { movieMeta } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
 import { getGroupInviteLink, useSetFilmScore } from "../../lib/api-groups";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
 import type { GroupSort } from "../../lib/group-view";
+import { groupFilmProvenance } from "../../lib/model/group";
 import { nightAction } from "../../lib/night-view";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { useToast } from "../../state/Toast";
@@ -311,12 +312,16 @@ export function GroupPage() {
                       </div>
                     </div>
 
-                    <div className="watch-card-added">
-                      {film.addedBy ? <Avatar person={film.addedBy} size={16} /> : null}
-                      <span>
-                        {film.addedBy ? `${film.addedBy.name} · ` : ""}
-                        {formatDate(film.addedAt)}
-                      </span>
+                    <div
+                      className={cx(
+                        "watch-card-added",
+                        film.source === "movie_night" && "is-winner",
+                      )}
+                    >
+                      {film.source === "member" && film.addedBy ? (
+                        <Avatar person={film.addedBy} size={16} />
+                      ) : null}
+                      <span>{groupFilmProvenance(film)}</span>
                     </div>
                   </div>
                 </article>

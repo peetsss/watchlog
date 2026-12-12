@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { groupCard, groupFilm, groupMember } from "../../test/fixtures";
-import { groupCardToView, groupFilmToView, groupSummaryToView } from "./group";
+import { groupCardToView, groupFilmProvenance, groupFilmToView, groupSummaryToView } from "./group";
 
 describe("groupFilmToView", () => {
   it("maps the suggester to a person without a roster lookup", () => {
     const view = groupFilmToView(groupFilm());
 
+    expect(view.source).toBe("member");
     expect(view.addedBy).toEqual({
       id: "1",
       name: "alice",
@@ -19,6 +20,20 @@ describe("groupFilmToView", () => {
     const view = groupFilmToView(groupFilm({ added_by: null }));
 
     expect(view.addedBy).toBeNull();
+  });
+});
+
+describe("groupFilmProvenance", () => {
+  it("credits a manual addition to its person", () => {
+    const view = groupFilmToView(groupFilm());
+
+    expect(groupFilmProvenance(view)).toBe("alice · 1 Jan 2024");
+  });
+
+  it("labels a movie-night winner without a person", () => {
+    const view = groupFilmToView(groupFilm({ source: "movie_night", added_by: null }));
+
+    expect(groupFilmProvenance(view)).toBe("Winner · 1 Jan 2024");
   });
 });
 

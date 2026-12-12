@@ -897,6 +897,8 @@ async def test_group_lobby_winner_is_added_to_the_watchlist(
     films = watchlist.json()["films"]
     assert len(films) == 1
     assert films[0]["movie"]["id"] == target
+    assert films[0]["source"] == "movie_night"
+    assert films[0]["added_by"] is None
 
 
 async def test_group_lobby_restart_copies_current_members(

@@ -64,6 +64,7 @@ class GroupFilm(BaseModel):
     id: int
     movie: MovieSummary
     status: Literal["up_next", "watched"]
+    source: Literal["member", "movie_night"]
     added_at: datetime
     added_by: PersonRef | None
     club_score: float | None

@@ -984,6 +984,11 @@ export interface components {
             /** Score Count */
             score_count: number;
             /**
+             * Source
+             * @enum {string}
+             */
+            source: "member" | "movie_night";
+            /**
              * Status
              * @enum {string}
              */

@@ -8,6 +8,7 @@ import { formatDate } from "../../lib/adapters";
 import { useFilmScores } from "../../lib/api-groups";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
+import { groupFilmProvenance } from "../../lib/model/group";
 import { useSession } from "../../state/Session";
 
 export function GroupFilmSheet({
@@ -124,11 +125,15 @@ export function GroupFilmSheet({
                 </span>
               </div>
               <div className="detail-club-row">
-                {film.addedBy ? (
+                {film.source === "movie_night" ? (
+                  <span className="detail-muted">{groupFilmProvenance(film)}</span>
+                ) : film.addedBy ? (
                   <span className="detail-muted">
                     Added by {film.addedBy.name} · {formatDate(film.addedAt)}
                   </span>
-                ) : null}
+                ) : (
+                  <span className="detail-muted">{formatDate(film.addedAt)}</span>
+                )}
                 <span className="detail-chip">{watched ? "Watched" : "Up next"}</span>
               </div>
             </div>

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -31,7 +31,34 @@ def winner_row(event: LobbyFinished, host_user_id: int | None) -> GroupMovie:
         group_id=event.group_id,
         movie_id=event.winner_movie_id,
         suggested_by_id=host_user_id,
+        source="movie_night",
     )
+
+
+# Rows inserted by the winner recorder are created at the lobby's finished_at.
+# A matching row created earlier was a manual addition that later won a night;
+# leave it as a member entry rather than guessing.
+BACKFILL_MOVIE_NIGHT_SOURCES_SQL = """
+UPDATE group_movies AS gm
+SET source = 'movie_night'
+WHERE gm.source = 'member'
+  AND EXISTS (
+    SELECT 1
+    FROM lobbies AS l
+    WHERE l.group_id = gm.group_id
+      AND l.winner_movie_id = gm.movie_id
+      AND l.type = 'group'
+      AND l.status = 'finished'
+      AND l.finished_at IS NOT NULL
+      AND gm.added_at >= l.finished_at - interval '10 seconds'
+      AND gm.added_at <= l.finished_at + interval '1 minute'
+  )
+"""
+
+
+def backfill_movie_night_sources(session: Session) -> int:
+    result = session.execute(text(BACKFILL_MOVIE_NIGHT_SOURCES_SQL))
+    return int(result.rowcount or 0)
 
 
 async def record_group_winner(db: AsyncSession, event: LobbyFinished) -> None:

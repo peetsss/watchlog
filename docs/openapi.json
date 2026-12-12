@@ -701,6 +701,14 @@
             "title": "Score Count",
             "type": "integer"
           },
+          "source": {
+            "enum": [
+              "member",
+              "movie_night"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "up_next",
@@ -725,6 +733,7 @@
           "id",
           "movie",
           "status",
+          "source",
           "added_at",
           "added_by",
           "club_score",

@@ -1,15 +1,22 @@
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.domain.lobby import engine, rules
 from app.models.group import Group, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.user import User
-from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner
+from app.services.lobby_finished import (
+    LobbyFinished,
+    backfill_movie_night_sources,
+    finished_event,
+    record_group_winner,
+)
 from app.services.lobby_store import prepare_save
 
 
@@ -75,6 +82,63 @@ async def test_record_group_winner_is_idempotent(db_session: AsyncSession) -> No
     assert count == 1
     assert group_movie is not None
     assert group_movie.suggested_by_id == user.id
+    assert group_movie.source == "movie_night"
+
+
+def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -> None:
+    finished_at = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)
+    winner_group = Group(name="Winner night")
+    manual_group = Group(name="Manual add")
+    winner_movie = Movie(tmdb_id=920003, title="Winner", media_type="movie")
+    manual_movie = Movie(tmdb_id=920004, title="Manual", media_type="movie")
+    sync_session.add_all([winner_group, manual_group, winner_movie, manual_movie])
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            Lobby(
+                type=rules.GROUP_LOBBY,
+                group_id=winner_group.id,
+                status=rules.FINISHED,
+                pool=[winner_movie.id],
+                finalists=[winner_movie.id],
+                winner_movie_id=winner_movie.id,
+                finished_at=finished_at,
+                version=0,
+            ),
+            Lobby(
+                type=rules.GROUP_LOBBY,
+                group_id=manual_group.id,
+                status=rules.FINISHED,
+                pool=[manual_movie.id],
+                finalists=[manual_movie.id],
+                winner_movie_id=manual_movie.id,
+                finished_at=finished_at,
+                version=0,
+            ),
+            GroupMovie(
+                group_id=winner_group.id,
+                movie_id=winner_movie.id,
+                status="up_next",
+                source="member",
+                added_at=finished_at + timedelta(seconds=1),
+            ),
+            GroupMovie(
+                group_id=manual_group.id,
+                movie_id=manual_movie.id,
+                status="up_next",
+                source="member",
+                added_at=finished_at - timedelta(minutes=10),
+            ),
+        ]
+    )
+    sync_session.commit()
+
+    updated = backfill_movie_night_sources(sync_session)
+    sync_session.commit()
+
+    assert updated == 1
+    assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == winner_group.id)) == "movie_night"
+    assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == manual_group.id)) == "member"
 
 
 async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> None:
