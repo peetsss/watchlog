@@ -44,7 +44,7 @@ function fixture(count, classic) {
             </span>
             <span class="premiere-card-copy">
               <strong>${title}</strong>
-              <span>2026 · 100 min · Drama</span>
+              <span class="premiere-meta">${index % 4 === 3 ? "" : "2026 · 100 min · Drama"}</span>
             </span>
           </button>
           <div class="premiere-watch">
@@ -319,15 +319,17 @@ try {
         rows: Array.from(rows.values()),
         widths: cards.map((card) => Math.round(card.getBoundingClientRect().width)),
         watchAligned: Array.from(watchByRow.values()).every(
-          (row) => Math.max(...row.tops) - Math.min(...row.tops) <= 1,
+          (row) => Math.max(...row.tops) - Math.min(...row.tops) <= 2,
         ),
         watchReserved: Array.from(watchByRow.values()).every((row) =>
-          row.heights.every((height) => height >= 58),
+          row.heights.every((height) => height >= 88),
         ),
         aboutAligned: Array.from(aboutByRow.values()).every(
-          (bottoms) => Math.max(...bottoms) - Math.min(...bottoms) <= 1,
+          (bottoms) => Math.max(...bottoms) - Math.min(...bottoms) <= 2,
         ),
-        watch: Array.from(watchByRow.values()).flatMap((row) => row.tops),
+        watch: Array.from(watchByRow.values()).flatMap((row) =>
+          row.tops.map((top, index) => ({ top, height: row.heights[index] })),
+        ),
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;

@@ -120,7 +120,7 @@ export function FinalRoom({
                   </span>
                   <span className="premiere-card-copy">
                     <strong>{movie.title}</strong>
-                    <span>
+                    <span className="premiere-meta">
                       {[
                         movie.year,
                         movie.runtime ? `${movie.runtime} min` : null,

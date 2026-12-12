@@ -178,6 +178,10 @@
   white-space: nowrap;
 }
 
+.premiere-card-copy .premiere-meta {
+  min-height: 1.2em;
+}
+
 .premiere-pick-count {
   align-self: flex-start;
   margin-top: 3px;
