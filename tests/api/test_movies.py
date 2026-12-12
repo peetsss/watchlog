@@ -712,6 +712,26 @@ async def test_movie_detail_backfills_missing_credits(
     assert fake.detail_calls == 1
 
 
+async def test_movie_detail_fills_partial_credits(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_id = movie_factory(tmdb_id=438631, title="Dune", director="Existing Director")
+    fake = FakeTMDB([], details_payload=CREDITS_PAYLOAD)
+    app.dependency_overrides[get_tmdb_client] = lambda: fake
+
+    response = await client.get(f"/api/movies/{movie_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["director"] == "Existing Director"
+    assert body["writers"] == "Jon Spaihts, Eric Roth"
+    assert body["actors"] == "Timothée Chalamet, Rebecca Ferguson, Oscar Isaac"
+    assert fake.detail_calls == 1
+
+
 async def test_movie_detail_keeps_existing_credits(
     client: AsyncClient,
     app: FastAPI,

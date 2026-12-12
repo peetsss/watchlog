@@ -277,8 +277,9 @@ snapshot, never a live list render.
   `movie_watch_providers` stores normalised offer types and provider metadata.
 - Freshness is 24 h (`WATCHLOG_WATCH_PROVIDER_TTL_SECONDS`). Stale rows render
   with `stale: true` and refresh in the background or on detail.
-- Movie detail backfills empty director/writers/cast once from TMDB and persists
-  the credits; `scripts/backfill_credits.py` covers the older catalogue.
+- Movie detail backfills missing director, writers or cast once from TMDB and
+  persists the credits; `scripts/backfill_credits.py` covers the older
+  catalogue.
 - A failed fetch records `last_error`/`last_attempt_at` unless a newer snapshot
   landed in flight. Retry is gated 15 min unless forced. No snapshot means
   detail shows temporarily unavailable; compact lobby omits the badge.

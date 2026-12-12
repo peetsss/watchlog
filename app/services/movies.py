@@ -29,7 +29,7 @@ def credits_from_details(details: dict[str, object]) -> dict[str, str | None]:
 
 
 def needs_credit_refresh(movie: Movie) -> bool:
-    return movie.director is None and movie.writers is None and movie.actors is None
+    return movie.director is None or movie.writers is None or movie.actors is None
 
 
 def apply_credits_from_details(movie: Movie, details: dict[str, object]) -> bool:

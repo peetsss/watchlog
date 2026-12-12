@@ -107,9 +107,18 @@ def test_apply_credits_fills_only_the_missing_fields() -> None:
     assert movie.actors == "Timothée Chalamet, Rebecca Ferguson"
 
 
-def test_credit_refresh_only_when_the_section_is_empty() -> None:
+def test_credit_refresh_runs_when_any_credit_is_missing() -> None:
     empty = Movie(tmdb_id=1, title="Empty", media_type="movie")
     partial = Movie(tmdb_id=2, title="Partial", media_type="movie", director="Denis Villeneuve")
+    complete = Movie(
+        tmdb_id=3,
+        title="Complete",
+        media_type="movie",
+        director="Denis Villeneuve",
+        writers="Jon Spaihts",
+        actors="Timothée Chalamet",
+    )
 
     assert needs_credit_refresh(empty) is True
-    assert needs_credit_refresh(partial) is False
+    assert needs_credit_refresh(partial) is True
+    assert needs_credit_refresh(complete) is False

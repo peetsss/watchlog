@@ -195,8 +195,8 @@ just watch-providers --scope watchlists --limit 500
 just watch-providers --scope popular --limit 500
 ```
 
-Backfill credits on catalogue rows whose director/writers/cast are empty. Movie
-detail also fills them lazily on read:
+Backfill credits on catalogue rows with a missing director, writer or cast.
+Movie detail also fills them lazily on read:
 
 ```bash
 docker compose exec api python scripts/backfill_credits.py --scope missing --limit 500
