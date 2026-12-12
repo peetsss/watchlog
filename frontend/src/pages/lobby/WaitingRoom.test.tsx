@@ -3,13 +3,21 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const vocabulary = vi.hoisted(() => ({
+  current: {
+    data: { genres: ["Comedy", "Horror", "Science Fiction"], decades: ["1990s", "2000s"] },
+  } as {
+    data?: { genres: string[]; decades: string[] };
+    isPending?: boolean;
+    isError?: boolean;
+  },
+}));
+
 vi.mock("../../lib/api-lobby", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api-lobby")>();
   return {
     ...actual,
-    useIdeaVocabulary: () => ({
-      data: { genres: ["Comedy", "Horror", "Science Fiction"], decades: ["1990s", "2000s"] },
-    }),
+    useIdeaVocabulary: () => vocabulary.current,
   };
 });
 
@@ -97,6 +105,9 @@ function StatefulRoom({
 describe("WaitingRoom ideas", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vocabulary.current = {
+      data: { genres: ["Comedy", "Horror", "Science Fiction"], decades: ["1990s", "2000s"] },
+    };
   });
 
   it("shows the room cloud, own ideas and the host hint", () => {
@@ -154,7 +165,25 @@ describe("WaitingRoom ideas", () => {
     );
   });
 
-  it("does not send an out-of-range decade as a decade", async () => {
+  it("waits for the vocabulary before accepting ideas", () => {
+    vocabulary.current = { isPending: true };
+
+    renderRoom();
+
+    expect(screen.getByLabelText("Add a genre, decade or movie title")).toBeDisabled();
+    expect(screen.getByPlaceholderText("Loading suggestions…")).toBeInTheDocument();
+  });
+
+  it("shows a vocabulary error but still allows a title", () => {
+    vocabulary.current = { isError: true };
+
+    renderRoom();
+
+    expect(screen.getByText(/Suggestions are unavailable/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Add a genre, decade or movie title")).toBeEnabled();
+  });
+
+  it("rejects invalid decade-like text instead of sending a title", async () => {
     const onUpdateIdeas = renderRoom();
 
     await userEvent.type(
@@ -162,8 +191,34 @@ describe("WaitingRoom ideas", () => {
       "2100s{Enter}",
     );
 
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Use a decade like 1990s or an exact year like 1999.",
+    );
+    expect(onUpdateIdeas).not.toHaveBeenCalled();
+  });
+
+  it("rejects an uppercase decade suffix", async () => {
+    const onUpdateIdeas = renderRoom();
+
+    await userEvent.type(
+      screen.getByLabelText("Add a genre, decade or movie title"),
+      "1990S{Enter}",
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Use a decade like 1990s");
+    expect(onUpdateIdeas).not.toHaveBeenCalled();
+  });
+
+  it("adds an exact year from the keyboard", async () => {
+    const onUpdateIdeas = renderRoom();
+
+    await userEvent.type(
+      screen.getByLabelText("Add a genre, decade or movie title"),
+      "1999{Enter}",
+    );
+
     await waitFor(() =>
-      expect(onUpdateIdeas).toHaveBeenCalledWith([{ kind: "title", value: "2100s" }]),
+      expect(onUpdateIdeas).toHaveBeenCalledWith([{ kind: "decade", value: "1999" }]),
     );
   });
 
@@ -182,6 +237,46 @@ describe("WaitingRoom ideas", () => {
     const onUpdateIdeas = renderRoom(lobby);
 
     await userEvent.click(screen.getByRole("button", { name: "Remove Comedy" }));
+
+    await waitFor(() =>
+      expect(onUpdateIdeas).toHaveBeenCalledWith([{ kind: "title", value: "Heat" }]),
+    );
+  });
+
+  it("sizes cloud words by distinct people", () => {
+    const lobby = readyLobby({
+      word_cloud: [
+        { kind: "genre", label: "Comedy", normalized: "genre:comedy", count: 3 },
+        { kind: "title", label: "Heat", normalized: "title:heat", count: 1 },
+      ],
+      idea_count: 2,
+    });
+    const { container } = renderWithProviders(roomElement(lobby, vi.fn().mockResolvedValue(null)));
+
+    const words = Array.from(container.querySelectorAll<HTMLElement>(".idea-word"));
+    const comedy = words.find((word) => word.textContent?.startsWith("Comedy"));
+    const heat = words.find((word) => word.textContent?.startsWith("Heat"));
+    if (!comedy || !heat) throw new Error("Cloud words not found");
+
+    expect(Number.parseFloat(comedy.style.fontSize)).toBeGreaterThan(
+      Number.parseFloat(heat.style.fontSize),
+    );
+  });
+
+  it("removes an idea with the keyboard", async () => {
+    const lobby = readyLobby({
+      viewer_ideas: [
+        { kind: "genre", value: "Comedy", normalized: "genre:comedy" },
+        { kind: "title", value: "Heat", normalized: "title:heat" },
+      ],
+      word_cloud: [],
+      idea_count: 0,
+    });
+    const onUpdateIdeas = renderRoom(lobby);
+
+    const remove = screen.getByRole("button", { name: "Remove Comedy" });
+    remove.focus();
+    await userEvent.keyboard("{Enter}");
 
     await waitFor(() =>
       expect(onUpdateIdeas).toHaveBeenCalledWith([{ kind: "title", value: "Heat" }]),

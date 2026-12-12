@@ -37,11 +37,15 @@ function isDecade(value: string): boolean {
     const year = Number(value);
     return year >= 1888 && year <= 2100;
   }
-  const match = /^(\d{2,4})s$/i.exec(value);
+  const match = /^(\d{2,4})s$/.exec(value);
   if (match === null) return false;
   const raw = Number(match[1]);
   const start = match[1].length === 2 ? (raw <= 29 ? 2000 + raw : 1900 + raw) : raw;
   return start >= 1880 && start <= 2090 && start % 10 === 0;
+}
+
+function isDecadeLike(value: string): boolean {
+  return /^\d{2,4}s$/i.test(value) || /^\d{4}$/.test(value);
 }
 
 function ideaInput(idea: LobbyIdeaView): LobbyIdeaInput {
@@ -151,6 +155,10 @@ export function WaitingRoom({
     if (!cleaned) return;
     if (exactGenre) {
       await addIdea("genre", exactGenre);
+      return;
+    }
+    if (isDecadeLike(cleaned) && !isDecade(cleaned)) {
+      setIdeaError("Use a decade like 1990s or an exact year like 1999.");
       return;
     }
     if (exactDecade || isDecade(cleaned)) {
