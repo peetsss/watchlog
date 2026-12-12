@@ -82,10 +82,6 @@ export function PlayingRoom({
     };
   }, [lobby.poolIndex, lobby.revealed, movie?.id]);
 
-  useEffect(() => {
-    if (pendingAction !== "vote") votingRef.current = false;
-  }, [pendingAction]);
-
   const castVote = useCallback(
     (choice: LobbyVote) => {
       if (!movie || lobby.revealed || lobby.viewerVote === choice || votingRef.current) return;
