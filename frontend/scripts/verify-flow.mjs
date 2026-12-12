@@ -10,6 +10,7 @@ import {
   login,
   movieIdByTmdbId,
   outputDir,
+  removeGroupFilm,
   resetLobbies,
   setLobbyPool,
   settle,
@@ -164,6 +165,28 @@ const assertReelFits = async (page, label) => {
   );
 };
 
+const assertReelScale = async (page, label, { poster, posterMax, card, title, synopsis }) => {
+  const data = await page.evaluate(() => ({
+    poster: Math.round(document.querySelector(".reel-poster")?.getBoundingClientRect().width ?? 0),
+    card: Math.round(
+      document.querySelector(".reel-card.is-current")?.getBoundingClientRect().width ?? 0,
+    ),
+    title: Number.parseFloat(getComputedStyle(document.querySelector(".reel-copy h2")).fontSize),
+    synopsis: Number.parseFloat(
+      getComputedStyle(document.querySelector(".reel-synopsis")).fontSize,
+    ),
+  }));
+  check(
+    `${label} reel uses the expected scale`,
+    (poster === undefined || Math.abs(data.poster - poster) <= 2) &&
+      (posterMax === undefined || data.poster <= posterMax) &&
+      Math.abs(data.card - card) <= 2 &&
+      Math.abs(data.title - title) <= 0.5 &&
+      Math.abs(data.synopsis - synopsis) <= 0.5,
+    JSON.stringify(data),
+  );
+};
+
 const assertReelDetails = async (page, label) => {
   const details = page.locator(".reel-details");
   await details.waitFor({ timeout: 5_000 }).catch(() => {});
@@ -287,6 +310,8 @@ try {
   const seedGroup = (await apiGroups(aliceContext)).find(
     (group) => group.name === "Friday Film Club",
   );
+  removeGroupFilm(seedGroup.id, movieIdByTmdbId(27205));
+  removeGroupFilm(seedGroup.id, movieIdByTmdbId(157336));
   await alice.goto(`${base}/groups`, { waitUntil: "networkidle" });
   await alice.getByText("Friday Film Club").first().waitFor();
   await assertTargets(alice, "groups page watchlist link is 24x24", [".group-open-link"]);
@@ -403,7 +428,21 @@ try {
     (await alice.locator(".reel-room").getAttribute("data-no-pull")) !== null,
   );
   await assertReelFits(alice, "1440x900");
+  await assertReelScale(alice, "1440x900", { poster: 300, card: 990, title: 57, synopsis: 17 });
+  await alice.setViewportSize({ width: 1440, height: 1200 });
+  await assertReelScale(alice, "1440x1200", {
+    poster: 450,
+    card: 1140,
+    title: 57,
+    synopsis: 17,
+  });
   await alice.setViewportSize({ width: 390, height: 844 });
+  await assertReelScale(alice, "390x844", {
+    posterMax: 200,
+    card: 358,
+    title: 24,
+    synopsis: 11.5,
+  });
   await assertReelFits(alice, "390x844");
   await assertReelDetails(alice, "390x844");
   await alice.setViewportSize({ width: 375, height: 667 });
@@ -462,6 +501,10 @@ try {
     reelPanelRevealHeight === reelPanelVoteHeight,
     JSON.stringify({ vote: reelPanelVoteHeight, reveal: reelPanelRevealHeight }),
   );
+  check(
+    "reveal keeps the manual next fallback",
+    await alice.getByRole("button", { name: /Next movie/ }).isVisible(),
+  );
   await alice.setViewportSize({ width: 375, height: 667 });
   await assertRevealFits(alice, "375x667");
   await settle(alice);
@@ -470,7 +513,6 @@ try {
   await settle(alice);
   await alice.screenshot({ path: `${out}/04-playing-reveal.png`, fullPage: true });
 
-  await alice.getByRole("button", { name: /Next movie/ }).click();
   await bob
     .locator(".room-stage")
     .getByText("Movie 2 of 2", { exact: true })
@@ -479,7 +521,7 @@ try {
     .locator(".reel-copy")
     .getByRole("heading", { name: "Interstellar", exact: true });
   await secondFilm.waitFor({ timeout: 10_000 });
-  check("second reel film is Interstellar", await secondFilm.isVisible());
+  check("second reel film is Interstellar after the auto-advance", await secondFilm.isVisible());
   const reelPanelNextHeight = await alice
     .locator(".reel-panel")
     .evaluate((panel) => Math.round(panel.getBoundingClientRect().height));
@@ -491,7 +533,6 @@ try {
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
-  await bob.getByRole("button", { name: /Finish the reel/ }).click();
 
   await alice.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
   await bob.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
@@ -589,6 +630,31 @@ try {
     "seed club still exists",
     groups.some((group) => group.name === "Friday Film Club"),
   );
+
+  await alice.goto(`${base}/groups/${seedGroup.id}`, { waitUntil: "networkidle" });
+  const winnerCard = alice.locator(".watch-card").filter({ hasText: "Inception" }).first();
+  await winnerCard.waitFor({ timeout: 10_000 });
+  const winnerAdded = await winnerCard.locator(".watch-card-added").innerText();
+  check(
+    "group watchlist labels the movie-night winner",
+    winnerAdded.includes("Winner ·"),
+    winnerAdded,
+  );
+  check(
+    "group watchlist does not credit the lobby creator",
+    !winnerAdded.includes("alice") &&
+      (await winnerCard.locator(".watch-card-added .avatar").count()) === 0,
+    winnerAdded,
+  );
+  await winnerCard.getByRole("button", { name: /About Inception/ }).click();
+  const winnerSheet = alice.getByRole("dialog");
+  await winnerSheet.waitFor({ timeout: 10_000 });
+  check(
+    "group sheet labels the movie-night winner",
+    await winnerSheet.getByText(/Winner ·/).isVisible(),
+  );
+  await alice.keyboard.press("Escape");
+  await winnerSheet.waitFor({ state: "detached" });
 
   const inviteResponse = await aliceContext.request.post(
     `${base}/api/groups/${seedGroup.id}/invite`,
