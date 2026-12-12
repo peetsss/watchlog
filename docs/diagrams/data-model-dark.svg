@@ -35,7 +35,6 @@
         <text x="430" y="292" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', monospace">movie_id</text>
         <path d="M 690,128 H 780" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
         <path d="M 850,156 V 190" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
-        <path d="M 850,246 V 280" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
         <path d="M 690,230 H 780" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
 
         <!-- Tables: identity and groups -->
