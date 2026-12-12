@@ -914,6 +914,16 @@
   }
 }
 
+@media (min-width: 1000px) and (max-height: 860px) and (min-height: 521px) {
+  .reel-content {
+    padding-bottom: 12px;
+  }
+
+  .reel-card.is-current {
+    --reel-poster: clamp(220px, calc((100svh - 460px) * 2 / 3), 300px);
+  }
+}
+
 /* Landscape phones keep the poster beside the copy so the vote panel still
    fits on the same screen. The desktop blocks are scoped to >520px high,
    so this compact layout does not depend on source order. */
