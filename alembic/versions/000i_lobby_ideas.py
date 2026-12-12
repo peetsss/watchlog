@@ -48,11 +48,9 @@ def upgrade() -> None:
             name="uq_lobby_ideas_participant_value",
         ),
     )
-    op.create_index("ix_lobby_ideas_lobby_id", "lobby_ideas", ["lobby_id"])
     op.create_index("ix_lobby_ideas_participant_id", "lobby_ideas", ["participant_id"])
 
 
 def downgrade() -> None:
     op.drop_index("ix_lobby_ideas_participant_id", table_name="lobby_ideas")
-    op.drop_index("ix_lobby_ideas_lobby_id", table_name="lobby_ideas")
     op.drop_table("lobby_ideas")

@@ -16,7 +16,7 @@ from app.services.identity import Viewer
 from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import require_status
 from app.services.lobby_store import SaveOutcome, participant_for_viewer
-from app.services.moderation import is_allowed_name
+from app.services.moderation import is_allowed_name, is_allowed_title
 
 GENRES: Final[tuple[str, ...]] = (
     "Action",
@@ -58,7 +58,8 @@ def normalize_ideas(ideas: Sequence[LobbyIdeaIn]) -> list[idea_rules.ParsedIdea]
                 raise ValueError("That idea type is not supported.")
         except ValueError as exc:
             raise InvalidChoiceError(f"Idea {index + 1}: {exc}") from exc
-        if not is_allowed_name(parsed.value):
+        allowed = is_allowed_title(parsed.value) if parsed.kind == idea_rules.TITLE else is_allowed_name(parsed.value)
+        if not allowed:
             raise InvalidChoiceError(f"Idea {index + 1}: That idea cannot be used.")
         if parsed.normalized_value in seen:
             continue

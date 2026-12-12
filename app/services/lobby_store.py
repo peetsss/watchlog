@@ -8,8 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.domain.lobby import engine, rules
+from app.domain.lobby import ideas as idea_rules
 from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
-from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
+from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyEvent
 from app.services.identity import Viewer
@@ -315,6 +316,34 @@ async def merge_participant(db: AsyncSession, lobby: Lobby, source: LobbyPartici
         existing_pick = await db.scalar(select(LobbyPick).where(LobbyPick.participant_id == target.id))
         if existing_pick is None:
             source_pick.participant_id = target.id
+
+    source_ideas = list(
+        await db.scalars(
+            select(LobbyIdea)
+            .where(LobbyIdea.participant_id == source.id)
+            .order_by(LobbyIdea.position, LobbyIdea.created_at, LobbyIdea.id)
+        )
+    )
+    target_ideas = list(
+        await db.scalars(
+            select(LobbyIdea)
+            .where(LobbyIdea.participant_id == target.id)
+            .order_by(LobbyIdea.position, LobbyIdea.created_at, LobbyIdea.id)
+        )
+    )
+    taken = {(idea.kind, idea.normalized_value) for idea in target_ideas}
+    next_position = max((idea.position for idea in target_ideas), default=-1) + 1
+    for idea in source_ideas:
+        if len(target_ideas) >= idea_rules.MAX_IDEAS:
+            break
+        key = (idea.kind, idea.normalized_value)
+        if key in taken:
+            continue
+        idea.participant_id = target.id
+        idea.position = next_position
+        next_position += 1
+        taken.add(key)
+        target_ideas.append(idea)
 
     await db.delete(source)
 

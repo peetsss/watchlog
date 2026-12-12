@@ -95,8 +95,7 @@ async def select_idea_pool(
         if movie_id is not None:
             selected.append(movie_id)
 
-    match_slots = max(IDEA_MATCH_LIMIT - len(selected), 0)
-    selected.extend(await _weighted_filter_matches(db, filter_ideas, excluded | set(selected), match_slots))
+    selected.extend(await _weighted_filter_matches(db, filter_ideas, excluded | set(selected), IDEA_MATCH_LIMIT))
     selected = selected[:size]
 
     fill_slots = size - len(selected)
@@ -112,7 +111,7 @@ async def select_idea_pool(
         strategy = fill.strategy
         movie_ids = fill.movie_ids
     else:
-        strategy = await _empty_fill_strategy(db, lobby, model, model_digest)
+        strategy = _empty_fill_strategy(lobby)
         movie_ids = []
     return recommendations.PoolSelection(
         movie_ids=list(dict.fromkeys(selected + movie_ids))[:size],
@@ -195,16 +194,8 @@ async def _resolve_title(db: AsyncSession, value: str, excluded: Collection[int]
     return hits[0].movie.id if hits else None
 
 
-async def _empty_fill_strategy(
-    db: AsyncSession,
-    lobby: Lobby,
-    model: str | None,
-    model_digest: str | None,
-) -> str:
-    if lobby.group_id is None or model is None or model_digest is None:
-        return rules.POOL_POPULAR
-    centroid = await recommendations.taste_centroid(db, lobby.group_id, model=model, model_digest=model_digest)
-    return rules.POOL_TASTE if centroid is not None else rules.POOL_POPULAR
+def _empty_fill_strategy(lobby: Lobby) -> str:
+    return rules.POOL_TASTE if lobby.pool_strategy == rules.POOL_TASTE else rules.POOL_POPULAR
 
 
 async def _popular_selection(

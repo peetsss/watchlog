@@ -132,7 +132,6 @@ class LobbyIdea(Base):
             "normalized_value",
             name="uq_lobby_ideas_participant_value",
         ),
-        Index("ix_lobby_ideas_lobby_id", "lobby_id"),
         Index("ix_lobby_ideas_participant_id", "participant_id"),
     )
 
