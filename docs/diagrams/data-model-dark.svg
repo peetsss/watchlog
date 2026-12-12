@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="960" height="760" viewBox="0 0 960 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="data-model-dark-title data-model-dark-desc">
         <title id="data-model-dark-title">watchlog data model</title>
-        <desc id="data-model-dark-desc">The watchlog tables grouped into identity and groups, lobby, and mail and availability. Users join groups through memberships, groups keep watchlist rows and reviews, lobbies seat users or guests and hold votes and picks, and watch snapshots normalise offers per movie and region.</desc>
+        <desc id="data-model-dark-desc">The watchlog tables grouped into identity and groups, lobby, and mail and availability. Users join groups through memberships, groups keep watchlist rows and reviews, lobbies seat users or guests, hold waiting-room ideas, votes and picks, and watch snapshots normalise offers per movie and region.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -35,6 +35,7 @@
         <text x="430" y="292" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', monospace">movie_id</text>
         <path d="M 690,128 H 780" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
         <path d="M 850,156 V 190" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+        <path d="M 850,246 V 280" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
         <path d="M 690,230 H 780" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
 
         <!-- Tables: identity and groups -->
@@ -108,6 +109,12 @@
           <rect x="780" y="190" width="140" height="56" rx="5" fill="#2d3142" stroke="#bfc0c0" stroke-width="1"/>
           <text x="792" y="210" fill="#f5f5f5" font-size="10" font-weight="600" font-family="'Geist', sans-serif">lobby_picks</text>
           <text x="792" y="226" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">participant_id · movie_id</text>
+        </g>
+        <g>
+          <rect x="620" y="280" width="300" height="56" rx="5" fill="#2d3142" stroke="#bfc0c0" stroke-width="1"/>
+          <text x="632" y="300" fill="#f5f5f5" font-size="10" font-weight="600" font-family="'Geist', sans-serif">lobby_ideas</text>
+          <text x="632" y="316" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">lobby_id · participant_id · kind</text>
+          <text x="632" y="328" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">value · normalized_value · position</text>
         </g>
 
         <!-- Tables: mail and watch -->

@@ -24,7 +24,7 @@ paths listed below are the authority if a diagram and the code disagree.
 | [`watch-availability-dark.svg`](watch-availability-dark.svg) · [HTML](watch-availability-dark.html) | The watch snapshot lifecycle: missing, fresh, stale, failed and backed off, and what each state renders. |
 | [`dataflow-catalog-dark.svg`](dataflow-catalog-dark.svg) · [HTML](dataflow-catalog-dark.html) | The two background catalogue pipelines: `CatalogSync` into `movies`, and TMDB/JustWatch offers into the watch snapshot tables. |
 | [`dataflow-retrieval-dark.svg`](dataflow-retrieval-dark.svg) · [HTML](dataflow-retrieval-dark.html) | The lexical search path: query, normalise, filters, FTS and trigram match, weighted rank and limit; the trigger and backfill maintain the search columns. |
-| [`dataflow-recommendations-dark.svg`](dataflow-recommendations-dark.svg) · [HTML](dataflow-recommendations-dark.html) | The group pool path: host strategy, taste signals, centroid and cosine ranking, popular fallback and top-up, and the resolved pool stored on the lobby. |
+| [`dataflow-recommendations-dark.svg`](dataflow-recommendations-dark.svg) · [HTML](dataflow-recommendations-dark.html) | The lobby deck path: the creation-time normal deck, taste signals, centroid and cosine ranking, popular fallback, and the start-time idea filters, idea matches and top-up stored on the lobby. |
 | [`dataflow-async-dark.svg`](dataflow-async-dark.svg) · [HTML](dataflow-async-dark.html) | The transactional email outbox and the guest-cleanup publisher: same-transaction enqueue, Celery dispatch/retry through Resend, and `LobbyChanged` fan-out after expired-guest cleanup. |
 | [`release-pipeline-dark.svg`](release-pipeline-dark.svg) · [HTML](release-pipeline-dark.html) | The dev → release PR → tag → image → promote → main → VPS pipeline, with its two manual gates. |
 
@@ -54,7 +54,8 @@ paths listed below are the authority if a diagram and the code disagree.
   `app/domain/lobby/engine.py`, `app/domain/lobby/actions.py`,
   `app/services/lobby_membership.py`, `app/services/lobby_actions.py`,
   `app/services/lobby_unit.py`, `app/services/lobby_events.py`,
-  `app/services/lobby_store.py`, `app/services/lobby_projection.py`.
+  `app/services/lobby_store.py`, `app/services/lobby_projection.py`,
+  `app/services/lobby_ideas.py`, `app/domain/lobby/ideas.py`.
 - Group watchlist: `app/api/routers/groups.py`, `app/services/groups.py`,
   `app/services/group_status.py`, `app/services/group_reads.py`,
   `app/services/movies.py`, `app/services/home.py`.
@@ -69,9 +70,11 @@ paths listed below are the authority if a diagram and the code disagree.
   `alembic/versions/000d_movies_retrieval.py`,
   `scripts/backfill_retrieval_fields.py`, `scripts/eval_retrieval.py`.
 - Recommendations: `app/services/recommendations.py`,
-  `app/services/lobby_pool.py`, `app/services/lobby_lifecycle.py`,
+  `app/services/lobby_pool.py`, `app/services/lobby_ideas.py`,
+  `app/domain/lobby/ideas.py`, `app/services/lobby_lifecycle.py`,
   `scripts/eval_recommendations.py`, `scripts/seed_recommendation_eval.py`,
-  `alembic/versions/000h_lobby_pool_strategy.py`.
+  `alembic/versions/000h_lobby_pool_strategy.py`,
+  `alembic/versions/000i_lobby_ideas.py`.
 - Async jobs: `app/celery_app.py`, `app/services/account.py`,
   `app/services/mail.py`, `app/tasks/email.py`, `app/tasks/guests.py`,
   `app/realtime/hub.py`.
