@@ -7,7 +7,6 @@ from uuid import UUID
 GENRE: Final[str] = "genre"
 DECADE: Final[str] = "decade"
 TITLE: Final[str] = "title"
-IDEA_KINDS: Final[frozenset[str]] = frozenset({GENRE, DECADE, TITLE})
 MAX_IDEAS: Final[int] = 3
 MAX_IDEA_LENGTH: Final[int] = 80
 

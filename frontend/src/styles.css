@@ -3055,6 +3055,7 @@ body.has-open-overlay .toast {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  max-width: 100%;
   min-height: 34px;
   padding: 0 5px 0 10px;
   border: 1px solid rgba(231, 180, 90, 0.32);
@@ -3062,6 +3063,10 @@ body.has-open-overlay .toast {
   background: rgba(231, 180, 90, 0.1);
   color: var(--text);
   font-size: 12px;
+}
+
+.idea-chip span {
+  overflow-wrap: anywhere;
 }
 
 .idea-chip > svg {
@@ -3118,10 +3123,12 @@ body.has-open-overlay .toast {
 }
 
 .idea-word {
+  max-width: 100%;
   color: var(--text-soft);
   font-family: var(--font-display);
   line-height: 1.15;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 .idea-word[data-kind="genre"] {

@@ -149,7 +149,7 @@ class LobbyIdea(Base):
     )
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
     value: Mapped[str] = mapped_column(String(80), nullable=False)
-    normalized_value: Mapped[str] = mapped_column(String(120), nullable=False)
+    normalized_value: Mapped[str] = mapped_column(String(256), nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

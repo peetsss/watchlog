@@ -24,7 +24,7 @@ def upgrade() -> None:
         sa.Column("participant_id", sa.Uuid(), nullable=False),
         sa.Column("kind", sa.String(length=10), nullable=False),
         sa.Column("value", sa.String(length=80), nullable=False),
-        sa.Column("normalized_value", sa.String(length=120), nullable=False),
+        sa.Column("normalized_value", sa.String(length=256), nullable=False),
         sa.Column("position", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.CheckConstraint("kind IN ('genre', 'decade', 'title')", name=op.f("ck_lobby_ideas_kind")),

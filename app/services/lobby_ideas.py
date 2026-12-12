@@ -44,7 +44,7 @@ GENRES: Final[tuple[str, ...]] = (
 def normalize_ideas(ideas: Sequence[LobbyIdeaIn]) -> list[idea_rules.ParsedIdea]:
     normalized: list[idea_rules.ParsedIdea] = []
     seen: set[str] = set()
-    for idea in ideas:
+    for index, idea in enumerate(ideas):
         try:
             if idea.kind == idea_rules.GENRE:
                 parsed = idea_rules.parse_genre(idea.value, GENRES)
@@ -55,9 +55,9 @@ def normalize_ideas(ideas: Sequence[LobbyIdeaIn]) -> list[idea_rules.ParsedIdea]
             else:
                 raise ValueError("That idea type is not supported.")
         except ValueError as exc:
-            raise InvalidChoiceError(str(exc)) from exc
+            raise InvalidChoiceError(f"Idea {index + 1}: {exc}") from exc
         if not is_allowed_name(parsed.value):
-            raise InvalidChoiceError("That idea cannot be used.")
+            raise InvalidChoiceError(f"Idea {index + 1}: That idea cannot be used.")
         if parsed.normalized_value in seen:
             continue
         seen.add(parsed.normalized_value)

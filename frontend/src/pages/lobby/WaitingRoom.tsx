@@ -274,6 +274,7 @@ export function WaitingRoom({
                     value={draft}
                     placeholder={atLimit ? "Three ideas is the limit" : IDEA_PLACEHOLDER}
                     autoComplete="off"
+                    maxLength={80}
                     disabled={atLimit || savingIdeas}
                     onChange={(event) => {
                       setDraft(event.target.value);
