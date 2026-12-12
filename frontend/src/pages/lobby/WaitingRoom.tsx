@@ -4,11 +4,11 @@ import {
   Check,
   Clapperboard,
   Copy,
+  Film,
   Info,
   Link2,
   Loader2,
   Plus,
-  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -29,15 +29,17 @@ const IDEA_PLACEHOLDER = "Comedy, 1990s or a movie title";
 function ideaIcon(kind: LobbyIdeaKind) {
   if (kind === "genre") return <Clapperboard size={13} aria-hidden="true" />;
   if (kind === "decade") return <CalendarDays size={13} aria-hidden="true" />;
-  return <FilmIcon />;
-}
-
-function FilmIcon() {
-  return <Sparkles size={13} aria-hidden="true" />;
+  return <Film size={13} aria-hidden="true" />;
 }
 
 function isDecade(value: string): boolean {
-  return /^\d{4}s$/i.test(value) || /^\d{2}s$/i.test(value) || /^\d{4}$/.test(value);
+  if (/^\d{4}$/.test(value)) return true;
+  const match = /^(\d{2,4})s$/i.exec(value);
+  return match !== null && Number(match[1]) % 10 === 0;
+}
+
+function ideaInput(idea: LobbyIdeaView): LobbyIdeaInput {
+  return { kind: idea.kind, value: idea.value };
 }
 
 function cloudAnnouncement(lobby: LobbyView): string {
@@ -133,7 +135,7 @@ export function WaitingRoom({
       setDraft("");
       return;
     }
-    await updateIdeas([...lobby.viewerIdeas, { kind, value: cleaned }]);
+    await updateIdeas([...lobby.viewerIdeas.map(ideaInput), { kind, value: cleaned }]);
   };
 
   const addDraft = async () => {
@@ -153,9 +155,7 @@ export function WaitingRoom({
   const removeIdea = async (idea: LobbyIdeaView) => {
     if (savingIdeas) return;
     await updateIdeas(
-      lobby.viewerIdeas
-        .filter((current) => current.normalized !== idea.normalized)
-        .map((current) => ({ kind: current.kind, value: current.value })),
+      lobby.viewerIdeas.filter((current) => current.normalized !== idea.normalized).map(ideaInput),
     );
   };
 
@@ -313,7 +313,7 @@ export function WaitingRoom({
                     className="idea-suggestion idea-suggestion-title"
                     onClick={() => void addIdea("title", draft)}
                   >
-                    <FilmIcon />
+                    <Film size={13} aria-hidden="true" />
                     Use “{draft.trim()}” as a movie title
                   </button>
                 ) : null}

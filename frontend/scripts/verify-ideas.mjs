@@ -99,15 +99,18 @@ try {
   const mobile = await hostPage.evaluate(() => {
     const panel = document.querySelector(".idea-panel");
     const players = document.querySelector(".players-panel");
+    const rail = document.querySelector(".players-rail");
     const actionbar = document.querySelector(".room-actionbar");
     const invite = document.querySelector(".players-rail-invite .btn");
     const panelRect = panel?.getBoundingClientRect();
+    const railRect = rail?.getBoundingClientRect();
     return {
       panelVisible: Boolean(panelRect && panelRect.width > 0 && panelRect.height > 0),
       playersDisplay: players ? getComputedStyle(players).display : "",
       actionbarPosition: actionbar ? getComputedStyle(actionbar).position : "",
       inviteVisible: Boolean(invite?.getBoundingClientRect().width),
       panelTop: panelRect?.top ?? 0,
+      railTop: railRect?.top ?? 0,
     };
   });
   check("the idea panel is visible on a phone", mobile.panelVisible, JSON.stringify(mobile));
@@ -124,7 +127,7 @@ try {
   check("the invite link stays reachable on a phone", mobile.inviteVisible, JSON.stringify(mobile));
   check(
     "the cloud is the first content on a phone",
-    mobile.panelTop > 0 && mobile.panelTop < 844,
+    mobile.panelVisible && mobile.railTop > mobile.panelTop,
     JSON.stringify(mobile),
   );
   await hostPage.setViewportSize({ width: 1440, height: 1000 });

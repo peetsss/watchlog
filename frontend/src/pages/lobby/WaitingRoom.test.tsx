@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/api-lobby", async (importOriginal) => {
@@ -12,7 +13,8 @@ vi.mock("../../lib/api-lobby", async (importOriginal) => {
   };
 });
 
-import { lobbyToView } from "../../lib/adapters";
+import { type LobbyView, lobbyToView } from "../../lib/adapters";
+import type { LobbyIdeaInput } from "../../lib/api-lobby";
 import { lobbyState, playerRef } from "../../test/fixtures";
 import { renderWithProviders } from "../../test/render";
 import { WaitingRoom } from "./WaitingRoom";
@@ -46,8 +48,11 @@ function readyLobby(overrides: Parameters<typeof lobbyState>[0] = {}) {
   );
 }
 
-function renderRoom(lobby = readyLobby(), onUpdateIdeas = vi.fn().mockResolvedValue(null)) {
-  renderWithProviders(
+function roomElement(
+  lobby: LobbyView,
+  onUpdateIdeas: (ideas: LobbyIdeaInput[]) => Promise<string | null>,
+) {
+  return (
     <WaitingRoom
       lobby={lobby}
       onReady={vi.fn()}
@@ -55,9 +60,38 @@ function renderRoom(lobby = readyLobby(), onUpdateIdeas = vi.fn().mockResolvedVa
       onStart={vi.fn()}
       onUpdateIdeas={onUpdateIdeas}
       pendingAction={null}
-    />,
+    />
   );
+}
+
+function renderRoom(lobby = readyLobby(), onUpdateIdeas = vi.fn().mockResolvedValue(null)) {
+  renderWithProviders(roomElement(lobby, onUpdateIdeas));
   return onUpdateIdeas;
+}
+
+function StatefulRoom({
+  initial,
+  onUpdate,
+}: {
+  initial: LobbyView;
+  onUpdate: (ideas: LobbyIdeaInput[]) => Promise<string | null>;
+}) {
+  const [lobby, setLobby] = useState(initial);
+  const update = async (ideas: LobbyIdeaInput[]) => {
+    const message = await onUpdate(ideas);
+    if (message === null) {
+      setLobby({
+        ...lobby,
+        viewerIdeas: ideas.map((idea) => ({
+          ...idea,
+          normalized: `${idea.kind}:${idea.value.toLocaleLowerCase()}`,
+        })),
+        ideaCount: ideas.length,
+      });
+    }
+    return message;
+  };
+  return roomElement(lobby, update);
 }
 
 describe("WaitingRoom ideas", () => {
@@ -97,37 +131,68 @@ describe("WaitingRoom ideas", () => {
     );
   });
 
-  it("adds a decade and a title from the keyboard", async () => {
-    const onUpdateIdeas = renderRoom();
+  it("submits the full updated set after a rerender", async () => {
+    const onUpdateIdeas = vi.fn().mockResolvedValue(null);
+    renderWithProviders(<StatefulRoom initial={readyLobby()} onUpdate={onUpdateIdeas} />);
+
+    await userEvent.type(screen.getByLabelText("Add a genre, decade or movie title"), "Com");
+    await userEvent.click(screen.getByRole("button", { name: "Comedy" }));
+    await waitFor(() =>
+      expect(onUpdateIdeas).toHaveBeenLastCalledWith([{ kind: "genre", value: "Comedy" }]),
+    );
+    await screen.findByText("1 of 3 yours");
 
     await userEvent.type(
       screen.getByLabelText("Add a genre, decade or movie title"),
       "1990s{Enter}",
     );
     await waitFor(() =>
-      expect(onUpdateIdeas).toHaveBeenCalledWith([{ kind: "decade", value: "1990s" }]),
-    );
-
-    await userEvent.type(
-      screen.getByLabelText("Add a genre, decade or movie title"),
-      "Heat{Enter}",
-    );
-    await waitFor(() =>
-      expect(onUpdateIdeas).toHaveBeenLastCalledWith([{ kind: "title", value: "Heat" }]),
+      expect(onUpdateIdeas).toHaveBeenLastCalledWith([
+        { kind: "genre", value: "Comedy" },
+        { kind: "decade", value: "1990s" },
+      ]),
     );
   });
 
-  it("removes an idea", async () => {
+  it("removes one idea and keeps the rest", async () => {
     const lobby = readyLobby({
-      viewer_ideas: [{ kind: "genre", value: "Comedy", normalized: "genre:comedy" }],
-      word_cloud: [{ kind: "genre", label: "Comedy", normalized: "genre:comedy", count: 1 }],
-      idea_count: 1,
+      viewer_ideas: [
+        { kind: "genre", value: "Comedy", normalized: "genre:comedy" },
+        { kind: "title", value: "Heat", normalized: "title:heat" },
+      ],
+      word_cloud: [
+        { kind: "genre", label: "Comedy", normalized: "genre:comedy", count: 1 },
+        { kind: "title", label: "Heat", normalized: "title:heat", count: 1 },
+      ],
+      idea_count: 2,
     });
     const onUpdateIdeas = renderRoom(lobby);
 
     await userEvent.click(screen.getByRole("button", { name: "Remove Comedy" }));
 
-    await waitFor(() => expect(onUpdateIdeas).toHaveBeenCalledWith([]));
+    await waitFor(() =>
+      expect(onUpdateIdeas).toHaveBeenCalledWith([{ kind: "title", value: "Heat" }]),
+    );
+  });
+
+  it("announces cloud changes politely", () => {
+    const first = readyLobby({
+      word_cloud: [{ kind: "genre", label: "Comedy", normalized: "genre:comedy", count: 1 }],
+      idea_count: 1,
+    });
+    const { rerender } = renderWithProviders(roomElement(first, vi.fn().mockResolvedValue(null)));
+    expect(screen.getByText(/The room has 1 idea/)).toBeInTheDocument();
+
+    const second = readyLobby({
+      word_cloud: [
+        { kind: "genre", label: "Comedy", normalized: "genre:comedy", count: 2 },
+        { kind: "title", label: "Heat", normalized: "title:heat", count: 1 },
+      ],
+      idea_count: 2,
+    });
+    rerender(roomElement(second, vi.fn().mockResolvedValue(null)));
+
+    expect(screen.getByText(/The room has 2 ideas/)).toBeInTheDocument();
   });
 
   it("stops at three ideas", () => {

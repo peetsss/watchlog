@@ -1177,11 +1177,8 @@ export interface components {
         };
         /** LobbyIdeaIn */
         LobbyIdeaIn: {
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "genre" | "decade" | "title";
+            /** Kind */
+            kind: string;
             /** Value */
             value: string;
         };

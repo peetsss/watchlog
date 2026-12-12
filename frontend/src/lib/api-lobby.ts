@@ -25,11 +25,6 @@ export type LobbyAction =
   | "next-round"
   | "finalize";
 
-export type IdeaVocabularyView = {
-  genres: string[];
-  decades: string[];
-};
-
 export type LobbyIdeaInput = {
   kind: LobbyIdeaKind;
   value: string;
