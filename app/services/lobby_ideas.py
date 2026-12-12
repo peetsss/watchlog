@@ -42,6 +42,8 @@ GENRES: Final[tuple[str, ...]] = (
 
 
 def normalize_ideas(ideas: Sequence[LobbyIdeaIn]) -> list[idea_rules.ParsedIdea]:
+    if len(ideas) > idea_rules.MAX_IDEAS:
+        raise InvalidChoiceError(f"Pick at most {idea_rules.MAX_IDEAS} ideas.")
     normalized: list[idea_rules.ParsedIdea] = []
     seen: set[str] = set()
     for index, idea in enumerate(ideas):
@@ -62,19 +64,7 @@ def normalize_ideas(ideas: Sequence[LobbyIdeaIn]) -> list[idea_rules.ParsedIdea]
             continue
         seen.add(parsed.normalized_value)
         normalized.append(parsed)
-    if len(normalized) > idea_rules.MAX_IDEAS:
-        raise InvalidChoiceError(f"Pick at most {idea_rules.MAX_IDEAS} ideas.")
     return normalized
-
-
-async def load_ideas(db: AsyncSession, lobby_id: UUID) -> list[LobbyIdea]:
-    return list(
-        await db.scalars(
-            select(LobbyIdea)
-            .where(LobbyIdea.lobby_id == lobby_id)
-            .order_by(LobbyIdea.position, LobbyIdea.created_at, LobbyIdea.id)
-        )
-    )
 
 
 async def replace_ideas(
@@ -134,5 +124,11 @@ async def replace_ideas(
 
 async def vocabulary(db: AsyncSession) -> IdeaVocabulary:
     years = await db.scalars(select(Movie.release_year).where(Movie.release_year.is_not(None)).distinct())
-    decades = sorted({f"{year // 10 * 10}s" for year in years if year is not None})
+    decades = sorted(
+        {
+            f"{year // 10 * 10}s"
+            for year in years
+            if year is not None and idea_rules.MIN_YEAR <= year <= idea_rules.MAX_YEAR
+        }
+    )
     return IdeaVocabulary(genres=list(GENRES), decades=decades)

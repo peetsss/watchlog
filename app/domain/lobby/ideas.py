@@ -87,6 +87,8 @@ def aggregate_cloud(rows: Iterable[tuple[str, str, str, UUID]]) -> list[CloudIde
 
 
 def _decade(start: int) -> ParsedIdea:
+    if start % 10 != 0:
+        raise ValueError("Use a decade like 1990s or an exact year like 1999.")
     if start < 1880 or start > 2090:
         raise ValueError("That decade is out of range.")
     return ParsedIdea(DECADE, f"{start}s", f"decade:{start}")

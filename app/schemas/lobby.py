@@ -39,7 +39,7 @@ class FinalistRef(BaseModel):
 
 
 class LobbyIdeaIn(BaseModel):
-    kind: Literal["genre", "decade", "title"]
+    kind: str
     value: str
 
 

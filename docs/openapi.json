@@ -1265,11 +1265,6 @@
       "LobbyIdeaIn": {
         "properties": {
           "kind": {
-            "enum": [
-              "genre",
-              "decade",
-              "title"
-            ],
             "title": "Kind",
             "type": "string"
           },

@@ -100,8 +100,8 @@ async def select_idea_pool(
     selected = selected[:size]
 
     fill_slots = size - len(selected)
-    fill = (
-        await select_normal_pool(
+    if fill_slots > 0:
+        fill = await select_normal_pool(
             db,
             group_id=lobby.group_id,
             size=fill_slots,
@@ -109,23 +109,25 @@ async def select_idea_pool(
             model_digest=model_digest,
             exclude_movie_ids=excluded | set(selected),
         )
-        if fill_slots > 0
-        else recommendations.PoolSelection(movie_ids=[], strategy=rules.POOL_POPULAR)
+        strategy = fill.strategy
+        movie_ids = fill.movie_ids
+    else:
+        strategy = await _empty_fill_strategy(db, lobby, model, model_digest)
+        movie_ids = []
+    return recommendations.PoolSelection(
+        movie_ids=list(dict.fromkeys(selected + movie_ids))[:size],
+        strategy=strategy,
     )
-    movie_ids = list(dict.fromkeys(selected + fill.movie_ids))[:size]
-    return recommendations.PoolSelection(movie_ids=movie_ids, strategy=fill.strategy)
 
 
 def _group_ideas(
     ideas: Iterable[LobbyIdea],
 ) -> tuple[list[tuple[idea_rules.ParsedIdea, int]], list[tuple[idea_rules.ParsedIdea, int]]]:
-    grouped: dict[str, tuple[idea_rules.ParsedIdea, set[UUID]]] = {}
-    for idea in ideas:
-        parsed = idea_rules.ParsedIdea(idea.kind, idea.value, idea.normalized_value)
-        current, people = grouped.get(idea.normalized_value, (parsed, set()))
-        grouped[idea.normalized_value] = (current, people | {idea.participant_id})
+    cloud = idea_rules.aggregate_cloud(
+        (idea.kind, idea.value, idea.normalized_value, idea.participant_id) for idea in ideas
+    )
     ordered = sorted(
-        ((parsed, len(people)) for parsed, people in grouped.values()),
+        ((idea_rules.ParsedIdea(idea.kind, idea.label, idea.normalized_value), idea.count) for idea in cloud),
         key=lambda item: (-item[1], item[0].value.casefold(), item[0].normalized_value),
     )
     titles = [(parsed, weight) for parsed, weight in ordered if parsed.kind == idea_rules.TITLE]
@@ -191,6 +193,18 @@ async def _resolve_title(db: AsyncSession, value: str, excluded: Collection[int]
         limit=5,
     )
     return hits[0].movie.id if hits else None
+
+
+async def _empty_fill_strategy(
+    db: AsyncSession,
+    lobby: Lobby,
+    model: str | None,
+    model_digest: str | None,
+) -> str:
+    if lobby.group_id is None or model is None or model_digest is None:
+        return rules.POOL_POPULAR
+    centroid = await recommendations.taste_centroid(db, lobby.group_id, model=model, model_digest=model_digest)
+    return rules.POOL_TASTE if centroid is not None else rules.POOL_POPULAR
 
 
 async def _popular_selection(

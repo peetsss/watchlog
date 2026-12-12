@@ -151,7 +151,7 @@ async def seed_taste_group(
     return group, liked, taste + diverse
 
 
-async def test_idea_validation_cap_and_dedupe(client: AsyncClient, movie_factory: Callable[..., int]) -> None:
+async def test_idea_cap_and_dedupe(client: AsyncClient, movie_factory: Callable[..., int]) -> None:
     seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
     await register_member(client)
     lobby = await create_lobby(client)
@@ -168,21 +168,6 @@ async def test_idea_validation_cap_and_dedupe(client: AsyncClient, movie_factory
     )
     assert too_many.status_code == 400
     assert too_many.json()["error"]["code"] == "invalid_choice"
-
-    unknown_genre = await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Nope"}])
-    assert unknown_genre.status_code == 400
-
-    bad_decade = await put_ideas(client, lobby["uuid"], [{"kind": "decade", "value": "sometime"}])
-    assert bad_decade.status_code == 400
-
-    blocked = await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "shit"}])
-    assert blocked.status_code == 400
-
-    too_long = await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "x" * 81}])
-    assert too_long.status_code == 400
-
-    empty = await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "  "}])
-    assert empty.status_code == 400
 
     deduped = await put_ideas(
         client,
@@ -201,6 +186,37 @@ async def test_idea_validation_cap_and_dedupe(client: AsyncClient, movie_factory
         {"kind": "title", "label": "Heat", "normalized": "title:heat", "count": 1},
     ]
     assert state["idea_count"] == 2
+
+
+async def test_idea_validation(client: AsyncClient, movie_factory: Callable[..., int]) -> None:
+    seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+
+    for payload in [
+        [{"kind": "genre", "value": "Nope"}],
+        [{"kind": "decade", "value": "sometime"}],
+        [{"kind": "decade", "value": "1999s"}],
+        [{"kind": "decade", "value": "15s"}],
+        [{"kind": "title", "value": "shit"}],
+        [{"kind": "title", "value": "x" * 81}],
+        [{"kind": "title", "value": "  "}],
+        [{"kind": "garbage", "value": "Heat"}],
+    ]:
+        response = await put_ideas(client, lobby["uuid"], payload)
+        assert response.status_code == 400, payload
+        assert response.json()["error"]["code"] == "invalid_choice", payload
+
+    accepted = await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "decade", "value": "90s"},
+            {"kind": "decade", "value": "1999"},
+        ],
+    )
+    assert accepted.status_code == 200
+    assert [idea["value"] for idea in accepted.json()["lobby"]["viewer_ideas"]] == ["1990s", "1999"]
 
 
 async def test_ideas_replace_remove_and_are_idempotent(
@@ -255,8 +271,7 @@ async def test_ideas_are_anonymous_and_count_distinct_people(
         assert host_state["word_cloud"] == [
             {"kind": "genre", "label": "Comedy", "normalized": "genre:comedy", "count": 2}
         ]
-        assert "bob" not in str(host_state["word_cloud"])
-        assert lobby["viewer_id"] not in str(host_state["word_cloud"])
+        assert set(host_state["word_cloud"][0]) == {"kind", "label", "normalized", "count"}
 
         left = await bob_client.post(
             f"/api/lobby/{lobby['uuid']}/leave/",
@@ -298,7 +313,25 @@ async def test_ideas_require_a_ready_participant_and_csrf(
     assert closed.json()["error"]["code"] == "invalid_state"
 
 
-async def test_ideas_are_broadcast_after_the_commit(
+async def test_idea_submission_is_rate_limited(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+
+    for _ in range(30):
+        response = await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Comedy"}])
+        assert response.status_code == 200
+
+    limited = await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Comedy"}])
+
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "rate_limited"
+
+
+async def test_ideas_broadcast_the_new_version(
     client: AsyncClient,
     app: FastAPI,
     movie_factory: Callable[..., int],
@@ -421,6 +454,93 @@ async def test_open_lobby_start_puts_ideas_first_and_tops_up(
     assert adult not in pool
 
 
+async def test_more_than_five_titles_are_all_included(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    titles = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=100 + index,
+            title=f"Title {index}",
+            year=2000 + index,
+            genres=["Drama"],
+            popularity=10 - index,
+        )
+        for index in range(6)
+    ]
+    filler = seed_movie(movie_factory, tmdb_id=200, title="Filler", year=2010, genres=["Western"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": f"Title {i}"} for i in range(3)])
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_open_lobby(bob_client, lobby["uuid"])
+        await put_ideas(
+            bob_client,
+            lobby["uuid"],
+            [{"kind": "title", "value": f"Title {i}"} for i in range(3, 6)],
+        )
+        await lobby_action(bob_client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert set(pool[:6]) == set(titles)
+    assert filler in pool
+
+
+async def test_exact_year_filter_leads_the_deck(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    movie = seed_movie(movie_factory, tmdb_id=1, title="Nineteen ninety nine", year=1999, genres=["Drama"])
+    filler = seed_movie(movie_factory, tmdb_id=2, title="Filler", year=2001, genres=["Comedy"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "decade", "value": "1999"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    assert lobby_pool(test_database, lobby["uuid"]) == [movie, filler]
+
+
+async def test_title_search_falls_back_to_a_lexical_match(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    movie = seed_movie(movie_factory, tmdb_id=1, title="The Matrix", year=1999, genres=["Science Fiction"])
+    filler = seed_movie(movie_factory, tmdb_id=2, title="Filler", year=2001, genres=["Comedy"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "Matri"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    assert lobby_pool(test_database, lobby["uuid"]) == [movie, filler]
+
+
+async def test_unresolvable_title_is_skipped(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    filler = seed_movie(movie_factory, tmdb_id=1, title="Filler", year=2001, genres=["Comedy"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "Zzzzzzz"}])
+
+    started = await lobby_action(client, lobby["uuid"], "start")
+
+    assert started["pool_size"] == 1
+    assert lobby_pool(test_database, lobby["uuid"]) == [filler]
+
+
 async def test_idea_weights_follow_distinct_people(
     client: AsyncClient,
     app: FastAPI,
@@ -541,7 +661,7 @@ async def test_group_idea_deck_keeps_matches_first_then_the_mix(
     test_database: Settings,
     movie_factory: Callable[..., int],
 ) -> None:
-    group, _, _ = await seed_taste_group(client, app, test_database, movie_factory)
+    group, _, movies = await seed_taste_group(client, app, test_database, movie_factory)
     comedy = seed_movie(
         movie_factory,
         tmdb_id=9100,
@@ -556,36 +676,40 @@ async def test_group_idea_deck_keeps_matches_first_then_the_mix(
 
     await lobby_action(client, lobby["uuid"], "start")
 
+    taste = movies[0:3]
+    diverse = movies[3:6]
     pool = lobby_pool(test_database, lobby["uuid"])
-    assert pool[0] == comedy
+    assert pool == [comedy, diverse[0], taste[0], diverse[1], taste[1], diverse[2], taste[2]]
     state = await lobby_state(client, lobby["uuid"])
     assert state["pool_strategy"] == "taste"
-    assert len(pool) == 7
 
 
 async def test_start_without_ideas_keeps_the_creation_pool(
     client: AsyncClient,
+    test_database: Settings,
     movie_factory: Callable[..., int],
 ) -> None:
     seed_movie(movie_factory, tmdb_id=1, title="One", year=2001, genres=["Comedy"])
     seed_movie(movie_factory, tmdb_id=2, title="Two", year=2002, genres=["Drama"])
     await register_member(client)
     lobby = await create_lobby(client)
-    pool = await lobby_state(client, lobby["uuid"])
+    before = lobby_pool(test_database, lobby["uuid"])
 
     await lobby_action(client, lobby["uuid"], "start")
 
     started = await lobby_state(client, lobby["uuid"])
-    assert started["pool_size"] == pool["pool_size"]
+    assert lobby_pool(test_database, lobby["uuid"]) == before
+    assert started["pool_size"] == len(before)
     assert started["pool_strategy"] == "popular"
 
 
 async def test_late_join_can_shape_the_deck_and_restart_resets_ideas(
     client: AsyncClient,
     app: FastAPI,
+    test_database: Settings,
     movie_factory: Callable[..., int],
 ) -> None:
-    seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
+    heat = seed_movie(movie_factory, tmdb_id=1, title="Heat", year=1995, genres=["Action"])
     await register_member(client)
     lobby = await create_lobby(client)
 
@@ -600,6 +724,7 @@ async def test_late_join_can_shape_the_deck_and_restart_resets_ideas(
 
         await lobby_action(client, lobby["uuid"], "ready")
         await lobby_action(client, lobby["uuid"], "start")
+        assert lobby_pool(test_database, lobby["uuid"]) == [heat]
         await lobby_action(client, lobby["uuid"], "end")
         response = await client.post(
             f"/api/lobby/{lobby['uuid']}/restart/",
