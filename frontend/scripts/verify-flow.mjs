@@ -456,6 +456,8 @@ try {
   await assertReelFits(alice, "844x390");
   await alice.setViewportSize({ width: 1024, height: 500 });
   await assertReelFits(alice, "1024x500");
+  await alice.setViewportSize({ width: 1024, height: 768 });
+  await assertReelFits(alice, "1024x768");
   await alice.setViewportSize({ width: 1024, height: 600 });
   await assertReelDetails(alice, "1024x600");
   await alice.setViewportSize({ width: 1440, height: 1000 });
@@ -522,6 +524,13 @@ try {
     .getByRole("heading", { name: "Interstellar", exact: true });
   await secondFilm.waitFor({ timeout: 10_000 });
   check("second reel film is Interstellar after the auto-advance", await secondFilm.isVisible());
+  await alice.waitForTimeout(500);
+  const advanceToasts = await alice.locator(".toast-message").allInnerTexts();
+  check(
+    "auto-advance leaves no error toast",
+    advanceToasts.every((text) => !/revealed|not available/i.test(text)),
+    JSON.stringify(advanceToasts),
+  );
   const reelPanelNextHeight = await alice
     .locator(".reel-panel")
     .evaluate((panel) => Math.round(panel.getBoundingClientRect().height));
@@ -582,6 +591,15 @@ try {
   await bob.getByRole("button", { name: "Select Inception" }).click();
   await bob.getByRole("button", { name: /Lock in Inception/ }).click();
   await alice.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
+  await alice.waitForTimeout(2500);
+  check(
+    "the final pick stays manual",
+    await alice.getByRole("button", { name: /Roll the pick/ }).isVisible(),
+  );
+  check(
+    "the winner is not rolled automatically",
+    (await alice.locator(".premiere-winner").count()) === 0,
+  );
   await alice.screenshot({ path: `${out}/06-final-picks.png`, fullPage: true });
 
   await alice.getByRole("button", { name: /Roll the pick/ }).click();
@@ -646,6 +664,7 @@ try {
       (await winnerCard.locator(".watch-card-added .avatar").count()) === 0,
     winnerAdded,
   );
+  await runAxe(alice, "group-winner");
   await winnerCard.getByRole("button", { name: /About Inception/ }).click();
   const winnerSheet = alice.getByRole("dialog");
   await winnerSheet.waitFor({ timeout: 10_000 });
@@ -653,6 +672,7 @@ try {
     "group sheet labels the movie-night winner",
     await winnerSheet.getByText(/Winner ·/).isVisible(),
   );
+  await runAxe(alice, "group-winner-sheet");
   await alice.keyboard.press("Escape");
   await winnerSheet.waitFor({ state: "detached" });
 
