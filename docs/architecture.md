@@ -170,11 +170,12 @@ a vote, reveal or winner.
   The cloud aggregates by normalised value and counts distinct people; it never
   carries identities. Ideas cascade away when the participant leaves and reset
   with the next night.
-- On start, idea genre/decade filters are OR-matched with a weight equal to the
-  number of distinct people who suggested them. Exact titles resolve through
-  local retrieval. Up to five idea matches lead the deck, then the normal mix
-  fills the rest, so both halves can reach the ten-finalist cap. Short decks top
-  up from the normal pool; with no ideas the creation-time pool is kept.
+- On start, exact titles resolve through local retrieval and lead the deck.
+  Genre/decade filters are OR-matched with a weight equal to the number of
+  distinct people who suggested them; up to five of those matches follow the
+  titles. The normal mix fills the rest, so both halves can reach the
+  ten-finalist cap. Short decks top up from the normal pool; with no ideas the
+  creation-time pool is kept.
 - Ready players are the players; unready non-host members are removed on start.
   The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
