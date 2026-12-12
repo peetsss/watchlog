@@ -8,19 +8,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.domain.lobby import actions as action_specs
+from app.domain.lobby import ideas as idea_rules
 from app.domain.lobby import rules
 from app.models.group import Group
-from app.models.lobby import Lobby, LobbyParticipant, LobbyPick, LobbyVote
+from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.movie import Movie
 from app.schemas.lobby import (
     BallotEntry,
     Capabilities,
     FinalistRef,
     JoinPreview,
+    LobbyIdeaRef,
     LobbyState,
     LobbySummary,
     PlayerRef,
     VoteTally,
+    WordCloudEntry,
 )
 from app.schemas.movies import MovieSummary
 from app.schemas.watch import WatchAvailability
@@ -54,6 +57,7 @@ class LobbySnapshot:
     picks: list[LobbyPick]
     movies: Mapping[int, Movie]
     watch_by_movie: Mapping[int, WatchAvailability]
+    ideas: tuple[LobbyIdea, ...]
 
     @classmethod
     async def load(
@@ -63,6 +67,7 @@ class LobbySnapshot:
         *,
         include_votes: bool = True,
         include_movies: bool = True,
+        include_ideas: bool = False,
         watch_region: str | None = None,
         watch_ttl_seconds: int = 0,
     ) -> LobbySnapshot:
@@ -72,6 +77,7 @@ class LobbySnapshot:
                 [lobby],
                 include_votes=include_votes,
                 include_movies=include_movies,
+                include_ideas=include_ideas,
                 watch_region=watch_region,
                 watch_ttl_seconds=watch_ttl_seconds,
             )
@@ -85,6 +91,7 @@ class LobbySnapshot:
         *,
         include_votes: bool = True,
         include_movies: bool = True,
+        include_ideas: bool = False,
         watch_region: str | None = None,
         watch_ttl_seconds: int = 0,
     ) -> dict[UUID, LobbySnapshot]:
@@ -108,6 +115,14 @@ class LobbySnapshot:
             if group_ids
             else {}
         )
+        ideas_by_lobby: dict[UUID, list[LobbyIdea]] = {}
+        if include_ideas:
+            for idea in await db.scalars(
+                select(LobbyIdea)
+                .where(LobbyIdea.lobby_id.in_(lobby_ids))
+                .order_by(LobbyIdea.position, LobbyIdea.created_at, LobbyIdea.id)
+            ):
+                ideas_by_lobby.setdefault(idea.lobby_id, []).append(idea)
         votes_by_lobby: dict[UUID, list[LobbyVote]] = {}
         picks_by_lobby: dict[UUID, list[LobbyPick]] = {}
         if include_votes:
@@ -146,6 +161,7 @@ class LobbySnapshot:
                 picks=picks_by_lobby.get(lobby.id, []),
                 movies=movie_map,
                 watch_by_movie=watch_by_lobby[lobby.id],
+                ideas=tuple(ideas_by_lobby.get(lobby.id, [])),
             )
             for lobby in lobbies
         }
@@ -208,6 +224,17 @@ class LobbySnapshot:
 
         ordered = _ordered_participants(lobby, participants)
         players = _player_refs(lobby, ordered)
+        viewer_ideas = [
+            LobbyIdeaRef(kind=idea.kind, value=idea.value, normalized=idea.normalized_value)
+            for idea in self.ideas
+            if idea.participant_id == viewer_participant.id
+        ]
+        word_cloud = [
+            WordCloudEntry(kind=idea.kind, label=idea.label, normalized=idea.normalized_value, count=idea.count)
+            for idea in idea_rules.aggregate_cloud(
+                (idea.kind, idea.value, idea.normalized_value, idea.participant_id) for idea in self.ideas
+            )
+        ]
         pick_counts = _pick_counts(lobby, picks)
         finalists = _finalist_refs(
             lobby,
@@ -247,6 +274,9 @@ class LobbySnapshot:
             player_count=len(players),
             ready_count=sum(1 for player in players if player.is_ready),
             pool_strategy=lobby.pool_strategy,
+            viewer_ideas=viewer_ideas,
+            word_cloud=word_cloud,
+            idea_count=len(word_cloud),
             pool_size=len(lobby.pool or []),
             pool_index=lobby.pool_index,
             round_number=round_number,
@@ -484,6 +514,7 @@ async def get_state(db: AsyncSession, lobby_id: UUID, viewer: Viewer, settings: 
     snapshot = await LobbySnapshot.load(
         db,
         await get_lobby(db, lobby_id),
+        include_ideas=True,
         watch_region=viewer_region(viewer, settings),
         watch_ttl_seconds=settings.watch_provider_ttl_seconds,
     )

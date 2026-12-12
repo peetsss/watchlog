@@ -5,10 +5,10 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.domain.lobby import rules
+from app.domain.lobby import actions as action_specs
 from app.models.group import Group
-from app.schemas.lobby import LobbyState
-from app.services import lobby_actions, lobby_events, lobby_membership, lobby_projection
+from app.schemas.lobby import LobbyIdeasRequest, LobbyState
+from app.services import lobby_actions, lobby_events, lobby_ideas, lobby_membership, lobby_projection
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby as create_lobby_service
 from app.services.lobby_lifecycle import restart_lobby as restart_lobby_service
@@ -45,7 +45,6 @@ async def create_lobby(
     *,
     group: Group | None = None,
     publisher: Publisher,
-    pool_strategy: str = rules.POOL_RANDOM,
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
@@ -53,7 +52,6 @@ async def create_lobby(
             db,
             host,
             group=group,
-            pool_strategy=pool_strategy,
             embedding_model=settings.embedding_model,
             embedding_model_digest=settings.embedding_model_digest,
         )
@@ -99,6 +97,8 @@ async def execute_action(
                 embedding_model=settings.embedding_model,
                 embedding_model_digest=settings.embedding_model_digest,
             )
+        elif action == action_specs.START.name:
+            outcome = await lobby_actions.start_lobby(db, lobby_id, viewer, payload, settings=settings)
         else:
             outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
         unit.record(outcome)
@@ -115,3 +115,19 @@ async def execute_action(
                 state=state,
             )
         return StateOutcome(state=state, changed=outcome.changed)
+
+
+async def replace_ideas(
+    db: AsyncSession,
+    publisher: Publisher,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: LobbyIdeasRequest,
+    settings: Settings,
+) -> LobbyState:
+    unit = LobbyUnit(db, publisher)
+    async with unit.transaction():
+        outcome = await lobby_ideas.replace_ideas(db, lobby_id, viewer, payload.ideas)
+        unit.record(outcome)
+        await unit.flush_changes()
+        return await lobby_projection.get_state(db, outcome.lobby.id, viewer, settings)

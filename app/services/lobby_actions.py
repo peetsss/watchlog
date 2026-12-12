@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.domain.lobby import actions as action_specs
 from app.domain.lobby import engine, rules
 from app.domain.lobby.actions import (
@@ -31,6 +32,7 @@ from app.domain.lobby.exceptions import (
     NotHostError,
 )
 from app.models.lobby import Lobby, LobbyParticipant
+from app.services import lobby_pool
 from app.services.identity import Viewer
 from app.services.lobby_pipeline import perform_game_action, perform_removal
 from app.services.lobby_store import SaveOutcome, host_participant, load_game, participants
@@ -100,6 +102,7 @@ async def _prepare_start(
     db: AsyncSession,
     lobby: Lobby,
     current_participants: list[LobbyParticipant],
+    settings: Settings | None,
 ) -> list[LobbyParticipant]:
     host = host_participant(current_participants, lobby)
     if host is None:
@@ -111,6 +114,16 @@ async def _prepare_start(
         if participant.id not in participating_ids:
             await db.delete(participant)
     await db.flush()
+    if settings is not None:
+        selection = await lobby_pool.select_idea_pool(
+            db,
+            lobby,
+            model=settings.embedding_model,
+            model_digest=settings.embedding_model_digest,
+        )
+        if selection is not None:
+            lobby.pool = selection.movie_ids
+            lobby.pool_strategy = selection.strategy
     return await participants(db, lobby.id)
 
 
@@ -119,13 +132,15 @@ async def start_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
+    *,
+    settings: Settings | None = None,
 ) -> SaveOutcome:
     return await perform_game_action(
         db,
         lobby_id,
         viewer,
         spec=action_specs.START,
-        prepare=_prepare_start,
+        prepare=lambda db, lobby, current: _prepare_start(db, lobby, current, settings),
         apply=lambda game, participant: engine.start(game, game.ready | {str(participant.id)}),
         reason="start",
     )

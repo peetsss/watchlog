@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.movies import MovieSummary
 from app.schemas.watch import WatchAvailability
@@ -38,6 +38,33 @@ class FinalistRef(BaseModel):
     watch: WatchAvailability | None = None
 
 
+class LobbyIdeaIn(BaseModel):
+    kind: Literal["genre", "decade", "title"]
+    value: str
+
+
+class LobbyIdeaRef(BaseModel):
+    kind: Literal["genre", "decade", "title"]
+    value: str
+    normalized: str
+
+
+class WordCloudEntry(BaseModel):
+    kind: Literal["genre", "decade", "title"]
+    label: str
+    normalized: str
+    count: int
+
+
+class LobbyIdeasRequest(BaseModel):
+    ideas: list[LobbyIdeaIn] = Field(default_factory=list)
+
+
+class IdeaVocabulary(BaseModel):
+    genres: list[str]
+    decades: list[str]
+
+
 class Capabilities(BaseModel):
     can_start: bool
     can_unready: bool
@@ -67,6 +94,9 @@ class LobbyState(BaseModel):
     player_count: int
     ready_count: int
     pool_strategy: Literal["random", "taste", "popular"]
+    viewer_ideas: list[LobbyIdeaRef]
+    word_cloud: list[WordCloudEntry]
+    idea_count: int
     pool_size: int
     pool_index: int
     round_number: int
@@ -132,4 +162,3 @@ class ActiveEnvelope(BaseModel):
 
 class CreateLobbyRequest(BaseModel):
     group_uuid: str | None = None
-    pool_strategy: Literal["random", "taste"] = "random"

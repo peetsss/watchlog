@@ -661,7 +661,7 @@ async def test_group_lobby_pool_keeps_up_next_and_excludes_watched(
 
     lobby = await create_group_lobby(client, group["id"])
 
-    assert lobby["pool_strategy"] == "random"
+    assert lobby["pool_strategy"] == "popular"
     assert lobby["pool_size"] == 1
     started = await lobby_action(client, lobby["uuid"], "start")
     assert started["current_movie"]["id"] == up_next
@@ -675,7 +675,7 @@ async def test_group_lobby_falls_back_to_popular_without_taste_signals(
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
 
-    lobby = await create_group_lobby(client, group["id"], "taste")
+    lobby = await create_group_lobby(client, group["id"])
 
     assert lobby["pool_strategy"] == "popular"
     assert lobby["pool_size"] == 3
@@ -689,13 +689,13 @@ async def test_group_lobby_resolves_a_taste_pool(
 ) -> None:
     group = await seed_taste_signal(client, app, test_database, movie_factory)
 
-    lobby = await create_group_lobby(client, group["id"], "taste")
+    lobby = await create_group_lobby(client, group["id"])
 
     assert lobby["pool_strategy"] == "taste"
     assert lobby["pool_size"] == 1
 
 
-async def test_group_lobby_random_ignores_taste_history(
+async def test_group_lobby_ignores_a_requested_strategy(
     client: AsyncClient,
     app: FastAPI,
     test_database: Settings,
@@ -705,21 +705,8 @@ async def test_group_lobby_random_ignores_taste_history(
 
     lobby = await create_group_lobby(client, group["id"], "random")
 
-    assert lobby["pool_strategy"] == "random"
+    assert lobby["pool_strategy"] == "taste"
     assert lobby["pool_size"] == 1
-
-
-async def test_group_lobby_defaults_to_random_with_taste_history(
-    client: AsyncClient,
-    app: FastAPI,
-    test_database: Settings,
-    movie_factory: Callable[..., int],
-) -> None:
-    group = await seed_taste_signal(client, app, test_database, movie_factory)
-
-    lobby = await create_group_lobby(client, group["id"])
-
-    assert lobby["pool_strategy"] == "random"
 
 
 async def test_group_lobby_restarts_a_taste_pool(
@@ -729,7 +716,7 @@ async def test_group_lobby_restarts_a_taste_pool(
     movie_factory: Callable[..., int],
 ) -> None:
     group = await seed_taste_signal(client, app, test_database, movie_factory)
-    lobby = await create_group_lobby(client, group["id"], "taste")
+    lobby = await create_group_lobby(client, group["id"])
     await lobby_action(client, lobby["uuid"], "end")
 
     response = await client.post(
@@ -743,37 +730,7 @@ async def test_group_lobby_restarts_a_taste_pool(
     assert restarted["pool_size"] == 1
 
 
-@pytest.mark.parametrize("strategy", ["popular", "garbage"])
-async def test_group_lobby_rejects_an_unknown_strategy(
-    client: AsyncClient,
-    strategy: str,
-) -> None:
-    await register_member(client)
-    group = await create_group(client, "Friday Film Club")
-
-    response = await client.post(
-        f"/api/groups/{group['id']}/lobbies",
-        json={"pool_strategy": strategy},
-        headers=csrf_headers(current_csrf(client)),
-    )
-
-    assert response.status_code == 422
-
-
-async def test_open_lobby_rejects_the_taste_strategy(client: AsyncClient) -> None:
-    await register_member(client)
-
-    response = await client.post(
-        "/api/lobby/",
-        json={"pool_strategy": "taste"},
-        headers=csrf_headers(current_csrf(client)),
-    )
-
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "invalid_action"
-
-
-async def test_open_lobby_uses_a_random_pool(
+async def test_open_lobby_uses_a_diverse_popular_pool(
     client: AsyncClient,
     movie_factory: Callable[..., int],
 ) -> None:
@@ -782,24 +739,8 @@ async def test_open_lobby_uses_a_random_pool(
 
     lobby = await create_lobby(client)
 
-    assert lobby["pool_strategy"] == "random"
+    assert lobby["pool_strategy"] == "popular"
     assert lobby["pool_size"] == 3
-
-
-@pytest.mark.parametrize("strategy", ["popular", "garbage"])
-async def test_open_lobby_rejects_an_unknown_strategy(
-    client: AsyncClient,
-    strategy: str,
-) -> None:
-    await register_member(client)
-
-    response = await client.post(
-        "/api/lobby/",
-        json={"pool_strategy": strategy},
-        headers=csrf_headers(current_csrf(client)),
-    )
-
-    assert response.status_code == 422
 
 
 async def test_group_lobby_restart_skips_inactive_members(

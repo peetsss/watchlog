@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
     Uuid,
     false,
     func,
@@ -115,6 +116,42 @@ class LobbyParticipant(Base):
     display_name: Mapped[str] = mapped_column(String(150), nullable=False)
     is_ready: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class LobbyIdea(Base):
+    __tablename__ = "lobby_ideas"
+    __table_args__ = (
+        CheckConstraint("kind IN ('genre', 'decade', 'title')", name="kind"),
+        UniqueConstraint(
+            "lobby_id",
+            "participant_id",
+            "normalized_value",
+            name="uq_lobby_ideas_participant_value",
+        ),
+        Index("ix_lobby_ideas_lobby_id", "lobby_id"),
+        Index("ix_lobby_ideas_participant_id", "participant_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    lobby_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("lobbies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    participant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("lobby_participants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    value: Mapped[str] = mapped_column(String(80), nullable=False)
+    normalized_value: Mapped[str] = mapped_column(String(120), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,

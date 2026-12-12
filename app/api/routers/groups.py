@@ -82,14 +82,12 @@ async def create_group_lobby(
     payload: CreateLobbyRequest | None = None,
 ) -> LobbyStateEnvelope:
     viewer = Viewer.for_user(context.user)
-    pool_strategy = payload.pool_strategy if payload is not None else "random"
     state = await lobby_intents.create_lobby(
         db,
         viewer,
         settings,
         group=context.group,
         publisher=hub.publish,
-        pool_strategy=pool_strategy,
     )
     return LobbyStateEnvelope(lobby=state)
 
