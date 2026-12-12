@@ -24,8 +24,8 @@ Compose reads `.env`. The production values are:
 | `WATCHLOG_RESEND_API_KEY` | Resend key |
 | `WATCHLOG_SENTRY_DSN` | optional Sentry DSN |
 
-`WATCHLOG_SECRET_KEY` is reserved for future signing use; rotating it does not
-revoke sessions today, but production validation requires it. Keep
+`WATCHLOG_SECRET_KEY` is reserved for signing use; rotating it does not revoke
+sessions today, but production validation requires it. Keep
 `127.0.0.1,localhost` in `WATCHLOG_ALLOWED_HOSTS`; the container health check and
 the deploy readiness probe connect through loopback. Full defaults live in
 `.env.template`; the validation rules live in
@@ -202,9 +202,9 @@ just watch-providers --scope popular --limit 500
   task refreshes group-watchlist providers and the worker prefetches active
   finalists.
 - `embed_movies.py` fills `movie_embeddings` for the configured model and
-  digest. Dense retrieval is backend-only until the Phase 4 API cutover. Compose
-  defaults `WATCHLOG_OLLAMA_URL` to `host.docker.internal:11434`; the host-run
-  CLI uses `127.0.0.1:11434`.
+  digest. Dense retrieval is live; query-time hybrid is opt-in and defaults off.
+  Compose defaults `WATCHLOG_OLLAMA_URL` to `host.docker.internal:11434`; the
+  host-run CLI uses `127.0.0.1:11434`.
 - Do not call JustWatch directly. Keep the TMDB and JustWatch attribution
   visible in the app; removing it can revoke API access.
 
@@ -249,7 +249,7 @@ just embed --verify      # exits non-zero when coverage is zero
 ```
 
 `just embed --verify` reports coverage and nearest neighbours for the configured
-model and digest. Do not enable the Phase 4 dense search until it passes. Set
+model and digest. The dense stage is live. Set
 `WATCHLOG_EMBEDDING_REFRESH_ENABLED=true` only after the backfill; it gates both
 the per-insert refresh and the nightly sweep. `WATCHLOG_EMBEDDING_QUERY_ENABLED`
 gates query-time hybrid; it defaults false, so the search box stays lexical.
