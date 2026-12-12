@@ -185,7 +185,8 @@ a vote, reveal or winner.
   without a winner.
 - Picks hide until everyone has picked. `finalize` takes the most-picked
   finalist; ties go to the lower movie id. Early finalize with no picks also
-  finishes without a winner. Group winners join the watchlist.
+  finishes without a winner. Group winners join the watchlist with
+  `source=movie_night`; manually added films keep `source=member`.
 
 | Action | Who | When |
 | --- | --- | --- |
@@ -276,6 +277,8 @@ snapshot, never a live list render.
   `movie_watch_providers` stores normalised offer types and provider metadata.
 - Freshness is 24 h (`WATCHLOG_WATCH_PROVIDER_TTL_SECONDS`). Stale rows render
   with `stale: true` and refresh in the background or on detail.
+- Movie detail backfills empty director/writers/cast once from TMDB and persists
+  the credits; `scripts/backfill_credits.py` covers the older catalogue.
 - A failed fetch records `last_error`/`last_attempt_at` unless a newer snapshot
   landed in flight. Retry is gated 15 min unless forced. No snapshot means
   detail shows temporarily unavailable; compact lobby omits the badge.
@@ -346,4 +349,6 @@ one Redis; WebSockets are best-effort with REST recovery.
   `title` suggestion. The cloud aggregates normalised ideas and counts distinct
   people; identities never leave the server.
 - **Finalist** — a movie that survives the vote rounds and reaches the final
-  pick; **Winner** is the group's final choice recorded on the lobby.
+  pick; **Winner** is the group's final choice recorded on the lobby. A group
+  entry won by a movie night is labeled **Winner**; manual entries keep their
+  member credit.

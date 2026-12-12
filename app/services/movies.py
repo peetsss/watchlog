@@ -15,6 +15,32 @@ from app.services.viewer_session import viewer_region
 from app.services.watch_providers import get_watch_availability
 
 
+def credits_from_details(details: dict[str, object]) -> dict[str, str | None]:
+    credits = as_dict(details.get("credits"))
+    crew = as_list(credits.get("crew"))
+    cast = as_list(credits.get("cast"))
+    return {
+        "director": joined_names([item for item in crew if isinstance(item, dict) and item.get("job") == "Director"]),
+        "writers": joined_names(
+            [item for item in crew if isinstance(item, dict) and item.get("job") in {"Writer", "Screenplay", "Story"}]
+        ),
+        "actors": joined_names(cast),
+    }
+
+
+def needs_credit_refresh(movie: Movie) -> bool:
+    return movie.director is None and movie.writers is None and movie.actors is None
+
+
+def apply_credits_from_details(movie: Movie, details: dict[str, object]) -> bool:
+    changed = False
+    for field, value in credits_from_details(details).items():
+        if value is not None and getattr(movie, field) is None:
+            setattr(movie, field, value)
+            changed = True
+    return changed
+
+
 def create_movie_from_details(details: dict[str, object], media_type: str) -> Movie:
     if media_type not in {"movie", "series"}:
         raise ValueError(f"Unsupported media type: {media_type}")
@@ -23,9 +49,7 @@ def create_movie_from_details(details: dict[str, object], media_type: str) -> Mo
     if tmdb_id is None:
         raise ValueError("TMDB details are missing a numeric id")
 
-    credits = as_dict(details.get("credits"))
-    crew = as_list(credits.get("crew"))
-    cast = as_list(credits.get("cast"))
+    credits = credits_from_details(details)
     keywords_block = as_dict(details.get("keywords"))
     keywords = as_list(keywords_block.get("keywords")) or as_list(keywords_block.get("results"))
     external_ids = as_dict(details.get("external_ids"))
@@ -49,11 +73,9 @@ def create_movie_from_details(details: dict[str, object], media_type: str) -> Mo
         adult=details.get("adult") is True,
         genres=joined_names(details.get("genres")),
         keywords=joined_names(keywords),
-        director=joined_names([item for item in crew if isinstance(item, dict) and item.get("job") == "Director"]),
-        writers=joined_names(
-            [item for item in crew if isinstance(item, dict) and item.get("job") in {"Writer", "Screenplay", "Story"}]
-        ),
-        actors=joined_names(cast),
+        director=credits["director"],
+        writers=credits["writers"],
+        actors=credits["actors"],
         country=joined_names(details.get("production_countries")),
         original_language=as_str(details.get("original_language")),
         spoken_languages=joined_names(details.get("spoken_languages")),
@@ -144,6 +166,11 @@ async def get_movie_detail(
     movie = await db.get(Movie, movie_id)
     if movie is None:
         raise AppError("Movie not found.", code="not_found", status_code=404)
+    if refresh and movie.tmdb_id is not None and needs_credit_refresh(movie):
+        details = await client.get_details(movie.tmdb_id, movie.media_type)
+        if details is not None and apply_credits_from_details(movie, details):
+            await db.commit()
+            await db.refresh(movie)
     region = viewer_region(viewer, settings)
     watch = await get_watch_availability(
         db,

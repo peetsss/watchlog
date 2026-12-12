@@ -38,12 +38,13 @@ export function MovieDetailBody({
   const swipe = useSheetSwipe(open, () => onOpenChange(false));
   const closeRef = useRef<HTMLButtonElement>(null);
   useOverlayRegistration(open);
+  const cast = detail?.cast.slice(0, 5) ?? [];
   const credits = [
     { label: "Director", value: movie.director ?? detail?.director },
     ...(detail
       ? [
           { label: "Writers", value: detail.writers.length ? detail.writers.join(", ") : null },
-          { label: "Cast", value: detail.cast.length ? detail.cast.join(", ") : null },
+          { label: "Cast", value: cast.length ? cast.join(", ") : null },
           { label: "Language", value: detail.language },
         ]
       : []),

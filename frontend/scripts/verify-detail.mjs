@@ -60,6 +60,12 @@ try {
   const directorRow = dialog.locator(".detail-credits div").filter({ hasText: "Director" });
   await directorRow.waitFor({ timeout: 10_000 });
   check("detail shows the director", (await directorRow.innerText()).includes("Christopher Nolan"));
+  const writersRow = dialog.locator(".detail-credits div").filter({ hasText: "Writers" });
+  await writersRow.waitFor({ timeout: 10_000 });
+  check("detail shows the writers", (await writersRow.innerText()).includes("Christopher Nolan"));
+  const castRow = dialog.locator(".detail-credits div").filter({ hasText: "Cast" });
+  await castRow.waitFor({ timeout: 10_000 });
+  check("detail shows the cast", (await castRow.innerText()).includes("Leonardo DiCaprio"));
   check(
     "detail shows where to watch",
     await dialog.getByRole("heading", { name: "Where to watch" }).isVisible(),

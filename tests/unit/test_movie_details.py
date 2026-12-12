@@ -2,7 +2,12 @@ from datetime import date
 
 import pytest
 
-from app.services.movies import create_movie_from_details
+from app.models.movie import Movie
+from app.services.movies import (
+    apply_credits_from_details,
+    create_movie_from_details,
+    needs_credit_refresh,
+)
 
 MOVIE_DETAILS: dict[str, object] = {
     "id": 438631,
@@ -89,3 +94,22 @@ def test_invalid_media_type_is_rejected() -> None:
 def test_missing_id_is_rejected() -> None:
     with pytest.raises(ValueError, match="numeric id"):
         create_movie_from_details({"title": "Dune"}, "movie")
+
+
+def test_apply_credits_fills_only_the_missing_fields() -> None:
+    movie = Movie(tmdb_id=438631, title="Dune", media_type="movie", director="Existing Director")
+
+    changed = apply_credits_from_details(movie, MOVIE_DETAILS)
+
+    assert changed is True
+    assert movie.director == "Existing Director"
+    assert movie.writers == "Jon Spaihts"
+    assert movie.actors == "Timothée Chalamet, Rebecca Ferguson"
+
+
+def test_credit_refresh_only_when_the_section_is_empty() -> None:
+    empty = Movie(tmdb_id=1, title="Empty", media_type="movie")
+    partial = Movie(tmdb_id=2, title="Partial", media_type="movie", director="Denis Villeneuve")
+
+    assert needs_credit_refresh(empty) is True
+    assert needs_credit_refresh(partial) is False

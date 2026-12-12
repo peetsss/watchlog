@@ -52,6 +52,17 @@ describe("MovieDetailBody", () => {
     expect(screen.getByText("A Writer")).toBeInTheDocument();
   });
 
+  it("shows the top five cast members", () => {
+    const detail = movieDetailToView(
+      movieDetail({ actors: "One, Two, Three, Four, Five, Six, Seven" }),
+    );
+
+    renderBody({ detail });
+
+    expect(screen.getByText("One, Two, Three, Four, Five")).toBeInTheDocument();
+    expect(screen.queryByText(/Six/)).not.toBeInTheDocument();
+  });
+
   it("closes through the dialog close button", async () => {
     const onOpenChange = vi.fn();
     renderBody({ onOpenChange });
