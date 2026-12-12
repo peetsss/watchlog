@@ -154,6 +154,19 @@ describe("WaitingRoom ideas", () => {
     );
   });
 
+  it("does not send an out-of-range decade as a decade", async () => {
+    const onUpdateIdeas = renderRoom();
+
+    await userEvent.type(
+      screen.getByLabelText("Add a genre, decade or movie title"),
+      "2100s{Enter}",
+    );
+
+    await waitFor(() =>
+      expect(onUpdateIdeas).toHaveBeenCalledWith([{ kind: "title", value: "2100s" }]),
+    );
+  });
+
   it("removes one idea and keeps the rest", async () => {
     const lobby = readyLobby({
       viewer_ideas: [
@@ -192,7 +205,9 @@ describe("WaitingRoom ideas", () => {
     });
     rerender(roomElement(second, vi.fn().mockResolvedValue(null)));
 
-    expect(screen.getByText(/The room has 2 ideas/)).toBeInTheDocument();
+    const announcement = screen.getByText(/The room has 2 ideas/);
+    expect(announcement).toBeInTheDocument();
+    expect(announcement.closest('[role="status"]')).toHaveAttribute("aria-live", "polite");
   });
 
   it("stops at three ideas", () => {

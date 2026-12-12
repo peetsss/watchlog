@@ -33,9 +33,15 @@ function ideaIcon(kind: LobbyIdeaKind) {
 }
 
 function isDecade(value: string): boolean {
-  if (/^\d{4}$/.test(value)) return true;
+  if (/^\d{4}$/.test(value)) {
+    const year = Number(value);
+    return year >= 1888 && year <= 2100;
+  }
   const match = /^(\d{2,4})s$/i.exec(value);
-  return match !== null && Number(match[1]) % 10 === 0;
+  if (match === null) return false;
+  const raw = Number(match[1]);
+  const start = match[1].length === 2 ? (raw <= 29 ? 2000 + raw : 1900 + raw) : raw;
+  return start >= 1880 && start <= 2090 && start % 10 === 0;
 }
 
 function ideaInput(idea: LobbyIdeaView): LobbyIdeaInput {
@@ -77,6 +83,7 @@ export function WaitingRoom({
   const displayUrl = `${window.location.origin.replace(/^https?:\/\//, "")}/join/${lobby.uuid}`;
   const inviteUrl = `${window.location.origin}/join/${lobby.uuid}`;
   const atLimit = lobby.viewerIdeas.length >= MAX_IDEAS;
+  const vocabularyPending = vocabulary.isPending;
 
   const suggestions = useMemo(() => {
     const query = draft.trim().toLocaleLowerCase();
@@ -139,6 +146,7 @@ export function WaitingRoom({
   };
 
   const addDraft = async () => {
+    if (vocabularyPending) return;
     const cleaned = draft.trim();
     if (!cleaned) return;
     if (exactGenre) {
@@ -272,10 +280,16 @@ export function WaitingRoom({
                     id="idea-input"
                     className="text-input idea-input"
                     value={draft}
-                    placeholder={atLimit ? "Three ideas is the limit" : IDEA_PLACEHOLDER}
+                    placeholder={
+                      atLimit
+                        ? "Three ideas is the limit"
+                        : vocabularyPending
+                          ? "Loading suggestions…"
+                          : IDEA_PLACEHOLDER
+                    }
                     autoComplete="off"
                     maxLength={80}
-                    disabled={atLimit || savingIdeas}
+                    disabled={atLimit || savingIdeas || vocabularyPending}
                     onChange={(event) => {
                       setDraft(event.target.value);
                       setIdeaError(null);
@@ -316,6 +330,12 @@ export function WaitingRoom({
                     <Film size={13} aria-hidden="true" />
                     Use “{draft.trim()}” as a movie title
                   </button>
+                ) : null}
+
+                {vocabulary.isError ? (
+                  <p className="field-help">
+                    Suggestions are unavailable. You can still add a movie title or a decade.
+                  </p>
                 ) : null}
 
                 {ideaError ? (

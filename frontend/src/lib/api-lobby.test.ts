@@ -38,7 +38,6 @@ describe("createLobby", () => {
 
     expect(post).toHaveBeenCalledWith("/api/groups/{group_id}/lobbies", {
       params: { path: { group_id: "group-1" } },
-      body: {},
     });
   });
 

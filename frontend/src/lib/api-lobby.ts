@@ -114,7 +114,6 @@ export async function createLobby(groupId?: string): Promise<LobbyView> {
     ? await unwrap<LobbyStateEnvelope>(
         api.POST("/api/groups/{group_id}/lobbies", {
           params: { path: { group_id: groupId } },
-          body: {},
         }),
       )
     : await unwrap<LobbyStateEnvelope>(api.POST("/api/lobby/", { body: {} }));
