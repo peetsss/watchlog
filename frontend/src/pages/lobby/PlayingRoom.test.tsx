@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/api-movies", () => ({
@@ -17,12 +18,14 @@ function renderRoom({
   revealed,
   remainingCount = 2,
   send = vi.fn<Send>().mockResolvedValue(true),
+  strict = false,
 }: {
   revealed: boolean;
   remainingCount?: number;
   send?: ReturnType<typeof vi.fn<Send>>;
+  strict?: boolean;
 }) {
-  renderWithProviders(
+  const room = (
     <PlayingRoom
       lobby={lobbyToView(
         lobbyState({
@@ -35,8 +38,9 @@ function renderRoom({
       send={send}
       pendingAction={null}
       onOpenFilm={vi.fn()}
-    />,
+    />
   );
+  renderWithProviders(strict ? <StrictMode>{room}</StrictMode> : room);
   return send;
 }
 
@@ -62,6 +66,16 @@ describe("PlayingRoom auto-advance", () => {
     });
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith("next-round");
+  });
+
+  it("keeps the timer through StrictMode's effect replay", () => {
+    const send = renderRoom({ revealed: true, strict: true });
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("does not advance before the reveal", () => {

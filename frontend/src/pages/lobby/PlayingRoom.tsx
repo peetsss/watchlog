@@ -75,6 +75,7 @@ export function PlayingRoom({
       void sendRef.current("next-round");
     }, 2000);
     return () => {
+      scheduledReveal.current = null;
       if (autoAdvanceTimer.current !== null) {
         window.clearTimeout(autoAdvanceTimer.current);
         autoAdvanceTimer.current = null;
