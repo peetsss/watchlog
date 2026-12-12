@@ -10,12 +10,29 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-from app.services.lobby_finished import BACKFILL_MOVIE_NIGHT_SOURCES_SQL
-
 revision: str = "000j_group_movie_source"
 down_revision: str | None = "000i_lobby_ideas"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
+
+BACKFILL_MOVIE_NIGHT_SOURCES_SQL = """
+UPDATE group_movies AS gm
+SET source = 'movie_night'
+WHERE gm.source = 'member'
+  AND EXISTS (
+    SELECT 1
+    FROM lobbies AS l
+    LEFT JOIN lobby_participants AS host ON host.id = l.host_participant_id
+    WHERE l.group_id = gm.group_id
+      AND l.winner_movie_id = gm.movie_id
+      AND l.type = 'group'
+      AND l.status = 'finished'
+      AND l.finished_at IS NOT NULL
+      AND gm.added_at >= l.finished_at - interval '10 seconds'
+      AND gm.added_at <= l.finished_at + interval '1 minute'
+      AND host.user_id IS NOT DISTINCT FROM gm.suggested_by_id
+  )
+"""
 
 
 def upgrade() -> None:

@@ -141,6 +141,49 @@ def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -
     assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == manual_group.id)) == "member"
 
 
+def test_backfill_leaves_another_members_in_window_add_manual(sync_session: Session) -> None:
+    finished_at = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)
+    host = User(username="host", email="host@example.com", password_hash="unused")
+    member = User(username="member", email="member@example.com", password_hash="unused")
+    group = Group(name="Host picks")
+    movie = Movie(tmdb_id=920005, title="Contested", media_type="movie")
+    sync_session.add_all([host, member, group, movie])
+    sync_session.flush()
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[movie.id],
+        finalists=[movie.id],
+        winner_movie_id=movie.id,
+        finished_at=finished_at,
+        version=0,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    host_seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    sync_session.add(host_seat)
+    sync_session.flush()
+    lobby.host_participant_id = host_seat.id
+    sync_session.add(
+        GroupMovie(
+            group_id=group.id,
+            movie_id=movie.id,
+            suggested_by_id=member.id,
+            status="up_next",
+            source="member",
+            added_at=finished_at + timedelta(seconds=1),
+        )
+    )
+    sync_session.commit()
+
+    updated = backfill_movie_night_sources(sync_session)
+    sync_session.commit()
+
+    assert updated == 0
+    assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == group.id)) == "member"
+
+
 async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> None:
     group = Group(name="Friday Film Club")
     movie = Movie(tmdb_id=920002, title="Dune", media_type="movie")

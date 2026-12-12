@@ -35,9 +35,9 @@ def winner_row(event: LobbyFinished, host_user_id: int | None) -> GroupMovie:
     )
 
 
-# Rows inserted by the winner recorder are created at the lobby's finished_at.
-# A matching row created earlier was a manual addition that later won a night;
-# leave it as a member entry rather than guessing.
+# Rows inserted by the winner recorder are created at the lobby's finished_at
+# and credited to the host. A matching manual row by another member, or one
+# created long before the finish, stays a member entry rather than guessing.
 BACKFILL_MOVIE_NIGHT_SOURCES_SQL = """
 UPDATE group_movies AS gm
 SET source = 'movie_night'
@@ -45,6 +45,7 @@ WHERE gm.source = 'member'
   AND EXISTS (
     SELECT 1
     FROM lobbies AS l
+    LEFT JOIN lobby_participants AS host ON host.id = l.host_participant_id
     WHERE l.group_id = gm.group_id
       AND l.winner_movie_id = gm.movie_id
       AND l.type = 'group'
@@ -52,6 +53,7 @@ WHERE gm.source = 'member'
       AND l.finished_at IS NOT NULL
       AND gm.added_at >= l.finished_at - interval '10 seconds'
       AND gm.added_at <= l.finished_at + interval '1 minute'
+      AND host.user_id IS NOT DISTINCT FROM gm.suggested_by_id
   )
 """
 

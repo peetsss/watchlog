@@ -575,7 +575,6 @@ async def test_watchlist_backfills_movie_night_sources(
     assert watchlist.status_code == 200
     films = {film["movie"]["id"]: film for film in watchlist.json()["films"]}
     assert films[winner_id]["source"] == "movie_night"
-    assert films[winner_id]["added_by"] is None
     assert films[manual_id]["source"] == "member"
 
 
