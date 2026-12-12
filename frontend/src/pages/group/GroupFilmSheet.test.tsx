@@ -65,6 +65,21 @@ describe("GroupFilmSheet", () => {
     expect(screen.getByText("Loading scores…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Score this movie/ })).toBeInTheDocument();
     expect(screen.getByText("In the club")).toBeInTheDocument();
+    expect(screen.getByText("Added by alice · 1 Jan 2024")).toBeInTheDocument();
+  });
+
+  it("shows a movie-night winner without a lobby creator", () => {
+    useFilmScoresMock.mockReturnValue({
+      data: [],
+      scores: [],
+      isPending: false,
+      isError: false,
+    } as never);
+
+    renderSheet(film({ source: "movie_night", added_by: null }));
+
+    expect(screen.getByText("Winner · 1 Jan 2024")).toBeInTheDocument();
+    expect(screen.queryByText(/Added by/)).not.toBeInTheDocument();
   });
 
   it("renders sorted scores and marks the viewer", async () => {

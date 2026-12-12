@@ -28,12 +28,14 @@ describe("groupFilmProvenance", () => {
     const view = groupFilmToView(groupFilm());
 
     expect(groupFilmProvenance(view)).toBe("alice · 1 Jan 2024");
+    expect(groupFilmProvenance(view, { prefixAddedBy: true })).toBe("Added by alice · 1 Jan 2024");
   });
 
   it("labels a movie-night winner without a person", () => {
     const view = groupFilmToView(groupFilm({ source: "movie_night", added_by: null }));
 
     expect(groupFilmProvenance(view)).toBe("Winner · 1 Jan 2024");
+    expect(groupFilmProvenance(view, { prefixAddedBy: true })).toBe("Winner · 1 Jan 2024");
   });
 });
 

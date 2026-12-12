@@ -144,8 +144,14 @@ export function groupFilmToView(film: ApiGroupFilm): GroupFilmView {
 
 export function groupFilmProvenance(
   film: Pick<GroupFilmView, "source" | "addedAt" | "addedBy">,
+  { prefixAddedBy = false }: { prefixAddedBy?: boolean } = {},
 ): string {
   const date = formatDate(film.addedAt);
   if (film.source === "movie_night") return `Winner · ${date}`;
-  return film.addedBy ? `${film.addedBy.name} · ${date}` : date;
+  if (film.addedBy) {
+    return prefixAddedBy
+      ? `Added by ${film.addedBy.name} · ${date}`
+      : `${film.addedBy.name} · ${date}`;
+  }
+  return date;
 }

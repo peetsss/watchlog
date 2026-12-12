@@ -4,7 +4,6 @@ import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import { MovieDetailBody } from "../../components/MovieDetailBody";
 import type { GroupFilmView, GroupSummaryView } from "../../lib/adapters";
-import { formatDate } from "../../lib/adapters";
 import { useFilmScores } from "../../lib/api-groups";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
@@ -125,15 +124,9 @@ export function GroupFilmSheet({
                 </span>
               </div>
               <div className="detail-club-row">
-                {film.source === "movie_night" ? (
-                  <span className="detail-muted">{groupFilmProvenance(film)}</span>
-                ) : film.addedBy ? (
-                  <span className="detail-muted">
-                    Added by {film.addedBy.name} · {formatDate(film.addedAt)}
-                  </span>
-                ) : (
-                  <span className="detail-muted">{formatDate(film.addedAt)}</span>
-                )}
+                <span className="detail-muted">
+                  {groupFilmProvenance(film, { prefixAddedBy: true })}
+                </span>
                 <span className="detail-chip">{watched ? "Watched" : "Up next"}</span>
               </div>
             </div>
