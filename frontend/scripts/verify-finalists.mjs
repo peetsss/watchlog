@@ -47,6 +47,20 @@ function fixture(count, classic) {
               <span>2026 · 100 min · Drama</span>
             </span>
           </button>
+          <div class="premiere-watch">
+            ${
+              index % 3 === 2
+                ? ""
+                : `<div class="watch-compact">
+                    <span class="watch-compact-label">Where to watch</span>
+                    <span class="watch-compact-providers">
+                      <span class="watch-provider">Netflix</span>
+                      <span class="watch-provider">Prime Video</span>
+                    </span>
+                    <a class="watch-source-link" href="#">via JustWatch</a>
+                  </div>`
+            }
+          </div>
           <button type="button" class="premiere-about">About</button>
         </article>`,
     )
@@ -279,16 +293,41 @@ try {
       const cards = Array.from(document.querySelectorAll(".premiere-card"));
       const frameRect = frame.getBoundingClientRect();
       const rows = new Map();
+      const watchByRow = new Map();
+      const aboutByRow = new Map();
 
       for (const card of cards) {
         const rect = card.getBoundingClientRect();
         const top = Math.round(rect.top);
         rows.set(top, (rows.get(top) ?? 0) + 1);
+        const watch = card.querySelector(".premiere-watch")?.getBoundingClientRect();
+        const about = card.querySelector(".premiere-about")?.getBoundingClientRect();
+        if (watch) {
+          const row = watchByRow.get(top) ?? { tops: [], heights: [] };
+          row.tops.push(Math.round(watch.top));
+          row.heights.push(Math.round(watch.height));
+          watchByRow.set(top, row);
+        }
+        if (about) {
+          const bottoms = aboutByRow.get(top) ?? [];
+          bottoms.push(Math.round(about.bottom));
+          aboutByRow.set(top, bottoms);
+        }
       }
 
       return {
         rows: Array.from(rows.values()),
         widths: cards.map((card) => Math.round(card.getBoundingClientRect().width)),
+        watchAligned: Array.from(watchByRow.values()).every(
+          (row) => Math.max(...row.tops) - Math.min(...row.tops) <= 1,
+        ),
+        watchReserved: Array.from(watchByRow.values()).every((row) =>
+          row.heights.every((height) => height >= 58),
+        ),
+        aboutAligned: Array.from(aboutByRow.values()).every(
+          (bottoms) => Math.max(...bottoms) - Math.min(...bottoms) <= 1,
+        ),
+        watch: Array.from(watchByRow.values()).flatMap((row) => row.tops),
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;
@@ -309,6 +348,17 @@ try {
         ? result.widths.every((width) => width >= test.min && width <= test.max)
         : result.widths.every((width) => width === test.fixed),
       JSON.stringify(result.widths),
+    );
+    check(`${test.label}: provider rows align`, result.watchAligned, JSON.stringify(result.watch));
+    check(
+      `${test.label}: provider rows reserve space`,
+      result.watchReserved,
+      JSON.stringify(result.watch),
+    );
+    check(
+      `${test.label}: about buttons bottom-align`,
+      result.aboutAligned,
+      JSON.stringify(result.watch),
     );
     check(
       `${test.label}: cards inside the viewport`,

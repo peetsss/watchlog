@@ -139,7 +139,9 @@ export function FinalRoom({
                     ) : null}
                   </span>
                 </button>
-                <WhereToWatch watch={finalist.watch} compact />
+                <div className="premiere-watch">
+                  <WhereToWatch watch={finalist.watch} compact />
+                </div>
                 <button
                   type="button"
                   className="premiere-about"
