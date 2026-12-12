@@ -12,6 +12,7 @@ from app.core.config import Settings
 from app.models.embedding import MovieEmbedding
 from app.services.embeddings import EMBED_DIMENSIONS
 from tests.api.helpers import (
+    add_film,
     create_group,
     create_group_lobby,
     create_guest,
@@ -899,6 +900,56 @@ async def test_group_lobby_winner_is_added_to_the_watchlist(
     assert films[0]["movie"]["id"] == target
     assert films[0]["source"] == "movie_night"
     assert films[0]["added_by"] is None
+
+
+async def test_repeated_next_round_is_a_no_op(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    lobby = await create_group_lobby(client, group["id"])
+    await lobby_action(client, lobby["uuid"], "ready")
+    started = await lobby_action(client, lobby["uuid"], "start")
+    current = started["current_movie"]["id"]
+    await lobby_action(client, lobby["uuid"], "vote", {"movie_id": current, "choice": "interested"})
+    first = await lobby_action(client, lobby["uuid"], "next-round")
+
+    second = await lobby_action(client, lobby["uuid"], "next-round")
+
+    assert first["status"] == "playing"
+    assert second["status"] == first["status"]
+    assert second["pool_index"] == first["pool_index"]
+    assert second["round_number"] == first["round_number"]
+    assert second["current_movie"]["id"] == first["current_movie"]["id"]
+
+
+async def test_a_pre_existing_manual_row_stays_a_member_entry(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    movie_id = movie_factory(tmdb_id=930001, title="Already suggested")
+    await add_film(client, group["id"], 930001)
+    lobby = await create_group_lobby(client, group["id"])
+    await lobby_action(client, lobby["uuid"], "ready")
+    started = await lobby_action(client, lobby["uuid"], "start")
+    assert started["current_movie"]["id"] == movie_id
+    await lobby_action(client, lobby["uuid"], "vote", {"movie_id": movie_id, "choice": "interested"})
+    final = await lobby_action(client, lobby["uuid"], "next-round")
+    target = final["finalists"][0]["movie"]["id"]
+    await lobby_action(client, lobby["uuid"], "pick", {"movie_id": target})
+    await lobby_action(client, lobby["uuid"], "finalize")
+
+    watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+
+    assert watchlist.status_code == 200
+    films = watchlist.json()["films"]
+    assert len(films) == 1
+    assert films[0]["source"] == "member"
+    assert films[0]["added_by"]["username"] == "alice"
 
 
 async def test_group_lobby_restart_copies_current_members(

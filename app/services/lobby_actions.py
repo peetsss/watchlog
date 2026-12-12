@@ -184,10 +184,6 @@ async def next_round(
     viewer: Viewer,
     payload: Payload,
 ) -> SaveOutcome:
-    def require_revealed(lobby: Lobby, _: LobbyParticipant) -> None:
-        if not lobby.revealed:
-            raise InvalidStateError("This movie has not been revealed yet.")
-
     return await perform_game_action(
         db,
         lobby_id,
@@ -195,7 +191,6 @@ async def next_round(
         spec=action_specs.NEXT_ROUND,
         apply=lambda game, _: engine.next_round(game),
         reason="next_round",
-        precondition=require_revealed,
     )
 
 
