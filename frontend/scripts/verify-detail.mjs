@@ -66,6 +66,14 @@ try {
   const castRow = dialog.locator(".detail-credits div").filter({ hasText: "Cast" });
   await castRow.waitFor({ timeout: 10_000 });
   check("detail shows the cast", (await castRow.innerText()).includes("Leonardo DiCaprio"));
+  const detailOrder = (await dialog.locator(".detail-body .detail-section h3").allInnerTexts()).map(
+    (heading) => heading.toLowerCase(),
+  );
+  check(
+    "credits sit directly under the story",
+    detailOrder.indexOf("the credits") === detailOrder.indexOf("the story") + 1,
+    JSON.stringify(detailOrder),
+  );
   check(
     "detail shows where to watch",
     await dialog.getByRole("heading", { name: "Where to watch" }).isVisible(),

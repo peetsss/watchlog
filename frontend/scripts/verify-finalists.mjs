@@ -47,6 +47,7 @@ function fixture(count, classic) {
               <span class="premiere-meta">${index % 4 === 3 ? "" : "2026 · 100 min · Drama"}</span>
             </span>
           </button>
+          <button type="button" class="premiere-about">About</button>
           <div class="premiere-watch">
             ${
               index % 3 === 2
@@ -61,7 +62,6 @@ function fixture(count, classic) {
                   </div>`
             }
           </div>
-          <button type="button" class="premiere-about">About</button>
         </article>`,
     )
     .join("");
@@ -324,13 +324,25 @@ try {
         watchReserved: Array.from(watchByRow.values()).every((row) =>
           row.heights.every((height) => height >= 88),
         ),
-        aboutAligned: Array.from(aboutByRow.values()).every(
-          (bottoms) => Math.max(...bottoms) - Math.min(...bottoms) <= 2,
-        ),
         watch: Array.from(watchByRow.values()).flatMap((row) =>
           row.tops.map((top, index) => ({ top, height: row.heights[index] })),
         ),
         about: Array.from(aboutByRow.values()).flat(),
+        watchBelowAbout: cards.every((card) => {
+          const about = card.querySelector(".premiere-about")?.getBoundingClientRect();
+          const watch = card.querySelector(".premiere-watch")?.getBoundingClientRect();
+          return Boolean(about && watch && about.bottom <= watch.top + 1);
+        }),
+        watchCentered: cards.every((card) => {
+          const compact = card.querySelector(".premiere-watch .watch-compact");
+          if (!(compact instanceof HTMLElement)) return true;
+          const providers = compact.querySelector(".watch-compact-providers");
+          return (
+            getComputedStyle(compact).textAlign === "center" &&
+            (!(providers instanceof HTMLElement) ||
+              getComputedStyle(providers).justifyContent === "center")
+          );
+        }),
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;
@@ -359,10 +371,11 @@ try {
       JSON.stringify(result.watch),
     );
     check(
-      `${test.label}: about buttons bottom-align`,
-      result.aboutAligned,
+      `${test.label}: where to watch sits under About`,
+      result.watchBelowAbout,
       JSON.stringify(result.about),
     );
+    check(`${test.label}: where to watch is centered`, result.watchCentered);
     check(
       `${test.label}: cards inside the viewport`,
       result.contained && !result.lineupOverflow,
