@@ -103,9 +103,6 @@ export function MovieDetailBody({
               <p>{movie.description || "No synopsis yet."}</p>
             </section>
 
-            {detail ? <MovieRatings movie={detail} /> : null}
-            {detail ? <WhereToWatch watch={detail.watch} /> : null}
-
             <section className="detail-section">
               <h3>The credits</h3>
               {creditsPending ? (
@@ -125,6 +122,9 @@ export function MovieDetailBody({
                 <p className="detail-muted">No credits yet.</p>
               )}
             </section>
+
+            {detail ? <MovieRatings movie={detail} /> : null}
+            {detail ? <WhereToWatch watch={detail.watch} /> : null}
 
             {afterCredits}
           </div>

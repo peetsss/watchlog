@@ -42,6 +42,17 @@ describe("MovieDetailBody", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
+  it("puts the credits directly under the story", () => {
+    renderBody();
+
+    const story = screen.getByText("The story").closest("section");
+    const credits = screen.getByText("The credits").closest("section");
+    const ratings = screen.getByText("Ratings & links").closest("section");
+
+    expect(story?.nextElementSibling).toBe(credits);
+    expect(credits?.nextElementSibling).toBe(ratings);
+  });
+
   it("keeps the summary director when detail has no director", () => {
     const detail = movieDetailToView(movieDetail({ director: null, writers: "A Writer" }));
     const summary = { ...detail, director: "Summary Director" };
