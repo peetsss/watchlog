@@ -177,6 +177,7 @@ def test_group_contract_fields() -> None:
         "id",
         "movie",
         "status",
+        "source",
         "added_at",
         "added_by",
         "club_score",

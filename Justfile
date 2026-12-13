@@ -94,6 +94,10 @@ embed *args:
 watch-providers *args:
     uv run python scripts/backfill_watch_providers.py {{args}}
 
+# backfill missing TMDB credits on catalogue movies
+credits *args:
+    uv run python scripts/backfill_credits.py {{args}}
+
 # backfill the movie catalogue from TMDB
 sync-catalog *args:
     uv run python scripts/sync_catalog.py {{args}}

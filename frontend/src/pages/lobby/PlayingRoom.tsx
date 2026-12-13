@@ -50,10 +50,38 @@ export function PlayingRoom({
   const movieDetail = useMovieDetail(movie?.id ?? null);
   const overlayOpen = useOverlayOpen();
   const votingRef = useRef(false);
+  const autoAdvanceTimer = useRef<number | null>(null);
+  const scheduledReveal = useRef<string | null>(null);
+  const sendRef = useRef(send);
+
+  useEffect(() => {
+    sendRef.current = send;
+  }, [send]);
 
   useEffect(() => {
     if (pendingAction !== "vote") votingRef.current = false;
   }, [pendingAction]);
+
+  useEffect(() => {
+    if (movie?.id == null || !lobby.revealed) {
+      scheduledReveal.current = null;
+      return;
+    }
+    const revealKey = `${movie.id}:${lobby.poolIndex}`;
+    if (scheduledReveal.current === revealKey) return;
+    scheduledReveal.current = revealKey;
+    autoAdvanceTimer.current = window.setTimeout(() => {
+      autoAdvanceTimer.current = null;
+      void sendRef.current("next-round");
+    }, 2000);
+    return () => {
+      scheduledReveal.current = null;
+      if (autoAdvanceTimer.current !== null) {
+        window.clearTimeout(autoAdvanceTimer.current);
+        autoAdvanceTimer.current = null;
+      }
+    };
+  }, [lobby.poolIndex, lobby.revealed, movie?.id]);
 
   const castVote = useCallback(
     (choice: LobbyVote) => {
@@ -106,6 +134,13 @@ export function PlayingRoom({
     segments - 1,
     Math.floor((lobby.poolIndex / Math.max(lobby.poolSize, 1)) * segments),
   );
+  const moveOn = () => {
+    if (autoAdvanceTimer.current !== null) {
+      window.clearTimeout(autoAdvanceTimer.current);
+      autoAdvanceTimer.current = null;
+    }
+    void send("next-round");
+  };
 
   return (
     <section className="reel-room" data-no-pull>
@@ -287,10 +322,7 @@ export function PlayingRoom({
                 ))}
               </div>
 
-              <Button
-                onClick={() => void send("next-round")}
-                disabled={pendingAction === "next-round"}
-              >
+              <Button onClick={moveOn} disabled={pendingAction === "next-round"}>
                 {pendingAction === "next-round" ? (
                   <>
                     <Loader2 className="spin" size={15} /> Moving on…

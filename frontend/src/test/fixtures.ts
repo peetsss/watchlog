@@ -208,6 +208,7 @@ export function groupFilm(overrides: Partial<GroupFilm> = {}): GroupFilm {
     id: 10,
     movie: movieSummary(),
     status: "up_next",
+    source: "member",
     added_at: "2024-01-01T00:00:00Z",
     added_by: { id: 1, username: "alice", initials: "AL", color: "#123456" },
     club_score: null,

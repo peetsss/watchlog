@@ -8,6 +8,7 @@ import pytest
 import time_machine
 from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy import text
 
 from app.api.deps import get_tmdb_client
 from app.core.config import Settings
@@ -26,6 +27,9 @@ from tests.api.helpers import (
     set_film_status,
 )
 from tests.conftest import _database_url
+from tests.migrations import load_migration
+
+BACKFILL_SQL = load_migration("000j_group_movie_source").BACKFILL_MOVIE_NIGHT_SOURCES_SQL
 
 
 class FailingTMDB:
@@ -518,6 +522,7 @@ async def test_add_film_is_idempotent(
     assert film["movie"]["id"] == movie_id
     assert film["movie"]["title"] == "Inception"
     assert film["status"] == "up_next"
+    assert film["source"] == "member"
     assert film["club_score"] is None
     assert film["score_count"] == 0
     assert film["your_score"] is None
@@ -529,6 +534,51 @@ async def test_add_film_is_idempotent(
     watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
     assert watchlist.status_code == 200
     assert len(watchlist.json()["films"]) == 1
+
+
+async def test_watchlist_backfills_movie_night_sources(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    winner_id = movie_factory(tmdb_id=910001, title="Winner")
+    manual_id = movie_factory(tmdb_id=910002, title="Manual")
+    finished_at = datetime.now(UTC) - timedelta(minutes=5)
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            """
+            INSERT INTO lobbies (id, group_id, type, status, pool, finalists, winner_movie_id, version, finished_at)
+            VALUES (gen_random_uuid(), %s::uuid, 'group', 'finished', '[]'::jsonb, '[]'::jsonb, %s, 0, %s)
+            """,
+            (group["id"], winner_id, finished_at),
+        )
+        connection.execute(
+            """
+            INSERT INTO group_movies (group_id, movie_id, status, source, added_at)
+            VALUES (%s::uuid, %s, 'up_next', 'member', %s), (%s::uuid, %s, 'up_next', 'member', %s)
+            """,
+            (
+                group["id"],
+                winner_id,
+                finished_at + timedelta(seconds=1),
+                group["id"],
+                manual_id,
+                finished_at - timedelta(minutes=10),
+            ),
+        )
+    async with app.state.sessionmaker() as session:
+        await session.execute(text(BACKFILL_SQL))
+        await session.commit()
+
+    watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
+
+    assert watchlist.status_code == 200
+    films = {film["movie"]["id"]: film for film in watchlist.json()["films"]}
+    assert films[winner_id]["source"] == "movie_night"
+    assert films[manual_id]["source"] == "member"
 
 
 async def test_scores_and_the_watched_rule(

@@ -442,6 +442,11 @@
   font-size: 9.5px;
 }
 
+.watch-card-added.is-winner {
+  color: var(--amber);
+  letter-spacing: 0.04em;
+}
+
 .group-foot {
   display: flex;
   align-items: center;

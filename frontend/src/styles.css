@@ -2738,31 +2738,6 @@ body.has-open-overlay .toast {
   height: 24px;
 }
 
-.room-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  text-align: center;
-}
-
-.room-name {
-  max-width: 280px;
-  overflow: hidden;
-  font-size: 11.5px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.room-stage {
-  color: var(--muted);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
 .room-exit {
   display: inline-flex;
   align-items: center;
@@ -5217,19 +5192,6 @@ body.has-open-overlay .toast {
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
-  }
-
-  .room-meta {
-    align-items: flex-start;
-    text-align: left;
-  }
-
-  .room-name {
-    max-width: 130px;
-  }
-
-  .room-stage {
-    display: none;
   }
 
   .lobby-top {

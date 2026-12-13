@@ -40,6 +40,7 @@ NEXT_ROUND: Final[LobbyActionSpec] = LobbyActionSpec(
     "next_round",
     ("next-round", "next_round"),
     (rules.PLAYING,),
+    noop_statuses=(rules.FINAL_ROUND, rules.FINISHED),
     prefetch_statuses=(rules.FINAL_ROUND, rules.FINISHED),
 )
 FINALIZE: Final[LobbyActionSpec] = LobbyActionSpec(

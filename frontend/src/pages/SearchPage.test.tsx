@@ -99,6 +99,7 @@ vi.mock("../lib/api-groups", () => ({
             backdrop: null,
           },
           status: "up_next",
+          source: "member",
           addedAt: "2024-01-01T00:00:00Z",
           addedBy: { id: "1", name: "alice", short: "AL", color: "#123456" },
           clubScore: null,

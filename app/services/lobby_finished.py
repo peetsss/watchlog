@@ -31,6 +31,7 @@ def winner_row(event: LobbyFinished, host_user_id: int | None) -> GroupMovie:
         group_id=event.group_id,
         movie_id=event.winner_movie_id,
         suggested_by_id=host_user_id,
+        source="movie_night",
     )
 
 
