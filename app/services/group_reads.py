@@ -315,9 +315,10 @@ async def build_films(
                 id=group_movie.id,
                 movie=MovieSummary.model_validate(movie),
                 status=group_movie.status,
+                source=group_movie.source,
                 added_at=group_movie.added_at,
                 added_by=person_ref(suggesters.get(group_movie.suggested_by_id))
-                if group_movie.suggested_by_id
+                if group_movie.suggested_by_id and group_movie.source == "member"
                 else None,
                 club_score=round_score(summary.average),
                 score_count=summary.count,

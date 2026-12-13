@@ -34,13 +34,18 @@ from app.schemas.lobby import (
     Capabilities,
     CreateLobbyRequest,
     FinalistRef,
+    IdeaVocabulary,
     JoinPreview,
     JoinPreviewEnvelope,
+    LobbyIdeaIn,
+    LobbyIdeaRef,
+    LobbyIdeasRequest,
     LobbyState,
     LobbyStateEnvelope,
     LobbySummary,
     PlayerRef,
     VoteTally,
+    WordCloudEntry,
 )
 from app.schemas.movies import MovieDetail, MovieSearchEnvelope, MovieSearchResult, SearchInteractionIn
 
@@ -77,7 +82,9 @@ EXPECTED_PATHS = {
     "/api/home",
     "/api/lobby/",
     "/api/lobby/active/",
+    "/api/lobby/ideas/vocabulary/",
     "/api/lobby/{lobby_uuid}/",
+    "/api/lobby/{lobby_uuid}/ideas/",
     "/api/lobby/{lobby_uuid}/join/",
     "/api/lobby/{lobby_uuid}/preview/",
     "/api/lobby/{lobby_uuid}/{action}/",
@@ -170,6 +177,7 @@ def test_group_contract_fields() -> None:
         "id",
         "movie",
         "status",
+        "source",
         "added_at",
         "added_by",
         "club_score",
@@ -221,6 +229,11 @@ def test_lobby_contract_fields() -> None:
     assert _fields(PlayerRef) == {"id", "name", "initials", "color", "is_host", "is_guest", "is_ready"}
     assert _fields(BallotEntry) == {"participant_id", "name", "choice"}
     assert _fields(VoteTally) == {"interested", "watched", "not_interested", "total"}
+    assert _fields(LobbyIdeaIn) == {"kind", "value"}
+    assert _fields(LobbyIdeaRef) == {"kind", "value", "normalized"}
+    assert _fields(WordCloudEntry) == {"kind", "label", "normalized", "count"}
+    assert _fields(LobbyIdeasRequest) == {"ideas"}
+    assert _fields(IdeaVocabulary) == {"genres", "decades"}
     assert _fields(FinalistRef) == {"movie", "pick_count", "viewer_picked", "watch"}
     assert _fields(Capabilities) == {
         "can_start",
@@ -250,6 +263,9 @@ def test_lobby_contract_fields() -> None:
         "player_count",
         "ready_count",
         "pool_strategy",
+        "viewer_ideas",
+        "word_cloud",
+        "idea_count",
         "pool_size",
         "pool_index",
         "round_number",
@@ -295,7 +311,7 @@ def test_lobby_contract_fields() -> None:
         "created_at",
     }
     assert _fields(ActiveEnvelope) == {"active"}
-    assert _fields(CreateLobbyRequest) == {"group_uuid", "pool_strategy"}
+    assert _fields(CreateLobbyRequest) == {"group_uuid"}
 
 
 def test_movie_contract_fields() -> None:

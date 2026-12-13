@@ -80,3 +80,13 @@ def is_allowed_name(value: str) -> bool:
     if any(compact.startswith(term) or compact.endswith(term) for term in RESERVED_NAMES | BLOCKED_TERMS):
         return False
     return True
+
+
+def is_allowed_title(value: str) -> bool:
+    if any(ord(character) < 32 for character in value):
+        return False
+    folded = unicodedata.normalize("NFKC", value).casefold()
+    if "://" in folded or "www." in folded:
+        return False
+    compact, _ = _normalized_tokens(value)
+    return compact not in BLOCKED_TERMS

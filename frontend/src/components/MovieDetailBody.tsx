@@ -17,7 +17,7 @@ type MovieDetailBodyProps = {
   eyebrow: ReactNode;
   chip?: ReactNode;
   beforeStory?: ReactNode;
-  afterCredits?: ReactNode;
+  afterWatch?: ReactNode;
   creditsPending?: boolean;
   footer: ReactNode;
 };
@@ -31,19 +31,20 @@ export function MovieDetailBody({
   eyebrow,
   chip,
   beforeStory,
-  afterCredits,
+  afterWatch,
   creditsPending = false,
   footer,
 }: MovieDetailBodyProps) {
   const swipe = useSheetSwipe(open, () => onOpenChange(false));
   const closeRef = useRef<HTMLButtonElement>(null);
   useOverlayRegistration(open);
+  const cast = detail?.cast.slice(0, 5) ?? [];
   const credits = [
     { label: "Director", value: movie.director ?? detail?.director },
     ...(detail
       ? [
           { label: "Writers", value: detail.writers.length ? detail.writers.join(", ") : null },
-          { label: "Cast", value: detail.cast.length ? detail.cast.join(", ") : null },
+          { label: "Cast", value: cast.length ? cast.join(", ") : null },
           { label: "Language", value: detail.language },
         ]
       : []),
@@ -102,9 +103,6 @@ export function MovieDetailBody({
               <p>{movie.description || "No synopsis yet."}</p>
             </section>
 
-            {detail ? <MovieRatings movie={detail} /> : null}
-            {detail ? <WhereToWatch watch={detail.watch} /> : null}
-
             <section className="detail-section">
               <h3>The credits</h3>
               {creditsPending ? (
@@ -125,7 +123,10 @@ export function MovieDetailBody({
               )}
             </section>
 
-            {afterCredits}
+            {detail ? <MovieRatings movie={detail} /> : null}
+            {detail ? <WhereToWatch watch={detail.watch} /> : null}
+
+            {afterWatch}
           </div>
 
           <div className="detail-footer">{footer}</div>

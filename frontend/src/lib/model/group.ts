@@ -1,6 +1,7 @@
 import type { components } from "../api-types";
 import type { Person } from "../person";
 import { type LobbyPreviewView, lobbyPreviewToView } from "./lobby-views";
+import { formatDate } from "./movie";
 import { type MovieSummaryView, movieSummaryToView } from "./movie-views";
 
 type ApiGroupMember = components["schemas"]["GroupMember"];
@@ -50,6 +51,7 @@ export type GroupFilmView = {
   id: number;
   movie: MovieSummaryView;
   status: "up_next" | "watched";
+  source: "member" | "movie_night";
   addedAt: string;
   addedBy: Person | null;
   clubScore: number | null;
@@ -126,6 +128,7 @@ export function groupFilmToView(film: ApiGroupFilm): GroupFilmView {
     id: film.id,
     movie: movieSummaryToView(film.movie),
     status: film.status,
+    source: film.source,
     addedAt: film.added_at,
     addedBy: film.added_by ? personRefToView(film.added_by) : null,
     clubScore: film.club_score,
@@ -137,4 +140,18 @@ export function groupFilmToView(film: ApiGroupFilm): GroupFilmView {
       status: group.status,
     })),
   };
+}
+
+export function groupFilmProvenance(
+  film: Pick<GroupFilmView, "source" | "addedAt" | "addedBy">,
+  { prefixAddedBy = false }: { prefixAddedBy?: boolean } = {},
+): string {
+  const date = formatDate(film.addedAt);
+  if (film.source === "movie_night") return `Winner · ${date}`;
+  if (film.addedBy) {
+    return prefixAddedBy
+      ? `Added by ${film.addedBy.name} · ${date}`
+      : `${film.addedBy.name} · ${date}`;
+  }
+  return date;
 }

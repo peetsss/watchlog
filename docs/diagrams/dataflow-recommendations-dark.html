@@ -64,9 +64,9 @@
     <h1>watchlog group recommendation dataflow</h1>
 
     <div class="diagram-container">
-      <svg viewBox="0 0 960 600" width="960" height="600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dataflow-recommendations-dark-title dataflow-recommendations-dark-desc">
+      <svg viewBox="0 0 960 620" width="960" height="620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dataflow-recommendations-dark-title dataflow-recommendations-dark-desc">
         <title id="dataflow-recommendations-dark-title">watchlog group recommendation dataflow</title>
-        <desc id="dataflow-recommendations-dark-desc">A host chooses a taste or random pool. The taste path reads reviews and lobby winners, averages the active movie embeddings into a centroid, ranks the catalogue by cosine distance and falls back to diverse popular picks when signals or vectors are missing. The resolved strategy and pool are stored on the lobby and projected to the room.</desc>
+        <desc id="dataflow-recommendations-dark-desc">A lobby builds a normal deck at creation: open rooms use diverse popular picks, group rooms interleave a taste half from reviews and lobby winners with a diverse popular half. At start, waiting-room ideas add weighted genre and decade filters plus exact titles, idea matches lead the deck, and the normal mix fills and tops it up. The resolved strategy and pool are stored on the lobby and projected to the room.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -96,11 +96,11 @@
         <!-- Arrow labels -->
         <rect x="620" y="108" width="48" height="12" rx="2" fill="#2d3142"/>
         <text x="644" y="117" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
-              text-anchor="middle" letter-spacing="0.06em">RANDOM</text>
+              text-anchor="middle" letter-spacing="0.06em">CREATE</text>
 
         <rect x="520" y="180" width="40" height="12" rx="2" fill="#2d3142"/>
         <text x="540" y="189" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
-              text-anchor="middle" letter-spacing="0.06em">TASTE</text>
+              text-anchor="middle" letter-spacing="0.06em">GROUP</text>
 
         <rect x="340" y="180" width="58" height="12" rx="2" fill="#2d3142"/>
         <text x="369" y="189" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
@@ -116,7 +116,7 @@
 
         <rect x="816" y="322" width="64" height="12" rx="2" fill="#2d3142"/>
         <text x="848" y="331" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace"
-              text-anchor="middle" letter-spacing="0.06em">RANDOM 25</text>
+              text-anchor="middle" letter-spacing="0.06em">NORMAL 25</text>
 
         <!-- Nodes -->
         <rect x="40" y="90" width="150" height="72" rx="6" fill="#2d3142"/>
@@ -125,9 +125,9 @@
         <text x="62" y="105" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
               text-anchor="middle" letter-spacing="0.08em">API</text>
         <text x="115" y="132" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
-              text-anchor="middle">Host choice</text>
+              text-anchor="middle">Create lobby</text>
         <text x="115" y="148" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">taste · random</text>
+              text-anchor="middle">normal deck</text>
 
         <rect x="220" y="90" width="150" height="72" rx="6" fill="#2d3142"/>
         <rect x="220" y="90" width="150" height="72" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
@@ -137,7 +137,7 @@
         <text x="295" y="132" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
               text-anchor="middle">create_lobby</text>
         <text x="295" y="148" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">group · strategy</text>
+              text-anchor="middle">group · open</text>
 
         <rect x="400" y="90" width="150" height="72" rx="6" fill="#2d3142"/>
         <rect x="400" y="90" width="150" height="72" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
@@ -145,9 +145,9 @@
         <text x="422" y="105" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace"
               text-anchor="middle" letter-spacing="0.08em">PURE</text>
         <text x="475" y="132" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
-              text-anchor="middle">select_pool</text>
+              text-anchor="middle">select_normal_pool</text>
         <text x="475" y="148" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">size · strategy</text>
+              text-anchor="middle">size · signals</text>
 
         <rect x="720" y="90" width="180" height="72" rx="6" fill="#2d3142"/>
         <rect x="720" y="90" width="180" height="72" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
@@ -155,7 +155,7 @@
         <text x="743" y="105" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace"
               text-anchor="middle" letter-spacing="0.08em">POOL</text>
         <text x="810" y="132" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
-              text-anchor="middle">Random 25</text>
+              text-anchor="middle">Normal 25</text>
         <text x="810" y="148" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
               text-anchor="middle">adult-free · watched-out</text>
 
@@ -220,7 +220,8 @@
 
         <line x1="396" y1="587" x2="424" y2="587" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
         <text x="432" y="590" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Fallback edge</text>
-      </svg>
+      <text x="480" y="610" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">START · IDEAS → WEIGHTED FILTERS + TITLES → IDEA MATCHES FIRST → NORMAL MIX → TOP-UP</text>
+</svg>
     </div>
   </div>
 </body>

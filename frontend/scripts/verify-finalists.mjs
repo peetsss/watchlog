@@ -44,10 +44,27 @@ function fixture(count, classic) {
             </span>
             <span class="premiere-card-copy">
               <strong>${title}</strong>
-              <span>2026 · 100 min · Drama</span>
+              <span class="premiere-meta">${index % 4 === 3 ? "" : "2026 · 100 min · Drama"}</span>
+              ${index === 0 ? '<span class="premiere-pick-count">2 picks</span>' : ""}
             </span>
           </button>
-          <button type="button" class="premiere-about">About</button>
+          <div class="premiere-actions">
+            <button type="button" class="premiere-about">About</button>
+            <div class="premiere-watch">
+              ${
+                index % 3 === 2
+                  ? ""
+                  : `<div class="watch-compact">
+                      <span class="watch-compact-label">Where to watch</span>
+                      <span class="watch-compact-providers">
+                        <span class="watch-provider">Netflix</span>
+                        <span class="watch-provider">Prime Video</span>
+                      </span>
+                      <a class="watch-source-link" href="#">via JustWatch</a>
+                    </div>`
+              }
+            </div>
+          </div>
         </article>`,
     )
     .join("");
@@ -279,16 +296,81 @@ try {
       const cards = Array.from(document.querySelectorAll(".premiere-card"));
       const frameRect = frame.getBoundingClientRect();
       const rows = new Map();
+      const watchByRow = new Map();
+      const aboutByRow = new Map();
 
       for (const card of cards) {
         const rect = card.getBoundingClientRect();
         const top = Math.round(rect.top);
         rows.set(top, (rows.get(top) ?? 0) + 1);
+        const watch = card.querySelector(".premiere-watch")?.getBoundingClientRect();
+        const about = card.querySelector(".premiere-about")?.getBoundingClientRect();
+        if (watch) {
+          const row = watchByRow.get(top) ?? { tops: [], heights: [] };
+          row.tops.push(Math.round(watch.top));
+          row.heights.push(Math.round(watch.height));
+          watchByRow.set(top, row);
+        }
+        if (about) {
+          const bottoms = aboutByRow.get(top) ?? [];
+          bottoms.push(Math.round(about.bottom));
+          aboutByRow.set(top, bottoms);
+        }
       }
+
+      const centered = (element, within) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const rect = range.getBoundingClientRect();
+        const bounds = within.getBoundingClientRect();
+        return Math.abs((rect.left + rect.right) / 2 - (bounds.left + bounds.right) / 2) <= 2;
+      };
+      const watchCentered = [];
+      for (const card of cards) {
+        const compact = card.querySelector(".premiere-watch .watch-compact");
+        if (!(compact instanceof HTMLElement)) continue;
+        const providers = compact.querySelector(".watch-compact-providers");
+        const source = compact.querySelector(".watch-source-link");
+        watchCentered.push(
+          (providers instanceof HTMLElement ? centered(providers, compact) : true) &&
+            (source instanceof HTMLElement ? centered(source, compact) : true),
+        );
+      }
+
+      const copyGaps = [];
+      for (const card of cards) {
+        const title = card.querySelector(".premiere-card-copy strong");
+        const meta = card.querySelector(".premiere-card-copy .premiere-meta");
+        if (!(title instanceof HTMLElement) || !(meta instanceof HTMLElement)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const titleRect = range.getBoundingClientRect();
+        copyGaps.push(Math.max(0, Math.round(meta.getBoundingClientRect().top - titleRect.bottom)));
+      }
+
+      const pick = document.querySelector(".premiere-pick-count");
 
       return {
         rows: Array.from(rows.values()),
         widths: cards.map((card) => Math.round(card.getBoundingClientRect().width)),
+        watchAligned: Array.from(watchByRow.values()).every(
+          (row) => Math.max(...row.tops) - Math.min(...row.tops) <= 2,
+        ),
+        watchReserved: Array.from(watchByRow.values()).every((row) =>
+          row.heights.every((height) => height >= 88),
+        ),
+        watch: Array.from(watchByRow.values()).flatMap((row) =>
+          row.tops.map((top, index) => ({ top, height: row.heights[index] })),
+        ),
+        about: Array.from(aboutByRow.values()).flat(),
+        watchBelowAbout: cards.every((card) => {
+          const about = card.querySelector(".premiere-about")?.getBoundingClientRect();
+          const watch = card.querySelector(".premiere-watch")?.getBoundingClientRect();
+          return Boolean(about && watch && about.bottom <= watch.top + 1);
+        }),
+        watchCentered: watchCentered.length > 0 && watchCentered.every(Boolean),
+        copyGap: copyGaps.length ? Math.max(...copyGaps) : 0,
+        pickCentered: pick instanceof HTMLElement && getComputedStyle(pick).alignSelf === "center",
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;
@@ -310,6 +392,20 @@ try {
         : result.widths.every((width) => width === test.fixed),
       JSON.stringify(result.widths),
     );
+    check(`${test.label}: provider rows align`, result.watchAligned, JSON.stringify(result.watch));
+    check(
+      `${test.label}: provider rows reserve space`,
+      result.watchReserved,
+      JSON.stringify(result.watch),
+    );
+    check(
+      `${test.label}: where to watch sits under About`,
+      result.watchBelowAbout,
+      JSON.stringify(result.about),
+    );
+    check(`${test.label}: where to watch is centered`, result.watchCentered);
+    check(`${test.label}: title and meta stay tight`, result.copyGap <= 6, String(result.copyGap));
+    check(`${test.label}: pick count is centered`, result.pickCentered);
     check(
       `${test.label}: cards inside the viewport`,
       result.contained && !result.lineupOverflow,

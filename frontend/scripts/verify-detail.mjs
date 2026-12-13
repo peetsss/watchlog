@@ -21,6 +21,8 @@ const { checks, errors, check, watch } = createRecorder();
 const lobbyIds = [];
 const inceptionId = movieIdByTmdbId(27205);
 
+seedWatchProviders(inceptionId);
+
 try {
   resetLobbies();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -32,11 +34,10 @@ try {
   const lobbyId = await startGroupNight(page);
   lobbyIds.push(lobbyId);
   setLobbyPool(lobbyId, [inceptionId]);
-  await page.getByText("The room is filling up.").waitFor();
-  await page.locator(".room-actions .text-button", { hasText: "I'm in" }).click();
+  await page.getByText("What should we watch?").waitFor();
+  await page.getByRole("button", { name: /you, waiting/ }).click();
   await page.getByRole("button", { name: /Start with 1 ready/i }).click();
   await page.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
-  seedWatchProviders(inceptionId);
 
   const trigger = page.getByRole("button", { name: /Open details for Inception/ });
   await trigger.click();
@@ -59,6 +60,23 @@ try {
   const directorRow = dialog.locator(".detail-credits div").filter({ hasText: "Director" });
   await directorRow.waitFor({ timeout: 10_000 });
   check("detail shows the director", (await directorRow.innerText()).includes("Christopher Nolan"));
+  const writersRow = dialog.locator(".detail-credits div").filter({ hasText: "Writers" });
+  await writersRow.waitFor({ timeout: 10_000 });
+  check("detail shows the writers", (await writersRow.innerText()).includes("Christopher Nolan"));
+  const castRow = dialog.locator(".detail-credits div").filter({ hasText: "Cast" });
+  await castRow.waitFor({ timeout: 10_000 });
+  check("detail shows the cast", (await castRow.innerText()).includes("Leonardo DiCaprio"));
+  const detailOrder = (await dialog.locator(".detail-body .detail-section h3").allInnerTexts()).map(
+    (heading) => heading.toLowerCase(),
+  );
+  check(
+    "detail sections keep story, credits, ratings, watch order",
+    JSON.stringify(detailOrder.slice(detailOrder.indexOf("the story"))) ===
+      JSON.stringify(["the story", "the credits", "ratings & links", "where to watch"]),
+    JSON.stringify(detailOrder),
+  );
+  const footerText = await dialog.locator(".detail-footer").innerText();
+  check("detail footer omits the group name", !footerText.includes("Friday Film Club"), footerText);
   check(
     "detail shows where to watch",
     await dialog.getByRole("heading", { name: "Where to watch" }).isVisible(),
@@ -78,8 +96,9 @@ try {
     tmdbHref ?? "",
   );
   check(
-    "detail shows the room context",
-    await dialog.getByText("You haven't voted on this one yet.").isVisible(),
+    "detail omits the room context",
+    (await dialog.getByText("In the room").count()) === 0 &&
+      (await dialog.getByText("You haven't voted on this one yet.").count()) === 0,
   );
   check("detail URL carries the catalog id", filmParam() === String(inceptionId), page.url());
   await page.screenshot({ path: `${out}/01-detail-desktop.png`, fullPage: true });

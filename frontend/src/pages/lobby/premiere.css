@@ -154,23 +154,35 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  width: 100%;
 }
 
 .premiere-card-copy strong {
+  display: -webkit-box;
+  overflow: hidden;
   font-family: var(--font-display);
   font-size: 24px;
   font-weight: var(--font-display-weight);
   letter-spacing: -0.035em;
   line-height: 1.05;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .premiere-card-copy span {
+  overflow: hidden;
   color: var(--muted);
   font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.premiere-card-copy .premiere-meta {
+  min-height: 1.2em;
 }
 
 .premiere-pick-count {
-  align-self: flex-start;
+  align-self: center;
   margin-top: 3px;
   padding: 2px 7px;
   border: 1px solid var(--border);
@@ -180,17 +192,49 @@
   animation: pickCountIn 160ms var(--ease-out) both;
 }
 
+/* Keep About and the provider row together at the bottom of every card. */
+.premiere-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: auto;
+}
+
+.premiere-watch {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 88px;
+  margin-top: 8px;
+}
+
+.premiere-watch .watch-compact {
+  width: 100%;
+  margin-top: 0;
+  justify-content: center;
+}
+
+.premiere-watch .watch-compact-providers {
+  justify-content: center;
+}
+
+.premiere-watch .watch-source-link {
+  justify-content: center;
+}
+
 .premiere-about {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  margin-top: auto;
+  gap: 6px;
+  min-height: 40px;
+  margin-top: 0;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--muted-2);
-  font-size: 9.5px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
@@ -499,10 +543,6 @@
     max-width: 210px;
     height: 100%;
     flex: none;
-  }
-
-  .premiere-card .premiere-about {
-    margin-top: auto;
   }
 
   .premiere-card:last-child:nth-child(odd):not(:only-child) {

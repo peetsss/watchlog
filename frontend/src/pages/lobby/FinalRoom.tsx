@@ -120,7 +120,7 @@ export function FinalRoom({
                   </span>
                   <span className="premiere-card-copy">
                     <strong>{movie.title}</strong>
-                    <span>
+                    <span className="premiere-meta">
                       {[
                         movie.year,
                         movie.runtime ? `${movie.runtime} min` : null,
@@ -139,15 +139,19 @@ export function FinalRoom({
                     ) : null}
                   </span>
                 </button>
-                <WhereToWatch watch={finalist.watch} compact />
-                <button
-                  type="button"
-                  className="premiere-about"
-                  onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
-                  aria-label={`About ${movie.title}`}
-                >
-                  <Info size={13} /> About
-                </button>
+                <div className="premiere-actions">
+                  <button
+                    type="button"
+                    className="premiere-about"
+                    onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
+                    aria-label={`About ${movie.title}`}
+                  >
+                    <Info size={15} /> About
+                  </button>
+                  <div className="premiere-watch">
+                    <WhereToWatch watch={finalist.watch} compact />
+                  </div>
+                </div>
               </article>
             );
           })}

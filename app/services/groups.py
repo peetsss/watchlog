@@ -116,7 +116,7 @@ async def add_film(
         db,
         GroupMovie,
         (GroupMovie.group_id == group_id, GroupMovie.movie_id == movie.id),
-        lambda: GroupMovie(group_id=group_id, movie_id=movie.id, suggested_by_id=user_id),
+        lambda: GroupMovie(group_id=group_id, movie_id=movie.id, suggested_by_id=user_id, source="member"),
     )
     await db.flush()
     return await _build_film(db, group_movie, user_id)

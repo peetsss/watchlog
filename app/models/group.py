@@ -57,6 +57,7 @@ class GroupMovie(Base):
     __table_args__ = (
         UniqueConstraint("group_id", "movie_id", name="uq_group_movies_group_movie"),
         CheckConstraint("status IN ('up_next', 'watched')", name="status"),
+        CheckConstraint("source IN ('member', 'movie_night')", name="source"),
         Index("ix_group_movies_group_id", "group_id"),
         Index("ix_group_movies_movie_id", "movie_id"),
     )
@@ -77,6 +78,7 @@ class GroupMovie(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
     )
     status: Mapped[str] = mapped_column(String(10), default="up_next", server_default="up_next", nullable=False)
+    source: Mapped[str] = mapped_column(String(12), default="member", server_default="member", nullable=False)
     added_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
