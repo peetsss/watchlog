@@ -70,8 +70,9 @@ try {
     (heading) => heading.toLowerCase(),
   );
   check(
-    "credits sit directly under the story",
-    detailOrder.indexOf("the credits") === detailOrder.indexOf("the story") + 1,
+    "detail sections keep story, credits, ratings, watch order",
+    JSON.stringify(detailOrder.slice(detailOrder.indexOf("the story"))) ===
+      JSON.stringify(["the story", "the credits", "ratings & links", "where to watch"]),
     JSON.stringify(detailOrder),
   );
   check(

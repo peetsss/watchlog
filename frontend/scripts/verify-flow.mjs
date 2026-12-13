@@ -234,18 +234,20 @@ const assertFinalFits = async (page, label) => {
     const bar = document.querySelector(".premiere-bar");
     const about = document.querySelector(".premiere-about");
     const copy = document.querySelector(".premiere-card-copy");
+    const watch = document.querySelector(".premiere-watch");
     const shell = document.querySelector(".lobby-shell");
     return {
       barTop: Math.round(bar.getBoundingClientRect().top),
       aboutBottom: Math.round(about.getBoundingClientRect().bottom),
       copyBottom: Math.round(copy.getBoundingClientRect().bottom),
+      watchBottom: Math.round(watch?.getBoundingClientRect().bottom ?? 0),
       scrollY: window.scrollY,
       shellScroll: shell?.scrollTop ?? 0,
     };
   });
   check(
     `${label} final bar clears the cards`,
-    data.barTop >= Math.max(data.aboutBottom, data.copyBottom) &&
+    data.barTop >= Math.max(data.aboutBottom, data.copyBottom, data.watchBottom) &&
       data.scrollY === 0 &&
       data.shellScroll === 0,
     JSON.stringify(data),

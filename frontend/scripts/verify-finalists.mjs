@@ -315,6 +315,25 @@ try {
         }
       }
 
+      const centered = (element, within) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const rect = range.getBoundingClientRect();
+        const bounds = within.getBoundingClientRect();
+        return Math.abs((rect.left + rect.right) / 2 - (bounds.left + bounds.right) / 2) <= 2;
+      };
+      const watchCentered = [];
+      for (const card of cards) {
+        const compact = card.querySelector(".premiere-watch .watch-compact");
+        if (!(compact instanceof HTMLElement)) continue;
+        const providers = compact.querySelector(".watch-compact-providers");
+        const source = compact.querySelector(".watch-source-link");
+        watchCentered.push(
+          (providers instanceof HTMLElement ? centered(providers, compact) : true) &&
+            (source instanceof HTMLElement ? centered(source, compact) : true),
+        );
+      }
+
       return {
         rows: Array.from(rows.values()),
         widths: cards.map((card) => Math.round(card.getBoundingClientRect().width)),
@@ -333,16 +352,7 @@ try {
           const watch = card.querySelector(".premiere-watch")?.getBoundingClientRect();
           return Boolean(about && watch && about.bottom <= watch.top + 1);
         }),
-        watchCentered: cards.every((card) => {
-          const compact = card.querySelector(".premiere-watch .watch-compact");
-          if (!(compact instanceof HTMLElement)) return true;
-          const providers = compact.querySelector(".watch-compact-providers");
-          return (
-            getComputedStyle(compact).textAlign === "center" &&
-            (!(providers instanceof HTMLElement) ||
-              getComputedStyle(providers).justifyContent === "center")
-          );
-        }),
+        watchCentered: watchCentered.length > 0 && watchCentered.every(Boolean),
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;
