@@ -53,7 +53,7 @@ try {
   await joiner.getByText("What should we watch?").waitFor({ timeout: 10_000 });
   check("guest can return to the room", new URL(joiner.url()).pathname === `/lobby/${lobbyId}`);
 
-  await host.getByRole("button", { name: "I'm in", exact: true }).click();
+  await host.getByRole("button", { name: /you, waiting/ }).click();
   await joiner.getByRole("button", { name: "I'm in", exact: true }).click();
   await host.getByText("2 of 2 ready").first().waitFor({ timeout: 15_000 });
   check("both guests can ready up", true);
@@ -79,7 +79,10 @@ try {
     .getByRole("button", { name: /Start the night|Start with/i })
     .waitFor({ timeout: 15_000 });
   check("claim keeps the host", true);
-  await host.locator(".player-row.is-you").getByText(username).waitFor({ timeout: 15_000 });
+  await host
+    .locator(".person-pill", { hasText: "You" })
+    .getByText(username)
+    .waitFor({ timeout: 15_000 });
   check("claim keeps the account name in the room", true);
 
   await settle(joiner);
