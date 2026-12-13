@@ -2,6 +2,8 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
+from app import __version__
+
 
 async def test_health_returns_ok(client: AsyncClient) -> None:
     response = await client.get("/health")
@@ -28,6 +30,7 @@ async def test_ready_reports_healthy_dependencies(client: AsyncClient, monkeypat
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
+        "version": __version__,
         "checks": {"database": "ok", "redis": "ok"},
     }
 
@@ -58,7 +61,7 @@ async def test_ready_hides_dependency_details_in_production(
     response = await client.get("/ready")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "version": __version__}
 
 
 async def test_security_headers_are_present(client: AsyncClient) -> None:

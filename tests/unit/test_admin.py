@@ -155,6 +155,52 @@ def test_admin_revoke_sessions_persists_the_epoch_when_redis_fails(
     assert refreshed.session_epoch == epoch_before + 1
 
 
+def test_admin_lobby_end_marks_finished_and_publishes(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    group = Group(name="Friday Film Club")
+    sync_session.add(group)
+    sync_session.flush()
+    lobby = Lobby(type="group", group_id=group.id, status="ready", pool=[], pool_index=0, finalists=[], version=0)
+    sync_session.add(lobby)
+    sync_session.commit()
+
+    published: list[LobbyChanged] = []
+    monkeypatch.setattr(admin, "_publish", lambda events: published.extend(events))
+
+    admin.cmd_lobby(sync_session, SimpleNamespace(action="end", lobby_id=str(lobby.id)))
+
+    sync_session.refresh(lobby)
+    assert lobby.status == "finished"
+    assert lobby.finished_at is not None
+    assert lobby.version == 1
+    assert [event.reason for event in published] == ["end"]
+    assert published[0].version == 1
+
+
+def test_admin_lobby_delete_removes_and_publishes(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    group = Group(name="Friday Film Club")
+    sync_session.add(group)
+    sync_session.flush()
+    lobby = Lobby(type="group", group_id=group.id, status="ready", pool=[], pool_index=0, finalists=[], version=3)
+    sync_session.add(lobby)
+    sync_session.commit()
+    lobby_id = lobby.id
+
+    published: list[LobbyChanged] = []
+    monkeypatch.setattr(admin, "_publish", lambda events: published.extend(events))
+
+    admin.cmd_lobby(sync_session, SimpleNamespace(action="delete", lobby_id=str(lobby_id)))
+
+    assert sync_session.get(Lobby, lobby_id) is None
+    assert [event.reason for event in published] == ["lobby_deleted"]
+    assert published[0].version == 4
+
+
 def test_admin_group_delete_publishes_active_lobbies(
     sync_session: Session,
     monkeypatch: pytest.MonkeyPatch,

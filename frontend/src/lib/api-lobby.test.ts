@@ -7,15 +7,17 @@ vi.mock("./api", async (importOriginal) => {
     api: {
       GET: vi.fn(),
       POST: vi.fn(),
+      PUT: vi.fn(),
     },
   };
 });
 
 import { lobbyState } from "../test/fixtures";
 import { api } from "./api";
-import { createLobby, lobbySocketUrl } from "./api-lobby";
+import { createLobby, lobbySocketUrl, replaceLobbyIdeas } from "./api-lobby";
 
 const post = vi.mocked(api.POST);
+const put = vi.mocked(api.PUT);
 
 function createdLobby() {
   return {
@@ -29,24 +31,46 @@ describe("createLobby", () => {
     post.mockReset();
   });
 
-  it("posts the group pool strategy", async () => {
+  it("posts a group room without a pool strategy", async () => {
     post.mockResolvedValue(createdLobby());
 
-    await createLobby("group-1", "taste");
+    await createLobby("group-1");
 
     expect(post).toHaveBeenCalledWith("/api/groups/{group_id}/lobbies", {
       params: { path: { group_id: "group-1" } },
-      body: { pool_strategy: "taste" },
     });
   });
 
-  it("keeps open lobbies random", async () => {
+  it("posts an open room without a pool strategy", async () => {
     post.mockResolvedValue(createdLobby());
 
-    await createLobby(undefined, "taste");
+    await createLobby();
 
-    expect(post).toHaveBeenCalledWith("/api/lobby/", {
-      body: { pool_strategy: "random" },
+    expect(post).toHaveBeenCalledWith("/api/lobby/", { body: {} });
+  });
+});
+
+describe("replaceLobbyIdeas", () => {
+  beforeEach(() => {
+    put.mockReset();
+  });
+
+  it("replaces the viewer idea set", async () => {
+    put.mockResolvedValue(createdLobby());
+
+    await replaceLobbyIdeas("lobby-1", [
+      { kind: "genre", value: "Comedy" },
+      { kind: "decade", value: "1990s" },
+    ]);
+
+    expect(put).toHaveBeenCalledWith("/api/lobby/{lobby_uuid}/ideas/", {
+      params: { path: { lobby_uuid: "lobby-1" } },
+      body: {
+        ideas: [
+          { kind: "genre", value: "Comedy" },
+          { kind: "decade", value: "1990s" },
+        ],
+      },
     });
   });
 });

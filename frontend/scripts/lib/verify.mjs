@@ -180,6 +180,11 @@ export function setLobbyPool(lobbyId, movieIds) {
   databaseSql(`UPDATE lobbies SET pool='[${movieIds.join(",")}]'::jsonb WHERE id='${lobbyId}'`);
 }
 
+export function removeGroupFilm(groupId, movieId) {
+  if (!Number.isInteger(movieId)) throw new TypeError(`movieId must be an integer, got ${movieId}`);
+  databaseSql(`DELETE FROM group_movies WHERE group_id='${groupId}' AND movie_id=${movieId}`);
+}
+
 export function seedWatchProviders(movieId, region = "PL") {
   if (!Number.isInteger(movieId)) throw new TypeError(`movieId must be an integer, got ${movieId}`);
   const tmdbId = Number(databaseSql(`SELECT tmdb_id FROM movies WHERE id=${movieId}`));

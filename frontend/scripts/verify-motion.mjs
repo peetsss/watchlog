@@ -29,7 +29,7 @@ const html = `<!doctype html>
       <div class="landing-winner-copy"></div>
     </div>
     <span class="premiere-pick-count"></span>
-    <span class="ready-mark is-ready"><svg></svg></span>
+    <svg class="person-check"></svg>
     <div class="pull-refresh is-settling"></div>
   </body>
 </html>`;
@@ -44,8 +44,7 @@ const expected = [
   [".landing-winner-poster", "landingWinnerPosterIn"],
   [".landing-winner-copy", "landingWinnerCopyIn"],
   [".premiere-pick-count", "pickCountIn"],
-  [".ready-mark.is-ready", "readyMarkIn"],
-  [".ready-mark.is-ready svg", "readyCheckIn"],
+  [".person-check", "personCheckIn"],
 ];
 
 const browser = await launchBrowser();

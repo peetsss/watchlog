@@ -74,3 +74,20 @@ jobs:
             --manifest-file .release-please-manifest.json \
             --release-as "$RELEASE_VERSION" \
             --token "$GITHUB_TOKEN"
+      - name: Verify the release state
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="v${RELEASE_VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag exists"
+            exit 0
+          fi
+          if gh pr list --head release-please--branches--dev --state open \
+            --json number --jq '.[0].number' | grep -q .; then
+            echo "release PR is open for review"
+            exit 0
+          fi
+          echo "Neither $tag nor an open release PR exists" >&2
+          exit 1

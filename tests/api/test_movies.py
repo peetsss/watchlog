@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.api.deps import get_query_embedding, get_tmdb_client
 from app.models.embedding import MovieEmbedding
+from app.models.movie import Movie
 from app.models.search_event import SearchEvent
 from app.schemas.movies import MovieSearchResult
 from tests.api.helpers import csrf_headers, csrf_token, current_csrf, register_member
@@ -18,17 +19,21 @@ class FakeTMDB:
         self,
         results: list[MovieSearchResult] | None,
         watch_payload: dict[str, object] | None = None,
+        details_payload: dict[str, object] | None = None,
     ) -> None:
         self.results = results
         self.watch_payload = watch_payload
+        self.details_payload = details_payload
         self.search_calls = 0
+        self.detail_calls = 0
 
     async def search(self, query: str) -> list[MovieSearchResult] | None:
         self.search_calls += 1
         return self.results
 
     async def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
-        return None
+        self.detail_calls += 1
+        return self.details_payload
 
     async def get_watch_providers(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
         return self.watch_payload
@@ -90,6 +95,22 @@ SEARCH_RESULTS = [
         media_type="movie",
     ),
 ]
+
+CREDITS_PAYLOAD = {
+    "id": 438631,
+    "credits": {
+        "crew": [
+            {"name": "Denis Villeneuve", "job": "Director"},
+            {"name": "Jon Spaihts", "job": "Screenplay"},
+            {"name": "Eric Roth", "job": "Writer"},
+        ],
+        "cast": [
+            {"name": "Timothée Chalamet"},
+            {"name": "Rebecca Ferguson"},
+            {"name": "Oscar Isaac"},
+        ],
+    },
+}
 
 
 async def test_search_requires_authentication(client: AsyncClient) -> None:
@@ -660,6 +681,94 @@ async def test_movie_detail(
     assert body["runtime"] == 155
     assert body["watch"] is None
     assert "embeddings" not in body
+
+
+async def test_movie_detail_backfills_missing_credits(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_id = movie_factory(tmdb_id=438631, title="Dune")
+    fake = FakeTMDB([], details_payload=CREDITS_PAYLOAD)
+    app.dependency_overrides[get_tmdb_client] = lambda: fake
+
+    response = await client.get(f"/api/movies/{movie_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["director"] == "Denis Villeneuve"
+    assert body["writers"] == "Jon Spaihts, Eric Roth"
+    assert body["actors"] == "Timothée Chalamet, Rebecca Ferguson, Oscar Isaac"
+    assert fake.detail_calls == 1
+    async with app.state.sessionmaker() as session:
+        movie = await session.get(Movie, movie_id)
+    assert movie is not None
+    assert movie.director == "Denis Villeneuve"
+    assert movie.actors == "Timothée Chalamet, Rebecca Ferguson, Oscar Isaac"
+
+    await client.get(f"/api/movies/{movie_id}")
+
+    assert fake.detail_calls == 1
+
+
+async def test_movie_detail_fills_partial_credits(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_id = movie_factory(tmdb_id=438631, title="Dune", director="Existing Director")
+    fake = FakeTMDB([], details_payload=CREDITS_PAYLOAD)
+    app.dependency_overrides[get_tmdb_client] = lambda: fake
+
+    response = await client.get(f"/api/movies/{movie_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["director"] == "Existing Director"
+    assert body["writers"] == "Jon Spaihts, Eric Roth"
+    assert body["actors"] == "Timothée Chalamet, Rebecca Ferguson, Oscar Isaac"
+    assert fake.detail_calls == 1
+
+
+async def test_movie_detail_retries_credits_when_tmdb_has_none(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_id = movie_factory(tmdb_id=438631, title="Dune")
+    fake = FakeTMDB([], details_payload={"id": 438631, "credits": {}})
+    app.dependency_overrides[get_tmdb_client] = lambda: fake
+
+    await client.get(f"/api/movies/{movie_id}")
+    await client.get(f"/api/movies/{movie_id}")
+
+    assert fake.detail_calls == 2
+
+
+async def test_movie_detail_keeps_existing_credits(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    movie_id = movie_factory(
+        tmdb_id=438631,
+        title="Dune",
+        director="Denis Villeneuve",
+        writers="Jon Spaihts",
+        actors="Timothée Chalamet",
+    )
+    fake = FakeTMDB([], details_payload=CREDITS_PAYLOAD)
+    app.dependency_overrides[get_tmdb_client] = lambda: fake
+
+    response = await client.get(f"/api/movies/{movie_id}")
+
+    assert response.status_code == 200
+    assert response.json()["actors"] == "Timothée Chalamet"
+    assert fake.detail_calls == 0
 
 
 async def test_movie_detail_loads_and_caches_watch_availability(

@@ -52,6 +52,7 @@ class LobbyBroadcast:
                 snapshot = await LobbySnapshot.load(
                     session,
                     await get_lobby(session, lobby_id),
+                    include_ideas=True,
                     watch_region=region,
                     watch_ttl_seconds=self._settings.watch_provider_ttl_seconds,
                 )

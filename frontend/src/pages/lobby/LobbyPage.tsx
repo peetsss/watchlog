@@ -9,7 +9,6 @@ import { PublicFrame } from "../../components/PublicFrame";
 import { ScreenState } from "../../components/ScreenState";
 import { SkipLink } from "../../components/SkipLink";
 import { Wordmark } from "../../components/Wordmark";
-import type { LobbyView } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
 import { cx } from "../../lib/cx";
 import { CLOSED_ROOM_COPY, roomGate } from "../../lib/lobby-session";
@@ -23,19 +22,6 @@ import { FinalRoom } from "./FinalRoom";
 import { PlayingRoom } from "./PlayingRoom";
 import { WaitingRoom } from "./WaitingRoom";
 import { WinnerRoom } from "./WinnerRoom";
-
-const POOL_LABELS = {
-  random: "Random",
-  taste: "Group taste",
-  popular: "Popular picks",
-} as const;
-
-function stageLabel(lobby: LobbyView): string {
-  if (lobby.status === "ready") return "Waiting room";
-  if (lobby.status === "playing") return `Movie ${lobby.roundNumber} of ${lobby.poolSize}`;
-  if (lobby.status === "final_round") return "Final round";
-  return "The pick";
-}
 
 function ClosedRoom({
   title,
@@ -61,6 +47,7 @@ export function LobbyPage() {
   const { status, person } = useSession();
   const { showToast } = useToast();
   const lastTrigger = useRef<HTMLElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const room = useLobbyRoom(id);
   const currentLobby = room.lobby;
 
@@ -83,7 +70,8 @@ export function LobbyPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the top whenever the night advances
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [currentLobby?.stage]);
+    if (shellRef.current) shellRef.current.scrollTop = 0;
+  }, [currentLobby?.stage, currentLobby?.roundNumber]);
 
   useEffect(() => {
     if (room.restartedTo) {
@@ -183,19 +171,10 @@ export function LobbyPage() {
   const lobby = gate.lobby;
 
   return (
-    <div className={cx("lobby-shell", `stage-${lobby.stage}`)}>
+    <div ref={shellRef} className={cx("lobby-shell", `stage-${lobby.stage}`)}>
       <SkipLink />
       <header className="lobby-top">
         <Wordmark prefetchOnIntent={status === "member"} />
-        <div className="room-meta">
-          <span className="room-name">
-            {lobby.groupName ??
-              `Hosted by ${lobby.players.find((player) => player.isHost)?.name ?? "a member"}`}
-          </span>
-          <span className="tag">{POOL_LABELS[lobby.poolStrategy]}</span>
-          {room.connection === "offline" ? <span className="tag">Reconnecting</span> : null}
-          <span className="room-stage">{stageLabel(lobby)}</span>
-        </div>
         <button
           type="button"
           className="room-exit"
@@ -237,6 +216,7 @@ export function LobbyPage() {
               onReady={() => void room.send("ready")}
               onUnready={() => void room.send("unready")}
               onStart={() => void room.send("start")}
+              onUpdateIdeas={room.updateIdeas}
               pendingAction={room.pendingAction}
             />
           ) : null}

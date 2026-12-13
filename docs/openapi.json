@@ -201,7 +201,7 @@
             "type": "string"
           },
           "tmdb_id": {
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Tmdb Id",
             "type": "integer"
           }
@@ -378,15 +378,6 @@
               }
             ],
             "title": "Group Uuid"
-          },
-          "pool_strategy": {
-            "default": "random",
-            "enum": [
-              "random",
-              "taste"
-            ],
-            "title": "Pool Strategy",
-            "type": "string"
           }
         },
         "title": "CreateLobbyRequest",
@@ -710,6 +701,14 @@
             "title": "Score Count",
             "type": "integer"
           },
+          "source": {
+            "enum": [
+              "member",
+              "movie_night"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "up_next",
@@ -734,6 +733,7 @@
           "id",
           "movie",
           "status",
+          "source",
           "added_at",
           "added_by",
           "club_score",
@@ -1137,6 +1137,30 @@
         "title": "HomeResponse",
         "type": "object"
       },
+      "IdeaVocabulary": {
+        "properties": {
+          "decades": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Decades",
+            "type": "array"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          }
+        },
+        "required": [
+          "genres",
+          "decades"
+        ],
+        "title": "IdeaVocabulary",
+        "type": "object"
+      },
       "InviteLinkResponse": {
         "properties": {
           "invite_link": {
@@ -1247,6 +1271,65 @@
         "title": "JoinPreviewEnvelope",
         "type": "object"
       },
+      "LobbyIdeaIn": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "LobbyIdeaIn",
+        "type": "object"
+      },
+      "LobbyIdeaRef": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "genre",
+              "decade",
+              "title"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "normalized": {
+            "title": "Normalized",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "normalized"
+        ],
+        "title": "LobbyIdeaRef",
+        "type": "object"
+      },
+      "LobbyIdeasRequest": {
+        "properties": {
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/LobbyIdeaIn"
+            },
+            "title": "Ideas",
+            "type": "array"
+          }
+        },
+        "title": "LobbyIdeasRequest",
+        "type": "object"
+      },
       "LobbyState": {
         "properties": {
           "ballot": {
@@ -1326,6 +1409,10 @@
               }
             ],
             "title": "Host Id"
+          },
+          "idea_count": {
+            "title": "Idea Count",
+            "type": "integer"
           },
           "picks_revealed": {
             "title": "Picks Revealed",
@@ -1420,6 +1507,13 @@
             "title": "Viewer Id",
             "type": "string"
           },
+          "viewer_ideas": {
+            "items": {
+              "$ref": "#/components/schemas/LobbyIdeaRef"
+            },
+            "title": "Viewer Ideas",
+            "type": "array"
+          },
           "viewer_is_host": {
             "title": "Viewer Is Host",
             "type": "boolean"
@@ -1479,6 +1573,13 @@
                 "type": "null"
               }
             ]
+          },
+          "word_cloud": {
+            "items": {
+              "$ref": "#/components/schemas/WordCloudEntry"
+            },
+            "title": "Word Cloud",
+            "type": "array"
           }
         },
         "required": [
@@ -1499,6 +1600,9 @@
           "player_count",
           "ready_count",
           "pool_strategy",
+          "viewer_ideas",
+          "word_cloud",
+          "idea_count",
           "pool_size",
           "pool_index",
           "round_number",
@@ -2514,8 +2618,8 @@
       "ScoreRequest": {
         "properties": {
           "score": {
-            "maximum": 10,
-            "minimum": 1,
+            "maximum": 10.0,
+            "minimum": 1.0,
             "title": "Score",
             "type": "number"
           }
@@ -2565,7 +2669,7 @@
           "position": {
             "anyOf": [
               {
-                "minimum": 0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -2963,12 +3067,45 @@
         ],
         "title": "WatchProviderRef",
         "type": "object"
+      },
+      "WordCloudEntry": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "genre",
+              "decade",
+              "title"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "normalized": {
+            "title": "Normalized",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "normalized",
+          "count"
+        ],
+        "title": "WordCloudEntry",
+        "type": "object"
       }
     }
   },
   "info": {
     "title": "watchlog API",
-    "version": "0.2.1"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3944,23 +4081,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/CreateLobbyRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Payload"
-              }
-            }
-          }
-        },
         "responses": {
           "201": {
             "content": {
@@ -4244,6 +4364,27 @@
         ]
       }
     },
+    "/api/lobby/ideas/vocabulary/": {
+      "get": {
+        "operationId": "idea_vocabulary_api_lobby_ideas_vocabulary__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaVocabulary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Idea Vocabulary",
+        "tags": [
+          "lobby"
+        ]
+      }
+    },
     "/api/lobby/{lobby_uuid}/": {
       "get": {
         "operationId": "state_api_lobby__lobby_uuid___get",
@@ -4282,6 +4423,59 @@
           }
         },
         "summary": "State",
+        "tags": [
+          "lobby"
+        ]
+      }
+    },
+    "/api/lobby/{lobby_uuid}/ideas/": {
+      "put": {
+        "operationId": "replace_ideas_api_lobby__lobby_uuid__ideas__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lobby_uuid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lobby Uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LobbyIdeasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LobbyStateEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Ideas",
         "tags": [
           "lobby"
         ]
