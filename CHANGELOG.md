@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/peetsss/watchlog/compare/v0.2.1...v0.3.0) (2026-12-13)
+
+
+### Features
+
+* **lobby:** movie-night polish and provenance ([#52](https://github.com/peetsss/watchlog/issues/52)) ([46e94e5](https://github.com/peetsss/watchlog/commit/46e94e5b95d2727cb43437cb827631b77e887e01))
+* **lobby:** scattered ambient word cloud for the waiting room ([#53](https://github.com/peetsss/watchlog/issues/53)) ([7a007cc](https://github.com/peetsss/watchlog/commit/7a007cc480e136363dd424ab74b99b8859a5fe1d))
+* **lobby:** waiting-room ideas and idea-shaped decks ([#51](https://github.com/peetsss/watchlog/issues/51)) ([56a1efc](https://github.com/peetsss/watchlog/commit/56a1efcada71d8ff79b7b31c9b8e36240110c077))
+* **ops:** add lobby admin commands and health checks ([#48](https://github.com/peetsss/watchlog/issues/48)) ([3d02c15](https://github.com/peetsss/watchlog/commit/3d02c15589f479c507dbbabca2361bf7c2cf310d))
+
+
+### Bug Fixes
+
+* **lobby:** fit the mobile reel on one screen ([#44](https://github.com/peetsss/watchlog/issues/44)) ([07e1922](https://github.com/peetsss/watchlog/commit/07e19227eab2e0b525a08d36adfddd4d387cb7e8))
+
+
+### Documentation
+
+* add project agent guidance and review evidence ([#46](https://github.com/peetsss/watchlog/issues/46)) ([96a8b68](https://github.com/peetsss/watchlog/commit/96a8b6876a1bfb7145d785480ccf1f0749125555))
+* keep plans local and runbook current ([#50](https://github.com/peetsss/watchlog/issues/50)) ([5072619](https://github.com/peetsss/watchlog/commit/5072619d911fef1167e3d38a868134f9546564b6))
+* refresh retrieval and recommendation status ([#49](https://github.com/peetsss/watchlog/issues/49)) ([19901b5](https://github.com/peetsss/watchlog/commit/19901b50b571739a050dbb7fc653caaf48e8e338))
+
 ## [0.2.1](https://github.com/peetsss/watchlog/compare/v0.1.1...v0.2.1) (2026-12-11)
 
 
