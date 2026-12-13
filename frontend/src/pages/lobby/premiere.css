@@ -207,10 +207,21 @@
 .premiere-watch .watch-compact {
   width: 100%;
   margin-top: 0;
+  align-items: center;
   justify-content: center;
+  text-align: center;
 }
 
 .premiere-watch .watch-compact-label {
+  text-align: center;
+}
+
+.premiere-watch .watch-compact-providers {
+  justify-content: center;
+}
+
+.premiere-watch .watch-source-link {
+  justify-content: center;
   text-align: center;
 }
 
@@ -219,7 +230,7 @@
   align-items: center;
   gap: 5px;
   min-height: 32px;
-  margin-top: auto;
+  margin-top: 8px;
   padding: 0;
   border: 0;
   background: none;
