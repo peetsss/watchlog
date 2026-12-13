@@ -75,6 +75,8 @@ try {
       JSON.stringify(["the story", "the credits", "ratings & links", "where to watch"]),
     JSON.stringify(detailOrder),
   );
+  const footerText = await dialog.locator(".detail-footer").innerText();
+  check("detail footer omits the group name", !footerText.includes("Friday Film Club"), footerText);
   check(
     "detail shows where to watch",
     await dialog.getByRole("heading", { name: "Where to watch" }).isVisible(),

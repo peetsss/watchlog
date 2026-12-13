@@ -1,4 +1,4 @@
-import { Film, Info, Star } from "lucide-react";
+import { Film, Star } from "lucide-react";
 import type { LobbyView, MovieSummaryView } from "../lib/adapters";
 import { useMovieDetail } from "../lib/api-movies";
 import { Button } from "./Button";
@@ -103,16 +103,9 @@ export function MovieDetailSheet({
         ) : null
       }
       footer={
-        <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-          {lobby?.groupId ? (
-            <span className="detail-muted">
-              <Info size={13} aria-hidden="true" /> {lobby.groupName}
-            </span>
-          ) : null}
-        </>
+        <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          Close
+        </Button>
       }
     />
   );

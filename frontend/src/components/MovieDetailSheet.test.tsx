@@ -40,7 +40,7 @@ describe("MovieDetailSheet", () => {
     expect(screen.getByText("In the room")).toBeInTheDocument();
   });
 
-  it("renders the winner context and footer group link", () => {
+  it("renders the winner context without a group footer label", () => {
     useMovieDetailMock.mockReturnValue({
       data: undefined,
       isPending: false,
@@ -57,6 +57,7 @@ describe("MovieDetailSheet", () => {
 
     expect(screen.getByText("Tonight's pick")).toBeInTheDocument();
     expect(screen.getByText("The room has spoken")).toBeInTheDocument();
-    expect(screen.getAllByText("Friday Film Club").length).toBeGreaterThan(0);
+    expect(screen.getByText("In the room")).toBeInTheDocument();
+    expect(document.querySelector(".detail-footer")?.textContent).not.toContain("Friday Film Club");
   });
 });
