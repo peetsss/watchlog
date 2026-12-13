@@ -182,7 +182,7 @@
 }
 
 .premiere-pick-count {
-  align-self: flex-start;
+  align-self: center;
   margin-top: 3px;
   padding: 2px 7px;
   border: 1px solid var(--border);

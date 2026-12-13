@@ -45,6 +45,7 @@ function fixture(count, classic) {
             <span class="premiere-card-copy">
               <strong>${title}</strong>
               <span class="premiere-meta">${index % 4 === 3 ? "" : "2026 · 100 min · Drama"}</span>
+              ${index === 0 ? '<span class="premiere-pick-count">2 picks</span>' : ""}
             </span>
           </button>
           <div class="premiere-actions">
@@ -347,6 +348,8 @@ try {
         copyGaps.push(Math.max(0, Math.round(meta.getBoundingClientRect().top - titleRect.bottom)));
       }
 
+      const pick = document.querySelector(".premiere-pick-count");
+
       return {
         rows: Array.from(rows.values()),
         widths: cards.map((card) => Math.round(card.getBoundingClientRect().width)),
@@ -367,6 +370,7 @@ try {
         }),
         watchCentered: watchCentered.length > 0 && watchCentered.every(Boolean),
         copyGap: copyGaps.length ? Math.max(...copyGaps) : 0,
+        pickCentered: pick instanceof HTMLElement && getComputedStyle(pick).alignSelf === "center",
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;
@@ -401,6 +405,7 @@ try {
     );
     check(`${test.label}: where to watch is centered`, result.watchCentered);
     check(`${test.label}: title and meta stay tight`, result.copyGap <= 6, String(result.copyGap));
+    check(`${test.label}: pick count is centered`, result.pickCentered);
     check(
       `${test.label}: cards inside the viewport`,
       result.contained && !result.lineupOverflow,
