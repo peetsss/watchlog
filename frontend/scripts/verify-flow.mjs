@@ -554,6 +554,10 @@ try {
 
   await alice.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
   await bob.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
+  check(
+    "final screen hides the duplicated room meta",
+    await alice.locator(".room-meta").isHidden(),
+  );
   await alice.waitForTimeout(500);
   const finalAdvanceToasts = await alice.locator(".toast-message").allInnerTexts();
   check(

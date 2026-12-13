@@ -2746,6 +2746,11 @@ body.has-open-overlay .toast {
   text-align: center;
 }
 
+.lobby-shell.stage-final .room-meta,
+.lobby-shell.stage-winner .room-meta {
+  display: none;
+}
+
 .room-name {
   max-width: 280px;
   overflow: hidden;
