@@ -24,7 +24,10 @@ const username = `verify_edge_${Date.now()}`;
 try {
   resetLobbies();
 
-  const aliceContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const aliceContext = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
   const alice = await aliceContext.newPage();
   watch(alice, "alice");
   const bobContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -34,8 +37,9 @@ try {
   await login(alice, "alice");
   const openLobby = await startOpenNight(alice);
   lobbyIds.push(openLobby);
-  await alice.getByText("Anyone with the link can join").waitFor();
-  const invite = (await alice.locator(".invite-url").innerText()).trim();
+  await alice.locator(".invite-pill").waitFor();
+  await alice.locator(".invite-pill").click();
+  const invite = await alice.evaluate(() => navigator.clipboard.readText());
   check("open invite points at the room uuid", invite.includes(`/join/${openLobby}`), invite);
   await settle(alice);
   await alice.screenshot({ path: `${out}/01-open-waiting.png`, fullPage: true });
@@ -49,7 +53,7 @@ try {
   await bob.getByRole("button", { name: /^Join the room/ }).click();
   await bob.waitForURL(`${base}/lobby/${openLobby}`, { timeout: 10_000 });
   await bob.getByText("What should we watch?").waitFor();
-  await bob.locator(".players-list").getByText("bob").waitFor();
+  await bob.locator(".person-pills").getByText("bob").waitFor();
   check("invite join adds the member", true);
 
   await alice.locator(".room-exit").click();

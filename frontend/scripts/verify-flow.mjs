@@ -403,7 +403,7 @@ try {
   await settle(alice);
   await alice.screenshot({ path: `${out}/02-waiting.png`, fullPage: true });
 
-  await alice.locator(".room-actions .text-button", { hasText: "I'm in" }).click();
+  await alice.getByRole("button", { name: /alice you, waiting/ }).click();
   await bob.getByRole("button", { name: "I'm in", exact: true }).click();
   await alice.locator(".players-head").getByText("2 of 3 ready").waitFor({ timeout: 10_000 });
   await bob.locator(".players-head").getByText("2 of 3 ready").waitFor({ timeout: 10_000 });
