@@ -4,12 +4,6 @@ import { useMovieDetail } from "../lib/api-movies";
 import { Button } from "./Button";
 import { MovieDetailBody } from "./MovieDetailBody";
 
-const VOTE_LABEL = {
-  in: "I'm in",
-  seen: "Seen it",
-  out: "Not for me",
-} as const;
-
 export function MovieDetailSheet({
   movieId,
   lobby,
@@ -69,39 +63,6 @@ export function MovieDetailSheet({
         ) : null
       }
       creditsPending={detailQuery.isPending}
-      beforeStory={
-        lobby ? (
-          <section className="detail-section">
-            <h3>In the room</h3>
-            <div className="detail-club">
-              <div className="detail-club-head">
-                <strong>{lobby.groupName ?? "Open room"}</strong>
-                <span>{lobby.playerCount} in the room</span>
-              </div>
-              <div className="detail-club-row">
-                {isCurrent && !lobby.revealed ? (
-                  <span className="detail-muted">
-                    {lobby.viewerVote
-                      ? `Your vote: ${VOTE_LABEL[lobby.viewerVote]}. You can change it before the reveal.`
-                      : "You haven't voted on this one yet."}
-                  </span>
-                ) : isCurrent && lobby.revealed && lobby.voteTally ? (
-                  <span className="detail-muted">
-                    {lobby.voteTally.interested} in · {lobby.voteTally.watched} seen ·{" "}
-                    {lobby.voteTally.notInterested} out
-                  </span>
-                ) : isWinner ? (
-                  <span className="detail-muted">Tonight's pick for the room.</span>
-                ) : finalist ? (
-                  <span className="detail-muted">In the final round.</span>
-                ) : (
-                  <span className="detail-muted">Not on tonight's table.</span>
-                )}
-              </div>
-            </div>
-          </section>
-        ) : null
-      }
       footer={
         <Button variant="ghost" onClick={() => onOpenChange(false)}>
           Close

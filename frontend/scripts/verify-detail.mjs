@@ -96,8 +96,9 @@ try {
     tmdbHref ?? "",
   );
   check(
-    "detail shows the room context",
-    await dialog.getByText("You haven't voted on this one yet.").isVisible(),
+    "detail omits the room context",
+    (await dialog.getByText("In the room").count()) === 0 &&
+      (await dialog.getByText("You haven't voted on this one yet.").count()) === 0,
   );
   check("detail URL carries the catalog id", filmParam() === String(inceptionId), page.url());
   await page.screenshot({ path: `${out}/01-detail-desktop.png`, fullPage: true });

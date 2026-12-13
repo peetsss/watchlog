@@ -37,7 +37,7 @@ describe("MovieDetailSheet", () => {
 
     expect(screen.getByText("Dune")).toBeInTheDocument();
     expect(screen.getByText("Loading credits…")).toBeInTheDocument();
-    expect(screen.getByText("In the room")).toBeInTheDocument();
+    expect(screen.queryByText("In the room")).not.toBeInTheDocument();
   });
 
   it("renders the winner context without a group footer label", () => {
@@ -57,7 +57,7 @@ describe("MovieDetailSheet", () => {
 
     expect(screen.getByText("Tonight's pick")).toBeInTheDocument();
     expect(screen.getByText("The room has spoken")).toBeInTheDocument();
-    expect(screen.getByText("In the room")).toBeInTheDocument();
+    expect(screen.queryByText("In the room")).not.toBeInTheDocument();
     expect(document.querySelector(".detail-footer")?.textContent).not.toContain("Friday Film Club");
   });
 });
