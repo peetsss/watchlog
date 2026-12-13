@@ -51,18 +51,6 @@ describe("LobbyPage frames", () => {
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
   });
 
-  it.each([
-    ["random", "Random"],
-    ["taste", "Group taste"],
-    ["popular", "Popular picks"],
-  ] as const)("labels a %s room", (poolStrategy, label) => {
-    roomState({ lobby: lobbyToView(lobbyState({ pool_strategy: poolStrategy })) });
-
-    renderLobby();
-
-    expect(screen.getByText(label)).toBeInTheDocument();
-  });
-
   it("shows the closed copy without the public footer", () => {
     roomState({ closed: "not_found" });
 

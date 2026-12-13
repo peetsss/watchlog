@@ -381,13 +381,6 @@ try {
   lobbyIds.push(lobbyId);
   setLobbyPool(lobbyId, [movieIdByTmdbId(27205), movieIdByTmdbId(157336)]);
   await alice.getByText("What should we watch?").waitFor();
-  check(
-    "room header shows the resolved pool style",
-    (await alice
-      .locator(".room-meta")
-      .getByText(/Popular picks|Group taste/)
-      .count()) === 1,
-  );
 
   const roomUrl = alice.url();
   await alice.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -429,6 +422,7 @@ try {
     "reel disables pull-to-refresh",
     (await alice.locator(".reel-room").getAttribute("data-no-pull")) !== null,
   );
+  check("lobby top bar has no room meta", (await alice.locator(".room-meta").count()) === 0);
   await assertReelFits(alice, "1440x900");
   await assertReelScale(alice, "1440x900", { poster: 307, card: 1007, title: 57, synopsis: 17 });
   await alice.setViewportSize({ width: 1440, height: 1200 });
@@ -524,10 +518,6 @@ try {
   await settle(alice);
   await alice.screenshot({ path: `${out}/04-playing-reveal.png`, fullPage: true });
 
-  await bob
-    .locator(".room-stage")
-    .getByText("Movie 2 of 2", { exact: true })
-    .waitFor({ timeout: 10_000 });
   const secondFilm = bob
     .locator(".reel-copy")
     .getByRole("heading", { name: "Interstellar", exact: true });
@@ -555,8 +545,10 @@ try {
   await alice.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
   await bob.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
   check(
-    "final screen hides the duplicated room meta",
-    await alice.locator(".room-meta").isHidden(),
+    "final eyebrow keeps the group context",
+    (await alice.locator(".premiere-final-head .eyebrow").innerText())
+      .toLowerCase()
+      .includes("friday film club"),
   );
   await alice.waitForTimeout(500);
   const finalAdvanceToasts = await alice.locator(".toast-message").allInnerTexts();
