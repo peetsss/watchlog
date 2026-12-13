@@ -35,6 +35,8 @@ describe("FinalRoom", () => {
     expect(watch).not.toBeNull();
     if (!watch) throw new Error("watch row not found");
     expect(about.compareDocumentPosition(watch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(about.parentElement).toBe(watch.parentElement);
+    expect(about.parentElement).toHaveClass("premiere-actions");
     expect(screen.getByText("Netflix")).toBeInTheDocument();
   });
 });

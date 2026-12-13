@@ -226,14 +226,15 @@
 .premiere-about {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 32px;
+  gap: 6px;
+  min-height: 40px;
   margin-top: 0;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--muted-2);
-  font-size: 9.5px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;

@@ -338,11 +338,13 @@ try {
 
       const copyGaps = [];
       for (const card of cards) {
-        const title = card.querySelector(".premiere-card-copy strong")?.getBoundingClientRect();
-        const meta = card
-          .querySelector(".premiere-card-copy .premiere-meta")
-          ?.getBoundingClientRect();
-        if (title && meta) copyGaps.push(Math.max(0, Math.round(meta.top - title.bottom)));
+        const title = card.querySelector(".premiere-card-copy strong");
+        const meta = card.querySelector(".premiere-card-copy .premiere-meta");
+        if (!(title instanceof HTMLElement) || !(meta instanceof HTMLElement)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const titleRect = range.getBoundingClientRect();
+        copyGaps.push(Math.max(0, Math.round(meta.getBoundingClientRect().top - titleRect.bottom)));
       }
 
       return {
@@ -364,7 +366,7 @@ try {
           return Boolean(about && watch && about.bottom <= watch.top + 1);
         }),
         watchCentered: watchCentered.length > 0 && watchCentered.every(Boolean),
-        copyGap: Math.max(...copyGaps),
+        copyGap: copyGaps.length ? Math.max(...copyGaps) : 0,
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;

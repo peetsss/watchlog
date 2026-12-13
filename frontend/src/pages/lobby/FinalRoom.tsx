@@ -146,7 +146,7 @@ export function FinalRoom({
                     onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
                     aria-label={`About ${movie.title}`}
                   >
-                    <Info size={13} /> About
+                    <Info size={15} /> About
                   </button>
                   <div className="premiere-watch">
                     <WhereToWatch watch={finalist.watch} compact />
