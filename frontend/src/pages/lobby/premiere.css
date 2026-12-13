@@ -546,10 +546,6 @@
     flex: none;
   }
 
-  .premiere-card .premiere-about {
-    margin-top: auto;
-  }
-
   .premiere-card:last-child:nth-child(odd):not(:only-child) {
     grid-column: 1 / -1;
     width: 100%;
