@@ -159,7 +159,6 @@
 
 .premiere-card-copy strong {
   display: -webkit-box;
-  min-height: 2.1em;
   overflow: hidden;
   font-family: var(--font-display);
   font-size: 24px;
@@ -193,15 +192,21 @@
   animation: pickCountIn 160ms var(--ease-out) both;
 }
 
-/* Reserve the provider row and bottom-align it so cards without offers stay
-   on the same line. */
+/* Keep About and the provider row together at the bottom of every card. */
+.premiere-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: auto;
+}
+
 .premiere-watch {
   display: flex;
   flex-direction: column;
   width: 100%;
   min-height: 88px;
-  margin-top: auto;
-  padding-top: 8px;
+  margin-top: 8px;
 }
 
 .premiere-watch .watch-compact {
@@ -223,7 +228,7 @@
   align-items: center;
   gap: 5px;
   min-height: 32px;
-  margin-top: 8px;
+  margin-top: 0;
   padding: 0;
   border: 0;
   background: none;

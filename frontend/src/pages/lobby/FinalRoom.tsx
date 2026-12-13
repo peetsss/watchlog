@@ -139,16 +139,18 @@ export function FinalRoom({
                     ) : null}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="premiere-about"
-                  onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
-                  aria-label={`About ${movie.title}`}
-                >
-                  <Info size={13} /> About
-                </button>
-                <div className="premiere-watch">
-                  <WhereToWatch watch={finalist.watch} compact />
+                <div className="premiere-actions">
+                  <button
+                    type="button"
+                    className="premiere-about"
+                    onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
+                    aria-label={`About ${movie.title}`}
+                  >
+                    <Info size={13} /> About
+                  </button>
+                  <div className="premiere-watch">
+                    <WhereToWatch watch={finalist.watch} compact />
+                  </div>
                 </div>
               </article>
             );

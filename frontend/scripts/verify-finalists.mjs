@@ -47,20 +47,22 @@ function fixture(count, classic) {
               <span class="premiere-meta">${index % 4 === 3 ? "" : "2026 · 100 min · Drama"}</span>
             </span>
           </button>
-          <button type="button" class="premiere-about">About</button>
-          <div class="premiere-watch">
-            ${
-              index % 3 === 2
-                ? ""
-                : `<div class="watch-compact">
-                    <span class="watch-compact-label">Where to watch</span>
-                    <span class="watch-compact-providers">
-                      <span class="watch-provider">Netflix</span>
-                      <span class="watch-provider">Prime Video</span>
-                    </span>
-                    <a class="watch-source-link" href="#">via JustWatch</a>
-                  </div>`
-            }
+          <div class="premiere-actions">
+            <button type="button" class="premiere-about">About</button>
+            <div class="premiere-watch">
+              ${
+                index % 3 === 2
+                  ? ""
+                  : `<div class="watch-compact">
+                      <span class="watch-compact-label">Where to watch</span>
+                      <span class="watch-compact-providers">
+                        <span class="watch-provider">Netflix</span>
+                        <span class="watch-provider">Prime Video</span>
+                      </span>
+                      <a class="watch-source-link" href="#">via JustWatch</a>
+                    </div>`
+              }
+            </div>
           </div>
         </article>`,
     )
@@ -334,6 +336,15 @@ try {
         );
       }
 
+      const copyGaps = [];
+      for (const card of cards) {
+        const title = card.querySelector(".premiere-card-copy strong")?.getBoundingClientRect();
+        const meta = card
+          .querySelector(".premiere-card-copy .premiere-meta")
+          ?.getBoundingClientRect();
+        if (title && meta) copyGaps.push(Math.max(0, Math.round(meta.top - title.bottom)));
+      }
+
       return {
         rows: Array.from(rows.values()),
         widths: cards.map((card) => Math.round(card.getBoundingClientRect().width)),
@@ -353,6 +364,7 @@ try {
           return Boolean(about && watch && about.bottom <= watch.top + 1);
         }),
         watchCentered: watchCentered.length > 0 && watchCentered.every(Boolean),
+        copyGap: Math.max(...copyGaps),
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;
@@ -386,6 +398,7 @@ try {
       JSON.stringify(result.about),
     );
     check(`${test.label}: where to watch is centered`, result.watchCentered);
+    check(`${test.label}: title and meta stay tight`, result.copyGap <= 6, String(result.copyGap));
     check(
       `${test.label}: cards inside the viewport`,
       result.contained && !result.lineupOverflow,
