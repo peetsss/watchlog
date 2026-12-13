@@ -112,7 +112,7 @@ export function GroupFilmSheet({
           )}
         </section>
       }
-      afterCredits={
+      afterWatch={
         <>
           <section className="detail-section">
             <h3>In the club</h3>

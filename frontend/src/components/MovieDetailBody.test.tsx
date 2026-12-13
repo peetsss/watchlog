@@ -18,7 +18,7 @@ function renderBody(overrides: Partial<Parameters<typeof MovieDetailBody>[0]> = 
       eyebrow="Finalist"
       chip={<span>chip</span>}
       beforeStory={<p>before story</p>}
-      afterCredits={<p>after credits</p>}
+      afterWatch={<p>after watch</p>}
       footer={<button type="button">Close</button>}
       {...overrides}
     />,
@@ -33,7 +33,7 @@ describe("MovieDetailBody", () => {
     expect(screen.getByText("Finalist")).toBeInTheDocument();
     expect(screen.getByText("chip")).toBeInTheDocument();
     expect(screen.getByText("before story")).toBeInTheDocument();
-    expect(screen.getByText("after credits")).toBeInTheDocument();
+    expect(screen.getByText("after watch")).toBeInTheDocument();
     expect(screen.getByText("The story")).toBeInTheDocument();
     expect(screen.getByText("The credits")).toBeInTheDocument();
     expect(screen.getAllByText("Christopher Nolan").length).toBeGreaterThan(0);
@@ -42,15 +42,17 @@ describe("MovieDetailBody", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
-  it("puts the credits directly under the story", () => {
+  it("keeps the section order below the story", () => {
     renderBody();
 
     const story = screen.getByText("The story").closest("section");
     const credits = screen.getByText("The credits").closest("section");
     const ratings = screen.getByText("Ratings & links").closest("section");
+    const watch = screen.getByText("Where to watch").closest("section");
 
     expect(story?.nextElementSibling).toBe(credits);
     expect(credits?.nextElementSibling).toBe(ratings);
+    expect(ratings?.nextElementSibling).toBe(watch);
   });
 
   it("keeps the summary director when detail has no director", () => {

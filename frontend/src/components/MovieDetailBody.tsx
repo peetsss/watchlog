@@ -17,7 +17,7 @@ type MovieDetailBodyProps = {
   eyebrow: ReactNode;
   chip?: ReactNode;
   beforeStory?: ReactNode;
-  afterCredits?: ReactNode;
+  afterWatch?: ReactNode;
   creditsPending?: boolean;
   footer: ReactNode;
 };
@@ -31,7 +31,7 @@ export function MovieDetailBody({
   eyebrow,
   chip,
   beforeStory,
-  afterCredits,
+  afterWatch,
   creditsPending = false,
   footer,
 }: MovieDetailBodyProps) {
@@ -126,7 +126,7 @@ export function MovieDetailBody({
             {detail ? <MovieRatings movie={detail} /> : null}
             {detail ? <WhereToWatch watch={detail.watch} /> : null}
 
-            {afterCredits}
+            {afterWatch}
           </div>
 
           <div className="detail-footer">{footer}</div>
