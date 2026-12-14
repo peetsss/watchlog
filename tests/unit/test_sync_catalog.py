@@ -29,6 +29,15 @@ class FakeClient:
         self.min_votes.append(min_votes)
         return {"total_pages": 1, "results": []}
 
+    def discover_by_votes(
+        self,
+        page: int = 1,
+        min_votes: int = 500,
+        genre_id: int | None = None,
+    ) -> dict[str, object]:
+        self.min_votes.append(min_votes)
+        return {"total_pages": 1, "results": []}
+
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object]:
         return {"id": tmdb_id, "title": "A Film"}
 
@@ -45,6 +54,18 @@ def test_budget_client_stops_after_the_budget() -> None:
     with pytest.raises(BudgetExhaustedError):
         client.get_details(2, "movie")
     assert client.used == 2
+
+
+def test_budget_client_spends_on_discover_by_votes() -> None:
+    inner = FakeClient()
+    client = BudgetClient(inner, budget=1)
+
+    assert client.discover_by_votes(page=1, min_votes=500, genre_id=28) is not None
+    assert client.used == 1
+    assert client.exhausted is True
+    assert inner.min_votes == [500]
+    with pytest.raises(BudgetExhaustedError):
+        client.discover_by_votes(page=2, min_votes=500, genre_id=28)
 
 
 def test_budget_client_satisfies_the_discover_window_interface() -> None:

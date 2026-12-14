@@ -1,0 +1,83 @@
+from collections.abc import Iterator
+from datetime import date
+
+from app.clients.tmdb_exports import PopularityRow
+
+
+class FakePromotionClient:
+    def __init__(self) -> None:
+        self.calls: list[tuple[int, int, int | None]] = []
+        self.payloads: dict[tuple[int | None, int], dict[str, object] | None] = {}
+        self.details: dict[tuple[int, str], dict[str, object] | None] = {}
+
+    def discover_by_votes(
+        self,
+        page: int = 1,
+        min_votes: int = 500,
+        genre_id: int | None = None,
+    ) -> dict[str, object] | None:
+        self.calls.append((page, min_votes, genre_id))
+        payload = self.payloads.get((genre_id, page))
+        if payload is None and genre_id is not None:
+            payload = self.payloads.get((None, page))
+        return payload
+
+    def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
+        if (tmdb_id, media_type) in self.details:
+            return self.details[(tmdb_id, media_type)]
+        return {
+            "id": tmdb_id,
+            "title": "Promoted Film",
+            "status": "Released" if media_type == "movie" else "Returning Series",
+            "overview": "A film.",
+            "adult": False,
+            "release_date": "2026-01-15",
+            "first_air_date": "2026-01-15",
+            "vote_average": 7.0,
+            "vote_count": 700,
+            "popularity": 3.0,
+        }
+
+    def discover(
+        self,
+        media_type: str,
+        start: date,
+        end: date,
+        page: int = 1,
+        min_votes: int = 0,
+    ) -> dict[str, object] | None:
+        raise AssertionError("promotion must not use date-window discovery")
+
+
+class FakeExportStream:
+    def __init__(self, rows: list[PopularityRow]) -> None:
+        self._rows = rows
+
+    def __enter__(self) -> Iterator[PopularityRow]:
+        return iter(self._rows)
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+class FakeDailySource:
+    def __init__(
+        self,
+        available: dict[date, list[PopularityRow]] | list[PopularityRow] | None,
+    ) -> None:
+        self._by_day: dict[date, list[PopularityRow]] = available if isinstance(available, dict) else {}
+        self._every_day: list[PopularityRow] | None = available if isinstance(available, list) else None
+        self.requested: list[date] = []
+
+    def __enter__(self) -> FakeDailySource:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def open(self, day: date) -> FakeExportStream | None:
+        self.requested.append(day)
+        rows = self._by_day.get(day, self._every_day)
+        if rows is None:
+            return None
+        return FakeExportStream(rows)

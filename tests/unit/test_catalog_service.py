@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from sqlalchemy import select
@@ -255,6 +255,67 @@ def test_import_catalogue_items_accepts_series_statuses(sync_session: Session) -
 
     assert stats.inserted == 1
     assert stats.skipped == 1
+
+
+def test_import_refresh_stamps_signals_refreshed_at_on_change(sync_session: Session) -> None:
+    sync_session.add(Movie(tmdb_id=11, title="Stale", media_type="movie", tmdb_score=5.0, vote_count=3, popularity=0.5))
+    sync_session.commit()
+    client = FakeSyncClient()
+
+    import_catalogue_items(
+        sync_session,
+        client,
+        "movie",
+        [_item(11, score=7.5, votes=100, popularity=9.0)],
+        refresh_existing=True,
+    )
+
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11))
+    assert movie is not None
+    assert movie.signals_refreshed_at is not None
+    assert movie.signals_refreshed_at.tzinfo is not None
+
+
+def test_import_refresh_keeps_signal_stamp_when_nothing_changed(sync_session: Session) -> None:
+    sync_session.add(
+        Movie(
+            tmdb_id=11,
+            title="Current",
+            media_type="movie",
+            tmdb_score=7.5,
+            vote_count=100,
+            popularity=9.0,
+            signals_refreshed_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    sync_session.commit()
+    client = FakeSyncClient()
+
+    stats = import_catalogue_items(
+        sync_session,
+        client,
+        "movie",
+        [_item(11, score=7.5, votes=100, popularity=9.0)],
+        refresh_existing=True,
+    )
+
+    assert stats.updated == 0
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11))
+    assert movie is not None
+    assert movie.signals_refreshed_at == datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def test_import_stamps_signals_refreshed_at_on_insert(sync_session: Session) -> None:
+    client = FakeSyncClient()
+    client.details = {(11, "movie"): MOVIE_DETAILS}
+
+    import_catalogue_items(sync_session, client, "movie", [_item(11)], refresh_existing=False)
+
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie"))
+    assert movie is not None
+    assert movie.signals_refreshed_at is not None
 
 
 def test_should_import_rules() -> None:

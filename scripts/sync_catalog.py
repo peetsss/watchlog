@@ -9,10 +9,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.clients.tmdb import CatalogueClient, sync_tmdb_client  # noqa: E402
+from app.clients.tmdb import sync_tmdb_client  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.logging import configure_logging, run_logging  # noqa: E402
 from app.services.catalog import (  # noqa: E402
+    BudgetClient,
+    BudgetExhaustedError,
     CatalogSync,
     CatalogueImportStats,
     SyncConfig,
@@ -24,39 +26,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_PAGES = 500
 DEFAULT_MAX_REQUESTS = 10_000
-
-
-class BudgetExhaustedError(Exception):
-    pass
-
-
-class BudgetClient:
-    def __init__(self, client: CatalogueClient, budget: int) -> None:
-        self._client = client
-        self._budget = budget
-        self.used = 0
-        self.exhausted = False
-
-    def _spend(self) -> None:
-        if self.exhausted:
-            raise BudgetExhaustedError
-        self.used += 1
-        self.exhausted = self.used >= self._budget
-
-    def discover(
-        self,
-        media_type: str,
-        start: date,
-        end: date,
-        page: int = 1,
-        min_votes: int = 0,
-    ) -> dict[str, object] | None:
-        self._spend()
-        return self._client.discover(media_type, start, end, page, min_votes)
-
-    def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
-        self._spend()
-        return self._client.get_details(tmdb_id, media_type)
 
 
 def build_parser() -> argparse.ArgumentParser:

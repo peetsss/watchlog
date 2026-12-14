@@ -1,10 +1,11 @@
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
     Date,
+    DateTime,
     Float,
     Index,
     Integer,
@@ -72,6 +73,7 @@ class Movie(TimestampMixin, Base):
     tmdb_score: Mapped[float | None] = mapped_column(Float)
     vote_count: Mapped[int | None] = mapped_column(Integer)
     popularity: Mapped[float | None] = mapped_column(Float)
+    signals_refreshed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     imdb_score: Mapped[float | None] = mapped_column(Float)
     rottentomato_score: Mapped[str | None] = mapped_column(String(10))
     metacritic_score: Mapped[str | None] = mapped_column(String(10))

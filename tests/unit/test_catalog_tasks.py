@@ -1,3 +1,4 @@
+import contextlib
 import logging
 from datetime import UTC, date, datetime, timedelta
 
@@ -5,10 +6,17 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.clients.tmdb_exports import PopularityRow
 from app.core.config import Settings
 from app.models.movie import Movie
-from app.tasks.catalog import sync_recent_movies, sync_recent_series
+from app.tasks.catalog import (
+    promote_catalogue_task,
+    refresh_daily_popularity,
+    sync_recent_movies,
+    sync_recent_series,
+)
 from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
+from tests.unit.fakes import FakeDailySource
 
 MOVIE_DETAILS = {
     "id": 11,
@@ -40,6 +48,7 @@ class FakeSyncClient:
     def __init__(self, details_override: dict[str, object] | None = None) -> None:
         self.details_override = details_override
         self.windows: list[tuple[str, date, date, int]] = []
+        self.promotion_min_votes: list[int] = []
 
     def __enter__(self) -> FakeSyncClient:
         return self
@@ -56,6 +65,15 @@ class FakeSyncClient:
         min_votes: int = 0,
     ) -> dict[str, object]:
         self.windows.append((media_type, start, end, min_votes))
+        return {"total_pages": 1, "results": [DISCOVER_ITEM]}
+
+    def discover_by_votes(
+        self,
+        page: int = 1,
+        min_votes: int = 500,
+        genre_id: int | None = None,
+    ) -> dict[str, object]:
+        self.promotion_min_votes.append(min_votes)
         return {"total_pages": 1, "results": [DISCOVER_ITEM]}
 
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object]:
@@ -167,6 +185,165 @@ def test_sync_recent_passes_the_vote_threshold_from_settings(
     media_type, start, end, min_votes = client.windows[0]
     assert media_type == "movie"
     assert min_votes == 5
+
+
+def _apply_signal_task(
+    task: object,
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    update: dict[str, object],
+) -> dict[str, int]:
+    settings = test_settings.model_copy(update=update)
+    monkeypatch.setattr("app.tasks.catalog.get_settings", lambda: settings)
+    init_worker_runtime(test_settings)
+    try:
+        result = task.apply().get()
+    finally:
+        dispose_worker_runtime()
+    sync_session.expire_all()
+    return result
+
+
+def test_refresh_daily_popularity_skips_when_disabled(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = FakeDailySource([PopularityRow(tmdb_id=11, popularity=9.0, adult=False)])
+    monkeypatch.setattr("app.tasks.catalog.tmdb_daily_export_client", lambda: source)
+
+    result = _apply_signal_task(
+        refresh_daily_popularity, sync_session, test_settings, monkeypatch, {"signal_daily_popularity_enabled": False}
+    )
+
+    assert result == {"scanned": 0, "updated": 0, "unchanged": 0, "skipped": 0, "failed": 0}
+
+
+def test_refresh_daily_popularity_updates_rows_when_enabled(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sync_session.add(Movie(tmdb_id=11, title="Film", media_type="movie", vote_count=500, popularity=1.0))
+    sync_session.commit()
+    source = FakeDailySource([PopularityRow(tmdb_id=11, popularity=9.0, adult=False)])
+    monkeypatch.setattr("app.tasks.catalog.tmdb_daily_export_client", lambda: source)
+
+    result = _apply_signal_task(
+        refresh_daily_popularity, sync_session, test_settings, monkeypatch, {"signal_daily_popularity_enabled": True}
+    )
+
+    assert result["updated"] == 1
+    assert result["failed"] == 0
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11))
+    assert movie is not None
+    assert movie.popularity == 9.0
+    assert movie.signals_refreshed_at is not None
+
+
+def test_refresh_daily_popularity_counts_failed_when_export_missing(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = FakeDailySource(None)
+    monkeypatch.setattr("app.tasks.catalog.tmdb_daily_export_client", lambda: source)
+
+    result = _apply_signal_task(
+        refresh_daily_popularity,
+        sync_session,
+        test_settings,
+        monkeypatch,
+        {"signal_daily_popularity_enabled": True, "signal_export_fallback_days": 0},
+    )
+
+    assert result["failed"] == 1
+    assert result["scanned"] == 0
+
+
+def test_promote_catalogue_task_skips_when_disabled(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _apply_signal_task(
+        promote_catalogue_task, sync_session, test_settings, monkeypatch, {"signal_promotion_enabled": False}
+    )
+
+    assert result == {
+        "discovered": 0,
+        "inserted": 0,
+        "updated": 0,
+        "skipped": 0,
+        "failed": 0,
+        "incomplete_slices": 0,
+        "budget_stopped": 0,
+    }
+
+
+def test_promote_catalogue_task_imports_when_enabled(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeSyncClient()
+    monkeypatch.setattr(
+        "app.tasks.catalog.sync_tmdb_client",
+        lambda _: contextlib.nullcontext(client),
+    )
+
+    result = _apply_signal_task(
+        promote_catalogue_task, sync_session, test_settings, monkeypatch, {"signal_promotion_enabled": True}
+    )
+
+    assert result["inserted"] == 1
+    assert result["failed"] == 0
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie")) is not None
+
+
+def test_promote_catalogue_task_passes_min_votes_from_settings(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeSyncClient()
+    monkeypatch.setattr(
+        "app.tasks.catalog.sync_tmdb_client",
+        lambda _: contextlib.nullcontext(client),
+    )
+
+    _apply_signal_task(
+        promote_catalogue_task,
+        sync_session,
+        test_settings,
+        monkeypatch,
+        {"signal_promotion_enabled": True, "signal_promotion_min_votes": 321},
+    )
+
+    assert client.promotion_min_votes == [321]
+
+
+def test_refresh_daily_popularity_passes_min_votes_from_settings(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sync_session.add(Movie(tmdb_id=11, title="Film", media_type="movie", vote_count=150, popularity=1.0))
+    sync_session.commit()
+    source = FakeDailySource([PopularityRow(tmdb_id=11, popularity=9.0, adult=False)])
+    monkeypatch.setattr("app.tasks.catalog.tmdb_daily_export_client", lambda: source)
+
+    result = _apply_signal_task(
+        refresh_daily_popularity,
+        sync_session,
+        test_settings,
+        monkeypatch,
+        {"signal_daily_popularity_enabled": True, "signal_popularity_min_votes": 200},
+    )
+
+    assert result["updated"] == 0
+    assert result["skipped"] == 1
 
 
 def test_sync_recent_warns_when_items_failed(

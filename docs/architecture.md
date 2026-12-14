@@ -300,6 +300,16 @@ snapshot, never a live list render.
 - TMDB/JustWatch require visible attribution. Availability is regional (`PL` by
   default). Sync clients pace to 10 req/s by default, honour `Retry-After`, and
   the backfill has a per-run budget.
+- Ranking signals refresh on three cadences: the daily release-window sync above,
+  a daily bulk popularity refresh from TMDB's public daily ID exports (streamed,
+  previous-day fallback before publication, scoped to movies with at least 100
+  votes), and a weekly promotion pass over vote-count-sorted discover slices
+  (genre-sliced when the unsliced pass exceeds the 500-page cap) that imports
+  titles crossing the 500-vote deck gate through the details path and refreshes
+  score/votes/popularity on titles already held. Both signal jobs are flag-gated
+  (`WATCHLOG_SIGNAL_DAILY_POPULARITY_ENABLED`, `WATCHLOG_SIGNAL_PROMOTION_ENABLED`)
+  and every signal write stamps `movies.signals_refreshed_at`.
+  `scripts/refresh_signals.py daily|promote` runs either pass manually.
 
 ## 11. Background jobs
 
@@ -314,6 +324,8 @@ snapshot, never a live list render.
 | `watch.prefetch_active_finalists` | 2 min | Warm live final-round data |
 | `catalog.sync_recent_movies` | daily 05:15 | Discover, insert, refresh movies |
 | `catalog.sync_recent_series` | daily 05:25 | Discover, insert, refresh series |
+| `catalog.refresh_daily_popularity` | daily 04:30 | Refresh popularity from the TMDB daily export (flag-gated) |
+| `catalog.promote_catalogue` | weekly Mon 06:00 | Import/refresh high-vote movies at the deck gate (flag-gated) |
 
 Workers initialise settings, logging, Sentry and a sync engine per process;
 results are ignored. State lives in Postgres. Import/backfill commands live in
