@@ -54,6 +54,15 @@ class BudgetClient:
         self._spend()
         return self._client.discover(media_type, start, end, page, min_votes)
 
+    def discover_by_votes(
+        self,
+        page: int = 1,
+        min_votes: int = 500,
+        genre_id: int | None = None,
+    ) -> dict[str, object] | None:
+        self._spend()
+        return self._client.discover_by_votes(page, min_votes, genre_id)
+
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
         self._spend()
         return self._client.get_details(tmdb_id, media_type)
