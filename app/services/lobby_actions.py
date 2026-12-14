@@ -120,7 +120,10 @@ async def _prepare_start(
         lobby,
         model=settings.embedding_model,
         model_digest=settings.embedding_model_digest,
-        pool_options=PoolOptions(deck_tier_enabled=settings.deck_tier_enabled),
+        pool_options=PoolOptions(
+            deck_tier_enabled=settings.deck_tier_enabled,
+            external_weight=settings.external_blend_weight,
+        ),
     )
     if selection is not None:
         lobby.pool = selection.movie_ids

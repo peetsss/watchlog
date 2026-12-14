@@ -55,7 +55,10 @@ async def create_lobby(
             group=group,
             embedding_model=settings.embedding_model,
             embedding_model_digest=settings.embedding_model_digest,
-            pool_options=PoolOptions(deck_tier_enabled=settings.deck_tier_enabled),
+            pool_options=PoolOptions(
+                deck_tier_enabled=settings.deck_tier_enabled,
+                external_weight=settings.external_blend_weight,
+            ),
         )
         await unit.flush_changes()
         return await lobby_projection.get_state(db, lobby.id, host, settings)
@@ -98,7 +101,10 @@ async def execute_action(
                 viewer,
                 embedding_model=settings.embedding_model,
                 embedding_model_digest=settings.embedding_model_digest,
-                pool_options=PoolOptions(deck_tier_enabled=settings.deck_tier_enabled),
+                pool_options=PoolOptions(
+                    deck_tier_enabled=settings.deck_tier_enabled,
+                    external_weight=settings.external_blend_weight,
+                ),
             )
         elif action == action_specs.START.name:
             outcome = await lobby_actions.start_lobby(db, lobby_id, viewer, payload, settings=settings)

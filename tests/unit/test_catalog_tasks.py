@@ -10,13 +10,14 @@ from app.clients.tmdb_exports import PopularityRow
 from app.core.config import Settings
 from app.models.movie import Movie
 from app.tasks.catalog import (
+    fill_external_scores_task,
     promote_catalogue_task,
     refresh_daily_popularity,
     sync_recent_movies,
     sync_recent_series,
 )
 from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
-from tests.unit.fakes import FakeDailySource
+from tests.unit.fakes import FakeDailySource, FakeExternalRatingsClient
 
 MOVIE_DETAILS = {
     "id": 11,
@@ -344,6 +345,70 @@ def test_refresh_daily_popularity_passes_min_votes_from_settings(
 
     assert result["updated"] == 0
     assert result["skipped"] == 1
+
+
+def test_fill_external_scores_skips_when_disabled(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _apply_signal_task(
+        fill_external_scores_task, sync_session, test_settings, monkeypatch, {"mdblist_fill_enabled": False}
+    )
+
+    assert result == {
+        "batches": 0,
+        "titles": 0,
+        "ratings_stored": 0,
+        "blended": 0,
+        "missing": 0,
+        "failed_batches": 0,
+        "quota_stopped": 0,
+    }
+
+
+def test_fill_external_scores_fills_when_enabled(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.clients.mdblist import parse_movie_batch
+
+    sync_session.add(
+        Movie(
+            tmdb_id=27205,
+            title="Inception",
+            media_type="movie",
+            status="Released",
+            poster_path="/p.jpg",
+            adult=False,
+            vote_count=5000,
+            tmdb_score=8.8,
+        )
+    )
+    sync_session.commit()
+    client = FakeExternalRatingsClient()
+    client.titles = {
+        27205: parse_movie_batch(
+            [{"ids": {"tmdb": 27205}, "score": 87, "ratings": [{"source": "imdb", "score": 88, "votes": 100}]}]
+        )[0]
+    }
+    monkeypatch.setattr(
+        "app.tasks.catalog.mdblist_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+
+    result = _apply_signal_task(
+        fill_external_scores_task, sync_session, test_settings, monkeypatch, {"mdblist_fill_enabled": True}
+    )
+
+    assert result["titles"] == 1
+    assert result["blended"] == 1
+    assert result["failed_batches"] == 0
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 27205))
+    assert movie is not None
+    assert movie.external_score == pytest.approx(8.8)
 
 
 def test_sync_recent_warns_when_items_failed(
