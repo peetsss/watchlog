@@ -413,6 +413,21 @@ def test_refresh_popularity_stream_failure_keeps_committed_batches(sync_session:
     assert uncommitted.signals_refreshed_at is None
 
 
+def test_refresh_popularity_truncated_stream_counts_failed(sync_session: Session) -> None:
+    sync_session.add(Movie(tmdb_id=11, title="Film", media_type="movie", vote_count=500, popularity=1.0))
+    sync_session.commit()
+
+    def truncated_rows() -> Iterator[PopularityRow]:
+        yield PopularityRow(tmdb_id=11, popularity=9.0, adult=False)
+        raise EOFError("truncated TMDB daily export gzip stream")
+
+    stats = refresh_popularity_from_rows(
+        sync_session, truncated_rows(), min_votes=100, refreshed_at=datetime(2026, 12, 14, tzinfo=UTC)
+    )
+
+    assert stats.failed == 1
+
+
 def test_refresh_popularity_min_votes_boundary(sync_session: Session) -> None:
     sync_session.add_all(
         [
@@ -531,7 +546,17 @@ def test_sync_client_discover_by_votes_params() -> None:
 
 
 def test_refresh_popularity_counts_unchanged_rows(sync_session: Session) -> None:
-    sync_session.add(Movie(tmdb_id=11, title="Current", media_type="movie", vote_count=500, popularity=9.5))
+    prior_stamp = datetime(2026, 1, 1, tzinfo=UTC)
+    sync_session.add(
+        Movie(
+            tmdb_id=11,
+            title="Current",
+            media_type="movie",
+            vote_count=500,
+            popularity=9.5,
+            signals_refreshed_at=prior_stamp,
+        )
+    )
     sync_session.commit()
     rows = [PopularityRow(tmdb_id=11, popularity=9.5, adult=False)]
 
@@ -542,3 +567,7 @@ def test_refresh_popularity_counts_unchanged_rows(sync_session: Session) -> None
     assert stats.updated == 0
     assert stats.unchanged == 1
     assert stats.skipped == 0
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11))
+    assert movie is not None
+    assert movie.signals_refreshed_at == prior_stamp
