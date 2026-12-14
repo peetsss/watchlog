@@ -1,7 +1,28 @@
 from collections.abc import Iterator
 from datetime import date
 
+from app.clients.mdblist import ExternalTitle, RatingBatchResult
 from app.clients.tmdb_exports import PopularityRow
+
+
+class FakeExternalRatingsClient:
+    def __init__(self, quota_after: int | None = None, fail: bool = False) -> None:
+        self.titles: dict[int, ExternalTitle] = {}
+        self.requested: list[list[int]] = []
+        self.calls = 0
+        self._quota_after = quota_after
+        self._fail = fail
+
+    def fetch_movie_ratings(self, tmdb_ids: list[int]) -> RatingBatchResult | None:
+        self.calls += 1
+        self.requested.append(list(tmdb_ids))
+        if self._fail:
+            return None
+        if self._quota_after is not None and self.calls > self._quota_after:
+            return RatingBatchResult(titles=(), remaining=0, quota_exhausted=True)
+        remaining = None if self._quota_after is None else max(self._quota_after - self.calls, 0)
+        titles = tuple(title for tmdb_id in tmdb_ids if (title := self.titles.get(tmdb_id)) is not None)
+        return RatingBatchResult(titles=titles, remaining=remaining, quota_exhausted=False)
 
 
 class FakePromotionClient:
