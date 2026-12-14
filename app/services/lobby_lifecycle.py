@@ -34,6 +34,7 @@ async def create_lobby(
     *,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
+    deck_tier_enabled: bool = False,
 ) -> Lobby:
     guest_ids = set()
     if host.guest_id is not None:
@@ -66,6 +67,7 @@ async def create_lobby(
         group_id=group.id if group is not None else None,
         model=embedding_model,
         model_digest=embedding_model_digest,
+        deck_tier_enabled=deck_tier_enabled,
     )
     lobby = Lobby(
         type=lobby_type,
@@ -155,6 +157,7 @@ async def restart_lobby(
     *,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
+    deck_tier_enabled: bool = False,
 ) -> SaveOutcome:
     lobby = await get_lobby(db, lobby_id)
     snapshot = await participants(db, lobby_id)
@@ -173,6 +176,7 @@ async def restart_lobby(
             group=group,
             embedding_model=embedding_model,
             embedding_model_digest=embedding_model_digest,
+            deck_tier_enabled=deck_tier_enabled,
         )
     else:
         user_ids = {participant.user_id for participant in current_participants if participant.user_id is not None}
@@ -198,7 +202,12 @@ async def restart_lobby(
                 guest = guests.get(participant.guest_id)
                 if guest is not None and guest_is_active(guest):
                     viewers.append(Viewer.for_guest(guest))
-        new_lobby = await create_lobby(db, viewer, participants_override=tuple(viewers))
+        new_lobby = await create_lobby(
+            db,
+            viewer,
+            participants_override=tuple(viewers),
+            deck_tier_enabled=deck_tier_enabled,
+        )
     return SaveOutcome(
         lobby=new_lobby,
         changed=True,

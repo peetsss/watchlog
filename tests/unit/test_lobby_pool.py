@@ -66,6 +66,118 @@ async def test_normal_pool_requires_a_positive_size(db_session: AsyncSession, si
         await select_normal_pool(db_session, size=size)
 
 
+def _tier_movie(
+    tmdb_id: int,
+    title: str,
+    *,
+    votes: int = 1000,
+    score: float = 8.0,
+    popularity: float = 1.0,
+    media_type: str = "movie",
+    adult: bool = False,
+    status: str = "Released",
+    poster_path: str | None = "/poster.jpg",
+) -> Movie:
+    return Movie(
+        tmdb_id=tmdb_id,
+        title=title,
+        media_type=media_type,
+        adult=adult,
+        status=status,
+        poster_path=poster_path,
+        genres="Drama",
+        genres_arr=["Drama"],
+        vote_count=votes,
+        tmdb_score=score,
+        popularity=popularity,
+    )
+
+
+async def test_tier_pool_has_zero_leakage(db_session: AsyncSession) -> None:
+    eligible = [
+        _tier_movie(1, "Eligible One", votes=5000, score=8.0, popularity=1.0),
+        _tier_movie(2, "Eligible Two", votes=4000, score=7.5, popularity=2.0),
+        _tier_movie(3, "Eligible Three", votes=3000, score=7.0, popularity=3.0),
+    ]
+    leakers = [
+        _tier_movie(4, "Series", media_type="series", votes=99999, score=9.9, popularity=999.0),
+        _tier_movie(5, "Adult", adult=True, votes=99999, score=9.9, popularity=998.0),
+        _tier_movie(6, "Unreleased", status="In Production", votes=99999, score=9.9, popularity=997.0),
+        _tier_movie(7, "Low Votes", votes=499, score=9.9, popularity=996.0),
+        _tier_movie(8, "Low Score", votes=99999, score=5.9, popularity=995.0),
+        _tier_movie(9, "No Poster", poster_path=None, votes=99999, score=9.9, popularity=994.0),
+    ]
+    db_session.add_all([*eligible, *leakers])
+    await db_session.flush()
+
+    selection = await select_normal_pool(db_session, size=3, deck_tier_enabled=True)
+
+    assert set(selection.movie_ids) == {movie.id for movie in eligible}
+    assert selection.strategy == rules.POOL_POPULAR
+
+
+async def test_tier_pool_orders_by_evergreen_not_raw_popularity(db_session: AsyncSession) -> None:
+    proven = _tier_movie(1, "Proven", votes=100000, score=8.0, popularity=999.0)
+    newcomer = _tier_movie(2, "Newcomer", votes=500, score=10.0, popularity=500.0)
+    middling = _tier_movie(3, "Middling", votes=600, score=6.0, popularity=1.0)
+    db_session.add_all([proven, newcomer, middling])
+    await db_session.flush()
+
+    selection = await select_normal_pool(db_session, size=3, deck_tier_enabled=True)
+
+    assert selection.movie_ids == [newcomer.id, proven.id, middling.id]
+
+
+async def test_tier_pool_tiebreaks_on_popularity_then_votes_then_id(db_session: AsyncSession) -> None:
+    popular = _tier_movie(1, "Popular", votes=1000, score=8.0, popularity=50.0)
+    quiet = _tier_movie(2, "Quiet", votes=1000, score=8.0, popularity=10.0)
+    first = _tier_movie(3, "First", votes=0, score=0.0, popularity=0.0)
+    second = _tier_movie(4, "Second", votes=0, score=0.0, popularity=0.0)
+    first.status = "In Production"
+    second.status = "In Production"
+    db_session.add_all([popular, quiet, first, second])
+    await db_session.flush()
+
+    selection = await select_normal_pool(db_session, size=4, deck_tier_enabled=True)
+
+    assert selection.movie_ids == [popular.id, quiet.id, first.id, second.id]
+
+
+async def test_tier_pool_tops_up_when_few_films_pass_the_gate(db_session: AsyncSession) -> None:
+    eligible = [
+        _tier_movie(1, "Eligible One", votes=5000, score=8.0, popularity=1.0),
+        _tier_movie(2, "Eligible Two", votes=4000, score=7.0, popularity=2.0),
+    ]
+    below_gate = [
+        _tier_movie(3, "Below One", votes=100, score=9.0, popularity=30.0),
+        _tier_movie(4, "Below Two", votes=100, score=9.0, popularity=20.0),
+        _tier_movie(5, "Below Three", votes=100, score=9.0, popularity=10.0),
+    ]
+    never = [
+        _tier_movie(6, "Series", media_type="series", votes=99999, score=9.9, popularity=1000.0),
+        _tier_movie(7, "Adult", adult=True, votes=99999, score=9.9, popularity=999.0),
+    ]
+    db_session.add_all([*eligible, *below_gate, *never])
+    await db_session.flush()
+
+    selection = await select_normal_pool(db_session, size=5, deck_tier_enabled=True)
+
+    assert selection.movie_ids == [eligible[0].id, eligible[1].id, *[movie.id for movie in below_gate]]
+
+
+async def test_popular_pool_without_the_tier_flag_keeps_the_previous_behaviour(
+    db_session: AsyncSession,
+) -> None:
+    series = _tier_movie(1, "Series", media_type="series", votes=99999, score=9.9, popularity=999.0)
+    movie = _tier_movie(2, "Movie", votes=100, score=5.0, popularity=1.0)
+    db_session.add_all([series, movie])
+    await db_session.flush()
+
+    selection = await select_normal_pool(db_session, size=2)
+
+    assert set(selection.movie_ids) == {series.id, movie.id}
+
+
 async def test_group_pool_falls_back_to_popular_without_an_embedding_model(
     db_session: AsyncSession,
 ) -> None:

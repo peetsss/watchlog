@@ -164,6 +164,16 @@ a vote, reveal or winner.
   diverse popular half; without signals or embeddings they fall back to diverse
   popular. Open rooms always use diverse popular. The resolved strategy is
   stored on `lobbies.pool_strategy`; `random` remains only on legacy rows.
+- With `WATCHLOG_DECK_TIER_ENABLED` on, every deck fill (popular, taste,
+  genre/decade matches) is restricted to the deck-eligible tier — movies with a
+  `Released` status, at least 500 TMDB votes, a score of at least 6.0 and a
+  poster — and the popular half and match ordering use the evergreen Bayesian
+  score `(v·R + 1000·C)/(v+1000)` (`v` votes, `R` TMDB score, `C` the tier mean
+  recomputed per selection) with fresh popularity, votes and id as tiebreaks
+  over a 25× candidate window. When fewer tier films exist than the deck needs,
+  the remainder tops up from other non-adult movies by the previous popularity
+  order. Explicit title ideas bypass the tier gates but stay movie-only. The
+  flag off restores the previous popularity ranking.
 - The waiting room accepts up to three lobby ideas per participant while the
   room is `ready`. `PUT /api/lobby/{uuid}/ideas/` replaces the viewer's set,
   bumps `version`, and broadcasts a `lobby.changed` event with reason `ideas`.

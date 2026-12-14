@@ -15,6 +15,7 @@ from app.services.recommendations import (
     genre_diversity,
     popular_pool,
     random_pool,
+    rank_by_centroid,
     taste_centroid,
     taste_movie_ids,
     watched_movie_ids,
@@ -228,6 +229,71 @@ async def test_taste_pool_excludes_watched_and_keeps_up_next(
 
     assert selection.strategy == rules.POOL_TASTE
     assert selection.movie_ids == [close.id, up_next.id]
+
+
+async def test_tier_taste_ranking_excludes_ineligible_candidates(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    obscure = Movie(
+        tmdb_id=40,
+        title="Obscure",
+        media_type="movie",
+        status="Released",
+        poster_path=None,
+        vote_count=10,
+        tmdb_score=9.0,
+    )
+    series = Movie(
+        tmdb_id=41,
+        title="Series",
+        media_type="series",
+        status="Released",
+        poster_path="/poster.jpg",
+        vote_count=99999,
+        tmdb_score=9.9,
+    )
+    eligible = Movie(
+        tmdb_id=42,
+        title="Eligible",
+        media_type="movie",
+        status="Released",
+        poster_path="/poster.jpg",
+        vote_count=5000,
+        tmdb_score=8.0,
+    )
+    db_session.add_all([obscure, series, eligible])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            _embedding(obscure.id, _vector(1.0, 0.0), test_settings),
+            _embedding(series.id, _vector(1.0, 0.0), test_settings),
+            _embedding(eligible.id, _vector(0.9, 0.1), test_settings),
+        ]
+    )
+    await db_session.flush()
+    centroid = _vector(1.0, 0.0)
+
+    tiered = await rank_by_centroid(
+        db_session,
+        centroid,
+        exclude_movie_ids=(),
+        size=3,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        deck_tier_enabled=True,
+    )
+    legacy = await rank_by_centroid(
+        db_session,
+        centroid,
+        exclude_movie_ids=(),
+        size=3,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert tiered == [eligible.id]
+    assert set(legacy) == {obscure.id, series.id, eligible.id}
 
 
 async def test_taste_pool_falls_back_to_diverse_popular_picks(
