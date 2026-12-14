@@ -29,6 +29,11 @@ def credits_from_details(details: dict[str, object]) -> dict[str, str | None]:
     }
 
 
+def stamp_movie_signals(movie: Movie, refreshed_at: datetime) -> None:
+    if movie.media_type == "movie":
+        movie.signals_refreshed_at = refreshed_at
+
+
 def needs_credit_refresh(movie: Movie) -> bool:
     return movie.director is None or movie.writers is None or movie.actors is None
 
@@ -62,7 +67,7 @@ def create_movie_from_details(
     if runtime is None and runtimes:
         runtime = as_int(runtimes[0])
 
-    return Movie(
+    movie = Movie(
         tmdb_id=tmdb_id,
         imdb_id=imdb_id,
         title=as_str(details.get("title")) or as_str(details.get("name")) or "",
@@ -88,12 +93,13 @@ def create_movie_from_details(
         tmdb_score=as_float(details.get("vote_average")),
         vote_count=as_int(details.get("vote_count")),
         popularity=as_float(details.get("popularity")),
-        signals_refreshed_at=(refreshed_at or datetime.now(UTC)) if media_type == "movie" else None,
         revenue=as_int(details.get("revenue")),
         budget=as_int(details.get("budget")),
         imdb_url=f"https://www.imdb.com/title/{imdb_id}" if imdb_id else None,
         homepage=as_str(details.get("homepage")),
     )
+    stamp_movie_signals(movie, refreshed_at or datetime.now(UTC))
+    return movie
 
 
 async def get_or_create_movie(

@@ -64,6 +64,8 @@ def _gunzip_lines(chunks: Iterator[bytes]) -> Iterator[bytes]:
     buffer += decompressor.flush()
     if buffer:
         yield buffer
+    if not decompressor.eof:
+        raise EOFError("truncated TMDB daily export gzip stream")
 
 
 class _TmdbDailyExportStream:

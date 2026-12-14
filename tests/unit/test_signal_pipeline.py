@@ -16,7 +16,7 @@ from app.clients.tmdb_exports import (
 )
 from app.models.movie import Movie
 from app.services.catalog import open_daily_popularity, promote_catalogue, refresh_popularity_from_rows
-from tests.unit.fakes import FakeDailySource
+from tests.unit.fakes import FakeDailySource, FakePromotionClient
 
 
 @pytest.fixture(autouse=True)
@@ -149,35 +149,6 @@ def _discover_item(tmdb_id: int, score: float = 7.0, votes: int = 600, popularit
     return {"id": tmdb_id, "vote_average": score, "vote_count": votes, "popularity": popularity}
 
 
-class FakePromotionClient:
-    def __init__(self) -> None:
-        self.calls: list[tuple[int, int, int | None]] = []
-        self.payloads: dict[tuple[int | None, int], dict[str, object] | None] = {}
-        self.details: dict[tuple[int, str], dict[str, object] | None] = {}
-
-    def discover_by_votes(
-        self,
-        page: int = 1,
-        min_votes: int = 500,
-        genre_id: int | None = None,
-    ) -> dict[str, object] | None:
-        self.calls.append((page, min_votes, genre_id))
-        return self.payloads.get((genre_id, page))
-
-    def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
-        return self.details.get((tmdb_id, media_type))
-
-    def discover(
-        self,
-        media_type: str,
-        start: date,
-        end: date,
-        page: int = 1,
-        min_votes: int = 0,
-    ) -> dict[str, object] | None:
-        raise AssertionError("promotion must not use date-window discovery")
-
-
 def test_promotion_imports_crossing_title_and_refreshes_existing(sync_session: Session) -> None:
     sync_session.add(
         Movie(tmdb_id=11, title="Stale", media_type="movie", tmdb_score=5.0, vote_count=510, popularity=0.5)
@@ -300,6 +271,9 @@ def test_promotion_page_failure_stops_the_slice(sync_session: Session) -> None:
 
 
 def test_promotion_slices_animation_genre(sync_session: Session) -> None:
+    from app.services.catalog import MOVIE_GENRE_IDS
+
+    assert 16 in MOVIE_GENRE_IDS
     client = FakePromotionClient()
     client.payloads = {
         (None, 1): {"total_pages": 99, "results": []},
@@ -312,7 +286,6 @@ def test_promotion_slices_animation_genre(sync_session: Session) -> None:
         client,
         min_votes=500,
         max_pages=2,
-        genre_ids=(16,),
         refreshed_at=datetime(2026, 1, 5, tzinfo=UTC),
     )
 
@@ -434,6 +407,10 @@ def test_refresh_popularity_stream_failure_keeps_committed_batches(sync_session:
     committed = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 1000))
     assert committed is not None
     assert committed.popularity == 9.0
+    uncommitted = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 1000 + POPULARITY_BATCH_SIZE))
+    assert uncommitted is not None
+    assert uncommitted.popularity == 1.0
+    assert uncommitted.signals_refreshed_at is None
 
 
 def test_refresh_popularity_min_votes_boundary(sync_session: Session) -> None:
@@ -455,6 +432,13 @@ def test_refresh_popularity_min_votes_boundary(sync_session: Session) -> None:
 
     assert stats.updated == 1
     assert stats.skipped == 1
+    sync_session.expire_all()
+    edge = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 31))
+    assert edge is not None
+    assert edge.popularity == 5.0
+    unvoted = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 32))
+    assert unvoted is not None
+    assert unvoted.popularity == 1.0
 
 
 class _ChunkedStream(httpx.SyncByteStream):
@@ -480,6 +464,19 @@ def test_daily_export_client_reassembles_split_chunks() -> None:
     assert result == [PopularityRow(tmdb_id=11, popularity=42.5, adult=False)]
 
 
+def test_daily_export_client_raises_on_truncated_gzip() -> None:
+    payload = _export_bytes([{"id": 11, "popularity": 42.5, "adult": False}])
+    truncated = payload[: len(payload) // 2]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=httpx.ByteStream(truncated))
+
+    client = TmdbDailyExportClient(transport=httpx.MockTransport(handler))
+    with client.open(date(2026, 12, 14)) as rows:
+        with pytest.raises(EOFError):
+            list(rows)
+
+
 def test_daily_export_client_returns_none_on_transport_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down", request=request)
@@ -487,6 +484,32 @@ def test_daily_export_client_returns_none_on_transport_error() -> None:
     client = TmdbDailyExportClient(transport=httpx.MockTransport(handler))
 
     assert client.open(date(2026, 12, 14)) is None
+
+
+def test_promotion_budget_stop_keeps_earlier_genre_slices(sync_session: Session) -> None:
+    from app.services.catalog import BudgetClient
+
+    client = FakePromotionClient()
+    client.payloads = {
+        (None, 1): {"total_pages": 99, "results": []},
+        (28, 1): {"total_pages": 1, "results": [_discover_item(101)]},
+        (35, 1): {"total_pages": 1, "results": [_discover_item(102)]},
+    }
+    budgeted = BudgetClient(client, budget=3)
+
+    stats = promote_catalogue(
+        sync_session,
+        budgeted,
+        min_votes=500,
+        max_pages=2,
+        genre_ids=(28, 35),
+        refreshed_at=datetime(2026, 1, 5, tzinfo=UTC),
+    )
+
+    assert stats.budget_stopped == 1
+    assert stats.inserted == 1
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 101)) is not None
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 102)) is None
 
 
 def test_sync_client_discover_by_votes_params() -> None:

@@ -15,7 +15,7 @@ from app.clients.tmdb_payload import as_float, as_int, as_list, as_str
 from app.models.movie import Movie
 from app.services.batch import BatchWriter
 from app.services.embedding_jobs import enqueue_movie_embedding
-from app.services.movies import create_movie_from_details
+from app.services.movies import create_movie_from_details, stamp_movie_signals
 
 logger = logging.getLogger(__name__)
 
@@ -232,8 +232,8 @@ def refresh_movie_from_discover(movie: Movie, item: dict[str, object], refreshed
     if popularity is not None and popularity != movie.popularity:
         movie.popularity = popularity
         changed = True
-    if changed and movie.media_type == "movie":
-        movie.signals_refreshed_at = refreshed_at
+    if changed:
+        stamp_movie_signals(movie, refreshed_at)
     return changed
 
 
@@ -447,28 +447,28 @@ def refresh_popularity_from_rows(
     refreshed_at: datetime,
 ) -> PopularityRefreshStats:
     stats = PopularityRefreshStats()
-    writer = BatchWriter(session, commit_every=POPULARITY_BATCH_SIZE)
     try:
         for chunk in batched(rows, POPULARITY_BATCH_SIZE, strict=False):
             chunk_rows = list(chunk)
-            stats += PopularityRefreshStats(scanned=len(chunk_rows))
+            chunk_stats = PopularityRefreshStats(scanned=len(chunk_rows))
             tmdb_ids = [row.tmdb_id for row in chunk_rows if not row.adult]
             known = existing_movies_by_tmdb_id(session, "movie", tmdb_ids)
             for row in chunk_rows:
                 if row.adult:
-                    stats += PopularityRefreshStats(skipped=1)
+                    chunk_stats += PopularityRefreshStats(skipped=1)
                     continue
                 movie = known.get(row.tmdb_id)
                 if movie is None or (movie.vote_count or 0) < min_votes:
-                    stats += PopularityRefreshStats(skipped=1)
+                    chunk_stats += PopularityRefreshStats(skipped=1)
                     continue
                 if row.popularity == movie.popularity:
-                    stats += PopularityRefreshStats(unchanged=1)
+                    chunk_stats += PopularityRefreshStats(unchanged=1)
                     continue
                 movie.popularity = row.popularity
-                movie.signals_refreshed_at = refreshed_at
-                stats += PopularityRefreshStats(updated=1)
-                writer.advance()
+                stamp_movie_signals(movie, refreshed_at)
+                chunk_stats += PopularityRefreshStats(updated=1)
+            session.commit()
+            stats += chunk_stats
     except STREAM_ERRORS:
         session.rollback()
         logger.exception(
@@ -476,7 +476,6 @@ def refresh_popularity_from_rows(
             extra={"scanned": stats.scanned, "updated": stats.updated},
         )
         return stats + PopularityRefreshStats(failed=1)
-    writer.finish()
     return stats
 
 
@@ -574,6 +573,7 @@ def promote_catalogue(
         )
         return PromotionStats(failed=1)
     total_pages = as_int(first_page.get("total_pages")) or 0
+    stats = PromotionStats()
     try:
         if total_pages <= max_pages:
             return _run_promotion_slice(
@@ -591,7 +591,6 @@ def promote_catalogue(
             total_pages,
             extra={"total_pages": total_pages, "max_pages": max_pages, "min_votes": min_votes},
         )
-        stats = PromotionStats()
         for genre_id in genre_ids:
             stats += _run_promotion_slice(
                 session,
@@ -603,7 +602,7 @@ def promote_catalogue(
             )
         return stats
     except _PromotionBudgetStop as stop:
-        return _budget_stopped(session, stop.stats)
+        return _budget_stopped(session, stats + stop.stats)
 
 
 def _budget_stopped(session: Session, stats: PromotionStats) -> PromotionStats:

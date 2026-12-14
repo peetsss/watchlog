@@ -19,7 +19,14 @@ def test_celery_uses_the_configured_broker_and_ignores_results() -> None:
     assert schedule.hour == {3}
     assert schedule.minute == {30}
     assert app.conf.beat_schedule["refresh-daily-popularity"]["task"] == "watchlog.catalog.refresh_daily_popularity"
+    popularity_schedule = app.conf.beat_schedule["refresh-daily-popularity"]["schedule"]
+    assert popularity_schedule.hour == {4}
+    assert popularity_schedule.minute == {30}
     assert app.conf.beat_schedule["promote-catalogue"]["task"] == "watchlog.catalog.promote_catalogue"
+    promote_schedule = app.conf.beat_schedule["promote-catalogue"]["schedule"]
+    assert promote_schedule.day_of_week == {1}
+    assert promote_schedule.hour == {6}
+    assert promote_schedule.minute == {0}
 
 
 def test_signal_settings_default_to_disabled_jobs() -> None:

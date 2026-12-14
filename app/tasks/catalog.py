@@ -12,7 +12,9 @@ from app.services.catalog import (
     PopularityRefreshStats,
     PromotionStats,
     SyncConfig,
-    promote_catalogue,
+)
+from app.services.catalog import (
+    promote_catalogue as promote_catalogue_pass,
 )
 from app.services.catalog import (
     refresh_daily_popularity as refresh_daily_popularity_pass,
@@ -90,7 +92,7 @@ def _promote_catalogue() -> dict[str, int]:
         sync_tmdb_client(settings) as client,
         sessionmaker() as session,
     ):
-        stats = promote_catalogue(session, client, min_votes=settings.signal_promotion_min_votes)
+        stats = promote_catalogue_pass(session, client, min_votes=settings.signal_promotion_min_votes)
         counters.update(stats.to_dict())
         return stats.to_dict()
 

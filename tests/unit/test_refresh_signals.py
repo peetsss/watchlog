@@ -12,51 +12,7 @@ from app.core.config import Settings
 from app.models.movie import Movie
 from scripts import refresh_signals as refresh_signals_script
 from scripts.refresh_signals import build_parser
-from tests.unit.fakes import FakeDailySource
-
-
-class FakePromotionClient:
-    def __init__(
-        self,
-        payload: dict[str, object] | None = None,
-        pages: dict[int, dict[str, object] | None] | None = None,
-    ) -> None:
-        self._payload = payload
-        self._pages = pages
-        self.calls: list[tuple[int, int, int | None]] = []
-
-    def discover_by_votes(
-        self,
-        page: int = 1,
-        min_votes: int = 500,
-        genre_id: int | None = None,
-    ) -> dict[str, object] | None:
-        self.calls.append((page, min_votes, genre_id))
-        if self._pages is not None:
-            return self._pages.get(page)
-        return self._payload
-
-    def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object]:
-        return {
-            "id": tmdb_id,
-            "title": "Promoted Film",
-            "status": "Released",
-            "overview": "Crossed the gate.",
-            "adult": False,
-            "release_date": "2026-01-15",
-            "vote_average": 7.0,
-            "vote_count": 700,
-        }
-
-    def discover(
-        self,
-        media_type: str,
-        start: date,
-        end: date,
-        page: int = 1,
-        min_votes: int = 0,
-    ) -> dict[str, object] | None:
-        return None
+from tests.unit.fakes import FakeDailySource, FakePromotionClient
 
 
 def _run_main(
@@ -68,6 +24,16 @@ def _run_main(
     monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", lambda movie_id: None)
     monkeypatch.setattr(sys, "argv", ["refresh_signals.py", *argv])
     return refresh_signals_script.main()
+
+
+def _item(tmdb_id: int) -> dict[str, object]:
+    return {"id": tmdb_id, "vote_average": 7.0, "vote_count": 700, "popularity": 3.0}
+
+
+def _promote_client(payloads: dict[tuple[int | None, int], dict[str, object] | None]) -> FakePromotionClient:
+    client = FakePromotionClient()
+    client.payloads = payloads
+    return client
 
 
 def test_parser_defaults() -> None:
@@ -84,6 +50,22 @@ def test_parser_defaults() -> None:
     assert promote_args.min_votes == 500
     assert promote_args.max_pages == 500
     assert promote_args.max_requests == 10_000
+
+
+def test_parser_defaults_come_from_settings() -> None:
+    settings = Settings(
+        _env_file=None,
+        signal_popularity_min_votes=7,
+        signal_export_fallback_days=3,
+        signal_promotion_min_votes=9,
+    )
+
+    daily_args = build_parser(settings).parse_args(["daily"])
+    promote_args = build_parser(settings).parse_args(["promote"])
+
+    assert daily_args.min_votes == 7
+    assert daily_args.fallback_days == 3
+    assert promote_args.min_votes == 9
 
 
 def test_main_daily_unavailable_export_fails_the_run(
@@ -131,9 +113,7 @@ def test_main_promote_imports_and_exits_zero(
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = FakePromotionClient(
-        {"total_pages": 1, "results": [{"id": 11, "vote_average": 7.0, "vote_count": 700, "popularity": 3.0}]}
-    )
+    client = _promote_client({(None, 1): {"total_pages": 1, "results": [_item(11)]}})
     monkeypatch.setattr(
         refresh_signals_script,
         "sync_tmdb_client",
@@ -151,7 +131,7 @@ def test_main_promote_probe_failure_fails_the_run(
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = FakePromotionClient(None)
+    client = _promote_client({(None, 1): None})
     monkeypatch.setattr(
         refresh_signals_script,
         "sync_tmdb_client",
@@ -163,14 +143,17 @@ def test_main_promote_probe_failure_fails_the_run(
     assert exit_code == 1
 
 
-def test_main_promote_budget_stop_is_a_clean_exit(
+def test_main_promote_budget_stop_keeps_committed_stats(
     sync_session: Session,
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    client = FakePromotionClient(
-        {"total_pages": 1, "results": [{"id": 11, "vote_average": 7.0, "vote_count": 700, "popularity": 3.0}]}
+    client = _promote_client(
+        {
+            (None, 1): {"total_pages": 2, "results": [_item(101)]},
+            (None, 2): {"total_pages": 2, "results": [_item(102)]},
+        }
     )
     monkeypatch.setattr(
         refresh_signals_script,
@@ -179,16 +162,19 @@ def test_main_promote_budget_stop_is_a_clean_exit(
     )
 
     with caplog.at_level(logging.INFO, logger="scripts.refresh_signals"):
-        exit_code = _run_main(monkeypatch, test_settings, ["promote", "--max-requests", "1"])
+        exit_code = _run_main(monkeypatch, test_settings, ["promote", "--max-requests", "2"])
 
     assert exit_code == 0
-    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11)) is None
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 101)) is not None
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 102)) is None
     assert any(
         record.levelno == logging.WARNING and getattr(record, "budget_exhausted", None) is True
         for record in caplog.records
     )
     finished = [record for record in caplog.records if "catalogue promotion finished" in record.getMessage()]
     assert finished[-1].budget_stopped == 1
+    assert finished[-1].inserted == 1
+    assert finished[-1].discovered == 1
 
 
 def test_main_daily_uses_the_requested_date(
@@ -210,14 +196,11 @@ def test_main_promote_max_pages_caps_pagination(
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def item(tmdb_id: int) -> dict[str, object]:
-        return {"id": tmdb_id, "vote_average": 7.0, "vote_count": 700, "popularity": 3.0}
-
-    client = FakePromotionClient(
-        pages={
-            1: {"total_pages": 3, "results": [item(101)]},
-            2: {"total_pages": 3, "results": [item(102)]},
-            3: {"total_pages": 3, "results": [item(103)]},
+    client = _promote_client(
+        {
+            (None, 1): {"total_pages": 3, "results": [_item(101)]},
+            (None, 2): {"total_pages": 3, "results": [_item(102)]},
+            (None, 3): {"total_pages": 3, "results": [_item(103)]},
         }
     )
     monkeypatch.setattr(
