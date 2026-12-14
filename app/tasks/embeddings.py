@@ -1,4 +1,5 @@
 import logging
+import time
 
 import httpx
 
@@ -12,6 +13,11 @@ logger = logging.getLogger(__name__)
 
 def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
     settings = get_settings()
+    logger.info(
+        "embedding refresh started",
+        extra={"movie_ids": movie_ids, "limit": limit, "model": settings.embedding_model},
+    )
+    started = time.monotonic()
     with get_worker_runtime().sessionmaker() as session, httpx.Client() as client:
         stats = backfill_embeddings(
             session,
@@ -25,7 +31,13 @@ def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
             ollama_url=settings.ollama_url,
             timeout=settings.embedding_timeout_seconds,
         )
-    logger.info("embedding refresh: %s", stats)
+    logger.info(
+        "embedding refresh finished: processed=%s embedded=%s failed=%s",
+        stats.get("processed", 0),
+        stats.get("embedded", 0),
+        stats.get("failed", 0),
+        extra={**stats, "duration_seconds": time.monotonic() - started},
+    )
     return stats
 
 
@@ -33,7 +45,7 @@ def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
 def refresh_movie_embedding(movie_id: int) -> dict[str, int]:
     settings = get_settings()
     if not settings.embedding_refresh_enabled:
-        return {"processed": 0, "embedded": 0}
+        return {"processed": 0, "embedded": 0, "failed": 0}
     return _embed([movie_id], 1)
 
 
@@ -41,5 +53,5 @@ def refresh_movie_embedding(movie_id: int) -> dict[str, int]:
 def sweep_movie_embeddings() -> dict[str, int]:
     settings = get_settings()
     if not settings.embedding_refresh_enabled:
-        return {"processed": 0, "embedded": 0}
+        return {"processed": 0, "embedded": 0, "failed": 0}
     return _embed(None, settings.embedding_sweep_limit)

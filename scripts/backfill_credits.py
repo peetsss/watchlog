@@ -1,5 +1,7 @@
 import argparse
+import logging
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,8 +12,11 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.clients.tmdb import CatalogueClient, sync_tmdb_client  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
+from app.core.logging import configure_logging  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.services.movies import apply_credits_from_details  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -48,19 +53,28 @@ def backfill_credits(
     for movie in movies:
         if movie.tmdb_id is None:
             continue
-        details = client.get_details(movie.tmdb_id, movie.media_type)
-        if details is None:
+        try:
+            details = client.get_details(movie.tmdb_id, movie.media_type)
+            if details is None:
+                failed += 1
+            elif apply_credits_from_details(movie, details):
+                session.commit()
+                updated += 1
+            else:
+                skipped += 1
+        except Exception:
+            session.rollback()
             failed += 1
-        elif apply_credits_from_details(movie, details):
-            session.commit()
-            updated += 1
-        else:
-            skipped += 1
+            logger.exception(
+                "credit backfill failed for movie",
+                extra={"tmdb_id": movie.tmdb_id, "media_type": movie.media_type},
+            )
     return CreditBackfillStats(updated=updated, skipped=skipped, failed=failed)
 
 
-def main() -> None:
+def main() -> int:
     settings = get_settings()
+    configure_logging(settings.log_level, settings.log_format)
     parser = argparse.ArgumentParser(description="Backfill missing TMDB credits into Postgres.")
     parser.add_argument("--scope", choices=("missing", "all"), default="missing")
     parser.add_argument("--limit", type=int, default=500)
@@ -71,13 +85,18 @@ def main() -> None:
     access_token = settings.tmdb_access_token.get_secret_value()
 
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
+    started = time.monotonic()
+    logger.info(
+        "credit backfill started",
+        extra={"scope": args.scope, "limit": args.limit, "dry_run": args.dry_run},
+    )
     with Session(engine) as session:
         movies = _movies(session, args.scope, args.limit)
         if args.dry_run:
             print(f"dry run: {len(movies)} movies in scope={args.scope}")
             for movie in movies[:10]:
                 print(f"  {movie.tmdb_id} {movie.title}")
-            return
+            return 0
 
         if not api_key and not access_token:
             raise SystemExit("TMDB_ACCESS_TOKEN or TMDB_API_KEY is required")
@@ -85,8 +104,20 @@ def main() -> None:
         with sync_tmdb_client(settings) as client:
             stats = backfill_credits(session, client, movies)
 
-    print(f"done: {stats.to_dict()}")
+    logger.info(
+        "credit backfill finished: updated=%s skipped=%s failed=%s",
+        stats.updated,
+        stats.skipped,
+        stats.failed,
+        extra={
+            "updated": stats.updated,
+            "skipped": stats.skipped,
+            "failed": stats.failed,
+            "duration_seconds": time.monotonic() - started,
+        },
+    )
+    return 1 if stats.failed else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

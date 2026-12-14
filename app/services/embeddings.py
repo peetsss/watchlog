@@ -1,5 +1,6 @@
 import hashlib
 import html
+import logging
 import re
 from collections.abc import Callable, Iterator, Sequence
 from typing import Final
@@ -12,6 +13,8 @@ from sqlalchemy.orm import Session
 from app.models.embedding import MovieEmbedding
 from app.models.movie import Movie
 from app.services.batch import BatchWriter
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_OLLAMA_URL: Final[str] = "http://127.0.0.1:11434"
 DEFAULT_MODEL: Final[str] = "harrier-0.6b:f16"
@@ -219,6 +222,7 @@ def backfill_embeddings(
     ollama_url: str = DEFAULT_OLLAMA_URL,
     timeout: float = 600.0,
     progress: Callable[[int], None] | None = None,
+    fail_fast: bool = False,
 ) -> dict[str, int]:
     if batch_size <= 0:
         raise ValueError(f"batch_size must be positive, got {batch_size}")
@@ -229,62 +233,75 @@ def backfill_embeddings(
 
     processed = 0
     embedded = 0
+    failed = 0
     writer = BatchWriter(session, commit_every=batch_size)
     for movies in _iter_movie_batches(session, movie_ids, batch_size):
         if limit is not None and embedded >= limit:
             break
-        existing = {
-            row.movie_id: row
-            for row in session.scalars(
-                select(MovieEmbedding).where(
-                    MovieEmbedding.movie_id.in_([movie.id for movie in movies]),
-                    MovieEmbedding.model == model,
-                    MovieEmbedding.model_digest == model_digest,
-                )
-            )
-        }
         stale: list[tuple[Movie, str]] = []
-        for movie in movies:
-            source_digest = movie_source_digest(movie)
-            current = existing.get(movie.id)
-            if current is None or current.source_digest != source_digest:
-                stale.append((movie, source_digest))
-        if limit is not None:
-            stale = stale[: limit - embedded]
-        if not stale:
+        try:
+            existing = {
+                row.movie_id: row
+                for row in session.scalars(
+                    select(MovieEmbedding).where(
+                        MovieEmbedding.movie_id.in_([movie.id for movie in movies]),
+                        MovieEmbedding.model == model,
+                        MovieEmbedding.model_digest == model_digest,
+                    )
+                )
+            }
+            for movie in movies:
+                source_digest = movie_source_digest(movie)
+                current = existing.get(movie.id)
+                if current is None or current.source_digest != source_digest:
+                    stale.append((movie, source_digest))
+            if limit is not None:
+                stale = stale[: limit - embedded]
+            if not stale:
+                processed += len(movies)
+                continue
+            vectors = request_embeddings(
+                client,
+                [build_movie_document(movie) for movie, _ in stale],
+                model,
+                ollama_url,
+                dimensions,
+                timeout,
+            )
+            for (movie, source_digest), vector in zip(stale, vectors, strict=True):
+                statement = pg_insert(MovieEmbedding).values(
+                    movie_id=movie.id,
+                    model=model,
+                    model_digest=model_digest,
+                    dimensions=dimensions,
+                    source_digest=source_digest,
+                    embedding=vector,
+                )
+                statement = statement.on_conflict_do_update(
+                    constraint="uq_movie_embeddings_movie_model_digest",
+                    set_={
+                        "dimensions": statement.excluded.dimensions,
+                        "source_digest": statement.excluded.source_digest,
+                        "embedding": statement.excluded.embedding,
+                        "updated_at": func.now(),
+                    },
+                )
+                session.execute(statement)
+            writer.advance(len(stale))
+        except Exception:
+            session.rollback()
+            if fail_fast:
+                raise
+            failed += len(stale)
             processed += len(movies)
+            logger.exception(
+                "embedding batch failed",
+                extra={"batch_movies": len(movies), "stale_movies": len(stale), "model": model},
+            )
             continue
-        vectors = request_embeddings(
-            client,
-            [build_movie_document(movie) for movie, _ in stale],
-            model,
-            ollama_url,
-            dimensions,
-            timeout,
-        )
-        for (movie, source_digest), vector in zip(stale, vectors, strict=True):
-            statement = pg_insert(MovieEmbedding).values(
-                movie_id=movie.id,
-                model=model,
-                model_digest=model_digest,
-                dimensions=dimensions,
-                source_digest=source_digest,
-                embedding=vector,
-            )
-            statement = statement.on_conflict_do_update(
-                constraint="uq_movie_embeddings_movie_model_digest",
-                set_={
-                    "dimensions": statement.excluded.dimensions,
-                    "source_digest": statement.excluded.source_digest,
-                    "embedding": statement.excluded.embedding,
-                    "updated_at": func.now(),
-                },
-            )
-            session.execute(statement)
-        writer.advance(len(stale))
         embedded += len(stale)
         processed += len(movies)
         if progress is not None:
             progress(embedded)
     writer.finish()
-    return {"processed": processed, "embedded": embedded}
+    return {"processed": processed, "embedded": embedded, "failed": failed}

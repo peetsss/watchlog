@@ -43,10 +43,10 @@ def test_sweep_task_uses_the_configured_limit(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "app.tasks.embeddings._embed",
-        lambda movie_ids, limit: calls.append((movie_ids, limit)) or {"processed": 0, "embedded": 0},
+        lambda movie_ids, limit: calls.append((movie_ids, limit)) or {"processed": 0, "embedded": 0, "failed": 0},
     )
 
-    assert sweep_movie_embeddings() == {"processed": 0, "embedded": 0}
+    assert sweep_movie_embeddings() == {"processed": 0, "embedded": 0, "failed": 0}
     assert calls == [(None, 42)]
 
 
@@ -58,8 +58,8 @@ def test_tasks_stop_when_the_toggle_is_off(monkeypatch) -> None:
     )
     monkeypatch.setattr("app.tasks.embeddings._embed", lambda *args, **kwargs: calls.append(1))
 
-    assert refresh_movie_embedding(7) == {"processed": 0, "embedded": 0}
-    assert sweep_movie_embeddings() == {"processed": 0, "embedded": 0}
+    assert refresh_movie_embedding(7) == {"processed": 0, "embedded": 0, "failed": 0}
+    assert sweep_movie_embeddings() == {"processed": 0, "embedded": 0, "failed": 0}
     assert calls == []
 
 

@@ -1,5 +1,7 @@
 import argparse
+import logging
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -9,6 +11,7 @@ from sqlalchemy import create_engine, func, select, text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.config import Settings  # noqa: E402
+from app.core.logging import configure_logging  # noqa: E402
 from app.models.embedding import MovieEmbedding  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.services.embeddings import (  # noqa: E402
@@ -16,6 +19,8 @@ from app.services.embeddings import (  # noqa: E402
     backfill_embeddings,
     build_movie_document,
 )
+
+logger = logging.getLogger(__name__)
 
 ANCHOR_TMDB_ID = 27205
 
@@ -42,7 +47,14 @@ def run_verify(session: Session, model: str, model_digest: str) -> None:
         )
         or 0
     )
-    print(f"verify: {embedded}/{total} movies embedded for {model} ({model_digest})")
+    logger.info(
+        "verify: %s/%s movies embedded for %s (%s)",
+        embedded,
+        total,
+        model,
+        model_digest,
+        extra={"embedded": embedded, "total": total, "model": model, "model_digest": model_digest},
+    )
     if embedded == 0:
         raise SystemExit(f"verify: no embeddings for {model} ({model_digest})")
 
@@ -52,7 +64,12 @@ def run_verify(session: Session, model: str, model_digest: str) -> None:
         .order_by(MovieEmbedding.movie_id)
     ).first()
     if first is not None:
-        print(f"verify: sample movie_id={first.movie_id} dims={len(first.embedding)}")
+        logger.info(
+            "verify: sample movie_id=%s dims=%s",
+            first.movie_id,
+            len(first.embedding),
+            extra={"sample_movie_id": first.movie_id, "dimensions": len(first.embedding)},
+        )
 
     anchor = session.scalars(
         select(MovieEmbedding)
@@ -64,7 +81,7 @@ def run_verify(session: Session, model: str, model_digest: str) -> None:
         )
     ).first()
     if anchor is None:
-        print(f"verify: tmdb_id {ANCHOR_TMDB_ID} is not embedded, skipping neighbor check")
+        logger.info("verify: tmdb_id %s is not embedded, skipping neighbor check", ANCHOR_TMDB_ID)
         return
 
     vector = [float(value) for value in anchor.embedding]
@@ -86,12 +103,18 @@ def run_verify(session: Session, model: str, model_digest: str) -> None:
             "id": anchor.movie_id,
         },
     ).fetchall()
-    print(f"verify: nearest neighbors of tmdb_id {ANCHOR_TMDB_ID}:")
+    logger.info("verify: nearest neighbors of tmdb_id %s:", ANCHOR_TMDB_ID)
     for neighbor in neighbors:
-        print(f"  {neighbor.title} ({neighbor.tmdb_id}) distance={neighbor.distance}")
+        logger.info(
+            "verify neighbor: %s (%s) distance=%s",
+            neighbor.title,
+            neighbor.tmdb_id,
+            neighbor.distance,
+            extra={"tmdb_id": neighbor.tmdb_id, "distance": float(neighbor.distance)},
+        )
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description="Backfill movie embeddings from Ollama.")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
@@ -103,9 +126,11 @@ def main() -> None:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument("--verify", action="store_true")
+    parser.add_argument("--fail-fast", action="store_true", help="abort on the first failed batch")
     args = parser.parse_args()
 
     settings = Settings()
+    configure_logging(settings.log_level, settings.log_format)
     model = args.model if args.model is not None else settings.embedding_model
     model_digest = args.model_digest if args.model_digest is not None else settings.embedding_model_digest
     dimensions = args.dimensions if args.dimensions is not None else settings.embedding_dimensions
@@ -122,15 +147,20 @@ def main() -> None:
         raise SystemExit("--limit must not be negative")
 
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
+    started = time.monotonic()
     try:
         with Session(engine) as session:
             if args.dry_run:
                 run_dry_run(session, args.limit or 5)
-                return
+                return 0
             if args.verify:
                 run_verify(session, model, model_digest)
-                return
+                return 0
 
+            logger.info(
+                "embedding backfill started",
+                extra={"model": model, "model_digest": model_digest, "batch_size": batch_size, "limit": args.limit},
+            )
             with httpx.Client() as client:
                 stats = backfill_embeddings(
                     session,
@@ -142,12 +172,28 @@ def main() -> None:
                     limit=args.limit,
                     ollama_url=ollama_url,
                     timeout=timeout,
-                    progress=lambda count: print(f"embedded {count} movies...", flush=True),
+                    fail_fast=args.fail_fast,
+                    progress=lambda count: logger.info(
+                        "embedding progress",
+                        extra={"embedded": count},
+                    ),
                 )
-        print(f"done: processed={stats['processed']} embedded={stats['embedded']}")
+        logger.info(
+            "embedding backfill finished: processed=%s embedded=%s failed=%s",
+            stats["processed"],
+            stats["embedded"],
+            stats["failed"],
+            extra={
+                "processed": stats["processed"],
+                "embedded": stats["embedded"],
+                "failed": stats["failed"],
+                "duration_seconds": time.monotonic() - started,
+            },
+        )
+        return 1 if stats["failed"] else 0
     finally:
         engine.dispose()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,4 +1,5 @@
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 
 from app.celery_app import celery_app
@@ -20,6 +21,11 @@ def _sync_recent(media_type: MediaType) -> dict[str, int]:
         refresh_existing=True,
         min_votes=settings.tmdb_sync_min_vote_count,
     )
+    logger.info(
+        "TMDB catalogue sync started",
+        extra={"media_type": media_type, "window_start": start.isoformat(), "window_end": today.isoformat()},
+    )
+    started = time.monotonic()
     with sync_tmdb_client(settings) as client:
         with sessionmaker() as session:
             stats = CatalogSync(client, config).run(session, media_type, start, today)
@@ -31,6 +37,15 @@ def _sync_recent(media_type: MediaType) -> dict[str, int]:
         stats.updated,
         stats.skipped,
         stats.failed,
+        extra={
+            "media_type": media_type,
+            "discovered": stats.discovered,
+            "inserted": stats.inserted,
+            "updated": stats.updated,
+            "skipped": stats.skipped,
+            "failed": stats.failed,
+            "duration_seconds": time.monotonic() - started,
+        },
     )
     return stats.to_dict()
 

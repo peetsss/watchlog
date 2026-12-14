@@ -3,13 +3,40 @@ import logging
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Final, Literal
 
-from app.core.redaction import RedactSecretsFilter
+from app.core.redaction import RedactSecretsFilter, redact_mapping
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 _HANDLER_NAME = "watchlog"
 _TEXT_LOG_FORMAT = "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s"
+_STANDARD_RECORD_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "name",
+        "msg",
+        "args",
+        "levelname",
+        "levelno",
+        "pathname",
+        "filename",
+        "module",
+        "exc_info",
+        "exc_text",
+        "stack_info",
+        "lineno",
+        "funcName",
+        "created",
+        "msecs",
+        "relativeCreated",
+        "thread",
+        "threadName",
+        "processName",
+        "process",
+        "message",
+        "asctime",
+        "taskName",
+    }
+)
 
 
 class RequestIdFilter(logging.Filter):
@@ -29,7 +56,13 @@ class JsonFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False)
+        extras = {
+            key: value
+            for key, value in record.__dict__.items()
+            if key not in _STANDARD_RECORD_KEYS and key not in payload
+        }
+        payload.update(redact_mapping(extras))
+        return json.dumps(payload, ensure_ascii=False, default=str)
 
 
 def configure_logging(level: str, log_format: Literal["text", "json"] = "text") -> None:
