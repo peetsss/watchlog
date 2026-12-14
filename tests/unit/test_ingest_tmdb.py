@@ -1,6 +1,10 @@
+import csv
+import sys
+from pathlib import Path
+
 import pytest
 
-from scripts.ingest_tmdb import MovieRow
+from scripts.ingest_tmdb import MovieRow, main
 
 ROW = {
     "id": "438631",
@@ -79,3 +83,34 @@ def test_invalid_release_date_is_ignored() -> None:
 
     assert parsed is not None
     assert parsed.release_date is None
+
+
+def _write_csv(path: Path, rows: list[dict[str, str]]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=list(ROW))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_main_dry_run_exits_one_when_rows_are_malformed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    csv_path = tmp_path / "movies.csv"
+    _write_csv(csv_path, [ROW, {**ROW, "id": "7", "title": ""}])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["ingest_tmdb.py", "--csv-path", str(csv_path), "--dry-run", "--min-votes", "0"],
+    )
+
+    assert main() == 1
+
+
+def test_main_dry_run_exits_zero_for_a_clean_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    csv_path = tmp_path / "movies.csv"
+    _write_csv(csv_path, [ROW])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["ingest_tmdb.py", "--csv-path", str(csv_path), "--dry-run", "--min-votes", "0"],
+    )
+
+    assert main() == 0

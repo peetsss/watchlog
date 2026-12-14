@@ -29,7 +29,8 @@ def _sync_recent(media_type: MediaType) -> dict[str, int]:
     with sync_tmdb_client(settings) as client:
         with sessionmaker() as session:
             stats = CatalogSync(client, config).run(session, media_type, start, today)
-    logger.info(
+    logger.log(
+        logging.WARNING if stats.failed else logging.INFO,
         "TMDB catalogue sync for %s: discovered=%s inserted=%s updated=%s skipped=%s failed=%s",
         media_type,
         stats.discovered,

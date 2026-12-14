@@ -213,7 +213,13 @@ class CatalogSync:
             raise ValueError(f"Start date {start} must not be after end date {end}")
         window = self.discover(media_type, start, end)
         if window is None:
-            return CatalogueImportStats()
+            logger.warning(
+                "TMDB discover unavailable for window %s..%s (%s); counting the window as failed",
+                start,
+                end,
+                media_type,
+            )
+            return CatalogueImportStats(failed=1)
         if not window.complete and start != end:
             left, right = split_window(start, end)
             left_stats = self.run(session, media_type, *left)

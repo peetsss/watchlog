@@ -1,7 +1,6 @@
 import argparse
 import logging
 import sys
-import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -12,7 +11,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.clients.tmdb import CatalogueClient, sync_tmdb_client  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
-from app.core.logging import configure_logging  # noqa: E402
+from app.core.logging import configure_logging, run_logging  # noqa: E402
 from app.services.catalog import (  # noqa: E402
     CatalogSync,
     CatalogueImportStats,
@@ -27,12 +26,22 @@ DEFAULT_MAX_PAGES = 500
 DEFAULT_MAX_REQUESTS = 10_000
 
 
+class BudgetExhaustedError(Exception):
+    pass
+
+
 class BudgetClient:
     def __init__(self, client: CatalogueClient, budget: int) -> None:
         self._client = client
         self._budget = budget
         self.used = 0
         self.exhausted = False
+
+    def _spend(self) -> None:
+        if self.exhausted:
+            raise BudgetExhaustedError
+        self.used += 1
+        self.exhausted = self.used >= self._budget
 
     def discover(
         self,
@@ -42,17 +51,11 @@ class BudgetClient:
         page: int = 1,
         min_votes: int = 0,
     ) -> dict[str, object] | None:
-        if self.exhausted:
-            return None
-        self.used += 1
-        self.exhausted = self.used >= self._budget
+        self._spend()
         return self._client.discover(media_type, start, end, page, min_votes)
 
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
-        if self.exhausted:
-            return None
-        self.used += 1
-        self.exhausted = self.used >= self._budget
+        self._spend()
         return self._client.get_details(tmdb_id, media_type)
 
 
@@ -118,37 +121,39 @@ def main() -> int:
 
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_format)
-    started = time.monotonic()
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     config = SyncConfig(max_pages=args.max_pages, refresh_existing=False, min_votes=args.min_votes)
     totals = CatalogueImportStats()
-    with sync_tmdb_client(settings) as client:
+    with (
+        run_logging(logger, "catalogue sync", media_type=args.media_type, dry_run=args.dry_run) as counters,
+        sync_tmdb_client(settings) as client,
+    ):
         budgeted = BudgetClient(client, args.max_requests)
         syncer = CatalogSync(budgeted, config)
 
         with Session(engine) as session:
             window = _resolve_window(session, args.media_type, args)
             if window is None:
-                logger.info(
-                    "catalogue sync finished: nothing to backfill",
-                    extra={"media_type": args.media_type, "duration_seconds": time.monotonic() - started},
-                )
+                counters["nothing_to_backfill"] = True
                 return 0
             since, until = window
-            logger.info(
-                "catalogue sync started",
-                extra={
-                    "media_type": args.media_type,
-                    "window_start": since.isoformat(),
-                    "window_end": until.isoformat(),
-                    "dry_run": args.dry_run,
-                },
-            )
+            counters["window_start"] = since.isoformat()
+            counters["window_end"] = until.isoformat()
             if args.dry_run:
                 for start, end in iter_month_windows(since, until):
-                    if budgeted.exhausted:
+                    try:
+                        discovered = syncer.discover(args.media_type, start, end)
+                    except BudgetExhaustedError:
+                        counters["budget_exhausted"] = True
+                        logger.warning(
+                            "requests budget exhausted; run again to continue",
+                            extra={
+                                "requests_used": budgeted.used,
+                                "requests_budget": args.max_requests,
+                                "resume_from": start.isoformat(),
+                            },
+                        )
                         break
-                    discovered = syncer.discover(args.media_type, start, end)
                     if discovered is None:
                         logger.warning(
                             "catalogue discovery unavailable",
@@ -168,50 +173,32 @@ def main() -> int:
                             "complete": discovered.complete,
                         },
                     )
-                if budgeted.exhausted:
-                    logger.warning(
-                        "requests budget exhausted; run again to continue",
-                        extra={"requests_used": budgeted.used, "requests_budget": args.max_requests},
-                    )
-                logger.info(
-                    "catalogue sync finished: dry run",
-                    extra={"requests_used": budgeted.used, "duration_seconds": time.monotonic() - started},
-                )
+                counters["requests_used"] = budgeted.used
+                counters["budget_exhausted"] = budgeted.exhausted
                 return 0
 
             for start, end in iter_month_windows(since, until):
-                if budgeted.exhausted:
-                    break
-                stats = syncer.run(session, args.media_type, start, end)
-                totals += stats
-                _log_month_stats(start, end, stats)
-                if budgeted.exhausted:
+                try:
+                    stats = syncer.run(session, args.media_type, start, end)
+                except BudgetExhaustedError:
+                    session.rollback()
+                    counters["budget_exhausted"] = True
                     logger.warning(
                         "requests budget exhausted; run again to continue",
-                        extra={"requests_used": budgeted.used, "requests_budget": args.max_requests},
+                        extra={
+                            "requests_used": budgeted.used,
+                            "requests_budget": args.max_requests,
+                            "resume_from": start.isoformat(),
+                        },
                     )
                     break
+                totals += stats
+                _log_month_stats(start, end, stats)
 
-    logger.info(
-        "catalogue sync finished: discovered=%s inserted=%s updated=%s skipped=%s failed=%s",
-        totals.discovered,
-        totals.inserted,
-        totals.updated,
-        totals.skipped,
-        totals.failed,
-        extra={
-            "media_type": args.media_type,
-            "discovered": totals.discovered,
-            "inserted": totals.inserted,
-            "updated": totals.updated,
-            "skipped": totals.skipped,
-            "failed": totals.failed,
-            "requests_used": budgeted.used,
-            "budget_exhausted": budgeted.exhausted,
-            "duration_seconds": time.monotonic() - started,
-        },
-    )
-    return 1 if totals.failed else 0
+            counters.update(totals.to_dict())
+            counters["requests_used"] = budgeted.used
+            counters["budget_exhausted"] = budgeted.exhausted
+            return 1 if totals.failed else 0
 
 
 if __name__ == "__main__":

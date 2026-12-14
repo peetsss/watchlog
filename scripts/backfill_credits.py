@@ -1,7 +1,6 @@
 import argparse
 import logging
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,7 +11,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.clients.tmdb import CatalogueClient, sync_tmdb_client  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
-from app.core.logging import configure_logging  # noqa: E402
+from app.core.logging import configure_logging, run_logging  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.services.movies import apply_credits_from_details  # noqa: E402
 
@@ -85,12 +84,16 @@ def main() -> int:
     access_token = settings.tmdb_access_token.get_secret_value()
 
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
-    started = time.monotonic()
-    logger.info(
-        "credit backfill started",
-        extra={"scope": args.scope, "limit": args.limit, "dry_run": args.dry_run},
-    )
-    with Session(engine) as session:
+    with (
+        run_logging(
+            logger,
+            "credit backfill",
+            scope=args.scope,
+            limit=args.limit,
+            dry_run=args.dry_run,
+        ) as counters,
+        Session(engine) as session,
+    ):
         movies = _movies(session, args.scope, args.limit)
         if args.dry_run:
             print(f"dry run: {len(movies)} movies in scope={args.scope}")
@@ -104,19 +107,8 @@ def main() -> int:
         with sync_tmdb_client(settings) as client:
             stats = backfill_credits(session, client, movies)
 
-    logger.info(
-        "credit backfill finished: updated=%s skipped=%s failed=%s",
-        stats.updated,
-        stats.skipped,
-        stats.failed,
-        extra={
-            "updated": stats.updated,
-            "skipped": stats.skipped,
-            "failed": stats.failed,
-            "duration_seconds": time.monotonic() - started,
-        },
-    )
-    return 1 if stats.failed else 0
+        counters.update(stats.to_dict())
+        return 1 if stats.failed else 0
 
 
 if __name__ == "__main__":

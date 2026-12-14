@@ -11,6 +11,14 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BATCH_SIZE: Final[int] = 2000
 
+
+class RetrievalBackfillError(RuntimeError):
+    def __init__(self, message: str, *, processed: int, failed_batches: int) -> None:
+        super().__init__(message)
+        self.processed = processed
+        self.failed_batches = failed_batches
+
+
 UPDATE_BATCH = text(
     r"""
     UPDATE movies SET
@@ -81,5 +89,9 @@ def backfill_retrieval_fields(
         if progress is not None:
             progress(processed)
     if failed_batches:
-        raise RuntimeError(f"retrieval backfill: {failed_batches} batch(es) failed") from last_error
+        raise RetrievalBackfillError(
+            f"retrieval backfill: {failed_batches} batch(es) failed",
+            processed=processed,
+            failed_batches=failed_batches,
+        ) from last_error
     return processed

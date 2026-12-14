@@ -239,6 +239,7 @@ def backfill_embeddings(
         if limit is not None and embedded >= limit:
             break
         stale: list[tuple[Movie, str]] = []
+        stale_complete = False
         try:
             existing = {
                 row.movie_id: row
@@ -257,6 +258,7 @@ def backfill_embeddings(
                     stale.append((movie, source_digest))
             if limit is not None:
                 stale = stale[: limit - embedded]
+            stale_complete = True
             if not stale:
                 processed += len(movies)
                 continue
@@ -292,7 +294,7 @@ def backfill_embeddings(
             session.rollback()
             if fail_fast:
                 raise
-            failed += len(stale)
+            failed += len(stale) if stale_complete else len(movies)
             processed += len(movies)
             logger.exception(
                 "embedding batch failed",

@@ -1,7 +1,6 @@
 import argparse
 import logging
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -11,7 +10,7 @@ from sqlalchemy import create_engine, func, select, text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.config import Settings  # noqa: E402
-from app.core.logging import configure_logging  # noqa: E402
+from app.core.logging import configure_logging, run_logging  # noqa: E402
 from app.models.embedding import MovieEmbedding  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.services.embeddings import (  # noqa: E402
@@ -147,7 +146,6 @@ def main() -> int:
         raise SystemExit("--limit must not be negative")
 
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
-    started = time.monotonic()
     try:
         with Session(engine) as session:
             if args.dry_run:
@@ -157,11 +155,17 @@ def main() -> int:
                 run_verify(session, model, model_digest)
                 return 0
 
-            logger.info(
-                "embedding backfill started",
-                extra={"model": model, "model_digest": model_digest, "batch_size": batch_size, "limit": args.limit},
-            )
-            with httpx.Client() as client:
+            with (
+                run_logging(
+                    logger,
+                    "embedding backfill",
+                    model=model,
+                    model_digest=model_digest,
+                    batch_size=batch_size,
+                    limit=args.limit,
+                ) as counters,
+                httpx.Client() as client,
+            ):
                 stats = backfill_embeddings(
                     session,
                     client,
@@ -178,19 +182,8 @@ def main() -> int:
                         extra={"embedded": count},
                     ),
                 )
-        logger.info(
-            "embedding backfill finished: processed=%s embedded=%s failed=%s",
-            stats["processed"],
-            stats["embedded"],
-            stats["failed"],
-            extra={
-                "processed": stats["processed"],
-                "embedded": stats["embedded"],
-                "failed": stats["failed"],
-                "duration_seconds": time.monotonic() - started,
-            },
-        )
-        return 1 if stats["failed"] else 0
+                counters.update(stats)
+                return 1 if stats["failed"] else 0
     finally:
         engine.dispose()
 

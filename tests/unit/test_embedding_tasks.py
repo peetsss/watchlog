@@ -28,10 +28,10 @@ def test_refresh_task_passes_one_movie(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "app.tasks.embeddings._embed",
-        lambda movie_ids, limit: calls.append((movie_ids, limit)) or {"processed": 1, "embedded": 1},
+        lambda movie_ids, limit: calls.append((movie_ids, limit)) or {"processed": 1, "embedded": 1, "failed": 0},
     )
 
-    assert refresh_movie_embedding(7) == {"processed": 1, "embedded": 1}
+    assert refresh_movie_embedding(7) == {"processed": 1, "embedded": 1, "failed": 0}
     assert calls == [([7], 1)]
 
 
@@ -76,13 +76,13 @@ def test_embed_passes_settings_to_backfill(monkeypatch, test_settings: Settings)
 
     def fake_backfill(session, client, **kwargs) -> dict[str, int]:
         captured.update(kwargs)
-        return {"processed": 1, "embedded": 1}
+        return {"processed": 1, "embedded": 1, "failed": 0}
 
     monkeypatch.setattr("app.tasks.embeddings.backfill_embeddings", fake_backfill)
     monkeypatch.setattr("app.tasks.embeddings.httpx.Client", FakeClient)
     monkeypatch.setattr("app.tasks.embeddings.get_settings", lambda: test_settings)
     try:
-        assert _embed([1], 1) == {"processed": 1, "embedded": 1}
+        assert _embed([1], 1) == {"processed": 1, "embedded": 1, "failed": 0}
     finally:
         dispose_worker_runtime()
 

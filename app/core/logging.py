@@ -1,6 +1,9 @@
 import json
 import logging
 import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Final, Literal
@@ -63,6 +66,32 @@ class JsonFormatter(logging.Formatter):
         }
         payload.update(redact_mapping(extras))
         return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+@contextmanager
+def run_logging(
+    logger: logging.Logger,
+    operation: str,
+    **fields: object,
+) -> Iterator[dict[str, object]]:
+    started = time.monotonic()
+    logger.info("%s started", operation, extra=dict(fields))
+    counters: dict[str, object] = {}
+    try:
+        yield counters
+    except Exception:
+        logger.exception(
+            "%s failed",
+            operation,
+            extra={**fields, **counters, "duration_seconds": time.monotonic() - started},
+        )
+        raise
+    suffix = ", ".join(f"{key}={value}" for key, value in counters.items())
+    extra = {**fields, **counters, "duration_seconds": time.monotonic() - started}
+    if suffix:
+        logger.info("%s finished: %s", operation, suffix, extra=extra)
+    else:
+        logger.info("%s finished", operation, extra=extra)
 
 
 def configure_logging(level: str, log_format: Literal["text", "json"] = "text") -> None:

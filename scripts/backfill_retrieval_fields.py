@@ -13,8 +13,12 @@ from sqlalchemy.orm import Session
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.core.config import Settings  # noqa: E402
-from app.core.logging import configure_logging  # noqa: E402
-from app.services.retrieval.backfill import DEFAULT_BATCH_SIZE, backfill_retrieval_fields  # noqa: E402
+from app.core.logging import configure_logging, run_logging  # noqa: E402
+from app.services.retrieval.backfill import (  # noqa: E402
+    DEFAULT_BATCH_SIZE,
+    RetrievalBackfillError,
+    backfill_retrieval_fields,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,36 +47,33 @@ def main() -> int:
     configure_logging(settings.log_level, settings.log_format)
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     started = time.monotonic()
-    logger.info(
-        "retrieval backfill started",
-        extra={"batch_size": args.batch_size, "limit": args.limit},
-    )
-    updated = 0
     failed = False
-    try:
-        with Session(engine) as session:
-            updated = backfill_retrieval_fields(
-                session,
-                batch_size=args.batch_size,
-                limit=args.limit,
-                fail_fast=args.fail_fast,
-                progress=lambda count: logger.info(
-                    "retrieval backfill progress",
-                    extra={"backfilled": count, "elapsed_seconds": time.monotonic() - started},
-                ),
-            )
-    except RuntimeError:
-        failed = True
-        logger.exception("retrieval backfill finished with failures")
-    if not args.no_vacuum:
-        vacuum_movies(engine)
+    with run_logging(
+        logger,
+        "retrieval backfill",
+        batch_size=args.batch_size,
+        limit=args.limit,
+    ) as counters:
+        try:
+            with Session(engine) as session:
+                counters["updated"] = backfill_retrieval_fields(
+                    session,
+                    batch_size=args.batch_size,
+                    limit=args.limit,
+                    fail_fast=args.fail_fast,
+                    progress=lambda count: logger.info(
+                        "retrieval backfill progress",
+                        extra={"backfilled": count, "elapsed_seconds": time.monotonic() - started},
+                    ),
+                )
+        except RetrievalBackfillError as exc:
+            failed = True
+            counters["updated"] = exc.processed
+            counters["failed_batches"] = exc.failed_batches
+            logger.exception("retrieval backfill finished with failures")
+        if not args.no_vacuum:
+            vacuum_movies(engine)
     engine.dispose()
-    logger.info(
-        "retrieval backfill finished: updated=%s failed=%s",
-        updated,
-        failed,
-        extra={"updated": updated, "failed": failed, "duration_seconds": time.monotonic() - started},
-    )
     return 1 if failed else 0
 
 

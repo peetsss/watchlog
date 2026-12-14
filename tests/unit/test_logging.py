@@ -29,6 +29,33 @@ def test_json_formatter_includes_request_id() -> None:
     assert payload["request_id"] == "request-123"
 
 
+def test_json_formatter_passes_through_redacted_extras() -> None:
+    record = logging.LogRecord(
+        name="watchlog.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="run finished",
+        args=(),
+        exc_info=None,
+    )
+    record.processed = 10
+    record.failed = 2
+    record.duration_seconds = 1.5
+    record.api_key = "supersecret"
+    record.note = "token=abc123 done"
+
+    payload = json.loads(JsonFormatter().format(record))
+
+    assert payload["processed"] == 10
+    assert payload["failed"] == 2
+    assert payload["duration_seconds"] == 1.5
+    assert payload["api_key"] == "[REDACTED]"
+    assert payload["note"] == "token=[REDACTED] done"
+    assert "pathname" not in payload
+    assert "lineno" not in payload
+
+
 def test_configure_logging_installs_redaction_and_quiets_http_clients() -> None:
     httpx_logger = logging.getLogger("httpx")
     httpcore_logger = logging.getLogger("httpcore")

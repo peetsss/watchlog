@@ -31,7 +31,8 @@ def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
             ollama_url=settings.ollama_url,
             timeout=settings.embedding_timeout_seconds,
         )
-    logger.info(
+    logger.log(
+        logging.WARNING if stats.get("failed", 0) else logging.INFO,
         "embedding refresh finished: processed=%s embedded=%s failed=%s",
         stats.get("processed", 0),
         stats.get("embedded", 0),

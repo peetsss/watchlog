@@ -4,10 +4,11 @@ from datetime import date
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.services.retrieval.backfill import backfill_retrieval_fields
+from app.services.retrieval.backfill import RetrievalBackfillError, backfill_retrieval_fields
 from scripts.backfill_retrieval_fields import parse_args, vacuum_movies
 
 
@@ -59,6 +60,53 @@ def test_backfill_populates_null_retrieval_fields(sync_session: Session, movie_f
         assert search_vector
         assert genres == ["Drama", "Comedy"]
         assert release_year == 2020
+
+
+def _fail_second_update(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = Session.execute
+    updates = 0
+
+    def flaky(self, statement, *args, **kwargs):
+        nonlocal updates
+        if "UPDATE movies" in str(statement):
+            updates += 1
+            if updates == 2:
+                raise SQLAlchemyError("update failed")
+        return original(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "execute", flaky)
+
+
+def test_backfill_skips_a_failed_batch_and_reports_counts(
+    sync_session: Session, movie_factory: Callable[..., int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    movie_ids = _create_movies(movie_factory, 3)
+    _clear_retrieval_fields(sync_session, movie_ids)
+    _fail_second_update(monkeypatch)
+
+    with pytest.raises(RetrievalBackfillError) as caught:
+        backfill_retrieval_fields(sync_session, batch_size=1)
+
+    assert caught.value.processed == 2
+    assert caught.value.failed_batches == 1
+    assert _retrieval_state(sync_session, movie_ids[0])[0]
+    assert _retrieval_state(sync_session, movie_ids[1])[0] is None
+    assert _retrieval_state(sync_session, movie_ids[2])[0]
+
+
+def test_backfill_fail_fast_stops_at_the_failed_batch(
+    sync_session: Session, movie_factory: Callable[..., int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    movie_ids = _create_movies(movie_factory, 3)
+    _clear_retrieval_fields(sync_session, movie_ids)
+    _fail_second_update(monkeypatch)
+
+    with pytest.raises(SQLAlchemyError, match="update failed"):
+        backfill_retrieval_fields(sync_session, batch_size=1, fail_fast=True)
+
+    assert _retrieval_state(sync_session, movie_ids[0])[0]
+    assert _retrieval_state(sync_session, movie_ids[1])[0] is None
+    assert _retrieval_state(sync_session, movie_ids[2])[0] is None
 
 
 def test_backfill_is_idempotent(sync_session: Session, movie_factory: Callable[..., int]) -> None:

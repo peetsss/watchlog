@@ -301,6 +301,44 @@ def test_backfill_keeps_committed_batches_after_a_failure(
     assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 2
 
 
+def test_backfill_fail_fast_re_raises_after_a_failed_batch(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync_session.add_all([Movie(tmdb_id=index, title=f"Movie {index}") for index in range(1, 5)])
+    sync_session.commit()
+    calls = 0
+
+    def fail_on_second(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("ollama unavailable")
+        return [[float(len(text) % 10)] + [0.0] * (EMBED_DIMENSIONS - 1) for text in texts]
+
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", fail_on_second)
+
+    with pytest.raises(RuntimeError, match="ollama unavailable"):
+        backfill_embeddings(sync_session, FakeClient({}), batch_size=2, fail_fast=True)
+
+    assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 2
+
+
+def test_backfill_counts_the_whole_batch_when_stale_detection_fails(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync_session.add_all([Movie(tmdb_id=index, title=f"Movie {index}") for index in range(1, 4)])
+    sync_session.commit()
+
+    def broken_digest(movie: Movie) -> str:
+        raise RuntimeError("digest unavailable")
+
+    monkeypatch.setattr("app.services.embeddings.movie_source_digest", broken_digest)
+
+    stats = backfill_embeddings(sync_session, FakeClient({}))
+
+    assert stats == {"processed": 3, "embedded": 0, "failed": 3}
+
+
 def test_backfill_reembeds_changed_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     movie = Movie(tmdb_id=1, title="One", description="First movie")
     sync_session.add(movie)

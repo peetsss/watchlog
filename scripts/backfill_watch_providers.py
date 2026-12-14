@@ -1,7 +1,6 @@
 import argparse
 import logging
 import sys
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,7 +11,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.clients.tmdb import sync_watch_provider_client  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
-from app.core.logging import configure_logging  # noqa: E402
+from app.core.logging import configure_logging, run_logging  # noqa: E402
 from app.models.group import GroupMovie  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.services.watch_providers import (  # noqa: E402
@@ -53,12 +52,17 @@ def main() -> int:
     access_token = settings.tmdb_access_token.get_secret_value()
 
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
-    started = time.monotonic()
-    logger.info(
-        "watch provider backfill started",
-        extra={"scope": args.scope, "limit": args.limit, "region": region, "dry_run": args.dry_run},
-    )
-    with Session(engine) as session:
+    with (
+        run_logging(
+            logger,
+            "watch provider backfill",
+            scope=args.scope,
+            limit=args.limit,
+            region=region,
+            dry_run=args.dry_run,
+        ) as counters,
+        Session(engine) as session,
+    ):
         movies = _movies(session, args.scope, args.limit)
         if args.dry_run:
             print(f"dry run: {len(movies)} movies in scope={args.scope} region={region}")
@@ -132,20 +136,8 @@ def main() -> int:
                         },
                     )
 
-    logger.info(
-        "watch provider backfill finished: updated=%s skipped=%s failed=%s",
-        updated,
-        skipped,
-        failed,
-        extra={
-            "updated": updated,
-            "skipped": skipped,
-            "failed": failed,
-            "region": region,
-            "duration_seconds": time.monotonic() - started,
-        },
-    )
-    return 1 if failed else 0
+        counters.update(updated=updated, skipped=skipped, failed=failed)
+        return 1 if failed else 0
 
 
 if __name__ == "__main__":

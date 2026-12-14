@@ -2,7 +2,6 @@ import argparse
 import csv
 import logging
 import sys
-import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -13,7 +12,7 @@ from sqlalchemy import create_engine, select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
-from app.core.logging import configure_logging  # noqa: E402
+from app.core.logging import configure_logging, run_logging  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.services.catalog import should_import  # noqa: E402
 from app.services.movies import create_movie_from_details  # noqa: E402
@@ -186,11 +185,6 @@ def main() -> int:
 
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_format)
-    started = time.monotonic()
-    logger.info(
-        "tmdb ingest started",
-        extra={"csv_path": str(csv_path), "min_votes": args.min_votes, "dry_run": args.dry_run},
-    )
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     existing: set[int] = set()
     if not args.dry_run:
@@ -206,7 +200,17 @@ def main() -> int:
     failed_movies = 0
     batch: list[Movie] = []
 
-    with Session(engine) as session, open(csv_path, newline="", encoding="utf-8") as file:
+    with (
+        run_logging(
+            logger,
+            "tmdb ingest",
+            csv_path=str(csv_path),
+            min_votes=args.min_votes,
+            dry_run=args.dry_run,
+        ) as counters,
+        Session(engine) as session,
+        open(csv_path, newline="", encoding="utf-8") as file,
+    ):
         for row in csv.DictReader(file):
             if args.limit is not None and processed >= args.limit:
                 break
@@ -248,27 +252,16 @@ def main() -> int:
                 failed_movies += len(batch)
             batch.clear()
 
-    logger.info(
-        "tmdb ingest finished: processed=%s submitted=%s filtered=%s malformed=%s existing=%s failed_batches=%s",
-        processed,
-        submitted,
-        skipped_filtered,
-        skipped_malformed,
-        skipped_existing,
-        failed_batches,
-        extra={
-            "processed": processed,
-            "submitted": submitted,
-            "filtered": skipped_filtered,
-            "malformed": skipped_malformed,
-            "existing": skipped_existing,
-            "failed_batches": failed_batches,
-            "failed_movies": failed_movies,
-            "dry_run": args.dry_run,
-            "duration_seconds": time.monotonic() - started,
-        },
-    )
-    return 1 if skipped_malformed or failed_batches else 0
+        counters.update(
+            processed=processed,
+            submitted=submitted,
+            filtered=skipped_filtered,
+            malformed=skipped_malformed,
+            existing=skipped_existing,
+            failed_batches=failed_batches,
+            failed_movies=failed_movies,
+        )
+        return 1 if skipped_malformed or failed_batches else 0
 
 
 if __name__ == "__main__":
