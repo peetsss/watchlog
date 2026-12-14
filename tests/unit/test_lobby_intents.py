@@ -138,18 +138,28 @@ async def test_create_lobby_seam_passes_the_external_blend_weight(
     await db_session.flush()
     evergreen_id = evergreen_leader.id
     external_id = external_leader.id
-    settings = test_settings.model_copy(update={"deck_tier_enabled": True, "external_blend_weight": 1.0})
+    unblended_settings = test_settings.model_copy(update={"deck_tier_enabled": True, "external_blend_weight": 0.0})
+    weighted_settings = test_settings.model_copy(update={"deck_tier_enabled": True, "external_blend_weight": 1.0})
 
-    state = await lobby_intents.create_lobby(
+    unblended_state = await lobby_intents.create_lobby(
         db_session,
         Viewer.for_user(host),
-        settings,
+        unblended_settings,
+        publisher=_publisher,
+    )
+    weighted_state = await lobby_intents.create_lobby(
+        db_session,
+        Viewer.for_user(host),
+        weighted_settings,
         publisher=_publisher,
     )
 
-    lobby = await db_session.get(Lobby, state.uuid)
-    assert lobby is not None
-    assert lobby.pool == [external_id, evergreen_id]
+    unblended = await db_session.get(Lobby, unblended_state.uuid)
+    weighted = await db_session.get(Lobby, weighted_state.uuid)
+    assert unblended is not None
+    assert weighted is not None
+    assert unblended.pool == [evergreen_id, external_id]
+    assert weighted.pool == [external_id, evergreen_id]
 
 
 async def test_restart_seam_passes_the_external_blend_weight(db_session: AsyncSession, test_settings: Settings) -> None:

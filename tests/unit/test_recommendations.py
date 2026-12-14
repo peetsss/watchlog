@@ -786,14 +786,14 @@ async def test_external_blend_missing_score_falls_back_to_evergreen(db_session: 
         poster_path="/a.jpg",
         adult=False,
         vote_count=1000,
-        tmdb_score=9.0,
+        tmdb_score=7.0,
         popularity=10.0,
         genres_arr=["Drama"],
         external_score=None,
     )
-    weak_external = Movie(
+    strong_external = Movie(
         tmdb_id=92,
-        title="Weak External",
+        title="Strong External",
         media_type="movie",
         status="Released",
         poster_path="/b.jpg",
@@ -802,10 +802,11 @@ async def test_external_blend_missing_score_falls_back_to_evergreen(db_session: 
         tmdb_score=7.0,
         popularity=10.0,
         genres_arr=["Drama"],
-        external_score=7.0,
+        external_score=9.0,
     )
-    db_session.add_all([missing_external, weak_external])
+    db_session.add_all([missing_external, strong_external])
     await db_session.flush()
+    missing_id, strong_id = missing_external.id, strong_external.id
 
     blended = await diverse_popular_pool(
         db_session,
@@ -814,7 +815,7 @@ async def test_external_blend_missing_score_falls_back_to_evergreen(db_session: 
         pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=1.0),
     )
 
-    assert blended == [missing_external.id, weak_external.id]
+    assert blended == [strong_id, missing_id]
 
 
 @pytest.mark.parametrize("weight", [-0.1, 1.5])

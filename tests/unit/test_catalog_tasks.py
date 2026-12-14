@@ -352,6 +352,32 @@ def test_fill_external_scores_skips_when_disabled(
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.clients.mdblist import parse_movie_batch
+
+    sync_session.add(
+        Movie(
+            tmdb_id=27205,
+            title="Inception",
+            media_type="movie",
+            status="Released",
+            poster_path="/p.jpg",
+            adult=False,
+            vote_count=5000,
+            tmdb_score=8.8,
+        )
+    )
+    sync_session.commit()
+    client = FakeExternalRatingsClient()
+    client.titles = {
+        27205: parse_movie_batch(
+            [{"ids": {"tmdb": 27205}, "score": 87, "ratings": [{"source": "imdb", "score": 88, "votes": 100}]}]
+        )[0]
+    }
+    monkeypatch.setattr(
+        "app.tasks.catalog.mdblist_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+
     result = _apply_signal_task(
         fill_external_scores_task, sync_session, test_settings, monkeypatch, {"mdblist_fill_enabled": False}
     )
@@ -365,6 +391,11 @@ def test_fill_external_scores_skips_when_disabled(
         "failed_batches": 0,
         "quota_stopped": 0,
     }
+    assert client.calls == 0
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 27205))
+    assert movie is not None
+    assert movie.external_synced_at is None
 
 
 def test_fill_external_scores_fills_when_enabled(
@@ -409,6 +440,54 @@ def test_fill_external_scores_fills_when_enabled(
     movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 27205))
     assert movie is not None
     assert movie.external_score == pytest.approx(8.8)
+
+
+def test_fill_external_scores_passes_max_batches_from_settings(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.clients.mdblist import parse_movie_batch
+
+    seeded = [
+        Movie(
+            tmdb_id=3000 + index,
+            title=f"Film {index}",
+            media_type="movie",
+            status="Released",
+            poster_path="/p.jpg",
+            adult=False,
+            vote_count=5000,
+            tmdb_score=8.0,
+        )
+        for index in range(201)
+    ]
+    sync_session.add_all(seeded)
+    sync_session.commit()
+    client = FakeExternalRatingsClient()
+    client.titles = {
+        3000 + index: parse_movie_batch(
+            [{"ids": {"tmdb": 3000 + index}, "score": 80, "ratings": [{"source": "imdb", "score": 80, "votes": 100}]}]
+        )[0]
+        for index in range(201)
+    }
+    monkeypatch.setattr(
+        "app.tasks.catalog.mdblist_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+
+    result = _apply_signal_task(
+        fill_external_scores_task,
+        sync_session,
+        test_settings,
+        monkeypatch,
+        {"mdblist_fill_enabled": True, "mdblist_max_batches_per_run": 1},
+    )
+
+    assert result["batches"] == 1
+    assert result["titles"] == 200
+    assert len(client.requested) == 1
+    assert len(client.requested[0]) == 200
 
 
 def test_sync_recent_warns_when_items_failed(

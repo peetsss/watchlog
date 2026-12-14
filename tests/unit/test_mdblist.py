@@ -85,6 +85,20 @@ def test_parse_movie_batch_rejects_duplicates_and_out_of_range_values() -> None:
     )
 
 
+def test_parse_movie_batch_drops_invalid_aggregate_scores() -> None:
+    payload = [
+        {"ids": {"tmdb": 1}, "score": 150, "ratings": []},
+        {"ids": {"tmdb": 2}, "score": -1, "ratings": []},
+        {"ids": {"tmdb": 3}, "score": float("nan"), "ratings": []},
+        {"ids": {"tmdb": 4}, "score": float("inf"), "ratings": []},
+        {"ids": {"tmdb": 5}, "score": 87, "ratings": []},
+    ]
+
+    titles = parse_movie_batch(payload)
+
+    assert [title.aggregate_score for title in titles] == [None, None, None, None, 87.0]
+
+
 def test_parse_movie_batch_tolerates_malformed_items() -> None:
     payload = [
         "not-a-dict",
@@ -140,6 +154,21 @@ def test_client_rejects_oversized_batches() -> None:
     assert calls == []
 
 
+def test_client_accepts_exactly_max_batch_ids() -> None:
+    seen: list[list[int]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content)["ids"])
+        return httpx.Response(200, json=[])
+
+    client = MdbListClient(api_key="k", transport=httpx.MockTransport(handler))
+    result = client.fetch_movie_ratings(list(range(200)))
+
+    assert result is not None
+    assert result.titles == ()
+    assert seen == [list(range(200))]
+
+
 def test_client_maps_daily_quota_429_to_quota_exhausted() -> None:
     calls: list[httpx.Request] = []
 
@@ -183,6 +212,14 @@ def test_client_returns_none_on_auth_transport_and_non_json_failures() -> None:
 
     client = MdbListClient(api_key="k", transport=httpx.MockTransport(non_json))
     assert client.fetch_movie_ratings([27205]) is None
+
+    for malformed in (None, {}, {"error": "nope"}):
+
+        def non_list(request: httpx.Request, payload: object = malformed) -> httpx.Response:
+            return httpx.Response(200, json=payload)
+
+        client = MdbListClient(api_key="k", transport=httpx.MockTransport(non_list))
+        assert client.fetch_movie_ratings([27205]) is None
 
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down", request=request)
@@ -361,9 +398,23 @@ def test_fill_stamps_missing_titles_and_drops_their_ratings(sync_session: Sessio
     assert sync_session.scalar(select(func.count()).where(MovieExternalRating.movie_id == movie.id)) == 0
 
 
+def _seed_winner_with_higher_id(sync_session: Session) -> tuple[Movie, Movie]:
+    loser = _seed_movie(sync_session, 201, tmdb_score=6.5)
+    winner = _seed_movie(sync_session, 202, tmdb_score=9.0)
+    assert winner.id > loser.id
+    return winner, loser
+
+
+def _fresh_synced_at(sync_session: Session, movie_id: int) -> datetime | None:
+    with Session(sync_session.get_bind()) as fresh:
+        movie = fresh.get(Movie, movie_id)
+        assert movie is not None
+        return movie.external_synced_at
+
+
 def test_fill_stops_on_quota_remaining_header_and_keeps_committed_work(sync_session: Session) -> None:
-    first = _seed_movie(sync_session, 202, tmdb_score=9.0)
-    second = _seed_movie(sync_session, 201, tmdb_score=6.5)
+    winner, loser = _seed_winner_with_higher_id(sync_session)
+    winner_id, loser_id = winner.id, loser.id
     client = FakeExternalRatingsClient(quota_after=1)
     client.titles = {tmdb_id: _title_for(tmdb_id) for tmdb_id in (201, 202)}
 
@@ -373,14 +424,13 @@ def test_fill_stops_on_quota_remaining_header_and_keeps_committed_work(sync_sess
     assert stats.quota_stopped == 1
     assert stats.failed_batches == 0
     assert stats.titles == 1
-    sync_session.expire_all()
-    assert sync_session.get(Movie, first.id).external_synced_at is not None  # type: ignore[union-attr]
-    assert sync_session.get(Movie, second.id).external_synced_at is None  # type: ignore[union-attr]
+    assert _fresh_synced_at(sync_session, winner_id) is not None
+    assert _fresh_synced_at(sync_session, loser_id) is None
 
 
 def test_fill_stops_on_429_quota_error_and_keeps_committed_batch(sync_session: Session) -> None:
-    first = _seed_movie(sync_session, 202, tmdb_score=9.0)
-    second = _seed_movie(sync_session, 201, tmdb_score=6.5)
+    winner, loser = _seed_winner_with_higher_id(sync_session)
+    winner_id, loser_id = winner.id, loser.id
     client = FakeExternalRatingsClient(quota_error_after=1)
     client.titles = {tmdb_id: _title_for(tmdb_id) for tmdb_id in (201, 202)}
 
@@ -392,19 +442,18 @@ def test_fill_stops_on_429_quota_error_and_keeps_committed_batch(sync_session: S
     assert stats.batches == 2
     assert stats.titles == 1
     assert stats.blended == 1
-    sync_session.expire_all()
-    assert sync_session.get(Movie, first.id).external_synced_at is not None  # type: ignore[union-attr]
-    assert sync_session.get(Movie, second.id).external_synced_at is None  # type: ignore[union-attr]
+    assert _fresh_synced_at(sync_session, winner_id) is not None
+    assert _fresh_synced_at(sync_session, loser_id) is None
 
 
 def test_fill_respects_max_batches(sync_session: Session) -> None:
-    movies = [_seed_movie(sync_session, 900 + index, tmdb_score=9.0 - index * 0.1) for index in range(3)]
+    movies = [_seed_movie(sync_session, 900 + index, tmdb_score=8.8 + index * 0.1) for index in range(3)]
     client = FakeExternalRatingsClient()
     client.titles = {int(movie.tmdb_id): _title_for(int(movie.tmdb_id)) for movie in movies if movie.tmdb_id}
 
     stats = fill_external_scores(sync_session, client, batch_size=1, max_batches=2)
 
-    assert len(client.requested) == 2
+    assert client.requested == [[902], [901]]
     assert stats.batches == 2
     assert stats.titles == 2
     sync_session.expire_all()
@@ -424,8 +473,8 @@ def test_fill_counts_failed_batches(sync_session: Session) -> None:
 
 
 def test_fill_stops_on_failure_after_a_committed_batch(sync_session: Session) -> None:
-    first = _seed_movie(sync_session, 202, tmdb_score=9.0)
-    second = _seed_movie(sync_session, 201, tmdb_score=6.5)
+    winner, loser = _seed_winner_with_higher_id(sync_session)
+    winner_id, loser_id = winner.id, loser.id
     client = FakeExternalRatingsClient(fail_after=1)
     client.titles = {tmdb_id: _title_for(tmdb_id) for tmdb_id in (201, 202)}
 
@@ -435,9 +484,14 @@ def test_fill_stops_on_failure_after_a_committed_batch(sync_session: Session) ->
     assert stats.failed_batches == 1
     assert stats.titles == 1
     assert stats.batches == 2
-    sync_session.expire_all()
-    assert sync_session.get(Movie, first.id).external_synced_at is not None  # type: ignore[union-attr]
-    assert sync_session.get(Movie, second.id).external_synced_at is None  # type: ignore[union-attr]
+    assert _fresh_synced_at(sync_session, winner_id) is not None
+    assert _fresh_synced_at(sync_session, loser_id) is None
+
+
+@pytest.mark.parametrize("batch_size", [0, 201])
+def test_fill_rejects_invalid_batch_sizes(sync_session: Session, batch_size: int) -> None:
+    with pytest.raises(ValueError, match="batch_size"):
+        fill_external_scores(sync_session, FakeExternalRatingsClient(), batch_size=batch_size)
 
 
 def test_external_rating_rows_are_unique_and_cascade_with_the_movie(sync_session: Session) -> None:

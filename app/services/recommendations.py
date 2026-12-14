@@ -6,7 +6,7 @@ from math import log2
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
@@ -48,8 +48,12 @@ def deck_eligible_conditions() -> tuple[ColumnElement[bool], ...]:
     )
 
 
+def deck_tier_mean_statement() -> Select[tuple[float | None]]:
+    return select(func.avg(Movie.tmdb_score)).where(*deck_eligible_conditions())
+
+
 async def deck_tier_mean_score(db: AsyncSession) -> float:
-    mean = await db.scalar(select(func.avg(Movie.tmdb_score)).where(*deck_eligible_conditions()))
+    mean = await db.scalar(deck_tier_mean_statement())
     return float(mean) if mean is not None else 0.0
 
 

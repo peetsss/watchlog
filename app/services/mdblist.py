@@ -5,14 +5,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.clients.mdblist import MAX_BATCH_IDS, ExternalRating, ExternalRatingsClient
 from app.domain.external_ratings import EXTERNAL_RATING_SOURCES, MAX_EXTERNAL_SCORE, MAX_RATING_VOTES
 from app.models.movie import Movie
 from app.models.movie_external_rating import MovieExternalRating
-from app.services.recommendations import deck_eligible_conditions, evergreen_order
+from app.services.recommendations import deck_eligible_conditions, deck_tier_mean_statement, evergreen_order
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ def compute_external_blend(ratings: Iterable[ExternalRating]) -> float | None:
 
 
 def _deck_tier_mean(session: Session) -> float:
-    mean = session.scalar(select(func.avg(Movie.tmdb_score)).where(*deck_eligible_conditions()))
+    mean = session.scalar(deck_tier_mean_statement())
     return float(mean) if mean is not None else 0.0
 
 
@@ -125,11 +125,13 @@ def fill_external_scores(
             return stats + ExternalFillStats(batches=1, quota_stopped=1)
         by_tmdb_id = {title.tmdb_id: title for title in result.titles}
         batch_stats = ExternalFillStats(batches=1, titles=len(candidates))
+        session.execute(
+            delete(MovieExternalRating).where(MovieExternalRating.movie_id.in_([movie.id for movie in candidates]))
+        )
         for movie in candidates:
             assert movie.tmdb_id is not None
             title = by_tmdb_id.get(int(movie.tmdb_id))
             movie.external_synced_at = stamp
-            session.execute(delete(MovieExternalRating).where(MovieExternalRating.movie_id == movie.id))
             if title is None:
                 movie.external_score = None
                 movie.mdblist_score = None

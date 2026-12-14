@@ -71,6 +71,13 @@ def _parse_rating(raw: object) -> ExternalRating | None:
     return ExternalRating(source=source, score=score, votes=votes)
 
 
+def _parse_aggregate_score(value: object) -> float | None:
+    score = as_float(value)
+    if score is None or not math.isfinite(score) or not 0.0 <= score <= MAX_EXTERNAL_SCORE:
+        return None
+    return score
+
+
 def parse_movie_batch(payload: object) -> list[ExternalTitle]:
     titles: list[ExternalTitle] = []
     for item in as_list(payload if isinstance(payload, list) else None):
@@ -89,7 +96,11 @@ def parse_movie_batch(payload: object) -> list[ExternalTitle]:
             seen_sources.add(rating.source)
             ratings.append(rating)
         titles.append(
-            ExternalTitle(tmdb_id=tmdb_id, ratings=tuple(ratings), aggregate_score=as_float(item.get("score")))
+            ExternalTitle(
+                tmdb_id=tmdb_id,
+                ratings=tuple(ratings),
+                aggregate_score=_parse_aggregate_score(item.get("score")),
+            )
         )
     return titles
 
@@ -141,6 +152,9 @@ class MdbListClient:
             payload = response.json()
         except ValueError:
             logger.error("MDBList returned a non-JSON payload")
+            return None
+        if not isinstance(payload, list):
+            logger.error("MDBList returned an unexpected payload shape: %s", type(payload).__name__)
             return None
         titles = parse_movie_batch(payload)
         return RatingBatchResult(titles=tuple(titles), remaining=remaining, quota_exhausted=False)
