@@ -1,7 +1,8 @@
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from itertools import batched
 from typing import Final, Literal
 
 from sqlalchemy import func, select
@@ -9,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.clients.tmdb import CatalogueClient
+from app.clients.tmdb_exports import DailyExportStream, DailyPopularitySource, PopularityRow
 from app.clients.tmdb_payload import as_float, as_int, as_list, as_str
 from app.models.movie import Movie
 from app.services.batch import BatchWriter
@@ -21,6 +23,7 @@ MediaType = Literal["movie", "series"]
 
 DEFAULT_MAX_DISCOVER_PAGES: Final[int] = 500
 INSERT_BATCH_SIZE: Final[int] = 100
+POPULARITY_BATCH_SIZE: Final[int] = 500
 SKIP_SERIES_STATUSES: Final[frozenset[str]] = frozenset({"Canceled", "Pilot"})
 
 
@@ -54,6 +57,30 @@ class CatalogueImportStats:
             "updated": self.updated,
             "skipped": self.skipped,
             "failed": self.failed,
+        }
+
+
+@dataclass(frozen=True)
+class PopularityRefreshStats:
+    scanned: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+
+    def __add__(self, other: PopularityRefreshStats) -> PopularityRefreshStats:
+        return PopularityRefreshStats(
+            scanned=self.scanned + other.scanned,
+            updated=self.updated + other.updated,
+            unchanged=self.unchanged + other.unchanged,
+            skipped=self.skipped + other.skipped,
+        )
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "scanned": self.scanned,
+            "updated": self.updated,
+            "unchanged": self.unchanged,
+            "skipped": self.skipped,
         }
 
 
@@ -269,3 +296,60 @@ def latest_catalogue_date(session: Session, media_type: MediaType) -> date | Non
     return session.scalar(
         select(func.max(Movie.release_date)).where(Movie.media_type == media_type, Movie.release_date.is_not(None))
     )
+
+
+def open_daily_popularity(
+    source: DailyPopularitySource, day: date, *, fallback_days: int
+) -> tuple[date, DailyExportStream] | None:
+    for offset in range(fallback_days + 1):
+        candidate = day - timedelta(days=offset)
+        stream = source.open(candidate)
+        if stream is not None:
+            if offset > 0:
+                logger.warning(
+                    "TMDB daily export for %s unavailable; using %s instead",
+                    day.isoformat(),
+                    candidate.isoformat(),
+                    extra={"export_date": candidate.isoformat(), "requested_date": day.isoformat()},
+                )
+            return candidate, stream
+    logger.warning(
+        "TMDB daily export unavailable for %s and %s fallback day(s)",
+        day.isoformat(),
+        fallback_days,
+        extra={"requested_date": day.isoformat(), "fallback_days": fallback_days},
+    )
+    return None
+
+
+def refresh_popularity_from_rows(
+    session: Session,
+    rows: Iterable[PopularityRow],
+    *,
+    min_votes: int,
+    refreshed_at: datetime,
+) -> PopularityRefreshStats:
+    stats = PopularityRefreshStats()
+    writer = BatchWriter(session, commit_every=POPULARITY_BATCH_SIZE)
+    for chunk in batched(rows, POPULARITY_BATCH_SIZE, strict=False):
+        chunk_rows = list(chunk)
+        stats += PopularityRefreshStats(scanned=len(chunk_rows))
+        tmdb_ids = [row.tmdb_id for row in chunk_rows if not row.adult]
+        known = existing_movies_by_tmdb_id(session, "movie", tmdb_ids)
+        for row in chunk_rows:
+            if row.adult:
+                stats += PopularityRefreshStats(skipped=1)
+                continue
+            movie = known.get(row.tmdb_id)
+            if movie is None or (movie.vote_count or 0) < min_votes:
+                stats += PopularityRefreshStats(skipped=1)
+                continue
+            if row.popularity == movie.popularity:
+                stats += PopularityRefreshStats(unchanged=1)
+                continue
+            movie.popularity = row.popularity
+            movie.signals_refreshed_at = refreshed_at
+            stats += PopularityRefreshStats(updated=1)
+            writer.advance()
+    writer.finish()
+    return stats
