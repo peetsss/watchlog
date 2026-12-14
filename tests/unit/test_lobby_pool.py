@@ -158,6 +158,8 @@ async def test_tier_pool_tops_up_when_few_films_pass_the_gate(db_session: AsyncS
     never = [
         _tier_movie(6, "Series", media_type="series", votes=99999, score=9.9, popularity=1000.0),
         _tier_movie(7, "Adult", adult=True, votes=99999, score=9.9, popularity=999.0),
+        _tier_movie(8, "Unreleased", status="In Production", votes=99999, score=9.9, popularity=998.0),
+        _tier_movie(9, "Empty Poster", poster_path="", votes=99999, score=9.9, popularity=997.0),
     ]
     db_session.add_all([*eligible, *below_gate, *never])
     await db_session.flush()

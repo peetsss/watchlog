@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import sys
 from datetime import date
 
@@ -118,18 +119,27 @@ def _run_main(
 
 
 def test_main_budget_stop_is_a_clean_exit(
-    sync_session: Session, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    client = ScriptFakeClient({"total_pages": 1, "results": [{"id": 991}]})
+    client = ScriptFakeClient({"total_pages": 1, "results": [{"id": 991}, {"id": 992}]})
 
-    exit_code = _run_main(
-        monkeypatch,
-        test_settings,
-        client,
-        ["--since", "2026-01-01", "--until", "2026-01-31", "--max-requests", "1"],
-    )
+    with caplog.at_level(logging.WARNING, logger="scripts.sync_catalog"):
+        exit_code = _run_main(
+            monkeypatch,
+            test_settings,
+            client,
+            ["--since", "2026-01-01", "--until", "2026-01-31", "--max-requests", "2"],
+        )
 
     assert exit_code == 0
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id.in_([991, 992]))) is None
+    assert any(
+        record.levelno == logging.WARNING and getattr(record, "resume_from", None) == "2026-01-01"
+        for record in caplog.records
+    )
 
 
 def test_main_discovery_unavailable_fails_the_run(
@@ -161,3 +171,33 @@ def test_main_successful_import_exits_zero(
 
     assert exit_code == 0
     assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 992)) is not None
+
+
+def test_main_dry_run_discovery_unavailable_fails_the_run(
+    sync_session: Session, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = ScriptFakeClient(None)
+
+    exit_code = _run_main(
+        monkeypatch,
+        test_settings,
+        client,
+        ["--since", "2026-01-01", "--until", "2026-01-31", "--dry-run"],
+    )
+
+    assert exit_code == 1
+
+
+def test_main_dry_run_clean_exits_zero(
+    sync_session: Session, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = ScriptFakeClient({"total_pages": 1, "results": []})
+
+    exit_code = _run_main(
+        monkeypatch,
+        test_settings,
+        client,
+        ["--since", "2026-01-01", "--until", "2026-01-31", "--dry-run"],
+    )
+
+    assert exit_code == 0

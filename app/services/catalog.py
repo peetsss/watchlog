@@ -141,7 +141,6 @@ def import_catalogue_items(
     updated = 0
     skipped = 0
     failed = 0
-    inserted_ids: list[int] = []
     tmdb_ids = [tmdb_id for item in items if (tmdb_id := as_int(item.get("id"))) is not None]
     discovered = len(tmdb_ids)
     known = existing_movies_by_tmdb_id(session, media_type, tmdb_ids)
@@ -171,11 +170,9 @@ def import_catalogue_items(
             skipped += 1
         else:
             inserted += 1
-            inserted_ids.append(movie.id)
+            enqueue_movie_embedding(movie.id)
             writer.advance()
     writer.finish()
-    for movie_id in inserted_ids:
-        enqueue_movie_embedding(movie_id)
     return CatalogueImportStats(
         discovered=discovered,
         inserted=inserted,

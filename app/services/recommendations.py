@@ -30,15 +30,21 @@ BAYES_PRIOR_STRENGTH: Final[int] = 1000
 UNKNOWN_GENRE: Final[str] = "unknown"
 
 
-def deck_eligible_conditions() -> tuple[ColumnElement[bool], ...]:
+def deck_hard_conditions() -> tuple[ColumnElement[bool], ...]:
     return (
         Movie.media_type == "movie",
         Movie.adult.is_(False),
         Movie.status == "Released",
-        Movie.vote_count >= DECK_MIN_VOTE_COUNT,
-        Movie.tmdb_score >= DECK_MIN_SCORE,
         Movie.poster_path.is_not(None),
         Movie.poster_path != "",
+    )
+
+
+def deck_eligible_conditions() -> tuple[ColumnElement[bool], ...]:
+    return (
+        *deck_hard_conditions(),
+        Movie.vote_count >= DECK_MIN_VOTE_COUNT,
+        Movie.tmdb_score >= DECK_MIN_SCORE,
     )
 
 
@@ -245,13 +251,7 @@ async def _tier_diverse_popular_pool(db: AsyncSession, excluded: set[int], size:
     blocked = excluded | set(selected)
     top_up = (
         select(Movie.id, Movie.genres_arr)
-        .where(
-            Movie.media_type == "movie",
-            Movie.adult.is_(False),
-            Movie.status == "Released",
-            Movie.poster_path.is_not(None),
-            Movie.poster_path != "",
-        )
+        .where(*deck_hard_conditions())
         .order_by(*_popular_order())
         .limit(remaining * TOP_UP_CANDIDATE_MULTIPLIER)
     )

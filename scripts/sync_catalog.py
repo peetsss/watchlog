@@ -140,6 +140,7 @@ def main() -> int:
             counters["window_start"] = since.isoformat()
             counters["window_end"] = until.isoformat()
             if args.dry_run:
+                discovery_failures = 0
                 for start, end in iter_month_windows(since, until):
                     try:
                         discovered = syncer.discover(args.media_type, start, end)
@@ -155,6 +156,7 @@ def main() -> int:
                         )
                         break
                     if discovered is None:
+                        discovery_failures += 1
                         logger.warning(
                             "catalogue discovery unavailable",
                             extra={"window_start": start.isoformat(), "window_end": end.isoformat()},
@@ -175,7 +177,8 @@ def main() -> int:
                     )
                 counters["requests_used"] = budgeted.used
                 counters["budget_exhausted"] = budgeted.exhausted
-                return 0
+                counters["failed"] = discovery_failures
+                return 1 if discovery_failures else 0
 
             for start, end in iter_month_windows(since, until):
                 try:
