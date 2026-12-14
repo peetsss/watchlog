@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Final, Literal
 
 from sqlalchemy import func, select
@@ -75,7 +75,7 @@ def should_import(details: dict[str, object], media_type: MediaType) -> bool:
     return status not in SKIP_SERIES_STATUSES
 
 
-def refresh_movie_from_discover(movie: Movie, item: dict[str, object]) -> bool:
+def refresh_movie_from_discover(movie: Movie, item: dict[str, object], refreshed_at: datetime) -> bool:
     changed = False
     score = as_float(item.get("vote_average"))
     if score is not None and score != movie.tmdb_score:
@@ -89,6 +89,8 @@ def refresh_movie_from_discover(movie: Movie, item: dict[str, object]) -> bool:
     if popularity is not None and popularity != movie.popularity:
         movie.popularity = popularity
         changed = True
+    if changed:
+        movie.signals_refreshed_at = refreshed_at
     return changed
 
 
@@ -152,13 +154,14 @@ def import_catalogue_items(
         pending_enqueue.clear()
 
     writer = BatchWriter(session, commit_every=INSERT_BATCH_SIZE, on_commit=flush_enqueue)
+    refreshed_at = datetime.now(UTC)
     for item in items:
         tmdb_id = as_int(item.get("id"))
         if tmdb_id is None:
             continue
         movie = known.get(tmdb_id)
         if movie is not None:
-            if refresh_existing and refresh_movie_from_discover(movie, item):
+            if refresh_existing and refresh_movie_from_discover(movie, item, refreshed_at):
                 updated += 1
             continue
         details = client.get_details(tmdb_id, media_type)

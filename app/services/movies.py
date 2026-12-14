@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Literal
 
 from sqlalchemy import select, tuple_
@@ -85,6 +86,7 @@ def create_movie_from_details(details: dict[str, object], media_type: str) -> Mo
         tmdb_score=as_float(details.get("vote_average")),
         vote_count=as_int(details.get("vote_count")),
         popularity=as_float(details.get("popularity")),
+        signals_refreshed_at=datetime.now(UTC),
         revenue=as_int(details.get("revenue")),
         budget=as_int(details.get("budget")),
         imdb_url=f"https://www.imdb.com/title/{imdb_id}" if imdb_id else None,
