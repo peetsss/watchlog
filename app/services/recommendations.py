@@ -65,6 +65,15 @@ class PoolSelection:
     strategy: str
 
 
+@dataclass(frozen=True)
+class PoolOptions:
+    deck_tier_enabled: bool = False
+
+
+DEFAULT_POOL_OPTIONS: Final[PoolOptions] = PoolOptions()
+TIER_POOL_OPTIONS: Final[PoolOptions] = PoolOptions(deck_tier_enabled=True)
+
+
 async def taste_movie_ids(db: AsyncSession, group_id: UUID) -> list[int]:
     active_reviews = group_status.active_review_rows(group_id=group_id).subquery()
     reviewed = (
@@ -140,13 +149,13 @@ async def rank_by_centroid(
     size: int,
     model: str,
     model_digest: str,
-    deck_tier_enabled: bool = False,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> list[int]:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
     distance = MovieEmbedding.embedding.cosine_distance(list(centroid))
     conditions: list[ColumnElement[bool]] = (
-        list(deck_eligible_conditions()) if deck_tier_enabled else [Movie.adult.is_(False)]
+        list(deck_eligible_conditions()) if pool_options.deck_tier_enabled else [Movie.adult.is_(False)]
     )
     conditions.extend(embedding_matches(model, model_digest, len(centroid)))
     statement = (
@@ -200,11 +209,11 @@ async def diverse_popular_pool(
     *,
     exclude_movie_ids: Collection[int],
     size: int,
-    deck_tier_enabled: bool = False,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> list[int]:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    if deck_tier_enabled:
+    if pool_options.deck_tier_enabled:
         return await _tier_diverse_popular_pool(db, set(exclude_movie_ids), size)
     statement = (
         select(Movie.id, Movie.genres_arr)
@@ -236,7 +245,13 @@ async def _tier_diverse_popular_pool(db: AsyncSession, excluded: set[int], size:
     blocked = excluded | set(selected)
     top_up = (
         select(Movie.id, Movie.genres_arr)
-        .where(Movie.media_type == "movie", Movie.adult.is_(False))
+        .where(
+            Movie.media_type == "movie",
+            Movie.adult.is_(False),
+            Movie.status == "Released",
+            Movie.poster_path.is_not(None),
+            Movie.poster_path != "",
+        )
         .order_by(*_popular_order())
         .limit(remaining * TOP_UP_CANDIDATE_MULTIPLIER)
     )

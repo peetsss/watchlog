@@ -5,6 +5,7 @@ from app.domain.lobby import rules
 from app.models.group import Group, GroupMovie
 from app.models.movie import Movie
 from app.services.lobby_pool import select_normal_pool
+from app.services.recommendations import TIER_POOL_OPTIONS
 
 
 async def test_normal_pool_excludes_adult_and_watched_group_films(db_session: AsyncSession) -> None:
@@ -106,11 +107,12 @@ async def test_tier_pool_has_zero_leakage(db_session: AsyncSession) -> None:
         _tier_movie(7, "Low Votes", votes=499, score=9.9, popularity=996.0),
         _tier_movie(8, "Low Score", votes=99999, score=5.9, popularity=995.0),
         _tier_movie(9, "No Poster", poster_path=None, votes=99999, score=9.9, popularity=994.0),
+        _tier_movie(10, "Empty Poster", poster_path="", votes=99999, score=9.9, popularity=993.0),
     ]
     db_session.add_all([*eligible, *leakers])
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session, size=3, deck_tier_enabled=True)
+    selection = await select_normal_pool(db_session, size=3, pool_options=TIER_POOL_OPTIONS)
 
     assert set(selection.movie_ids) == {movie.id for movie in eligible}
     assert selection.strategy == rules.POOL_POPULAR
@@ -123,7 +125,7 @@ async def test_tier_pool_orders_by_evergreen_not_raw_popularity(db_session: Asyn
     db_session.add_all([proven, newcomer, middling])
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session, size=3, deck_tier_enabled=True)
+    selection = await select_normal_pool(db_session, size=3, pool_options=TIER_POOL_OPTIONS)
 
     assert selection.movie_ids == [newcomer.id, proven.id, middling.id]
 
@@ -131,16 +133,16 @@ async def test_tier_pool_orders_by_evergreen_not_raw_popularity(db_session: Asyn
 async def test_tier_pool_tiebreaks_on_popularity_then_votes_then_id(db_session: AsyncSession) -> None:
     popular = _tier_movie(1, "Popular", votes=1000, score=8.0, popularity=50.0)
     quiet = _tier_movie(2, "Quiet", votes=1000, score=8.0, popularity=10.0)
-    first = _tier_movie(3, "First", votes=0, score=0.0, popularity=0.0)
-    second = _tier_movie(4, "Second", votes=0, score=0.0, popularity=0.0)
-    first.status = "In Production"
-    second.status = "In Production"
-    db_session.add_all([popular, quiet, first, second])
+    voted = _tier_movie(3, "Voted", votes=3000, score=8.0, popularity=5.0)
+    fewer_votes = _tier_movie(4, "Fewer Votes", votes=500, score=8.0, popularity=5.0)
+    first = _tier_movie(5, "First", votes=700, score=8.0, popularity=1.0)
+    second = _tier_movie(6, "Second", votes=700, score=8.0, popularity=1.0)
+    db_session.add_all([popular, quiet, voted, fewer_votes, first, second])
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session, size=4, deck_tier_enabled=True)
+    selection = await select_normal_pool(db_session, size=6, pool_options=TIER_POOL_OPTIONS)
 
-    assert selection.movie_ids == [popular.id, quiet.id, first.id, second.id]
+    assert selection.movie_ids == [popular.id, quiet.id, voted.id, fewer_votes.id, first.id, second.id]
 
 
 async def test_tier_pool_tops_up_when_few_films_pass_the_gate(db_session: AsyncSession) -> None:
@@ -160,7 +162,7 @@ async def test_tier_pool_tops_up_when_few_films_pass_the_gate(db_session: AsyncS
     db_session.add_all([*eligible, *below_gate, *never])
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session, size=5, deck_tier_enabled=True)
+    selection = await select_normal_pool(db_session, size=5, pool_options=TIER_POOL_OPTIONS)
 
     assert selection.movie_ids == [eligible[0].id, eligible[1].id, *[movie.id for movie in below_gate]]
 
@@ -176,6 +178,44 @@ async def test_popular_pool_without_the_tier_flag_keeps_the_previous_behaviour(
     selection = await select_normal_pool(db_session, size=2)
 
     assert set(selection.movie_ids) == {series.id, movie.id}
+
+
+async def test_tier_pool_excludes_watched_group_films(db_session: AsyncSession) -> None:
+    group = Group(name="Friday Film Club")
+    db_session.add(group)
+    watched = _tier_movie(1, "Watched", votes=5000, score=8.0, popularity=99.0)
+    kept = _tier_movie(2, "Kept", votes=4000, score=8.0, popularity=1.0)
+    db_session.add_all([watched, kept])
+    await db_session.flush()
+    db_session.add(
+        GroupMovie(group_id=group.id, movie_id=watched.id, status="watched"),
+    )
+    await db_session.flush()
+
+    selection = await select_normal_pool(
+        db_session,
+        group_id=group.id,
+        size=2,
+        pool_options=TIER_POOL_OPTIONS,
+    )
+
+    assert selection.movie_ids == [kept.id]
+
+
+async def test_tier_window_reaches_the_twenty_fifth_multiplier(db_session: AsyncSession) -> None:
+    dramas = [
+        _tier_movie(100 + index, f"Drama {index}", votes=100000 - index * 1000, score=8.0, popularity=1000.0 - index)
+        for index in range(60)
+    ]
+    comedy = _tier_movie(999, "Comedy", votes=500, score=8.0, popularity=970.5)
+    comedy.genres = "Comedy"
+    comedy.genres_arr = ["Comedy"]
+    db_session.add_all([*dramas, comedy])
+    await db_session.flush()
+
+    selection = await select_normal_pool(db_session, size=2, pool_options=TIER_POOL_OPTIONS)
+
+    assert selection.movie_ids == [dramas[0].id, comedy.id]
 
 
 async def test_group_pool_falls_back_to_popular_without_an_embedding_model(

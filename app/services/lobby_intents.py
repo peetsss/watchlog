@@ -13,6 +13,7 @@ from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby as create_lobby_service
 from app.services.lobby_lifecycle import restart_lobby as restart_lobby_service
 from app.services.lobby_unit import LobbyUnit
+from app.services.recommendations import PoolOptions
 
 Publisher = lobby_events.Publisher
 
@@ -54,7 +55,7 @@ async def create_lobby(
             group=group,
             embedding_model=settings.embedding_model,
             embedding_model_digest=settings.embedding_model_digest,
-            deck_tier_enabled=settings.deck_tier_enabled,
+            pool_options=PoolOptions(deck_tier_enabled=settings.deck_tier_enabled),
         )
         await unit.flush_changes()
         return await lobby_projection.get_state(db, lobby.id, host, settings)
@@ -97,7 +98,7 @@ async def execute_action(
                 viewer,
                 embedding_model=settings.embedding_model,
                 embedding_model_digest=settings.embedding_model_digest,
-                deck_tier_enabled=settings.deck_tier_enabled,
+                pool_options=PoolOptions(deck_tier_enabled=settings.deck_tier_enabled),
             )
         elif action == action_specs.START.name:
             outcome = await lobby_actions.start_lobby(db, lobby_id, viewer, payload, settings=settings)

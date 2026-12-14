@@ -35,7 +35,7 @@ async def select_normal_pool(
     model: str | None = None,
     model_digest: str | None = None,
     exclude_movie_ids: Collection[int] = (),
-    deck_tier_enabled: bool = False,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> recommendations.PoolSelection:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
@@ -43,11 +43,11 @@ async def select_normal_pool(
     if group_id is not None:
         excluded |= await recommendations.watched_movie_ids(db, group_id)
     if group_id is None or model is None or model_digest is None:
-        return await _popular_selection(db, excluded, size, deck_tier_enabled=deck_tier_enabled)
+        return await _popular_selection(db, excluded, size, pool_options=pool_options)
 
     centroid = await recommendations.taste_centroid(db, group_id, model=model, model_digest=model_digest)
     if centroid is None:
-        return await _popular_selection(db, excluded, size, deck_tier_enabled=deck_tier_enabled)
+        return await _popular_selection(db, excluded, size, pool_options=pool_options)
 
     taste = await recommendations.rank_by_centroid(
         db,
@@ -56,15 +56,15 @@ async def select_normal_pool(
         size=(size + 1) // 2,
         model=model,
         model_digest=model_digest,
-        deck_tier_enabled=deck_tier_enabled,
+        pool_options=pool_options,
     )
     if not taste:
-        return await _popular_selection(db, excluded, size, deck_tier_enabled=deck_tier_enabled)
+        return await _popular_selection(db, excluded, size, pool_options=pool_options)
     diverse = await recommendations.diverse_popular_pool(
         db,
         exclude_movie_ids=excluded | set(taste),
         size=size,
-        deck_tier_enabled=deck_tier_enabled,
+        pool_options=pool_options,
     )
     movie_ids = interleave(taste, diverse)[:size]
     return recommendations.PoolSelection(movie_ids=movie_ids, strategy=rules.POOL_TASTE)
@@ -77,7 +77,7 @@ async def select_idea_pool(
     model: str | None = None,
     model_digest: str | None = None,
     size: int = rules.POOL_SIZE,
-    deck_tier_enabled: bool = False,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> recommendations.PoolSelection | None:
     ideas = list(
         await db.scalars(
@@ -99,7 +99,7 @@ async def select_idea_pool(
             db,
             title.value,
             excluded | set(selected),
-            deck_tier_enabled=deck_tier_enabled,
+            pool_options=pool_options,
         )
         if movie_id is not None:
             selected.append(movie_id)
@@ -110,7 +110,7 @@ async def select_idea_pool(
             filter_ideas,
             excluded | set(selected),
             IDEA_MATCH_LIMIT,
-            deck_tier_enabled=deck_tier_enabled,
+            pool_options=pool_options,
         )
     )
     selected = selected[:size]
@@ -124,7 +124,7 @@ async def select_idea_pool(
             model=model,
             model_digest=model_digest,
             exclude_movie_ids=excluded | set(selected),
-            deck_tier_enabled=deck_tier_enabled,
+            pool_options=pool_options,
         )
         strategy = fill.strategy
         movie_ids = fill.movie_ids
@@ -158,7 +158,7 @@ async def _weighted_filter_matches(
     excluded: Collection[int],
     limit: int,
     *,
-    deck_tier_enabled: bool = False,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> list[int]:
     if not filters or limit <= 0:
         return []
@@ -171,7 +171,7 @@ async def _weighted_filter_matches(
         score = term if score is None else score + term
     if score is None:
         return []
-    if deck_tier_enabled:
+    if pool_options.deck_tier_enabled:
         mean_score = await recommendations.deck_tier_mean_score(db)
         statement = (
             select(Movie.id)
@@ -203,10 +203,10 @@ async def _resolve_title(
     value: str,
     excluded: Collection[int],
     *,
-    deck_tier_enabled: bool = False,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> int | None:
     exact = select(Movie.id).where(func.lower(Movie.title) == value.casefold())
-    if deck_tier_enabled:
+    if pool_options.deck_tier_enabled:
         exact = exact.where(Movie.media_type == "movie")
     eligible = exact.where(Movie.adult.is_(False))
     if excluded:
@@ -220,7 +220,7 @@ async def _resolve_title(
         db,
         value,
         SearchFilters(
-            media_type="movie" if deck_tier_enabled else "all",
+            media_type="movie" if pool_options.deck_tier_enabled else "all",
             exclude_movie_ids=tuple(sorted(excluded)),
         ),
         strategy="lexical",
@@ -238,12 +238,12 @@ async def _popular_selection(
     excluded: Collection[int],
     size: int,
     *,
-    deck_tier_enabled: bool = False,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> recommendations.PoolSelection:
     movie_ids = await recommendations.diverse_popular_pool(
         db,
         exclude_movie_ids=excluded,
         size=size,
-        deck_tier_enabled=deck_tier_enabled,
+        pool_options=pool_options,
     )
     return recommendations.PoolSelection(movie_ids=movie_ids, strategy=rules.POOL_POPULAR)

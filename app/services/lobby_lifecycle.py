@@ -23,6 +23,7 @@ from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import require_host, require_status
 from app.services.lobby_pool import select_normal_pool
 from app.services.lobby_store import SaveOutcome, get_lobby, participants
+from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
 from app.services.viewer_session import guest_is_active, lock_active_guest
 
 
@@ -34,7 +35,7 @@ async def create_lobby(
     *,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    deck_tier_enabled: bool = False,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> Lobby:
     guest_ids = set()
     if host.guest_id is not None:
@@ -67,7 +68,7 @@ async def create_lobby(
         group_id=group.id if group is not None else None,
         model=embedding_model,
         model_digest=embedding_model_digest,
-        deck_tier_enabled=deck_tier_enabled,
+        pool_options=pool_options,
     )
     lobby = Lobby(
         type=lobby_type,
@@ -157,7 +158,7 @@ async def restart_lobby(
     *,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    deck_tier_enabled: bool = False,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> SaveOutcome:
     lobby = await get_lobby(db, lobby_id)
     snapshot = await participants(db, lobby_id)
@@ -176,7 +177,7 @@ async def restart_lobby(
             group=group,
             embedding_model=embedding_model,
             embedding_model_digest=embedding_model_digest,
-            deck_tier_enabled=deck_tier_enabled,
+            pool_options=pool_options,
         )
     else:
         user_ids = {participant.user_id for participant in current_participants if participant.user_id is not None}
@@ -206,7 +207,7 @@ async def restart_lobby(
             db,
             viewer,
             participants_override=tuple(viewers),
-            deck_tier_enabled=deck_tier_enabled,
+            pool_options=pool_options,
         )
     return SaveOutcome(
         lobby=new_lobby,
