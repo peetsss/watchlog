@@ -1549,3 +1549,80 @@ async def test_tier_creation_and_restart_pools_stay_in_the_tier(
 
     restarted_pool = lobby_pool(test_database, new_uuid)
     assert set(restarted_pool) == {eligible_one, eligible_two}
+
+
+async def test_tier_group_lobby_creation_and_restart_stay_in_the_tier(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    eligible_one = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Eligible One",
+        year=2000,
+        genres=["Drama"],
+        popularity=1.0,
+        vote_count=5000,
+        tmdb_score=8.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    eligible_two = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="Eligible Two",
+        year=2001,
+        genres=["Comedy"],
+        popularity=2.0,
+        vote_count=4000,
+        tmdb_score=7.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(
+        movie_factory,
+        tmdb_id=3,
+        title="Popular Series",
+        year=2020,
+        genres=["Drama"],
+        popularity=999.0,
+        media_type="series",
+        vote_count=99999,
+        tmdb_score=9.9,
+        status="Returning Series",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(
+        movie_factory,
+        tmdb_id=4,
+        title="Popular Posterless",
+        year=2002,
+        genres=["Drama"],
+        popularity=998.0,
+        vote_count=99999,
+        tmdb_score=9.9,
+        status="Released",
+        poster_path=None,
+    )
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    lobby = await create_group_lobby(client, group["id"])
+
+    creation_pool = lobby_pool(test_database, lobby["uuid"])
+    assert set(creation_pool) == {eligible_one, eligible_two}
+
+    await lobby_action(client, lobby["uuid"], "end")
+    restarted = await client.post(
+        f"/api/lobby/{lobby['uuid']}/restart/",
+        json={},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert restarted.status_code == 201
+    new_uuid = restarted.json()["lobby"]["uuid"]
+
+    restarted_pool = lobby_pool(test_database, new_uuid)
+    assert set(restarted_pool) == {eligible_one, eligible_two}

@@ -1,3 +1,4 @@
+import logging
 from types import SimpleNamespace
 
 from app.celery_app import TASK_MODULES, celery_app
@@ -92,3 +93,31 @@ def test_embed_passes_settings_to_backfill(monkeypatch, test_settings: Settings)
     assert captured["batch_size"] == test_settings.embedding_batch_size
     assert captured["ollama_url"] == test_settings.ollama_url
     assert captured["timeout"] == test_settings.embedding_timeout_seconds
+
+
+def test_embed_warns_when_batches_failed(monkeypatch, test_settings: Settings, caplog) -> None:
+    init_worker_runtime(test_settings)
+
+    class FakeClient:
+        def __enter__(self) -> FakeClient:
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+    monkeypatch.setattr(
+        "app.tasks.embeddings.backfill_embeddings",
+        lambda *args, **kwargs: {"processed": 3, "embedded": 1, "failed": 2},
+    )
+    monkeypatch.setattr("app.tasks.embeddings.httpx.Client", FakeClient)
+    monkeypatch.setattr("app.tasks.embeddings.get_settings", lambda: test_settings)
+    try:
+        with caplog.at_level(logging.WARNING, logger="app.tasks.embeddings"):
+            assert _embed([1], 3) == {"processed": 3, "embedded": 1, "failed": 2}
+    finally:
+        dispose_worker_runtime()
+
+    assert any(
+        record.levelno == logging.WARNING and "embedding refresh finished" in record.getMessage()
+        for record in caplog.records
+    )

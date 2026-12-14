@@ -72,6 +72,8 @@ class JsonFormatter(logging.Formatter):
 def run_logging(
     logger: logging.Logger,
     operation: str,
+    *,
+    warn_when_failed: bool = False,
     **fields: object,
 ) -> Iterator[dict[str, object]]:
     started = time.monotonic()
@@ -88,10 +90,12 @@ def run_logging(
         raise
     suffix = ", ".join(f"{key}={value}" for key, value in counters.items())
     extra = {**fields, **counters, "duration_seconds": time.monotonic() - started}
+    failed_count = counters.get("failed")
+    level = logging.WARNING if warn_when_failed and isinstance(failed_count, int) and failed_count > 0 else logging.INFO
     if suffix:
-        logger.info("%s finished: %s", operation, suffix, extra=extra)
+        logger.log(level, "%s finished: %s", operation, suffix, extra=extra)
     else:
-        logger.info("%s finished", operation, extra=extra)
+        logger.log(level, "%s finished", operation, extra=extra)
 
 
 def configure_logging(level: str, log_format: Literal["text", "json"] = "text") -> None:

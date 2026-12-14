@@ -1,7 +1,9 @@
 import json
 import logging
 
-from app.core.logging import JsonFormatter, RequestIdFilter, configure_logging, request_id_var
+import pytest
+
+from app.core.logging import JsonFormatter, RequestIdFilter, configure_logging, request_id_var, run_logging
 from app.core.redaction import RedactSecretsFilter
 
 
@@ -54,6 +56,53 @@ def test_json_formatter_passes_through_redacted_extras() -> None:
     assert payload["note"] == "token=[REDACTED] done"
     assert "pathname" not in payload
     assert "lineno" not in payload
+
+
+def test_run_logging_emits_started_and_finished_with_counters(caplog: pytest.LogCaptureFixture) -> None:
+    logger = logging.getLogger("watchlog.test.run")
+
+    with (
+        caplog.at_level(logging.INFO, logger="watchlog.test.run"),
+        run_logging(logger, "demo run", source="test") as counters,
+    ):
+        counters["processed"] = 3
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "demo run started",
+        "demo run finished: processed=3",
+    ]
+    finished = caplog.records[-1]
+    assert finished.levelno == logging.INFO
+    assert finished.processed == 3
+    assert finished.duration_seconds >= 0
+    assert finished.source == "test"
+
+
+def test_run_logging_warns_when_failed_counter_is_positive(caplog: pytest.LogCaptureFixture) -> None:
+    logger = logging.getLogger("watchlog.test.run")
+
+    with (
+        caplog.at_level(logging.INFO, logger="watchlog.test.run"),
+        run_logging(logger, "demo run", warn_when_failed=True) as counters,
+    ):
+        counters["failed"] = 2
+
+    assert caplog.records[-1].levelno == logging.WARNING
+
+
+def test_run_logging_logs_failure_and_reraises(caplog: pytest.LogCaptureFixture) -> None:
+    logger = logging.getLogger("watchlog.test.run")
+
+    with caplog.at_level(logging.INFO, logger="watchlog.test.run"), pytest.raises(RuntimeError, match="boom"):
+        with run_logging(logger, "demo run") as counters:
+            counters["processed"] = 1
+            raise RuntimeError("boom")
+
+    failed = caplog.records[-1]
+    assert failed.getMessage() == "demo run failed"
+    assert failed.levelno == logging.ERROR
+    assert failed.exc_info is not None
+    assert failed.processed == 1
 
 
 def test_configure_logging_installs_redaction_and_quiets_http_clients() -> None:

@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -166,3 +167,22 @@ def test_sync_recent_passes_the_vote_threshold_from_settings(
     media_type, start, end, min_votes = client.windows[0]
     assert media_type == "movie"
     assert min_votes == 5
+
+
+def test_sync_recent_warns_when_items_failed(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = FakeSyncClient()
+    client.get_details = lambda tmdb_id, media_type: None
+
+    with caplog.at_level(logging.WARNING, logger="app.tasks.catalog"):
+        result = _apply(sync_recent_movies, sync_session, test_settings, monkeypatch, client)
+
+    assert result["failed"] == 1
+    assert any(
+        record.levelno == logging.WARNING and "TMDB catalogue sync finished" in record.getMessage()
+        for record in caplog.records
+    )

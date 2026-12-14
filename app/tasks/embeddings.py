@@ -1,10 +1,10 @@
 import logging
-import time
 
 import httpx
 
 from app.celery_app import celery_app
 from app.core.config import get_settings
+from app.core.logging import run_logging
 from app.services.embeddings import backfill_embeddings
 from app.workers.runtime import get_worker_runtime
 
@@ -13,12 +13,18 @@ logger = logging.getLogger(__name__)
 
 def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
     settings = get_settings()
-    logger.info(
-        "embedding refresh started",
-        extra={"movie_ids": movie_ids, "limit": limit, "model": settings.embedding_model},
-    )
-    started = time.monotonic()
-    with get_worker_runtime().sessionmaker() as session, httpx.Client() as client:
+    with (
+        run_logging(
+            logger,
+            "embedding refresh",
+            warn_when_failed=True,
+            movie_ids=movie_ids,
+            limit=limit,
+            model=settings.embedding_model,
+        ) as counters,
+        get_worker_runtime().sessionmaker() as session,
+        httpx.Client() as client,
+    ):
         stats = backfill_embeddings(
             session,
             client,
@@ -31,15 +37,8 @@ def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
             ollama_url=settings.ollama_url,
             timeout=settings.embedding_timeout_seconds,
         )
-    logger.log(
-        logging.WARNING if stats.get("failed", 0) else logging.INFO,
-        "embedding refresh finished: processed=%s embedded=%s failed=%s",
-        stats.get("processed", 0),
-        stats.get("embedded", 0),
-        stats.get("failed", 0),
-        extra={**stats, "duration_seconds": time.monotonic() - started},
-    )
-    return stats
+        counters.update(stats)
+        return stats
 
 
 @celery_app.task(name="watchlog.embeddings.refresh_movie")

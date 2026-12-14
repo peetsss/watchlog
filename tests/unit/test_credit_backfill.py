@@ -1,11 +1,14 @@
+import contextlib
 import sys
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.models.movie import Movie
+from scripts import backfill_credits as credits_script
 from scripts.backfill_credits import CreditBackfillStats, _movies, backfill_credits, main
 
 DETAILS = {
@@ -103,3 +106,41 @@ def test_main_dry_run_lists_the_missing_scope(
     output = capsys.readouterr().out
     assert "dry run: 1 movies in scope=missing" in output
     assert "920301 Dry run" in output
+
+
+def test_main_exits_one_when_details_are_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    sync_session.add(Movie(tmdb_id=920401, title="Failing", media_type="movie"))
+    sync_session.commit()
+    settings = test_settings.model_copy(update={"tmdb_api_key": SecretStr("test-key")})
+    monkeypatch.setattr(credits_script, "get_settings", lambda: settings)
+    monkeypatch.setattr(
+        credits_script,
+        "sync_tmdb_client",
+        lambda settings: contextlib.nullcontext(FakeClient({})),
+    )
+    monkeypatch.setattr(sys, "argv", ["backfill_credits.py", "--scope", "missing", "--limit", "10"])
+
+    assert main() == 1
+
+
+def test_main_exits_zero_when_credits_land(
+    monkeypatch: pytest.MonkeyPatch,
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    sync_session.add(Movie(tmdb_id=920402, title="Landing", media_type="movie"))
+    sync_session.commit()
+    settings = test_settings.model_copy(update={"tmdb_api_key": SecretStr("test-key")})
+    monkeypatch.setattr(credits_script, "get_settings", lambda: settings)
+    monkeypatch.setattr(
+        credits_script,
+        "sync_tmdb_client",
+        lambda settings: contextlib.nullcontext(FakeClient({920402: DETAILS})),
+    )
+    monkeypatch.setattr(sys, "argv", ["backfill_credits.py", "--scope", "missing", "--limit", "10"])
+
+    assert main() == 0

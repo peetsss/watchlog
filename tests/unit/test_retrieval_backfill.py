@@ -1,3 +1,4 @@
+import logging
 import sys
 from collections.abc import Callable
 from datetime import date
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.services.retrieval.backfill import RetrievalBackfillError, backfill_retrieval_fields
+from scripts import backfill_retrieval_fields as backfill_script
 from scripts.backfill_retrieval_fields import parse_args, vacuum_movies
 
 
@@ -185,3 +187,30 @@ def test_parse_args_no_vacuum(monkeypatch: pytest.MonkeyPatch) -> None:
     args = parse_args()
 
     assert args.no_vacuum is True
+
+
+def test_main_exits_one_and_reports_partial_counts_on_batch_failures(
+    monkeypatch: pytest.MonkeyPatch, test_settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    def fail(session: Session, **kwargs: object) -> int:
+        raise RetrievalBackfillError("2 batch(es) failed", processed=5, failed_batches=2)
+
+    monkeypatch.setattr(backfill_script, "Settings", lambda: test_settings)
+    monkeypatch.setattr(backfill_script, "backfill_retrieval_fields", fail)
+    monkeypatch.setattr(sys, "argv", ["backfill_retrieval_fields.py", "--no-vacuum"])
+
+    with caplog.at_level(logging.INFO, logger="scripts.backfill_retrieval_fields"):
+        exit_code = backfill_script.main()
+
+    assert exit_code == 1
+    finished = [record for record in caplog.records if "finished" in record.getMessage()]
+    assert finished[-1].updated == 5
+    assert finished[-1].failed_batches == 2
+
+
+def test_main_exits_zero_on_success(monkeypatch: pytest.MonkeyPatch, test_settings: Settings) -> None:
+    monkeypatch.setattr(backfill_script, "Settings", lambda: test_settings)
+    monkeypatch.setattr(backfill_script, "backfill_retrieval_fields", lambda session, **kwargs: 7)
+    monkeypatch.setattr(sys, "argv", ["backfill_retrieval_fields.py", "--no-vacuum"])
+
+    assert backfill_script.main() == 0
