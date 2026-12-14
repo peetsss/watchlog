@@ -62,17 +62,25 @@ def seed_movie(
     genres: list[str],
     popularity: float = 1.0,
     adult: bool = False,
+    media_type: str = "movie",
+    vote_count: int = 100,
+    tmdb_score: float | None = None,
+    status: str | None = None,
+    poster_path: str | None = None,
 ) -> int:
     return movie_factory(
         tmdb_id=tmdb_id,
         title=title,
-        media_type="movie",
+        media_type=media_type,
         adult=adult,
         release_date=f"{year}-01-01",
         genres=", ".join(genres),
         genres_arr=genres,
         popularity=popularity,
-        vote_count=100,
+        vote_count=vote_count,
+        tmdb_score=tmdb_score,
+        status=status,
+        poster_path=poster_path,
     )
 
 
@@ -1196,3 +1204,425 @@ async def test_group_ideas_require_group_membership(
         await join_open_lobby(bob_client, lobby["uuid"])
         allowed = await put_ideas(bob_client, lobby["uuid"], [{"kind": "genre", "value": "Comedy"}])
         assert allowed.status_code == 200
+
+
+async def test_tier_title_idea_bypasses_the_eligibility_gate(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    obscure = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Obscure Gem",
+        year=1980,
+        genres=["Drama"],
+        popularity=0.5,
+        vote_count=10,
+        tmdb_score=9.5,
+        status="Released",
+        poster_path=None,
+    )
+    seed_movie(movie_factory, tmdb_id=2, title="Filler", year=2010, genres=["Western"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "Obscure Gem"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+    pool = lobby_pool(test_database, lobby["uuid"])
+
+    assert pool[0] == obscure
+
+
+async def test_tier_title_idea_never_resolves_to_a_series(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Obscure Series",
+        year=2020,
+        genres=["Drama"],
+        popularity=99.0,
+        media_type="series",
+        vote_count=99999,
+        tmdb_score=9.9,
+        status="Returning Series",
+        poster_path="/poster.jpg",
+    )
+    filler = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="Filler",
+        year=2010,
+        genres=["Western"],
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "Obscure Series"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+    pool = lobby_pool(test_database, lobby["uuid"])
+
+    assert pool == [filler]
+
+
+async def test_tier_genre_matches_order_by_evergreen_after_weight(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    proven = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Proven Drama",
+        year=2000,
+        genres=["Drama"],
+        popularity=999.0,
+        vote_count=100000,
+        tmdb_score=8.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    newcomer = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="New Drama",
+        year=2001,
+        genres=["Drama"],
+        popularity=1.0,
+        vote_count=500,
+        tmdb_score=10.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(
+        movie_factory,
+        tmdb_id=3,
+        title="Posterless Drama",
+        year=2002,
+        genres=["Drama"],
+        popularity=500.0,
+        vote_count=99999,
+        tmdb_score=9.9,
+        status="Released",
+        poster_path=None,
+    )
+    seed_movie(movie_factory, tmdb_id=4, title="Filler", year=2010, genres=["Western"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Drama"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+    pool = lobby_pool(test_database, lobby["uuid"])
+
+    assert pool[:2] == [newcomer, proven]
+
+
+async def test_tier_title_idea_bypasses_a_low_score(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    low_score = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Low Score Gem",
+        year=1980,
+        genres=["Drama"],
+        popularity=0.5,
+        vote_count=99999,
+        tmdb_score=5.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(movie_factory, tmdb_id=2, title="Filler", year=2010, genres=["Western"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "title", "value": "Low Score Gem"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+    pool = lobby_pool(test_database, lobby["uuid"])
+
+    assert pool[0] == low_score
+
+
+async def test_tier_decade_matches_order_by_evergreen_after_weight(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    proven = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Proven Nineties",
+        year=1995,
+        genres=["Drama"],
+        popularity=999.0,
+        vote_count=100000,
+        tmdb_score=8.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    newcomer = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="New Nineties",
+        year=1996,
+        genres=["Drama"],
+        popularity=1.0,
+        vote_count=500,
+        tmdb_score=10.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(
+        movie_factory,
+        tmdb_id=3,
+        title="Eighties Film",
+        year=1985,
+        genres=["Drama"],
+        popularity=500.0,
+        vote_count=50000,
+        tmdb_score=9.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(movie_factory, tmdb_id=4, title="Filler", year=2010, genres=["Western"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(client, lobby["uuid"], [{"kind": "decade", "value": "1990s"}])
+
+    await lobby_action(client, lobby["uuid"], "start")
+    pool = lobby_pool(test_database, lobby["uuid"])
+
+    assert pool[:2] == [newcomer, proven]
+
+
+async def test_tier_genre_weight_beats_evergreen_when_more_people_ask(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    drama = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Proven Drama",
+        year=2000,
+        genres=["Drama"],
+        popularity=1.0,
+        vote_count=100000,
+        tmdb_score=8.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    comedy = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="New Comedy",
+        year=2001,
+        genres=["Comedy"],
+        popularity=999.0,
+        vote_count=500,
+        tmdb_score=10.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(movie_factory, tmdb_id=3, title="Filler", year=2010, genres=["Western"])
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "genre", "value": "Drama"},
+            {"kind": "genre", "value": "Comedy"},
+        ],
+    )
+
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_open_lobby(bob_client, lobby["uuid"])
+        await put_ideas(bob_client, lobby["uuid"], [{"kind": "genre", "value": "Drama"}])
+        await lobby_action(bob_client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+
+    assert pool[:2] == [drama, comedy]
+
+
+async def test_tier_creation_and_restart_pools_stay_in_the_tier(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    eligible_one = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Eligible One",
+        year=2000,
+        genres=["Drama"],
+        popularity=1.0,
+        vote_count=5000,
+        tmdb_score=8.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    eligible_two = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="Eligible Two",
+        year=2001,
+        genres=["Comedy"],
+        popularity=2.0,
+        vote_count=4000,
+        tmdb_score=7.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(
+        movie_factory,
+        tmdb_id=3,
+        title="Popular Series",
+        year=2020,
+        genres=["Drama"],
+        popularity=999.0,
+        media_type="series",
+        vote_count=99999,
+        tmdb_score=9.9,
+        status="Returning Series",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(
+        movie_factory,
+        tmdb_id=4,
+        title="Popular Posterless",
+        year=2002,
+        genres=["Drama"],
+        popularity=998.0,
+        vote_count=99999,
+        tmdb_score=9.9,
+        status="Released",
+        poster_path=None,
+    )
+    await register_member(client)
+    lobby = await create_lobby(client)
+
+    creation_pool = lobby_pool(test_database, lobby["uuid"])
+    assert set(creation_pool) == {eligible_one, eligible_two}
+
+    await lobby_action(client, lobby["uuid"], "end")
+    restarted = await client.post(
+        f"/api/lobby/{lobby['uuid']}/restart/",
+        json={},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert restarted.status_code == 201
+    new_uuid = restarted.json()["lobby"]["uuid"]
+
+    restarted_pool = lobby_pool(test_database, new_uuid)
+    assert set(restarted_pool) == {eligible_one, eligible_two}
+
+
+async def test_tier_group_lobby_creation_and_restart_stay_in_the_tier(
+    client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    monkeypatch.setattr(app.state.settings, "deck_tier_enabled", True)
+    eligible_one = seed_movie(
+        movie_factory,
+        tmdb_id=1,
+        title="Eligible One",
+        year=2000,
+        genres=["Drama"],
+        popularity=1.0,
+        vote_count=5000,
+        tmdb_score=8.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    eligible_two = seed_movie(
+        movie_factory,
+        tmdb_id=2,
+        title="Eligible Two",
+        year=2001,
+        genres=["Comedy"],
+        popularity=2.0,
+        vote_count=4000,
+        tmdb_score=7.0,
+        status="Released",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(
+        movie_factory,
+        tmdb_id=3,
+        title="Popular Series",
+        year=2020,
+        genres=["Drama"],
+        popularity=999.0,
+        media_type="series",
+        vote_count=99999,
+        tmdb_score=9.9,
+        status="Returning Series",
+        poster_path="/poster.jpg",
+    )
+    seed_movie(
+        movie_factory,
+        tmdb_id=4,
+        title="Popular Posterless",
+        year=2002,
+        genres=["Drama"],
+        popularity=998.0,
+        vote_count=99999,
+        tmdb_score=9.9,
+        status="Released",
+        poster_path=None,
+    )
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    lobby = await create_group_lobby(client, group["id"])
+
+    creation_pool = lobby_pool(test_database, lobby["uuid"])
+    assert set(creation_pool) == {eligible_one, eligible_two}
+
+    await lobby_action(client, lobby["uuid"], "end")
+    restarted = await client.post(
+        f"/api/lobby/{lobby['uuid']}/restart/",
+        json={},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert restarted.status_code == 201
+    new_uuid = restarted.json()["lobby"]["uuid"]
+
+    restarted_pool = lobby_pool(test_database, new_uuid)
+    assert set(restarted_pool) == {eligible_one, eligible_two}

@@ -96,6 +96,7 @@ class Settings(BaseSettings):
     embedding_cache_ttl_seconds: int = Field(86400, gt=0)
     embedding_query_concurrency: int = Field(4, ge=1)
     search_event_retention_days: int = Field(90, ge=1)
+    deck_tier_enabled: bool = False
 
     mail_backend: Literal["console", "resend"] = "console"
     mail_from: str = ""

@@ -242,7 +242,7 @@ def test_backfill_embeds_missing_movies(sync_session: Session, monkeypatch: pyte
 
     stats = backfill_embeddings(sync_session, FakeClient({}))
 
-    assert stats == {"processed": 3, "embedded": 3}
+    assert stats == {"processed": 3, "embedded": 3, "failed": 0}
     rows = list(sync_session.scalars(select(MovieEmbedding).order_by(MovieEmbedding.movie_id)))
     assert len(rows) == 3
     assert all(row.model == DEFAULT_MODEL for row in rows)
@@ -258,8 +258,8 @@ def test_backfill_skips_current_movies(sync_session: Session, monkeypatch: pytes
     sync_session.commit()
     monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
 
-    assert backfill_embeddings(sync_session, FakeClient({})) == {"processed": 1, "embedded": 1}
-    assert backfill_embeddings(sync_session, FakeClient({})) == {"processed": 1, "embedded": 0}
+    assert backfill_embeddings(sync_session, FakeClient({})) == {"processed": 1, "embedded": 1, "failed": 0}
+    assert backfill_embeddings(sync_session, FakeClient({})) == {"processed": 1, "embedded": 0, "failed": 0}
 
 
 def test_backfill_full_scan_crosses_batches(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -275,7 +275,7 @@ def test_backfill_full_scan_crosses_batches(sync_session: Session, monkeypatch: 
 
     stats = backfill_embeddings(sync_session, FakeClient({}), batch_size=2)
 
-    assert stats == {"processed": 3, "embedded": 3}
+    assert stats == {"processed": 3, "embedded": 3, "failed": 0}
     assert batches == [2, 1]
 
 
@@ -295,10 +295,48 @@ def test_backfill_keeps_committed_batches_after_a_failure(
 
     monkeypatch.setattr("app.services.embeddings.request_embeddings", fail_on_second)
 
+    stats = backfill_embeddings(sync_session, FakeClient({}), batch_size=2)
+
+    assert stats == {"processed": 4, "embedded": 2, "failed": 2}
+    assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 2
+
+
+def test_backfill_fail_fast_re_raises_after_a_failed_batch(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync_session.add_all([Movie(tmdb_id=index, title=f"Movie {index}") for index in range(1, 5)])
+    sync_session.commit()
+    calls = 0
+
+    def fail_on_second(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("ollama unavailable")
+        return [[float(len(text) % 10)] + [0.0] * (EMBED_DIMENSIONS - 1) for text in texts]
+
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", fail_on_second)
+
     with pytest.raises(RuntimeError, match="ollama unavailable"):
-        backfill_embeddings(sync_session, FakeClient({}), batch_size=2)
+        backfill_embeddings(sync_session, FakeClient({}), batch_size=2, fail_fast=True)
 
     assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 2
+
+
+def test_backfill_counts_the_whole_batch_when_stale_detection_fails(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync_session.add_all([Movie(tmdb_id=index, title=f"Movie {index}") for index in range(1, 4)])
+    sync_session.commit()
+
+    def broken_digest(movie: Movie) -> str:
+        raise RuntimeError("digest unavailable")
+
+    monkeypatch.setattr("app.services.embeddings.movie_source_digest", broken_digest)
+
+    stats = backfill_embeddings(sync_session, FakeClient({}))
+
+    assert stats == {"processed": 3, "embedded": 0, "failed": 3}
 
 
 def test_backfill_reembeds_changed_movies(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -316,7 +354,7 @@ def test_backfill_reembeds_changed_movies(sync_session: Session, monkeypatch: py
 
     stats = backfill_embeddings(sync_session, FakeClient({}))
     row = sync_session.scalars(select(MovieEmbedding)).one()
-    assert stats == {"processed": 1, "embedded": 1}
+    assert stats == {"processed": 1, "embedded": 1, "failed": 0}
     assert row.source_digest != first_digest
     assert row.embedding[0] != first_embedding
 
@@ -340,7 +378,7 @@ def test_backfill_ignores_other_model_digests(sync_session: Session, monkeypatch
 
     stats = backfill_embeddings(sync_session, FakeClient({}))
 
-    assert stats == {"processed": 1, "embedded": 1}
+    assert stats == {"processed": 1, "embedded": 1, "failed": 0}
     rows = list(sync_session.scalars(select(MovieEmbedding).order_by(MovieEmbedding.model_digest)))
     assert {row.model_digest for row in rows} == {"old", DEFAULT_MODEL_DIGEST}
 
@@ -354,6 +392,7 @@ def test_backfill_honors_movie_ids_and_limit(sync_session: Session, monkeypatch:
     assert backfill_embeddings(sync_session, FakeClient({}), movie_ids=[movies[0].id]) == {
         "processed": 1,
         "embedded": 1,
+        "failed": 0,
     }
     assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 1
     assert backfill_embeddings(
@@ -362,7 +401,7 @@ def test_backfill_honors_movie_ids_and_limit(sync_session: Session, monkeypatch:
         movie_ids=[movies[1].id, movies[2].id],
         batch_size=1,
         limit=1,
-    ) == {"processed": 1, "embedded": 1}
+    ) == {"processed": 1, "embedded": 1, "failed": 0}
     assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 2
 
 

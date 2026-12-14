@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.movie import Movie
 from app.services.catalog import (
+    INSERT_BATCH_SIZE,
     CatalogSync,
     SyncConfig,
     discover_window,
@@ -169,6 +170,40 @@ def test_import_catalogue_items_enqueues_inserted_movies(
     movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie"))
     assert movie is not None
     assert enqueued == [movie.id]
+
+
+def test_import_enqueues_only_committed_batches_before_a_later_failure(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch = INSERT_BATCH_SIZE
+    tail = batch // 2
+    failing_id = batch + tail + 1
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    client = FakeSyncClient()
+    client.details = {(tmdb_id, "movie"): {**MOVIE_DETAILS, "id": tmdb_id} for tmdb_id in range(1, failing_id)}
+
+    def flaky_details(tmdb_id: int, media_type: str) -> dict[str, object] | None:
+        if tmdb_id == failing_id:
+            raise RuntimeError("tmdb unavailable")
+        return client.details.get((tmdb_id, media_type))
+
+    client.get_details = flaky_details
+
+    with pytest.raises(RuntimeError, match="tmdb unavailable"):
+        import_catalogue_items(
+            sync_session,
+            client,
+            "movie",
+            [_item(tmdb_id) for tmdb_id in range(1, failing_id + 1)],
+            refresh_existing=False,
+        )
+    sync_session.rollback()
+
+    committed_ids = list(sync_session.scalars(select(Movie.id).where(Movie.tmdb_id <= batch).order_by(Movie.id)))
+    assert enqueued == committed_ids
+    assert len(enqueued) == batch
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == failing_id - 1)) is None
 
 
 def test_import_catalogue_items_refreshes_existing_movies(sync_session: Session) -> None:

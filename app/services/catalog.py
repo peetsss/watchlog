@@ -141,11 +141,17 @@ def import_catalogue_items(
     updated = 0
     skipped = 0
     failed = 0
-    inserted_ids: list[int] = []
     tmdb_ids = [tmdb_id for item in items if (tmdb_id := as_int(item.get("id"))) is not None]
     discovered = len(tmdb_ids)
     known = existing_movies_by_tmdb_id(session, media_type, tmdb_ids)
-    writer = BatchWriter(session, commit_every=INSERT_BATCH_SIZE)
+    pending_enqueue: list[int] = []
+
+    def flush_enqueue() -> None:
+        for pending_id in pending_enqueue:
+            enqueue_movie_embedding(pending_id)
+        pending_enqueue.clear()
+
+    writer = BatchWriter(session, commit_every=INSERT_BATCH_SIZE, on_commit=flush_enqueue)
     for item in items:
         tmdb_id = as_int(item.get("id"))
         if tmdb_id is None:
@@ -171,11 +177,9 @@ def import_catalogue_items(
             skipped += 1
         else:
             inserted += 1
-            inserted_ids.append(movie.id)
+            pending_enqueue.append(movie.id)
             writer.advance()
     writer.finish()
-    for movie_id in inserted_ids:
-        enqueue_movie_embedding(movie_id)
     return CatalogueImportStats(
         discovered=discovered,
         inserted=inserted,
@@ -213,7 +217,13 @@ class CatalogSync:
             raise ValueError(f"Start date {start} must not be after end date {end}")
         window = self.discover(media_type, start, end)
         if window is None:
-            return CatalogueImportStats()
+            logger.warning(
+                "TMDB discover unavailable for window %s..%s (%s); counting the window as failed",
+                start,
+                end,
+                media_type,
+            )
+            return CatalogueImportStats(failed=1)
         if not window.complete and start != end:
             left, right = split_window(start, end)
             left_stats = self.run(session, media_type, *left)
