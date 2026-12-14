@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import sys
 
 import pytest
@@ -46,7 +47,10 @@ def test_verify_exits_when_no_active_embeddings(sync_session: Session) -> None:
 
 
 def test_main_exits_one_when_batches_failed(
-    sync_session: Session, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(embed_movies_script, "Settings", lambda: test_settings)
     monkeypatch.setattr(embed_movies_script.httpx, "Client", lambda: contextlib.nullcontext(object()))
@@ -57,7 +61,12 @@ def test_main_exits_one_when_batches_failed(
     )
     monkeypatch.setattr(sys, "argv", ["embed_movies.py"])
 
-    assert main() == 1
+    with caplog.at_level(logging.WARNING, logger="scripts.embed_movies"):
+        assert main() == 1
+
+    finished = [record for record in caplog.records if "embedding backfill finished" in record.getMessage()]
+    assert finished[-1].levelno == logging.WARNING
+    assert finished[-1].failed == 2
 
 
 def test_main_exits_zero_when_batches_succeed(

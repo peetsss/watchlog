@@ -4,8 +4,12 @@ from collections.abc import Callable
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.models.movie import Movie
+from app.models.watch import MovieWatchProvider
 from scripts import backfill_watch_providers as watch_script
 
 
@@ -53,6 +57,7 @@ def test_main_exits_one_when_provider_fetch_fails(
 
 def test_main_exits_zero_when_providers_land(
     test_settings: Settings,
+    sync_session: Session,
     movie_factory: Callable[..., int],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -85,3 +90,8 @@ def test_main_exits_zero_when_providers_land(
     )
 
     assert watch_script.main() == 0
+
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 772))
+    assert movie is not None
+    providers = list(sync_session.scalars(select(MovieWatchProvider).where(MovieWatchProvider.movie_id == movie.id)))
+    assert [provider.provider_id for provider in providers] == [8]

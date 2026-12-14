@@ -203,8 +203,10 @@ def test_main_exits_one_and_reports_partial_counts_on_batch_failures(
         exit_code = backfill_script.main()
 
     assert exit_code == 1
-    finished = [record for record in caplog.records if "finished" in record.getMessage()]
+    finished = [record for record in caplog.records if "retrieval backfill finished:" in record.getMessage()]
+    assert finished[-1].levelno == logging.WARNING
     assert finished[-1].updated == 5
+    assert finished[-1].failed == 2
     assert finished[-1].failed_batches == 2
 
 

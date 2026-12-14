@@ -1,4 +1,5 @@
 import csv
+import logging
 import sys
 from pathlib import Path
 
@@ -92,7 +93,9 @@ def _write_csv(path: Path, rows: list[dict[str, str]]) -> None:
         writer.writerows(rows)
 
 
-def test_main_dry_run_exits_one_when_rows_are_malformed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_dry_run_exits_one_when_rows_are_malformed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     csv_path = tmp_path / "movies.csv"
     _write_csv(csv_path, [ROW, {**ROW, "id": "7", "title": ""}])
     monkeypatch.setattr(
@@ -101,7 +104,12 @@ def test_main_dry_run_exits_one_when_rows_are_malformed(tmp_path: Path, monkeypa
         ["ingest_tmdb.py", "--csv-path", str(csv_path), "--dry-run", "--min-votes", "0"],
     )
 
-    assert main() == 1
+    with caplog.at_level(logging.WARNING, logger="scripts.ingest_tmdb"):
+        assert main() == 1
+
+    finished = [record for record in caplog.records if "tmdb ingest finished" in record.getMessage()]
+    assert finished[-1].levelno == logging.WARNING
+    assert finished[-1].failed == 1
 
 
 def test_main_dry_run_exits_zero_for_a_clean_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

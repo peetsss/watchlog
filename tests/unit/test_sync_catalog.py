@@ -77,8 +77,13 @@ def test_parser_accepts_min_votes() -> None:
 
 
 class ScriptFakeClient:
-    def __init__(self, discover_result: dict[str, object] | None) -> None:
+    def __init__(
+        self,
+        discover_result: dict[str, object] | None,
+        later_pages_result: dict[str, object] | None = None,
+    ) -> None:
         self._discover_result = discover_result
+        self._later_pages_result = later_pages_result
 
     def discover(
         self,
@@ -88,7 +93,7 @@ class ScriptFakeClient:
         page: int = 1,
         min_votes: int = 0,
     ) -> dict[str, object] | None:
-        return self._discover_result
+        return self._discover_result if page == 1 else self._later_pages_result
 
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object]:
         return {
@@ -143,18 +148,25 @@ def test_main_budget_stop_is_a_clean_exit(
 
 
 def test_main_discovery_unavailable_fails_the_run(
-    sync_session: Session, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     client = ScriptFakeClient(None)
 
-    exit_code = _run_main(
-        monkeypatch,
-        test_settings,
-        client,
-        ["--since", "2026-01-01", "--until", "2026-01-31"],
-    )
+    with caplog.at_level(logging.WARNING, logger="scripts.sync_catalog"):
+        exit_code = _run_main(
+            monkeypatch,
+            test_settings,
+            client,
+            ["--since", "2026-01-01", "--until", "2026-01-31"],
+        )
 
     assert exit_code == 1
+    finished = [record for record in caplog.records if "catalogue sync finished" in record.getMessage()]
+    assert finished[-1].levelno == logging.WARNING
+    assert finished[-1].failed == 1
 
 
 def test_main_successful_import_exits_zero(
@@ -222,5 +234,30 @@ def test_main_dry_run_budget_stop_is_a_clean_exit(
     assert exit_code == 0
     assert any(
         record.levelno == logging.WARNING and getattr(record, "resume_from", None) == "2026-02-01"
+        for record in caplog.records
+    )
+
+
+def test_main_dry_run_incomplete_window_warns_but_exits_zero(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = ScriptFakeClient({"total_pages": 2, "results": [{"id": 993}]}, later_pages_result=None)
+
+    with caplog.at_level(logging.WARNING, logger="scripts.sync_catalog"):
+        exit_code = _run_main(
+            monkeypatch,
+            test_settings,
+            client,
+            ["--since", "2026-01-01", "--until", "2026-01-31", "--dry-run"],
+        )
+
+    assert exit_code == 0
+    assert any(
+        record.levelno == logging.WARNING
+        and "catalogue dry-run window" in record.getMessage()
+        and getattr(record, "complete", None) is False
         for record in caplog.records
     )
