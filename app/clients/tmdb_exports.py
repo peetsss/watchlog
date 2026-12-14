@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 EXPORT_TIMEOUT_SECONDS: Final[float] = 120.0
 EXPORT_BASE_URL: Final[str] = "https://files.tmdb.org/p/exports"
+STREAM_ERRORS: Final[tuple[type[Exception], ...]] = (httpx.HTTPError, zlib.error, EOFError, OSError)
 
 
 @dataclass(frozen=True)

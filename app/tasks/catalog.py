@@ -12,9 +12,10 @@ from app.services.catalog import (
     PopularityRefreshStats,
     PromotionStats,
     SyncConfig,
-    open_daily_popularity,
     promote_catalogue,
-    refresh_popularity_from_rows,
+)
+from app.services.catalog import (
+    refresh_daily_popularity as refresh_daily_popularity_pass,
 )
 from app.workers.runtime import get_worker_runtime
 
@@ -62,19 +63,16 @@ def _refresh_daily_popularity() -> dict[str, int]:
         tmdb_daily_export_client() as source,
         sessionmaker() as session,
     ):
-        opened = open_daily_popularity(source, today, fallback_days=settings.signal_export_fallback_days)
-        if opened is None:
-            stats = PopularityRefreshStats(failed=1)
-        else:
-            export_day, stream = opened
+        stats, export_day = refresh_daily_popularity_pass(
+            session,
+            source,
+            today,
+            fallback_days=settings.signal_export_fallback_days,
+            min_votes=settings.signal_popularity_min_votes,
+            refreshed_at=datetime.now(UTC),
+        )
+        if export_day is not None:
             counters["export_date"] = export_day.isoformat()
-            with stream as rows:
-                stats = refresh_popularity_from_rows(
-                    session,
-                    rows,
-                    min_votes=settings.signal_popularity_min_votes,
-                    refreshed_at=datetime.now(UTC),
-                )
         counters.update(stats.to_dict())
         return stats.to_dict()
 

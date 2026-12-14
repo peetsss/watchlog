@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.clients.tmdb import CatalogueClient
-from app.clients.tmdb_exports import DailyExportStream, DailyPopularitySource, PopularityRow
+from app.clients.tmdb_exports import STREAM_ERRORS, DailyExportStream, DailyPopularitySource, PopularityRow
 from app.clients.tmdb_payload import as_float, as_int, as_list, as_str
 from app.models.movie import Movie
 from app.services.batch import BatchWriter
@@ -28,6 +28,7 @@ PROMOTION_MIN_VOTE_COUNT: Final[int] = 500
 MOVIE_GENRE_IDS: Final[tuple[int, ...]] = (
     28,
     12,
+    16,
     35,
     80,
     99,
@@ -116,6 +117,7 @@ class PromotionStats:
     skipped: int = 0
     failed: int = 0
     incomplete_slices: int = 0
+    budget_stopped: int = 0
 
     def __add__(self, other: PromotionStats) -> PromotionStats:
         return PromotionStats(
@@ -125,6 +127,7 @@ class PromotionStats:
             skipped=self.skipped + other.skipped,
             failed=self.failed + other.failed,
             incomplete_slices=self.incomplete_slices + other.incomplete_slices,
+            budget_stopped=self.budget_stopped + other.budget_stopped,
         )
 
     def to_dict(self) -> dict[str, int]:
@@ -135,6 +138,7 @@ class PromotionStats:
             "skipped": self.skipped,
             "failed": self.failed,
             "incomplete_slices": self.incomplete_slices,
+            "budget_stopped": self.budget_stopped,
         }
 
     @classmethod
@@ -146,6 +150,54 @@ class PromotionStats:
             skipped=stats.skipped,
             failed=stats.failed,
         )
+
+
+class BudgetExhaustedError(Exception):
+    pass
+
+
+class _PromotionBudgetStop(Exception):
+    def __init__(self, stats: PromotionStats) -> None:
+        super().__init__("promotion request budget exhausted")
+        self.stats = stats
+
+
+class BudgetClient:
+    def __init__(self, client: CatalogueClient, budget: int) -> None:
+        self._client = client
+        self._budget = budget
+        self.used = 0
+        self.exhausted = False
+
+    def _spend(self) -> None:
+        if self.exhausted:
+            raise BudgetExhaustedError
+        self.used += 1
+        self.exhausted = self.used >= self._budget
+
+    def discover(
+        self,
+        media_type: str,
+        start: date,
+        end: date,
+        page: int = 1,
+        min_votes: int = 0,
+    ) -> dict[str, object] | None:
+        self._spend()
+        return self._client.discover(media_type, start, end, page, min_votes)
+
+    def discover_by_votes(
+        self,
+        page: int = 1,
+        min_votes: int = 500,
+        genre_id: int | None = None,
+    ) -> dict[str, object] | None:
+        self._spend()
+        return self._client.discover_by_votes(page, min_votes, genre_id)
+
+    def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
+        self._spend()
+        return self._client.get_details(tmdb_id, media_type)
 
 
 @dataclass(frozen=True)
@@ -180,7 +232,7 @@ def refresh_movie_from_discover(movie: Movie, item: dict[str, object], refreshed
     if popularity is not None and popularity != movie.popularity:
         movie.popularity = popularity
         changed = True
-    if changed:
+    if changed and movie.media_type == "movie":
         movie.signals_refreshed_at = refreshed_at
     return changed
 
@@ -263,7 +315,7 @@ def import_catalogue_items(
         if not should_import(details, media_type):
             skipped += 1
             continue
-        movie = create_movie_from_details(details, media_type)
+        movie = create_movie_from_details(details, media_type, stamp)
         try:
             with session.begin_nested():
                 session.add(movie)
@@ -396,28 +448,54 @@ def refresh_popularity_from_rows(
 ) -> PopularityRefreshStats:
     stats = PopularityRefreshStats()
     writer = BatchWriter(session, commit_every=POPULARITY_BATCH_SIZE)
-    for chunk in batched(rows, POPULARITY_BATCH_SIZE, strict=False):
-        chunk_rows = list(chunk)
-        stats += PopularityRefreshStats(scanned=len(chunk_rows))
-        tmdb_ids = [row.tmdb_id for row in chunk_rows if not row.adult]
-        known = existing_movies_by_tmdb_id(session, "movie", tmdb_ids)
-        for row in chunk_rows:
-            if row.adult:
-                stats += PopularityRefreshStats(skipped=1)
-                continue
-            movie = known.get(row.tmdb_id)
-            if movie is None or (movie.vote_count or 0) < min_votes:
-                stats += PopularityRefreshStats(skipped=1)
-                continue
-            if row.popularity == movie.popularity:
-                stats += PopularityRefreshStats(unchanged=1)
-                continue
-            movie.popularity = row.popularity
-            movie.signals_refreshed_at = refreshed_at
-            stats += PopularityRefreshStats(updated=1)
-            writer.advance()
+    try:
+        for chunk in batched(rows, POPULARITY_BATCH_SIZE, strict=False):
+            chunk_rows = list(chunk)
+            stats += PopularityRefreshStats(scanned=len(chunk_rows))
+            tmdb_ids = [row.tmdb_id for row in chunk_rows if not row.adult]
+            known = existing_movies_by_tmdb_id(session, "movie", tmdb_ids)
+            for row in chunk_rows:
+                if row.adult:
+                    stats += PopularityRefreshStats(skipped=1)
+                    continue
+                movie = known.get(row.tmdb_id)
+                if movie is None or (movie.vote_count or 0) < min_votes:
+                    stats += PopularityRefreshStats(skipped=1)
+                    continue
+                if row.popularity == movie.popularity:
+                    stats += PopularityRefreshStats(unchanged=1)
+                    continue
+                movie.popularity = row.popularity
+                movie.signals_refreshed_at = refreshed_at
+                stats += PopularityRefreshStats(updated=1)
+                writer.advance()
+    except STREAM_ERRORS:
+        session.rollback()
+        logger.exception(
+            "TMDB daily popularity stream failed; committed batches stand, the rest is skipped",
+            extra={"scanned": stats.scanned, "updated": stats.updated},
+        )
+        return stats + PopularityRefreshStats(failed=1)
     writer.finish()
     return stats
+
+
+def refresh_daily_popularity(
+    session: Session,
+    source: DailyPopularitySource,
+    day: date,
+    *,
+    fallback_days: int,
+    min_votes: int,
+    refreshed_at: datetime,
+) -> tuple[PopularityRefreshStats, date | None]:
+    opened = open_daily_popularity(source, day, fallback_days=fallback_days)
+    if opened is None:
+        return PopularityRefreshStats(failed=1), None
+    export_day, stream = opened
+    with stream as rows:
+        stats = refresh_popularity_from_rows(session, rows, min_votes=min_votes, refreshed_at=refreshed_at)
+    return stats, export_day
 
 
 def _run_promotion_slice(
@@ -431,43 +509,46 @@ def _run_promotion_slice(
     first_page: dict[str, object] | None = None,
 ) -> PromotionStats:
     stats = PromotionStats()
-    payload = first_page
-    if payload is None:
-        payload = client.discover_by_votes(page=1, min_votes=min_votes, genre_id=genre_id)
-    if payload is None:
-        logger.warning(
-            "TMDB promotion discover unavailable (genre=%s, min_votes=%s); counting the slice as failed",
-            genre_id,
-            min_votes,
-            extra={"genre_id": genre_id, "min_votes": min_votes},
-        )
-        return PromotionStats(failed=1)
-    total_pages = as_int(payload.get("total_pages")) or 0
-    if total_pages > max_pages:
-        stats += PromotionStats(incomplete_slices=1)
-        logger.warning(
-            "TMDB promotion slice exceeds %s pages (genre=%s, total_pages=%s); importing the partial slice",
-            max_pages,
-            genre_id,
-            total_pages,
-            extra={"genre_id": genre_id, "total_pages": total_pages, "max_pages": max_pages},
-        )
-    for page in range(1, min(total_pages, max_pages) + 1):
-        if page > 1:
-            payload = client.discover_by_votes(page=page, min_votes=min_votes, genre_id=genre_id)
-            if payload is None:
-                logger.warning(
-                    "TMDB promotion page unavailable (genre=%s, page=%s); stopping the slice",
-                    genre_id,
-                    page,
-                    extra={"genre_id": genre_id, "page": page},
-                )
-                return stats + PromotionStats(failed=1)
-        items = [item for item in as_list(payload.get("results")) if isinstance(item, dict)]
-        page_stats = import_catalogue_items(
-            session, client, "movie", items, refresh_existing=True, refreshed_at=refreshed_at
-        )
-        stats += PromotionStats.from_import_stats(page_stats)
+    try:
+        payload = first_page
+        if payload is None:
+            payload = client.discover_by_votes(page=1, min_votes=min_votes, genre_id=genre_id)
+        if payload is None:
+            logger.warning(
+                "TMDB promotion discover unavailable (genre=%s, min_votes=%s); counting the slice as failed",
+                genre_id,
+                min_votes,
+                extra={"genre_id": genre_id, "min_votes": min_votes},
+            )
+            return PromotionStats(failed=1)
+        total_pages = as_int(payload.get("total_pages")) or 0
+        if total_pages > max_pages:
+            stats += PromotionStats(incomplete_slices=1)
+            logger.warning(
+                "TMDB promotion slice exceeds %s pages (genre=%s, total_pages=%s); importing the partial slice",
+                max_pages,
+                genre_id,
+                total_pages,
+                extra={"genre_id": genre_id, "total_pages": total_pages, "max_pages": max_pages},
+            )
+        for page in range(1, min(total_pages, max_pages) + 1):
+            if page > 1:
+                payload = client.discover_by_votes(page=page, min_votes=min_votes, genre_id=genre_id)
+                if payload is None:
+                    logger.warning(
+                        "TMDB promotion page unavailable (genre=%s, page=%s); stopping the slice",
+                        genre_id,
+                        page,
+                        extra={"genre_id": genre_id, "page": page},
+                    )
+                    return stats + PromotionStats(failed=1)
+            items = [item for item in as_list(payload.get("results")) if isinstance(item, dict)]
+            page_stats = import_catalogue_items(
+                session, client, "movie", items, refresh_existing=True, refreshed_at=refreshed_at
+            )
+            stats += PromotionStats.from_import_stats(page_stats)
+    except BudgetExhaustedError as exc:
+        raise _PromotionBudgetStop(stats) from exc
     return stats
 
 
@@ -481,7 +562,10 @@ def promote_catalogue(
     refreshed_at: datetime | None = None,
 ) -> PromotionStats:
     stamp = refreshed_at if refreshed_at is not None else datetime.now(UTC)
-    first_page = client.discover_by_votes(page=1, min_votes=min_votes)
+    try:
+        first_page = client.discover_by_votes(page=1, min_votes=min_votes)
+    except BudgetExhaustedError:
+        return _budget_stopped(session, PromotionStats())
     if first_page is None:
         logger.warning(
             "TMDB promotion discover unavailable (min_votes=%s); counting the pass as failed",
@@ -490,30 +574,43 @@ def promote_catalogue(
         )
         return PromotionStats(failed=1)
     total_pages = as_int(first_page.get("total_pages")) or 0
-    if total_pages <= max_pages:
-        return _run_promotion_slice(
-            session,
-            client,
-            min_votes=min_votes,
-            max_pages=max_pages,
-            genre_id=None,
-            refreshed_at=stamp,
-            first_page=first_page,
+    try:
+        if total_pages <= max_pages:
+            return _run_promotion_slice(
+                session,
+                client,
+                min_votes=min_votes,
+                max_pages=max_pages,
+                genre_id=None,
+                refreshed_at=stamp,
+                first_page=first_page,
+            )
+        logger.warning(
+            "TMDB promotion pass exceeds %s pages unsliced (total_pages=%s); slicing by genre",
+            max_pages,
+            total_pages,
+            extra={"total_pages": total_pages, "max_pages": max_pages, "min_votes": min_votes},
         )
+        stats = PromotionStats()
+        for genre_id in genre_ids:
+            stats += _run_promotion_slice(
+                session,
+                client,
+                min_votes=min_votes,
+                max_pages=max_pages,
+                genre_id=genre_id,
+                refreshed_at=stamp,
+            )
+        return stats
+    except _PromotionBudgetStop as stop:
+        return _budget_stopped(session, stop.stats)
+
+
+def _budget_stopped(session: Session, stats: PromotionStats) -> PromotionStats:
+    session.rollback()
+    stopped = stats + PromotionStats(budget_stopped=1)
     logger.warning(
-        "TMDB promotion pass exceeds %s pages unsliced (total_pages=%s); slicing by genre",
-        max_pages,
-        total_pages,
-        extra={"total_pages": total_pages, "max_pages": max_pages, "min_votes": min_votes},
+        "TMDB promotion request budget exhausted; committed work stands, run again to continue",
+        extra={**stopped.to_dict(), "budget_exhausted": True},
     )
-    stats = PromotionStats()
-    for genre_id in genre_ids:
-        stats += _run_promotion_slice(
-            session,
-            client,
-            min_votes=min_votes,
-            max_pages=max_pages,
-            genre_id=genre_id,
-            refreshed_at=stamp,
-        )
-    return stats
+    return stopped

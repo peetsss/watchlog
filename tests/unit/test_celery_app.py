@@ -18,6 +18,18 @@ def test_celery_uses_the_configured_broker_and_ignores_results() -> None:
     schedule = app.conf.beat_schedule["cleanup-search-events"]["schedule"]
     assert schedule.hour == {3}
     assert schedule.minute == {30}
+    assert app.conf.beat_schedule["refresh-daily-popularity"]["task"] == "watchlog.catalog.refresh_daily_popularity"
+    assert app.conf.beat_schedule["promote-catalogue"]["task"] == "watchlog.catalog.promote_catalogue"
+
+
+def test_signal_settings_default_to_disabled_jobs() -> None:
+    defaults = Settings(_env_file=None)
+
+    assert defaults.signal_daily_popularity_enabled is False
+    assert defaults.signal_promotion_enabled is False
+    assert defaults.signal_popularity_min_votes == 100
+    assert defaults.signal_promotion_min_votes == 500
+    assert defaults.signal_export_fallback_days == 2
 
 
 def test_ping_task_runs_without_a_broker() -> None:

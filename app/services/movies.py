@@ -42,7 +42,9 @@ def apply_credits_from_details(movie: Movie, details: dict[str, object]) -> bool
     return changed
 
 
-def create_movie_from_details(details: dict[str, object], media_type: str) -> Movie:
+def create_movie_from_details(
+    details: dict[str, object], media_type: str, refreshed_at: datetime | None = None
+) -> Movie:
     if media_type not in {"movie", "series"}:
         raise ValueError(f"Unsupported media type: {media_type}")
 
@@ -86,7 +88,7 @@ def create_movie_from_details(details: dict[str, object], media_type: str) -> Mo
         tmdb_score=as_float(details.get("vote_average")),
         vote_count=as_int(details.get("vote_count")),
         popularity=as_float(details.get("popularity")),
-        signals_refreshed_at=datetime.now(UTC),
+        signals_refreshed_at=(refreshed_at or datetime.now(UTC)) if media_type == "movie" else None,
         revenue=as_int(details.get("revenue")),
         budget=as_int(details.get("budget")),
         imdb_url=f"https://www.imdb.com/title/{imdb_id}" if imdb_id else None,

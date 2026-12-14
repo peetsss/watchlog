@@ -16,32 +16,28 @@ from app.core.config import Settings, get_settings  # noqa: E402
 from app.core.logging import configure_logging, run_logging  # noqa: E402
 from app.services.catalog import (  # noqa: E402
     DEFAULT_MAX_DISCOVER_PAGES,
-    PROMOTION_MIN_VOTE_COUNT,
-    PopularityRefreshStats,
-    open_daily_popularity,
+    BudgetClient,
     promote_catalogue,
-    refresh_popularity_from_rows,
+    refresh_daily_popularity,
 )
-from scripts.sync_catalog import BudgetClient, BudgetExhaustedError  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-DAILY_POPULARITY_MIN_VOTES = 100
-EXPORT_FALLBACK_DAYS = 2
 DEFAULT_MAX_REQUESTS = 10_000
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
+    resolved = settings or Settings()
     parser = argparse.ArgumentParser(description="Refresh catalogue ranking signals from TMDB.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     daily = subparsers.add_parser("daily", help="refresh popularity from the TMDB daily ID export")
     daily.add_argument("--date", type=date.fromisoformat, default=None)
-    daily.add_argument("--min-votes", type=int, default=DAILY_POPULARITY_MIN_VOTES)
-    daily.add_argument("--fallback-days", type=int, default=EXPORT_FALLBACK_DAYS)
+    daily.add_argument("--min-votes", type=int, default=resolved.signal_popularity_min_votes)
+    daily.add_argument("--fallback-days", type=int, default=resolved.signal_export_fallback_days)
 
     promote = subparsers.add_parser("promote", help="run the weekly high-vote promotion pass")
-    promote.add_argument("--min-votes", type=int, default=PROMOTION_MIN_VOTE_COUNT)
+    promote.add_argument("--min-votes", type=int, default=resolved.signal_promotion_min_votes)
     promote.add_argument("--max-pages", type=int, default=DEFAULT_MAX_DISCOVER_PAGES)
     promote.add_argument(
         "--max-requests",
@@ -65,16 +61,16 @@ def _run_daily(args: argparse.Namespace, engine: Engine) -> int:
         tmdb_daily_export_client() as source,
         Session(engine) as session,
     ):
-        opened = open_daily_popularity(source, requested, fallback_days=args.fallback_days)
-        if opened is None:
-            stats = PopularityRefreshStats(failed=1)
-        else:
-            export_day, stream = opened
+        stats, export_day = refresh_daily_popularity(
+            session,
+            source,
+            requested,
+            fallback_days=args.fallback_days,
+            min_votes=args.min_votes,
+            refreshed_at=datetime.now(UTC),
+        )
+        if export_day is not None:
             counters["export_date"] = export_day.isoformat()
-            with stream as rows:
-                stats = refresh_popularity_from_rows(
-                    session, rows, min_votes=args.min_votes, refreshed_at=datetime.now(UTC)
-                )
         counters.update(stats.to_dict())
         return 1 if stats.failed else 0
 
@@ -91,36 +87,22 @@ def _run_promote(args: argparse.Namespace, engine: Engine, settings: Settings) -
     ):
         budgeted = BudgetClient(client, args.max_requests)
         with Session(engine) as session:
-            try:
-                stats = promote_catalogue(
-                    session,
-                    budgeted,
-                    min_votes=args.min_votes,
-                    max_pages=args.max_pages,
-                )
-            except BudgetExhaustedError:
-                session.rollback()
-                counters["budget_exhausted"] = True
-                counters["requests_used"] = budgeted.used
-                counters["requests_budget"] = args.max_requests
-                logger.warning(
-                    "requests budget exhausted; run again to continue",
-                    extra={
-                        "requests_used": budgeted.used,
-                        "requests_budget": args.max_requests,
-                        "budget_exhausted": True,
-                    },
-                )
-                return 0
+            stats = promote_catalogue(
+                session,
+                budgeted,
+                min_votes=args.min_votes,
+                max_pages=args.max_pages,
+            )
         counters.update(stats.to_dict())
         counters["requests_used"] = budgeted.used
+        counters["requests_budget"] = args.max_requests
         counters["budget_exhausted"] = budgeted.exhausted
         return 1 if stats.failed else 0
 
 
 def main() -> int:
-    args = build_parser().parse_args()
     settings = get_settings()
+    args = build_parser(settings).parse_args()
     configure_logging(settings.log_level, settings.log_format)
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     try:
