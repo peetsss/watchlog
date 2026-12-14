@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import sys
 
 import pytest
@@ -112,6 +113,7 @@ def test_main_exits_one_when_details_are_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     sync_session: Session,
     test_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     sync_session.add(Movie(tmdb_id=920401, title="Failing", media_type="movie"))
     sync_session.commit()
@@ -124,7 +126,12 @@ def test_main_exits_one_when_details_are_unavailable(
     )
     monkeypatch.setattr(sys, "argv", ["backfill_credits.py", "--scope", "missing", "--limit", "10"])
 
-    assert main() == 1
+    with caplog.at_level(logging.WARNING, logger="scripts.backfill_credits"):
+        assert main() == 1
+
+    finished = [record for record in caplog.records if "credit backfill finished" in record.getMessage()]
+    assert finished[-1].levelno == logging.WARNING
+    assert finished[-1].failed == 1
 
 
 def test_main_exits_zero_when_credits_land(

@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import sys
 from collections.abc import Callable
 
@@ -36,8 +37,10 @@ def test_main_dry_run_exits_zero(test_settings: Settings, monkeypatch: pytest.Mo
 
 def test_main_exits_one_when_provider_fetch_fails(
     test_settings: Settings,
+    sync_session: Session,
     movie_factory: Callable[..., int],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     _settings_with_key(test_settings, monkeypatch)
     movie_factory(tmdb_id=771, title="Watch Me", media_type="movie", adult=False)
@@ -52,7 +55,12 @@ def test_main_exits_one_when_provider_fetch_fails(
         ["backfill_watch_providers.py", "--scope", "all", "--limit", "5", "--force"],
     )
 
-    assert watch_script.main() == 1
+    with caplog.at_level(logging.WARNING, logger="scripts.backfill_watch_providers"):
+        assert watch_script.main() == 1
+
+    finished = [record for record in caplog.records if "watch provider backfill finished" in record.getMessage()]
+    assert finished[-1].levelno == logging.WARNING
+    assert finished[-1].failed == 1
 
 
 def test_main_exits_zero_when_providers_land(
