@@ -319,6 +319,11 @@ snapshot, never a live list render.
   comparator. The fill (`scripts/fill_external_scores.py`, daily flag-gated job)
   works in batches of at most 200 TMDB ids ordered by evergreen rank, stops on
   the API's daily quota headers (clean stop), and refreshes titles weekly. The
+  free tier allows 1,000 requests per day and counts one request per batch
+  (verified against the live API: a 3-title batch decremented
+  `X-RateLimit-Remaining` from 1000 to 999). Titles missing from a response are
+  stamped synced with their stored per-source rows removed, so the table always
+  reflects the last response. The
   blend enters the evergreen rank as `(1-w)·evergreen + w·external` with
   `WATCHLOG_EXTERNAL_BLEND_WEIGHT` defaulting to 0 and missing external data
   falling back to evergreen alone.

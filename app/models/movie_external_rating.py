@@ -1,14 +1,26 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.domain.external_ratings import EXTERNAL_RATING_SOURCE_LIST
 from app.models.base import Base
 
 
 class MovieExternalRating(Base):
     __tablename__ = "movie_external_ratings"
     __table_args__ = (
+        CheckConstraint(f"source IN ({EXTERNAL_RATING_SOURCE_LIST})", name="source"),
         UniqueConstraint("movie_id", "source", name="uq_movie_external_ratings_movie_source"),
         Index("ix_movie_external_ratings_movie", "movie_id"),
     )

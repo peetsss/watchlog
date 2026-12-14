@@ -122,7 +122,7 @@ async def _prepare_start(
         model_digest=settings.embedding_model_digest,
         pool_options=PoolOptions(
             deck_tier_enabled=settings.deck_tier_enabled,
-            external_weight=settings.external_blend_weight,
+            external_blend_weight=settings.external_blend_weight,
         ),
     )
     if selection is not None:

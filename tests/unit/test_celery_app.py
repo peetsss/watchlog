@@ -46,6 +46,16 @@ def test_signal_settings_default_to_disabled_jobs() -> None:
     assert defaults.external_blend_weight == 0.0
 
 
+def test_external_blend_weight_must_be_a_fraction() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    for invalid in (-0.1, 1.5):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, external_blend_weight=invalid)
+    assert Settings(_env_file=None, external_blend_weight=1.0).external_blend_weight == 1.0
+
+
 def test_ping_task_runs_without_a_broker() -> None:
     result = ping.apply()
 

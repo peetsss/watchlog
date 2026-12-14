@@ -54,18 +54,19 @@ async def deck_tier_mean_score(db: AsyncSession) -> float:
 
 
 def evergreen_order(
-    mean_score: float, blend_weight: float = 0.0
+    mean_score: float, external_blend_weight: float = 0.0
 ) -> tuple[ColumnElement[float], ColumnElement[float], ColumnElement[int]]:
-    if not 0.0 <= blend_weight <= 1.0:
-        raise ValueError(f"blend_weight must be within 0..1, got {blend_weight}")
+    if not 0.0 <= external_blend_weight <= 1.0:
+        raise ValueError(f"external_blend_weight must be within 0..1, got {external_blend_weight}")
     votes = func.coalesce(Movie.vote_count, 0)
     evergreen = (votes * func.coalesce(Movie.tmdb_score, 0.0) + BAYES_PRIOR_STRENGTH * mean_score) / (
         votes + BAYES_PRIOR_STRENGTH
     )
-    if blend_weight == 0.0:
+    if external_blend_weight == 0.0:
         primary = evergreen
     else:
-        primary = (1.0 - blend_weight) * evergreen + blend_weight * func.coalesce(Movie.external_score, evergreen)
+        external = func.coalesce(Movie.external_score, evergreen)
+        primary = (1.0 - external_blend_weight) * evergreen + external_blend_weight * external
     return (
         primary.desc(),
         func.coalesce(Movie.popularity, 0.0).desc(),
@@ -82,7 +83,7 @@ class PoolSelection:
 @dataclass(frozen=True)
 class PoolOptions:
     deck_tier_enabled: bool = False
-    external_weight: float = 0.0
+    external_blend_weight: float = 0.0
 
 
 DEFAULT_POOL_OPTIONS: Final[PoolOptions] = PoolOptions()
@@ -230,7 +231,7 @@ async def diverse_popular_pool(
         raise ValueError(f"Pool size must be at least 1, got {size}")
     if pool_options.deck_tier_enabled:
         return await _tier_diverse_popular_pool(
-            db, set(exclude_movie_ids), size, blend_weight=pool_options.external_weight
+            db, set(exclude_movie_ids), size, external_blend_weight=pool_options.external_blend_weight
         )
     statement = (
         select(Movie.id, Movie.genres_arr)
@@ -245,13 +246,13 @@ async def diverse_popular_pool(
 
 
 async def _tier_diverse_popular_pool(
-    db: AsyncSession, excluded: set[int], size: int, *, blend_weight: float = 0.0
+    db: AsyncSession, excluded: set[int], size: int, *, external_blend_weight: float = 0.0
 ) -> list[int]:
     mean_score = await deck_tier_mean_score(db)
     statement = (
         select(Movie.id, Movie.genres_arr)
         .where(*deck_eligible_conditions())
-        .order_by(*evergreen_order(mean_score, blend_weight), Movie.id)
+        .order_by(*evergreen_order(mean_score, external_blend_weight), Movie.id)
         .limit(size * TIER_POPULAR_CANDIDATE_MULTIPLIER)
     )
     if excluded:

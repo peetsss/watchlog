@@ -57,7 +57,7 @@ async def create_lobby(
             embedding_model_digest=settings.embedding_model_digest,
             pool_options=PoolOptions(
                 deck_tier_enabled=settings.deck_tier_enabled,
-                external_weight=settings.external_blend_weight,
+                external_blend_weight=settings.external_blend_weight,
             ),
         )
         await unit.flush_changes()
@@ -103,7 +103,7 @@ async def execute_action(
                 embedding_model_digest=settings.embedding_model_digest,
                 pool_options=PoolOptions(
                     deck_tier_enabled=settings.deck_tier_enabled,
-                    external_weight=settings.external_blend_weight,
+                    external_blend_weight=settings.external_blend_weight,
                 ),
             )
         elif action == action_specs.START.name:

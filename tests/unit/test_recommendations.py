@@ -721,8 +721,108 @@ async def test_external_blend_weight_reorders_tier_popular_pool(db_session: Asyn
         db_session,
         exclude_movie_ids=(),
         size=2,
-        pool_options=PoolOptions(deck_tier_enabled=True, external_weight=1.0),
+        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=1.0),
     )
 
     assert evergreen_only == [loved_elsewhere.id, loved_externally.id]
     assert blended == [loved_externally.id, loved_elsewhere.id]
+
+
+async def test_external_blend_weight_intermediate_values_shift_the_crossover(
+    db_session: AsyncSession,
+) -> None:
+    evergreen_leader = Movie(
+        tmdb_id=81,
+        title="Evergreen Leader",
+        media_type="movie",
+        status="Released",
+        poster_path="/a.jpg",
+        adult=False,
+        vote_count=1000,
+        tmdb_score=9.0,
+        popularity=10.0,
+        genres_arr=["Drama"],
+        external_score=4.0,
+    )
+    external_leader = Movie(
+        tmdb_id=82,
+        title="External Leader",
+        media_type="movie",
+        status="Released",
+        poster_path="/b.jpg",
+        adult=False,
+        vote_count=1000,
+        tmdb_score=7.0,
+        popularity=10.0,
+        genres_arr=["Drama"],
+        external_score=10.0,
+    )
+    db_session.add_all([evergreen_leader, external_leader])
+    await db_session.flush()
+
+    light = await diverse_popular_pool(
+        db_session,
+        exclude_movie_ids=(),
+        size=2,
+        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=0.1),
+    )
+    heavy = await diverse_popular_pool(
+        db_session,
+        exclude_movie_ids=(),
+        size=2,
+        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=0.25),
+    )
+
+    assert light == [evergreen_leader.id, external_leader.id]
+    assert heavy == [external_leader.id, evergreen_leader.id]
+
+
+async def test_external_blend_missing_score_falls_back_to_evergreen(db_session: AsyncSession) -> None:
+    missing_external = Movie(
+        tmdb_id=91,
+        title="No External Data",
+        media_type="movie",
+        status="Released",
+        poster_path="/a.jpg",
+        adult=False,
+        vote_count=1000,
+        tmdb_score=9.0,
+        popularity=10.0,
+        genres_arr=["Drama"],
+        external_score=None,
+    )
+    weak_external = Movie(
+        tmdb_id=92,
+        title="Weak External",
+        media_type="movie",
+        status="Released",
+        poster_path="/b.jpg",
+        adult=False,
+        vote_count=1000,
+        tmdb_score=7.0,
+        popularity=10.0,
+        genres_arr=["Drama"],
+        external_score=7.0,
+    )
+    db_session.add_all([missing_external, weak_external])
+    await db_session.flush()
+
+    blended = await diverse_popular_pool(
+        db_session,
+        exclude_movie_ids=(),
+        size=2,
+        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=1.0),
+    )
+
+    assert blended == [missing_external.id, weak_external.id]
+
+
+@pytest.mark.parametrize("weight", [-0.1, 1.5])
+async def test_external_blend_weight_outside_range_is_rejected(db_session: AsyncSession, weight: float) -> None:
+    with pytest.raises(ValueError, match="external_blend_weight"):
+        await diverse_popular_pool(
+            db_session,
+            exclude_movie_ids=(),
+            size=2,
+            pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=weight),
+        )

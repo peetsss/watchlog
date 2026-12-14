@@ -1,4 +1,5 @@
 import logging
+import math
 from dataclasses import dataclass
 from typing import Final, Protocol
 
@@ -6,6 +7,11 @@ import httpx
 
 from app.clients.tmdb_payload import as_float, as_int, as_list, as_str
 from app.core.config import Settings
+from app.domain.external_ratings import (
+    EXTERNAL_RATING_SOURCES,
+    MAX_EXTERNAL_SCORE,
+    MAX_RATING_VOTES,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +20,6 @@ MDBLIST_TIMEOUT_SECONDS: Final[float] = 30.0
 MAX_BATCH_IDS: Final[int] = 200
 REMAINING_HEADER: Final[str] = "x-ratelimit-remaining"
 RETRY_AFTER_HEADER: Final[str] = "retry-after"
-BLEND_SOURCES: Final[frozenset[str]] = frozenset({"imdb", "letterboxd", "tomatoes", "popcorn", "metacritic", "trakt"})
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,21 @@ def _header_int(value: str | None) -> int | None:
         return None
 
 
+def _parse_rating(raw: object) -> ExternalRating | None:
+    if not isinstance(raw, dict):
+        return None
+    source = as_str(raw.get("source"))
+    score = as_float(raw.get("score"))
+    if source not in EXTERNAL_RATING_SOURCES or score is None:
+        return None
+    if not math.isfinite(score) or not 0.0 <= score <= MAX_EXTERNAL_SCORE:
+        return None
+    votes = as_int(raw.get("votes"))
+    if votes is not None and not 0 <= votes <= MAX_RATING_VOTES:
+        votes = None
+    return ExternalRating(source=source, score=score, votes=votes)
+
+
 def parse_movie_batch(payload: object) -> list[ExternalTitle]:
     titles: list[ExternalTitle] = []
     for item in as_list(payload if isinstance(payload, list) else None):
@@ -61,14 +81,13 @@ def parse_movie_batch(payload: object) -> list[ExternalTitle]:
         if tmdb_id is None:
             continue
         ratings: list[ExternalRating] = []
+        seen_sources: set[str] = set()
         for raw in as_list(item.get("ratings")):
-            if not isinstance(raw, dict):
+            rating = _parse_rating(raw)
+            if rating is None or rating.source in seen_sources:
                 continue
-            source = as_str(raw.get("source"))
-            score = as_float(raw.get("score"))
-            if source is None or score is None or source not in BLEND_SOURCES:
-                continue
-            ratings.append(ExternalRating(source=source, score=score, votes=as_int(raw.get("votes"))))
+            seen_sources.add(rating.source)
+            ratings.append(rating)
         titles.append(
             ExternalTitle(tmdb_id=tmdb_id, ratings=tuple(ratings), aggregate_score=as_float(item.get("score")))
         )

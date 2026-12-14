@@ -8,7 +8,8 @@ from typing import Final
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.clients.mdblist import BLEND_SOURCES, MAX_BATCH_IDS, ExternalRating, ExternalRatingsClient
+from app.clients.mdblist import MAX_BATCH_IDS, ExternalRating, ExternalRatingsClient
+from app.domain.external_ratings import EXTERNAL_RATING_SOURCES, MAX_EXTERNAL_SCORE, MAX_RATING_VOTES
 from app.models.movie import Movie
 from app.models.movie_external_rating import MovieExternalRating
 from app.services.recommendations import deck_eligible_conditions, evergreen_order
@@ -56,7 +57,11 @@ def compute_external_blend(ratings: Iterable[ExternalRating]) -> float | None:
     weighted = 0.0
     total_weight = 0.0
     for rating in ratings:
-        if rating.source not in BLEND_SOURCES or rating.votes is None or rating.votes <= 1:
+        if rating.source not in EXTERNAL_RATING_SOURCES:
+            continue
+        if not math.isfinite(rating.score) or not 0.0 <= rating.score <= MAX_EXTERNAL_SCORE:
+            continue
+        if rating.votes is None or rating.votes <= 1 or rating.votes > MAX_RATING_VOTES:
             continue
         weight = math.log(rating.votes)
         weighted += weight * (rating.score / 10.0)
@@ -124,12 +129,12 @@ def fill_external_scores(
             assert movie.tmdb_id is not None
             title = by_tmdb_id.get(int(movie.tmdb_id))
             movie.external_synced_at = stamp
+            session.execute(delete(MovieExternalRating).where(MovieExternalRating.movie_id == movie.id))
             if title is None:
                 movie.external_score = None
                 movie.mdblist_score = None
                 batch_stats += ExternalFillStats(missing=1)
                 continue
-            session.execute(delete(MovieExternalRating).where(MovieExternalRating.movie_id == movie.id))
             for rating in title.ratings:
                 session.add(
                     MovieExternalRating(
