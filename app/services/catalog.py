@@ -87,6 +87,7 @@ class PopularityRefreshStats:
     updated: int = 0
     unchanged: int = 0
     skipped: int = 0
+    failed: int = 0
 
     def __add__(self, other: PopularityRefreshStats) -> PopularityRefreshStats:
         return PopularityRefreshStats(
@@ -94,6 +95,7 @@ class PopularityRefreshStats:
             updated=self.updated + other.updated,
             unchanged=self.unchanged + other.unchanged,
             skipped=self.skipped + other.skipped,
+            failed=self.failed + other.failed,
         )
 
     def to_dict(self) -> dict[str, int]:
@@ -102,6 +104,7 @@ class PopularityRefreshStats:
             "updated": self.updated,
             "unchanged": self.unchanged,
             "skipped": self.skipped,
+            "failed": self.failed,
         }
 
 

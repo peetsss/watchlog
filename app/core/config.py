@@ -97,6 +97,11 @@ class Settings(BaseSettings):
     embedding_query_concurrency: int = Field(4, ge=1)
     search_event_retention_days: int = Field(90, ge=1)
     deck_tier_enabled: bool = False
+    signal_daily_popularity_enabled: bool = False
+    signal_promotion_enabled: bool = False
+    signal_popularity_min_votes: int = Field(100, ge=0)
+    signal_promotion_min_votes: int = Field(500, ge=0)
+    signal_export_fallback_days: int = Field(2, ge=0)
 
     mail_backend: Literal["console", "resend"] = "console"
     mail_from: str = ""
