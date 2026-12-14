@@ -390,6 +390,7 @@ def test_fill_external_scores_skips_when_disabled(
         "missing": 0,
         "failed_batches": 0,
         "quota_stopped": 0,
+        "already_running": 0,
     }
     assert client.calls == 0
     sync_session.expire_all()
@@ -440,6 +441,46 @@ def test_fill_external_scores_fills_when_enabled(
     movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 27205))
     assert movie is not None
     assert movie.external_score == pytest.approx(8.8)
+
+
+def test_fill_external_scores_warns_when_a_batch_fails(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sync_session.add(
+        Movie(
+            tmdb_id=4242,
+            title="Fail Film",
+            media_type="movie",
+            status="Released",
+            poster_path="/p.jpg",
+            adult=False,
+            vote_count=5000,
+            tmdb_score=8.0,
+        )
+    )
+    sync_session.commit()
+    client = FakeExternalRatingsClient(fail=True)
+    monkeypatch.setattr(
+        "app.tasks.catalog.mdblist_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="app.tasks.catalog"):
+        result = _apply_signal_task(
+            fill_external_scores_task,
+            sync_session,
+            test_settings,
+            monkeypatch,
+            {"mdblist_fill_enabled": True},
+        )
+
+    assert result["failed_batches"] == 1
+    finished = [record for record in caplog.records if "MDBList external score fill finished" in record.getMessage()]
+    assert finished[-1].levelno == logging.WARNING
+    assert finished[-1].failed == 1
 
 
 def test_fill_external_scores_passes_max_batches_from_settings(

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.clients.mdblist import ExternalRating, ExternalTitle, MdbListClient, parse_movie_batch
 from app.models.movie import Movie
 from app.models.movie_external_rating import MovieExternalRating
-from app.services.mdblist import compute_external_blend, fill_external_scores
+from app.services.mdblist import FILL_LOCK_KEY, compute_external_blend, fill_external_scores
 from tests.unit.fakes import FakeExternalRatingsClient
 
 RECORDED_BATCH = [
@@ -492,6 +492,84 @@ def test_fill_stops_on_failure_after_a_committed_batch(sync_session: Session) ->
 def test_fill_rejects_invalid_batch_sizes(sync_session: Session, batch_size: int) -> None:
     with pytest.raises(ValueError, match="batch_size"):
         fill_external_scores(sync_session, FakeExternalRatingsClient(), batch_size=batch_size)
+
+
+def test_fill_skips_when_another_run_holds_the_lock(sync_session: Session) -> None:
+    movie = _seed_movie(sync_session, 950)
+    client = FakeExternalRatingsClient()
+    client.titles = {950: _title_for(950)}
+
+    with Session(sync_session.get_bind()) as holder:
+        assert holder.scalar(select(func.pg_try_advisory_lock(FILL_LOCK_KEY))) is True
+        stats = fill_external_scores(sync_session, client)
+        assert holder.scalar(select(func.pg_advisory_unlock(FILL_LOCK_KEY))) is True
+        holder.commit()
+
+    assert stats.already_running == 1
+    assert client.calls == 0
+    sync_session.expire_all()
+    assert sync_session.get(Movie, movie.id).external_synced_at is None  # type: ignore[union-attr]
+
+    retried = fill_external_scores(sync_session, client)
+
+    assert retried.already_running == 0
+    assert retried.titles == 1
+
+
+def test_fill_delete_only_touches_candidates(sync_session: Session) -> None:
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    old = datetime(2026, 1, 1, tzinfo=UTC)
+    candidate = _seed_movie(sync_session, 960)
+    fresh = _seed_movie(sync_session, 961, external_synced_at=now)
+    ineligible = _seed_movie(sync_session, 962, vote_count=10)
+    for movie in (candidate, fresh, ineligible):
+        sync_session.add(MovieExternalRating(movie_id=movie.id, source="imdb", score=70.0, votes=100, fetched_at=old))
+    sync_session.commit()
+    client = FakeExternalRatingsClient()
+    client.titles = {960: _title_for(960)}
+
+    fill_external_scores(sync_session, client, now=now)
+
+    sync_session.expire_all()
+    candidate_rows = sync_session.scalars(
+        select(MovieExternalRating).where(MovieExternalRating.movie_id == candidate.id)
+    ).all()
+    fresh_rows = sync_session.scalars(select(MovieExternalRating).where(MovieExternalRating.movie_id == fresh.id)).all()
+    ineligible_rows = sync_session.scalars(
+        select(MovieExternalRating).where(MovieExternalRating.movie_id == ineligible.id)
+    ).all()
+    assert [(row.source, row.score) for row in candidate_rows] == [("imdb", 80.0)]
+    assert [(row.source, row.score, row.fetched_at) for row in fresh_rows] == [("imdb", 70.0, old)]
+    assert [(row.source, row.score, row.fetched_at) for row in ineligible_rows] == [("imdb", 70.0, old)]
+
+
+def test_fill_skips_eligible_movies_without_tmdb_id(sync_session: Session) -> None:
+    no_tmdb = Movie(
+        title="No TMDB",
+        media_type="movie",
+        status="Released",
+        poster_path="/p.jpg",
+        adult=False,
+        vote_count=5000,
+        tmdb_score=9.5,
+    )
+    real = _seed_movie(sync_session, 970, tmdb_score=7.0)
+    sync_session.add(no_tmdb)
+    sync_session.commit()
+    client = FakeExternalRatingsClient()
+    client.titles = {970: _title_for(970)}
+
+    stats = fill_external_scores(sync_session, client)
+
+    assert client.requested == [[970]]
+    assert stats.titles == 1
+    sync_session.expire_all()
+    no_tmdb_after = sync_session.get(Movie, no_tmdb.id)
+    assert no_tmdb_after is not None
+    assert no_tmdb_after.external_synced_at is None
+    real_after = sync_session.get(Movie, real.id)
+    assert real_after is not None
+    assert real_after.external_synced_at is not None
 
 
 def test_external_rating_rows_are_unique_and_cascade_with_the_movie(sync_session: Session) -> None:

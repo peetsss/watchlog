@@ -772,9 +772,16 @@ async def test_external_blend_weight_intermediate_values_shift_the_crossover(
         size=2,
         pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=0.25),
     )
+    crossover = await diverse_popular_pool(
+        db_session,
+        exclude_movie_ids=(),
+        size=2,
+        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=0.15),
+    )
 
     assert light == [evergreen_leader.id, external_leader.id]
     assert heavy == [external_leader.id, evergreen_leader.id]
+    assert crossover == [external_leader.id, evergreen_leader.id]
 
 
 async def test_external_blend_missing_score_falls_back_to_evergreen(db_session: AsyncSession) -> None:
@@ -785,8 +792,8 @@ async def test_external_blend_missing_score_falls_back_to_evergreen(db_session: 
         status="Released",
         poster_path="/a.jpg",
         adult=False,
-        vote_count=1000,
-        tmdb_score=7.0,
+        vote_count=10000,
+        tmdb_score=10.0,
         popularity=10.0,
         genres_arr=["Drama"],
         external_score=None,
@@ -815,7 +822,7 @@ async def test_external_blend_missing_score_falls_back_to_evergreen(db_session: 
         pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=1.0),
     )
 
-    assert blended == [strong_id, missing_id]
+    assert blended == [missing_id, strong_id]
 
 
 @pytest.mark.parametrize("weight", [-0.1, 1.5])

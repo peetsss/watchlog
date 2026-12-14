@@ -1095,5 +1095,7 @@ async def test_lobby_payload_carries_no_external_score_fields(
     started = await lobby_action(client, lobby["uuid"], "start")
     state = await lobby_state(client, lobby["uuid"])
 
+    assert started["status"] == "playing"
+    assert started["pool_size"] > 0
     keys = _all_keys(started) | _all_keys(state)
     assert not {key for key in keys if "external" in key or "mdblist" in key}

@@ -323,7 +323,9 @@ snapshot, never a live list render.
   (verified against the live API: a 3-title batch decremented
   `X-RateLimit-Remaining` from 1000 to 999). Titles missing from a response are
   stamped synced with their stored per-source rows removed, so the table always
-  reflects the last response. The
+  reflects the last response. A Postgres advisory lock serialises fill runs: an
+  overlapping run exits cleanly with `already_running=1` instead of colliding on
+  the per-source rows. The
   blend enters the evergreen rank as `(1-w)·evergreen + w·external` with
   `WATCHLOG_EXTERNAL_BLEND_WEIGHT` defaulting to 0 and missing external data
   falling back to evergreen alone.
