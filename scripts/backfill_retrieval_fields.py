@@ -51,6 +51,7 @@ def main() -> int:
     with run_logging(
         logger,
         "retrieval backfill",
+        warn_when_failed=True,
         batch_size=args.batch_size,
         limit=args.limit,
     ) as counters:
@@ -69,6 +70,7 @@ def main() -> int:
         except RetrievalBackfillError as exc:
             failed = True
             counters["updated"] = exc.processed
+            counters["failed"] = exc.failed_batches
             counters["failed_batches"] = exc.failed_batches
             logger.exception("retrieval backfill finished with failures")
         if not args.no_vacuum:

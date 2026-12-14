@@ -144,7 +144,14 @@ def import_catalogue_items(
     tmdb_ids = [tmdb_id for item in items if (tmdb_id := as_int(item.get("id"))) is not None]
     discovered = len(tmdb_ids)
     known = existing_movies_by_tmdb_id(session, media_type, tmdb_ids)
-    writer = BatchWriter(session, commit_every=INSERT_BATCH_SIZE)
+    pending_enqueue: list[int] = []
+
+    def flush_enqueue() -> None:
+        for pending_id in pending_enqueue:
+            enqueue_movie_embedding(pending_id)
+        pending_enqueue.clear()
+
+    writer = BatchWriter(session, commit_every=INSERT_BATCH_SIZE, on_commit=flush_enqueue)
     for item in items:
         tmdb_id = as_int(item.get("id"))
         if tmdb_id is None:
@@ -170,7 +177,7 @@ def import_catalogue_items(
             skipped += 1
         else:
             inserted += 1
-            enqueue_movie_embedding(movie.id)
+            pending_enqueue.append(movie.id)
             writer.advance()
     writer.finish()
     return CatalogueImportStats(

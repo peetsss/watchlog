@@ -90,6 +90,18 @@ def test_run_logging_warns_when_failed_counter_is_positive(caplog: pytest.LogCap
     assert caplog.records[-1].levelno == logging.WARNING
 
 
+def test_run_logging_stays_info_when_failed_counter_is_zero(caplog: pytest.LogCaptureFixture) -> None:
+    logger = logging.getLogger("watchlog.test.run")
+
+    with (
+        caplog.at_level(logging.INFO, logger="watchlog.test.run"),
+        run_logging(logger, "demo run", warn_when_failed=True) as counters,
+    ):
+        counters["failed"] = 0
+
+    assert caplog.records[-1].levelno == logging.INFO
+
+
 def test_run_logging_logs_failure_and_reraises(caplog: pytest.LogCaptureFixture) -> None:
     logger = logging.getLogger("watchlog.test.run")
 

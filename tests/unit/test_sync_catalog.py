@@ -201,3 +201,26 @@ def test_main_dry_run_clean_exits_zero(
     )
 
     assert exit_code == 0
+
+
+def test_main_dry_run_budget_stop_is_a_clean_exit(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = ScriptFakeClient({"total_pages": 1, "results": []})
+
+    with caplog.at_level(logging.WARNING, logger="scripts.sync_catalog"):
+        exit_code = _run_main(
+            monkeypatch,
+            test_settings,
+            client,
+            ["--since", "2026-01-01", "--until", "2026-02-28", "--dry-run", "--max-requests", "1"],
+        )
+
+    assert exit_code == 0
+    assert any(
+        record.levelno == logging.WARNING and getattr(record, "resume_from", None) == "2026-02-01"
+        for record in caplog.records
+    )

@@ -88,6 +88,7 @@ def main() -> int:
         run_logging(
             logger,
             "credit backfill",
+            warn_when_failed=True,
             scope=args.scope,
             limit=args.limit,
             dry_run=args.dry_run,

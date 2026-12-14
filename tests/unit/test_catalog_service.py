@@ -171,6 +171,36 @@ def test_import_catalogue_items_enqueues_inserted_movies(
     assert enqueued == [movie.id]
 
 
+def test_import_enqueues_committed_batches_before_a_later_failure(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    client = FakeSyncClient()
+    client.details = {(tmdb_id, "movie"): {**MOVIE_DETAILS, "id": tmdb_id} for tmdb_id in range(1, 101)}
+
+    def flaky_details(tmdb_id: int, media_type: str) -> dict[str, object] | None:
+        if tmdb_id == 101:
+            raise RuntimeError("tmdb unavailable")
+        return client.details.get((tmdb_id, media_type))
+
+    client.get_details = flaky_details
+
+    with pytest.raises(RuntimeError, match="tmdb unavailable"):
+        import_catalogue_items(
+            sync_session,
+            client,
+            "movie",
+            [_item(tmdb_id) for tmdb_id in range(1, 102)],
+            refresh_existing=False,
+        )
+    sync_session.rollback()
+
+    committed_ids = list(sync_session.scalars(select(Movie.id).where(Movie.tmdb_id <= 100).order_by(Movie.id)))
+    assert enqueued == committed_ids
+    assert len(enqueued) == 100
+
+
 def test_import_catalogue_items_refreshes_existing_movies(sync_session: Session) -> None:
     sync_session.add(Movie(tmdb_id=11, title="Stale", media_type="movie", tmdb_score=5.0, vote_count=3, popularity=0.5))
     sync_session.commit()

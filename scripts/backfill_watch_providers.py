@@ -56,6 +56,7 @@ def main() -> int:
         run_logging(
             logger,
             "watch provider backfill",
+            warn_when_failed=True,
             scope=args.scope,
             limit=args.limit,
             region=region,

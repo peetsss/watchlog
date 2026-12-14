@@ -204,6 +204,7 @@ def main() -> int:
         run_logging(
             logger,
             "tmdb ingest",
+            warn_when_failed=True,
             csv_path=str(csv_path),
             min_votes=args.min_votes,
             dry_run=args.dry_run,
@@ -258,6 +259,7 @@ def main() -> int:
             filtered=skipped_filtered,
             malformed=skipped_malformed,
             existing=skipped_existing,
+            failed=failed_batches + skipped_malformed,
             failed_batches=failed_batches,
             failed_movies=failed_movies,
         )

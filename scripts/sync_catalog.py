@@ -94,6 +94,17 @@ def _resolve_window(session: Session, media_type: str, args: argparse.Namespace)
     return since, until
 
 
+def _warn_budget_exhausted(budgeted: BudgetClient, max_requests: int, resume_from: date) -> None:
+    logger.warning(
+        "requests budget exhausted; run again to continue",
+        extra={
+            "requests_used": budgeted.used,
+            "requests_budget": max_requests,
+            "resume_from": resume_from.isoformat(),
+        },
+    )
+
+
 def _log_month_stats(start: date, end: date, stats: CatalogueImportStats) -> None:
     logger.info(
         "catalogue month window finished: %s..%s discovered=%s inserted=%s updated=%s skipped=%s failed=%s",
@@ -125,7 +136,9 @@ def main() -> int:
     config = SyncConfig(max_pages=args.max_pages, refresh_existing=False, min_votes=args.min_votes)
     totals = CatalogueImportStats()
     with (
-        run_logging(logger, "catalogue sync", media_type=args.media_type, dry_run=args.dry_run) as counters,
+        run_logging(
+            logger, "catalogue sync", warn_when_failed=True, media_type=args.media_type, dry_run=args.dry_run
+        ) as counters,
         sync_tmdb_client(settings) as client,
     ):
         budgeted = BudgetClient(client, args.max_requests)
@@ -146,14 +159,7 @@ def main() -> int:
                         discovered = syncer.discover(args.media_type, start, end)
                     except BudgetExhaustedError:
                         counters["budget_exhausted"] = True
-                        logger.warning(
-                            "requests budget exhausted; run again to continue",
-                            extra={
-                                "requests_used": budgeted.used,
-                                "requests_budget": args.max_requests,
-                                "resume_from": start.isoformat(),
-                            },
-                        )
+                        _warn_budget_exhausted(budgeted, args.max_requests, start)
                         break
                     if discovered is None:
                         discovery_failures += 1
@@ -186,14 +192,7 @@ def main() -> int:
                 except BudgetExhaustedError:
                     session.rollback()
                     counters["budget_exhausted"] = True
-                    logger.warning(
-                        "requests budget exhausted; run again to continue",
-                        extra={
-                            "requests_used": budgeted.used,
-                            "requests_budget": args.max_requests,
-                            "resume_from": start.isoformat(),
-                        },
-                    )
+                    _warn_budget_exhausted(budgeted, args.max_requests, start)
                     break
                 totals += stats
                 _log_month_stats(start, end, stats)

@@ -10,8 +10,11 @@ from scripts import backfill_watch_providers as watch_script
 
 
 class FakeWatchClient:
-    def get_watch_providers(self, tmdb_id: int, media_type: str) -> None:
-        return None
+    def __init__(self, payload: dict[str, object] | None = None) -> None:
+        self._payload = payload
+
+    def get_watch_providers(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
+        return self._payload
 
 
 def _settings_with_key(test_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Settings:
@@ -46,3 +49,39 @@ def test_main_exits_one_when_provider_fetch_fails(
     )
 
     assert watch_script.main() == 1
+
+
+def test_main_exits_zero_when_providers_land(
+    test_settings: Settings,
+    movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _settings_with_key(test_settings, monkeypatch)
+    movie_factory(tmdb_id=772, title="Watch Me Too", media_type="movie", adult=False)
+    payload: dict[str, object] = {
+        "results": {
+            "PL": {
+                "link": "https://example.test/watch",
+                "flatrate": [
+                    {
+                        "provider_id": 8,
+                        "provider_name": "Example",
+                        "logo_path": "/logo.jpg",
+                        "display_priority": 1,
+                    }
+                ],
+            }
+        }
+    }
+    monkeypatch.setattr(
+        watch_script,
+        "sync_watch_provider_client",
+        lambda settings: contextlib.nullcontext(FakeWatchClient(payload)),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["backfill_watch_providers.py", "--scope", "all", "--limit", "5", "--force"],
+    )
+
+    assert watch_script.main() == 0

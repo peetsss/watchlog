@@ -159,6 +159,7 @@ def main() -> int:
                 run_logging(
                     logger,
                     "embedding backfill",
+                    warn_when_failed=True,
                     model=model,
                     model_digest=model_digest,
                     batch_size=batch_size,
