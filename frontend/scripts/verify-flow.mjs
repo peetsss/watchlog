@@ -596,6 +596,44 @@ try {
       mobileFinal.scrollWidth <= mobileFinal.innerWidth,
     JSON.stringify(mobileFinal),
   );
+
+  const touchContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    storageState: await aliceContext.storageState(),
+  });
+  const touchPage = await touchContext.newPage();
+  watch(touchPage, "final-touch");
+  await touchPage.goto(roomUrl, { waitUntil: "networkidle" });
+  await touchPage
+    .getByRole("heading", { name: /movies\. One stage\./ })
+    .waitFor({ timeout: 10_000 });
+  await touchPage.evaluate(() => window.scrollTo(0, 0));
+  const touchSession = await touchContext.newCDPSession(touchPage);
+  await touchSession.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 195, y: 600 }],
+  });
+  for (let swipeY = 560; swipeY >= 260; swipeY -= 40) {
+    await touchSession.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: 195, y: swipeY }],
+    });
+    await touchPage.waitForTimeout(24);
+  }
+  await touchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await touchPage.waitForTimeout(600);
+  const touchScroll = await touchPage.evaluate(() => ({
+    scrollY: window.scrollY,
+    contentTaller: document.documentElement.scrollHeight > window.innerHeight,
+  }));
+  check(
+    "final room scrolls by touch on a phone",
+    touchScroll.contentTaller && touchScroll.scrollY > 0,
+    JSON.stringify(touchScroll),
+  );
+  await touchContext.close();
   await alice.setViewportSize({ width: 1440, height: 1000 });
 
   await alice.getByRole("button", { name: "Select Inception" }).click();

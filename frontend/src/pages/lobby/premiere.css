@@ -4,7 +4,7 @@
 
 .lobby-shell.stage-final,
 .lobby-shell.stage-winner {
-  overflow-y: auto;
+  overflow: visible;
 }
 
 .premiere-final {
