@@ -655,8 +655,24 @@ def test_embedding_coverage_reports_tiers_and_vote_buckets(sync_session: Session
     eligible_missing = _tier_movie(2, title="Eligible Missing", vote_count=2500)
     out_of_tier = _tier_movie(3, title="Out Of Tier", vote_count=50, tmdb_score=4.0)
     group_film = _tier_movie(4, title="Group Film", vote_count=5, tmdb_score=4.0)
+    null_votes = _tier_movie(5, title="Null Votes", vote_count=None, tmdb_score=4.0)
+    zero_votes = _tier_movie(6, title="Zero Votes", vote_count=0, tmdb_score=4.0)
+    mid_votes = _tier_movie(7, title="Mid Votes", vote_count=150, tmdb_score=4.0)
+    huge_votes = _tier_movie(8, title="Huge Votes", vote_count=12000)
     group = Group(name="Coverage Club")
-    sync_session.add_all([eligible_embedded, eligible_missing, out_of_tier, group_film, group])
+    sync_session.add_all(
+        [
+            eligible_embedded,
+            eligible_missing,
+            out_of_tier,
+            group_film,
+            null_votes,
+            zero_votes,
+            mid_votes,
+            huge_votes,
+            group,
+        ]
+    )
     sync_session.flush()
     sync_session.add(GroupMovie(group_id=group.id, movie_id=group_film.id, status="up_next"))
     sync_session.add_all(
@@ -677,32 +693,53 @@ def test_embedding_coverage_reports_tiers_and_vote_buckets(sync_session: Session
                 source_digest="d",
                 embedding=fake_vector(0.2),
             ),
+            MovieEmbedding(
+                movie_id=eligible_missing.id,
+                model=DEFAULT_MODEL,
+                model_digest="other-digest",
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="d",
+                embedding=fake_vector(0.3),
+            ),
         ]
     )
     sync_session.commit()
 
     rows = {
-        (row["tier"], row["vote_bucket"]): row
+        (row.tier, row.vote_bucket): row
         for row in embedding_coverage(sync_session, model=DEFAULT_MODEL, model_digest=DEFAULT_MODEL_DIGEST)
     }
 
-    assert rows[("tier_1", "500-1999")]["movies"] == 1
-    assert rows[("tier_1", "500-1999")]["embedded"] == 1
-    assert rows[("tier_1", "500-1999")]["coverage"] == pytest.approx(1.0)
-    assert rows[("tier_1", "2000-9999")]["movies"] == 1
-    assert rows[("tier_1", "2000-9999")]["embedded"] == 0
-    assert rows[("tier_1", "all")]["movies"] == 2
-    assert rows[("tier_1", "all")]["embedded"] == 1
-    assert rows[("tier_1", "all")]["coverage"] == pytest.approx(0.5)
-    assert rows[("tier_2", "1-99")]["movies"] == 1
-    assert rows[("tier_2", "1-99")]["embedded"] == 1
-    assert rows[("tier_2", "all")]["movies"] == 3
-    assert rows[("tier_2", "all")]["embedded"] == 2
-    assert rows[("tier_2", "all")]["coverage"] == pytest.approx(2 / 3)
-    assert rows[("tier_0", "500-1999")]["movies"] == 1
-    assert rows[("tier_0", "500-1999")]["embedded"] == 1
-    assert rows[("tier_0", "2000-9999")]["movies"] == 1
-    assert rows[("tier_0", "2000-9999")]["embedded"] == 0
+    assert rows[("tier_1", "500-1999")].movies == 1
+    assert rows[("tier_1", "500-1999")].embedded == 1
+    assert rows[("tier_1", "500-1999")].coverage == pytest.approx(1.0)
+    assert rows[("tier_1", "2000-9999")].movies == 1
+    assert rows[("tier_1", "2000-9999")].embedded == 0
+    assert rows[("tier_1", "10000+")].movies == 1
+    assert rows[("tier_1", "10000+")].embedded == 0
+    assert rows[("tier_1", "all")].movies == 3
+    assert rows[("tier_1", "all")].embedded == 1
+    assert rows[("tier_1", "all")].coverage == pytest.approx(1 / 3)
+    assert rows[("tier_2", "1-99")].movies == 1
+    assert rows[("tier_2", "1-99")].embedded == 1
+    assert rows[("tier_2", "0")].movies == 0
+    assert rows[("tier_2", "all")].movies == 4
+    assert rows[("tier_2", "all")].embedded == 2
+    assert rows[("tier_2", "all")].coverage == pytest.approx(0.5)
+    assert rows[("tier_0", "0")].movies == 2
+    assert rows[("tier_0", "0")].embedded == 0
+    assert rows[("tier_0", "1-99")].movies == 2
+    assert rows[("tier_0", "1-99")].embedded == 1
+    assert rows[("tier_0", "100-499")].movies == 1
+    assert rows[("tier_0", "100-499")].embedded == 0
+    assert rows[("tier_0", "500-1999")].movies == 1
+    assert rows[("tier_0", "500-1999")].embedded == 1
+    assert rows[("tier_0", "2000-9999")].movies == 1
+    assert rows[("tier_0", "2000-9999")].embedded == 0
+    assert rows[("tier_0", "10000+")].movies == 1
+    assert rows[("tier_0", "10000+")].embedded == 0
+    assert rows[("tier_0", "all")].movies == 8
+    assert rows[("tier_0", "all")].embedded == 2
 
 
 def test_tier_gated_backfill_failure_counts_attempted_stale_rows(

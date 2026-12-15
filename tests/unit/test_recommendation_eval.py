@@ -16,13 +16,19 @@ from app.services.embeddings import EMBED_DIMENSIONS
 from scripts.eval_recommendations import (
     STRATEGIES,
     EvaluationCase,
+    GroupMemberMetrics,
     StrategyResult,
     build_group_cases,
     build_synthetic_cases,
     evaluate,
+    load_group_member_metrics,
+    pool_member_metrics,
     select_cases,
     validate_evaluation_data,
     write_report,
+)
+from scripts.eval_recommendations import (
+    main as eval_main,
 )
 from scripts.seed_recommendation_eval import _seed
 from scripts.seed_recommendation_eval import main as seed_main
@@ -384,7 +390,7 @@ def test_write_report_lists_every_strategy(tmp_path: Path) -> None:
     results = {strategy: StrategyResult() for strategy in STRATEGIES}
     results["taste"].add(1, [1], [["Drama"]])
 
-    write_report(tmp_path, source="groups", cases=[case], results=results, limit=25)
+    write_report(tmp_path, source="groups", cases=[case], results=results, limit=25, blend_weight=0.0)
 
     markdown = (tmp_path / "report.md").read_text(encoding="utf-8")
     payload = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
@@ -778,9 +784,179 @@ async def test_seed_gives_realistic_signal_distributions_and_runs_evaluation(
     assert any(score is None for score in external)
     assert any(score is not None for score in external)
     assert all(movie.genres_arr for movie in movies)
+    assert any(movie.status != "Released" for movie in movies)
+    assert any(movie.poster_path is None for movie in movies)
+    by_popularity = [
+        movie.id for movie in sorted(movies, key=lambda movie: (movie.popularity or 0.0, movie.id), reverse=True)
+    ]
+    by_votes = [movie.id for movie in sorted(movies, key=lambda movie: (movie.vote_count or 0, movie.id), reverse=True)]
+    assert by_popularity != by_votes
 
     cases = await build_synthetic_cases(db_session, test_settings, group_count=2, likes=2, seed=42)
     assert cases
     results = await evaluate(db_session, cases, test_settings, limit=3, random_trials=1, seed=42)
     assert results["evergreen"].leakage_count == 0
     assert results["blended"].leakage_count == 0
+
+
+def test_strategy_result_repeat_overlap_uses_case_first_pool() -> None:
+    result = StrategyResult()
+    group_id = uuid4()
+    result.add(1, [1, 2], [["Drama"]], group_id=group_id)
+    result.add(1, [3, 4], [["Drama"]], group_id=group_id)
+    result.add(2, [2, 3], [["Drama"]], group_id=group_id)
+
+    assert result.repeat_overlaps == [pytest.approx(1 / 3)]
+
+
+async def test_load_group_member_metrics_uses_active_positive_reviews(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Taste Club")
+    active = User(username="active", password_hash="unused")
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
+    low_score = User(username="low-score", password_hash="unused")
+    non_member = User(username="non-member", password_hash="unused")
+    db_session.add_all([group, active, inactive, low_score, non_member])
+    await db_session.flush()
+    await _join(db_session, group, active)
+    await _join(db_session, group, inactive)
+    await _join(db_session, group, low_score)
+    first = _deck_movie(940, "First")
+    second = _deck_movie(941, "Second")
+    db_session.add_all([first, second])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            MovieEmbedding(
+                movie_id=first.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=second.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.0, 1.0),
+            ),
+        ]
+    )
+    first_movie = GroupMovie(group_id=group.id, movie_id=first.id, status="watched")
+    second_movie = GroupMovie(group_id=group.id, movie_id=second.id, status="watched")
+    db_session.add_all([first_movie, second_movie])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Review(group_movie_id=first_movie.id, user_id=active.id, score=8),
+            Review(group_movie_id=second_movie.id, user_id=active.id, score=9),
+            Review(group_movie_id=first_movie.id, user_id=inactive.id, score=9),
+            Review(group_movie_id=second_movie.id, user_id=low_score.id, score=4),
+            Review(group_movie_id=first_movie.id, user_id=non_member.id, score=9),
+        ]
+    )
+    await db_session.flush()
+
+    metrics = await load_group_member_metrics(db_session, test_settings, group.id)
+
+    assert metrics is not None
+    assert set(metrics.profiles) == {active.id}
+    assert metrics.profiles[active.id][:2] == pytest.approx([0.5, 0.5])
+    assert all(abs(value) < 1e-9 for value in metrics.profiles[active.id][2:])
+    assert set(metrics.top_affinities) == {active.id}
+
+
+async def test_pool_member_metrics_reports_partial_coverage_and_fairness(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    first = _deck_movie(942, "First")
+    second = _deck_movie(943, "Second")
+    db_session.add_all([first, second])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            _embedded(first.id, test_settings, _vector(1.0, 0.0)),
+            _embedded(second.id, test_settings, _vector(0.0, 1.0)),
+        ]
+    )
+    await db_session.flush()
+    metrics = GroupMemberMetrics(
+        profiles={
+            1: _vector(1.0, 0.0),
+            2: _vector(0.0, 1.0),
+        },
+        top_affinities={
+            1: frozenset({first.id}),
+            2: frozenset({second.id}),
+        },
+    )
+
+    coverage, fairness = await pool_member_metrics(db_session, test_settings, [first.id], metrics)
+
+    assert coverage == pytest.approx(0.5)
+    assert fairness == pytest.approx(0.7 * 0.75 + 0.3 * 0.5)
+
+
+async def test_main_resolves_blend_weight_and_writes_report(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    await _seed(db_session, test_settings)
+    weighted = test_settings.model_copy(update={"external_blend_weight": 0.25})
+    monkeypatch.setattr("scripts.eval_recommendations.Settings", lambda: weighted)
+    first_out = tmp_path / "first"
+    base_argv = [
+        "eval_recommendations.py",
+        "--source",
+        "synthetic",
+        "--synthetic-groups",
+        "1",
+        "--synthetic-likes",
+        "2",
+        "--random-trials",
+        "1",
+        "--limit",
+        "2",
+    ]
+
+    monkeypatch.setattr(sys, "argv", [*base_argv, "--out-dir", str(first_out)])
+    await eval_main()
+    first_payload = json.loads((first_out / "report.json").read_text(encoding="utf-8"))
+    assert first_payload["blend_weight"] == pytest.approx(0.25)
+    assert first_payload["source"] == "synthetic"
+    assert first_payload["cases"] > 0
+
+    second_out = tmp_path / "second"
+    monkeypatch.setattr(sys, "argv", [*base_argv, "--blend-weight", "0.5", "--out-dir", str(second_out)])
+    await eval_main()
+    second_payload = json.loads((second_out / "report.json").read_text(encoding="utf-8"))
+    assert second_payload["blend_weight"] == pytest.approx(0.5)
+
+
+async def test_main_rejects_an_invalid_blend_weight(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["eval_recommendations.py", "--blend-weight", "2"])
+
+    with pytest.raises(SystemExit):
+        await eval_main()
+
+
+async def test_main_fails_loudly_without_embeddings(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("scripts.eval_recommendations.Settings", lambda: test_settings)
+    monkeypatch.setattr(sys, "argv", ["eval_recommendations.py", "--source", "groups"])
+
+    with pytest.raises(SystemExit):
+        await eval_main()
+    assert "embeddings" in capsys.readouterr().err

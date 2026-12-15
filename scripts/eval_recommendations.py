@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Final
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -20,11 +20,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.core.config import Settings  # noqa: E402
 from app.core.db import create_engine, create_sessionmaker  # noqa: E402
 from app.models.embedding import MovieEmbedding  # noqa: E402
-from app.models.group import Group, GroupMembership, GroupMovie, Review  # noqa: E402
+from app.models.group import Group, GroupMovie  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
-from app.models.user import User  # noqa: E402
+from app.services import group_status  # noqa: E402
 from app.services.embeddings import EMBED_DIMENSIONS  # noqa: E402
 from app.services.recommendations import (  # noqa: E402
+    HNSW_DEPTH_MULTIPLIER,
+    HNSW_MIN_DEPTH,
     MIN_TASTE_SCORE,
     PoolOptions,
     centroid_for_movie_ids,
@@ -37,7 +39,7 @@ from app.services.recommendations import (  # noqa: E402
     taste_movie_ids,
     watched_movie_ids,
 )
-from app.services.vector_index import embedding_matches  # noqa: E402
+from app.services.vector_index import configure_hnsw, embedding_matches  # noqa: E402
 
 TOP_K: Final[int] = 25
 DEFAULT_OUT: Final[Path] = Path("/tmp/watchlog-recommendation-eval")
@@ -64,6 +66,7 @@ class StrategyResult:
     repeat_overlaps: list[float] = field(default_factory=list)
     leakages: list[int] = field(default_factory=list)
     _last_pool_by_group: dict[UUID, set[int]] = field(default_factory=dict)
+    _last_case: tuple[UUID, int] | None = None
 
     def add(
         self,
@@ -80,12 +83,15 @@ class StrategyResult:
         self.diversity.append(genre_diversity(genres))
         self.leakages.append(leakage)
         if group_id is not None:
-            current = set(hits)
-            previous = self._last_pool_by_group.get(group_id)
-            if previous is not None:
-                union = previous | current
-                self.repeat_overlaps.append(len(previous & current) / len(union) if union else 0.0)
-            self._last_pool_by_group[group_id] = current
+            case_key = (group_id, held_out_movie_id)
+            if case_key != self._last_case:
+                current = set(hits)
+                previous = self._last_pool_by_group.get(group_id)
+                if previous is not None:
+                    union = previous | current
+                    self.repeat_overlaps.append(len(previous & current) / len(union) if union else 0.0)
+                self._last_pool_by_group[group_id] = current
+                self._last_case = case_key
         if member_coverage is not None:
             self.member_coverages.append(member_coverage)
         if fairness is not None:
@@ -261,22 +267,13 @@ async def load_group_member_metrics(
     settings: Settings,
     group_id: UUID,
 ) -> GroupMemberMetrics | None:
+    active_reviews = group_status.active_review_rows(group_id=group_id).subquery()
     rows = await session.execute(
-        select(Review.user_id, MovieEmbedding.embedding)
-        .join(GroupMovie, GroupMovie.id == Review.group_movie_id)
-        .join(
-            GroupMembership,
-            and_(
-                GroupMembership.user_id == Review.user_id,
-                GroupMembership.group_id == GroupMovie.group_id,
-            ),
-        )
-        .join(User, User.id == Review.user_id)
+        select(active_reviews.c.user_id, MovieEmbedding.embedding)
+        .join(GroupMovie, GroupMovie.id == active_reviews.c.group_movie_id)
         .join(MovieEmbedding, MovieEmbedding.movie_id == GroupMovie.movie_id)
         .where(
-            GroupMovie.group_id == group_id,
-            Review.score >= MIN_TASTE_SCORE,
-            User.is_active.is_(True),
+            active_reviews.c.score >= MIN_TASTE_SCORE,
             *embedding_matches(settings.embedding_model, settings.embedding_model_digest, EMBED_DIMENSIONS),
         )
     )
@@ -286,6 +283,7 @@ async def load_group_member_metrics(
     if not by_member:
         return None
     profiles = {member_id: _mean_vector(vectors) for member_id, vectors in by_member.items()}
+    await configure_hnsw(session, max(MEMBER_TOP_AFFINITIES * HNSW_DEPTH_MULTIPLIER, HNSW_MIN_DEPTH))
     top_affinities: dict[int, frozenset[int]] = {}
     for member_id, profile in profiles.items():
         matches = await session.scalars(
@@ -539,7 +537,7 @@ def write_report(
     cases: Sequence[EvaluationCase],
     results: dict[str, StrategyResult],
     limit: int,
-    blend_weight: float | None = None,
+    blend_weight: float,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = [

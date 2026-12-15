@@ -118,17 +118,17 @@ def run_coverage(session: Session, model: str, model_digest: str) -> None:
     for row in embedding_coverage(session, model=model, model_digest=model_digest):
         logger.info(
             "embedding coverage: tier=%s bucket=%s movies=%s embedded=%s coverage=%.3f",
-            row["tier"],
-            row["vote_bucket"],
-            row["movies"],
-            row["embedded"],
-            row["coverage"],
+            row.tier,
+            row.vote_bucket,
+            row.movies,
+            row.embedded,
+            row.coverage,
             extra={
-                "tier": row["tier"],
-                "vote_bucket": row["vote_bucket"],
-                "movies": row["movies"],
-                "embedded": row["embedded"],
-                "coverage": row["coverage"],
+                "tier": row.tier,
+                "vote_bucket": row.vote_bucket,
+                "movies": row.movies,
+                "embedded": row.embedded,
+                "coverage": row.coverage,
             },
         )
 

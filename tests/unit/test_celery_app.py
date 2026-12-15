@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from app.celery_app import create_celery_app
 from app.core.config import Settings
 from app.tasks.health import ping
@@ -61,3 +63,22 @@ def test_ping_task_runs_without_a_broker() -> None:
     result = ping.apply()
 
     assert result.get() == "pong"
+
+
+def test_production_compose_allowlist_covers_deck_flags() -> None:
+    compose = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    expected = {
+        "WATCHLOG_DECK_TIER_ENABLED": "false",
+        "WATCHLOG_SIGNAL_DAILY_POPULARITY_ENABLED": "false",
+        "WATCHLOG_SIGNAL_PROMOTION_ENABLED": "false",
+        "WATCHLOG_SIGNAL_POPULARITY_MIN_VOTES": "100",
+        "WATCHLOG_SIGNAL_PROMOTION_MIN_VOTES": "500",
+        "WATCHLOG_SIGNAL_EXPORT_FALLBACK_DAYS": "2",
+        "MDBLIST_API_KEY": "",
+        "WATCHLOG_MDBLIST_FILL_ENABLED": "false",
+        "WATCHLOG_MDBLIST_MAX_BATCHES_PER_RUN": "10",
+        "WATCHLOG_EXTERNAL_BLEND_WEIGHT": "0",
+        "WATCHLOG_EMBEDDING_TIER_ENABLED": "false",
+    }
+    for key, default in expected.items():
+        assert f"{key}: ${{{key}:-{default}}}" in compose
