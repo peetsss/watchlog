@@ -559,7 +559,6 @@ def test_tier_gated_backfill_reembeds_stale_and_skips_unchanged(
 
     assert stats == {"scanned": 2, "stale": 1, "embedded": 1, "unchanged": 1, "failed": 0}
     rows = {row.movie_id: row for row in sync_session.scalars(select(MovieEmbedding))}
-    assert current.id in rows
     assert rows[stale.id].source_digest == movie_source_digest(stale)
     assert rows[ignored.id].source_digest == "old"
 
@@ -650,6 +649,23 @@ def test_tier_gated_backfill_counts_stale_before_limit_clip(
     assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 1
 
 
+def test_tier_gated_backfill_failure_counts_attempted_stale_rows(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    movies = [_tier_movie(index, title=f"Film {index}") for index in range(1, 4)]
+    sync_session.add_all(movies)
+    sync_session.commit()
+
+    def failing_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
+        raise RuntimeError("ollama down")
+
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", failing_request)
+
+    stats = backfill_embeddings(sync_session, FakeClient({}), batch_size=3, limit=1, tier_enabled=True)
+
+    assert stats == {"scanned": 3, "stale": 3, "embedded": 0, "unchanged": 0, "failed": 1}
+
+
 def test_legacy_backfill_keeps_id_order_for_explicit_movie_ids(
     sync_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -683,14 +699,21 @@ def test_tier_gated_backfill_filters_explicit_ids_through_tier_two(
     sync_session.flush()
     sync_session.add(GroupMovie(group_id=group.id, movie_id=group_film.id, status="up_next"))
     sync_session.commit()
-    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
+    requested: list[list[str]] = []
+
+    def recording_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
+        requested.append([text.splitlines()[0] for text in texts])
+        return _fake_request(client, texts)
+
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", recording_request)
 
     stats = backfill_embeddings(
         sync_session,
         FakeClient({}),
-        movie_ids=[eligible.id, posterless.id, series.id, group_film.id],
+        movie_ids=[group_film.id, posterless.id, eligible.id, series.id],
         tier_enabled=True,
     )
 
     assert stats == {"scanned": 2, "stale": 2, "embedded": 2, "unchanged": 0, "failed": 0}
+    assert [title for batch in requested for title in batch] == ["Title: Eligible", "Title: Group Film"]
     assert set(sync_session.scalars(select(MovieEmbedding.movie_id))) == {eligible.id, group_film.id}

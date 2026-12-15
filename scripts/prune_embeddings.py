@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Delete movie embeddings outside the embedded tier.")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--reindex", action="store_true", help="rebuild the HNSW index even when nothing is pruned")
     return parser
 
 
@@ -28,10 +29,10 @@ def main() -> int:
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     try:
         with (
-            run_logging(logger, "embedding prune", warn_when_failed=True, dry_run=args.dry_run) as counters,
+            run_logging(logger, "embedding prune", dry_run=args.dry_run, reindex=args.reindex) as counters,
             Session(engine) as session,
         ):
-            stats = prune_out_of_tier_embeddings(session, dry_run=args.dry_run)
+            stats = prune_out_of_tier_embeddings(session, dry_run=args.dry_run, reindex=args.reindex)
             counters.update(stats)
             return 0
     finally:

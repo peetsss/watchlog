@@ -2,7 +2,7 @@ import logging
 import sys
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -104,6 +104,56 @@ def test_prune_deletes_out_of_tier_rows_and_rebuilds_the_index(sync_session: Ses
     assert reindex_count == 1
     assert prune_out_of_tier_embeddings(sync_session) == {"pruned": 0, "kept": 3}
     assert sum(1 for statement in statements if f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}" in statement) == 1
+
+
+def test_prune_reindex_flag_rebuilds_index_when_nothing_is_pruned(sync_session: Session) -> None:
+    kept = _movie(1, "Tier One")
+    sync_session.add(kept)
+    sync_session.flush()
+    sync_session.add(_embedding(kept.id))
+    sync_session.commit()
+    statements = _recording_statements(sync_session)
+
+    stats = prune_out_of_tier_embeddings(sync_session, reindex=True)
+
+    assert stats == {"pruned": 0, "kept": 1}
+    assert any(f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}" in statement for statement in statements)
+
+
+def test_main_reindex_flag_rebuilds_when_nothing_is_pruned(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    kept = _movie(1, "Tier One")
+    sync_session.add(kept)
+    sync_session.flush()
+    sync_session.add(_embedding(kept.id))
+    sync_session.commit()
+    statements: list[str] = []
+
+    def capture(
+        conn: object, cursor: object, statement: str, parameters: object, context: object, executemany: bool
+    ) -> None:
+        statements.append(statement)
+
+    def recording_create_engine(url: str, **kwargs: object) -> object:
+        created = create_engine(url, **kwargs)
+        event.listen(created, "before_cursor_execute", capture)
+        return created
+
+    monkeypatch.setattr(prune_script, "create_engine", recording_create_engine)
+    monkeypatch.setattr(prune_script, "get_settings", lambda: test_settings)
+    monkeypatch.setattr(sys, "argv", ["prune_embeddings.py", "--reindex"])
+
+    with caplog.at_level(logging.INFO, logger="scripts.prune_embeddings"):
+        exit_code = prune_script.main()
+
+    assert exit_code == 0
+    assert any(f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}" in statement for statement in statements)
+    finished = [record for record in caplog.records if "embedding prune finished" in record.getMessage()]
+    assert finished[-1].pruned == 0
 
 
 def test_main_logs_counters_and_deletes_rows(

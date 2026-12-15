@@ -10,7 +10,7 @@ from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.models.embedding import EMBED_DIMENSIONS, MovieEmbedding
+from app.models.embedding import EMBED_DIMENSIONS, EMBEDDING_HNSW_INDEX, MovieEmbedding
 from app.models.movie import Movie
 from app.services.batch import BatchWriter
 from app.services.recommendations import embedded_tier_conditions
@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_OLLAMA_URL: Final[str] = "http://127.0.0.1:11434"
 DEFAULT_MODEL: Final[str] = "harrier-0.6b:f16"
 DEFAULT_MODEL_DIGEST: Final[str] = "harrier-0.6b-f16"
-EMBEDDING_HNSW_INDEX: Final[str] = "ix_movie_embeddings_hnsw"
 
 MAX_OVERVIEW_CHARS: Final[int] = 1500
 MAX_KEYWORDS: Final[int] = 30
@@ -218,22 +217,26 @@ def _iter_movie_batches(
                 return
             cursor = movies[-1].id
             yield movies
-
-    cursor_votes: int | None = None
-    cursor_id = 0
-    while True:
-        statement = select(Movie).where(*embedded_tier_conditions()).order_by(votes.desc(), Movie.id).limit(batch_size)
-        if cursor_votes is not None:
-            statement = statement.where(or_(votes < cursor_votes, and_(votes == cursor_votes, Movie.id > cursor_id)))
-        movies = list(session.scalars(statement))
-        if not movies:
-            return
-        last = movies[-1]
-        next_cursor_votes = int(last.vote_count or 0)
-        next_cursor_id = last.id
-        yield movies
-        cursor_votes = next_cursor_votes
-        cursor_id = next_cursor_id
+    else:
+        cursor_votes: int | None = None
+        cursor_id = 0
+        while True:
+            statement = (
+                select(Movie).where(*embedded_tier_conditions()).order_by(votes.desc(), Movie.id).limit(batch_size)
+            )
+            if cursor_votes is not None:
+                statement = statement.where(
+                    or_(votes < cursor_votes, and_(votes == cursor_votes, Movie.id > cursor_id))
+                )
+            movies = list(session.scalars(statement))
+            if not movies:
+                return
+            last = movies[-1]
+            next_cursor_votes = int(last.vote_count or 0)
+            next_cursor_id = last.id
+            yield movies
+            cursor_votes = next_cursor_votes
+            cursor_id = next_cursor_id
 
 
 def _embedding_stats(*, scanned: int, stale: int, embedded: int, unchanged: int, failed: int) -> dict[str, int]:
@@ -364,7 +367,7 @@ def backfill_embeddings(
     )
 
 
-def prune_out_of_tier_embeddings(session: Session, *, dry_run: bool = False) -> dict[str, int]:
+def prune_out_of_tier_embeddings(session: Session, *, dry_run: bool = False, reindex: bool = False) -> dict[str, int]:
     keep = select(Movie.id).where(*embedded_tier_conditions())
     total = int(session.scalar(select(func.count()).select_from(MovieEmbedding)) or 0)
     pruned = int(
@@ -372,10 +375,12 @@ def prune_out_of_tier_embeddings(session: Session, *, dry_run: bool = False) -> 
         or 0
     )
     kept = total - pruned
-    if dry_run or pruned == 0:
+    if dry_run:
         return {"pruned": pruned, "kept": kept}
-    session.execute(delete(MovieEmbedding).where(MovieEmbedding.movie_id.not_in(keep)))
-    session.commit()
-    session.execute(text(f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}"))
-    session.commit()
+    if pruned > 0:
+        session.execute(delete(MovieEmbedding).where(MovieEmbedding.movie_id.not_in(keep)))
+        session.commit()
+    if pruned > 0 or reindex:
+        session.execute(text(f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}"))
+        session.commit()
     return {"pruned": pruned, "kept": kept}

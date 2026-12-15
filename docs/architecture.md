@@ -317,8 +317,10 @@ snapshot, never a live list render.
   catalogue imports stop enqueueing per-title embedding tasks; the sweep owns bulk
   work. Sweep counters are `scanned`, `stale`, `embedded`, `unchanged` and
   `failed`. `scripts/prune_embeddings.py` deletes existing out-of-tier vectors and
-  rebuilds the HNSW index (`--dry-run` reports counts without changing data). The
-  flag off restores whole-catalogue selection and import enqueueing.
+  rebuilds the HNSW index (`--dry-run` reports counts without changing data;
+  `--reindex` rebuilds the index even when nothing is pruned, recovering from a
+  failed rebuild). The flag off restores whole-catalogue selection and import
+  enqueueing.
 - Deck-tier films also carry an internal-only multi-source quality signal from
   MDBList (never displayed): per-source ratings (IMDb, Letterboxd, Rotten
   Tomatoes critics/audience, Metacritic, Trakt) are stored in

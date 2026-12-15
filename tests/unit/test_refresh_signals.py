@@ -237,3 +237,25 @@ def test_main_promote_enqueues_embeddings_when_tier_flag_off(
     movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11))
     assert movie is not None
     assert enqueued == [movie.id]
+
+
+def test_main_promote_skips_embedding_enqueue_when_tier_flag_on(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enqueued: list[int] = []
+    gated_settings = test_settings.model_copy(update={"embedding_tier_enabled": True})
+    client = _promote_client({(None, 1): {"total_pages": 1, "results": [_item(12)]}})
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    monkeypatch.setattr(refresh_signals_script, "get_settings", lambda: gated_settings)
+    monkeypatch.setattr(
+        refresh_signals_script,
+        "sync_tmdb_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+    monkeypatch.setattr(sys, "argv", ["refresh_signals.py", "promote"])
+
+    assert refresh_signals_script.main() == 0
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 12)) is not None
+    assert enqueued == []
