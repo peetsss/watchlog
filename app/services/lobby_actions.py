@@ -36,7 +36,7 @@ from app.services import lobby_pool
 from app.services.identity import Viewer
 from app.services.lobby_pipeline import perform_game_action, perform_removal
 from app.services.lobby_store import SaveOutcome, host_participant, load_game, participants
-from app.services.recommendations import PoolOptions
+from app.services.recommendations import pool_options_from_settings
 
 Payload = Mapping[str, object]
 ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[SaveOutcome]]
@@ -120,7 +120,7 @@ async def _prepare_start(
         lobby,
         model=settings.embedding_model,
         model_digest=settings.embedding_model_digest,
-        pool_options=PoolOptions(deck_tier_enabled=settings.deck_tier_enabled),
+        pool_options=pool_options_from_settings(settings),
     )
     if selection is not None:
         lobby.pool = selection.movie_ids

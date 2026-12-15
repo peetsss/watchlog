@@ -310,6 +310,25 @@ snapshot, never a live list render.
   (`WATCHLOG_SIGNAL_DAILY_POPULARITY_ENABLED`, `WATCHLOG_SIGNAL_PROMOTION_ENABLED`)
   and every signal write stamps `movies.signals_refreshed_at`.
   `scripts/refresh_signals.py daily|promote` runs either pass manually.
+- Deck-tier films also carry an internal-only multi-source quality signal from
+  MDBList (never displayed): per-source ratings (IMDb, Letterboxd, Rotten
+  Tomatoes critics/audience, Metacritic, Trakt) are stored in
+  `movie_external_ratings`, and the movie row caches an own blend
+  (`external_score`, TMDB excluded, sources weighted by log vote count over
+  normalised scores) plus its sync time and MDBList's aggregate as an evaluation
+  comparator. The fill (`scripts/fill_external_scores.py`, daily flag-gated job)
+  works in batches of at most 200 TMDB ids ordered by evergreen rank, stops on
+  the API's daily quota headers (clean stop), and refreshes titles weekly. The
+  free tier allows 1,000 requests per day and counts one request per batch
+  (verified against the live API: a 3-title batch decremented
+  `X-RateLimit-Remaining` from 1000 to 999). Titles missing from a response are
+  stamped synced with their stored per-source rows removed, so the table always
+  reflects the last response. A Postgres advisory lock serialises fill runs: an
+  overlapping run exits cleanly with `already_running=1` instead of colliding on
+  the per-source rows. The
+  blend enters the evergreen rank as `(1-w)·evergreen + w·external` with
+  `WATCHLOG_EXTERNAL_BLEND_WEIGHT` defaulting to 0 and missing external data
+  falling back to evergreen alone.
 
 ## 11. Background jobs
 
@@ -326,6 +345,7 @@ snapshot, never a live list render.
 | `catalog.sync_recent_series` | daily 05:25 | Discover, insert, refresh series |
 | `catalog.refresh_daily_popularity` | daily 04:30 | Refresh popularity from the TMDB daily export (flag-gated) |
 | `catalog.promote_catalogue` | weekly Mon 06:00 | Import/refresh high-vote movies at the deck gate (flag-gated) |
+| `catalog.fill_external_scores` | daily 05:45 | Fill internal MDBList ratings for the deck tier (flag-gated) |
 
 Workers initialise settings, logging, Sentry and a sync engine per process;
 results are ignored. State lives in Postgres. Import/backfill commands live in

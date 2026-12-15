@@ -82,6 +82,10 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
                 "task": "watchlog.catalog.promote_catalogue",
                 "schedule": crontab(day_of_week=1, hour=6, minute=0),
             },
+            "fill-external-scores": {
+                "task": "watchlog.catalog.fill_external_scores",
+                "schedule": crontab(hour=5, minute=45),
+            },
             "sweep-movie-embeddings": {
                 "task": "watchlog.embeddings.sweep",
                 "schedule": crontab(hour=3, minute=0),

@@ -2,6 +2,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from app.celery_app import celery_app
+from app.clients.mdblist import mdblist_client
 from app.clients.tmdb import sync_tmdb_client
 from app.clients.tmdb_exports import tmdb_daily_export_client
 from app.core.config import get_settings
@@ -19,6 +20,7 @@ from app.services.catalog import (
 from app.services.catalog import (
     refresh_daily_popularity as refresh_daily_popularity_pass,
 )
+from app.services.mdblist import ExternalFillStats, fill_external_scores
 from app.workers.runtime import get_worker_runtime
 
 logger = logging.getLogger(__name__)
@@ -119,3 +121,29 @@ def promote_catalogue_task() -> dict[str, int]:
     if not get_settings().signal_promotion_enabled:
         return PromotionStats().to_dict()
     return _promote_catalogue()
+
+
+def _fill_external_scores() -> dict[str, int]:
+    settings = get_settings()
+    sessionmaker = get_worker_runtime().sessionmaker
+    with (
+        run_logging(
+            logger,
+            "MDBList external score fill",
+            warn_when_failed=True,
+            max_batches=settings.mdblist_max_batches_per_run,
+        ) as counters,
+        mdblist_client(settings) as client,
+        sessionmaker() as session,
+    ):
+        stats = fill_external_scores(session, client, max_batches=settings.mdblist_max_batches_per_run)
+        counters.update(stats.to_dict())
+        counters["failed"] = stats.failed_batches
+        return stats.to_dict()
+
+
+@celery_app.task(name="watchlog.catalog.fill_external_scores")
+def fill_external_scores_task() -> dict[str, int]:
+    if not get_settings().mdblist_fill_enabled:
+        return ExternalFillStats().to_dict()
+    return _fill_external_scores()

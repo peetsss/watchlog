@@ -176,7 +176,11 @@ async def _weighted_filter_matches(
         statement = (
             select(Movie.id)
             .where(or_(*conditions), *recommendations.deck_eligible_conditions())
-            .order_by(score.desc(), *recommendations.evergreen_order(mean_score), Movie.id)
+            .order_by(
+                score.desc(),
+                *recommendations.evergreen_order(mean_score, pool_options.external_blend_weight),
+                Movie.id,
+            )
             .limit(limit)
         )
     else:

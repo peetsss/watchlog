@@ -27,6 +27,10 @@ def test_celery_uses_the_configured_broker_and_ignores_results() -> None:
     assert promote_schedule.day_of_week == {1}
     assert promote_schedule.hour == {6}
     assert promote_schedule.minute == {0}
+    assert app.conf.beat_schedule["fill-external-scores"]["task"] == "watchlog.catalog.fill_external_scores"
+    fill_schedule = app.conf.beat_schedule["fill-external-scores"]["schedule"]
+    assert fill_schedule.hour == {5}
+    assert fill_schedule.minute == {45}
 
 
 def test_signal_settings_default_to_disabled_jobs() -> None:
@@ -37,6 +41,19 @@ def test_signal_settings_default_to_disabled_jobs() -> None:
     assert defaults.signal_popularity_min_votes == 100
     assert defaults.signal_promotion_min_votes == 500
     assert defaults.signal_export_fallback_days == 2
+    assert defaults.mdblist_fill_enabled is False
+    assert defaults.mdblist_max_batches_per_run == 10
+    assert defaults.external_blend_weight == 0.0
+
+
+def test_external_blend_weight_must_be_a_fraction() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    for invalid in (-0.1, 1.5):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, external_blend_weight=invalid)
+    assert Settings(_env_file=None, external_blend_weight=1.0).external_blend_weight == 1.0
 
 
 def test_ping_task_runs_without_a_broker() -> None:

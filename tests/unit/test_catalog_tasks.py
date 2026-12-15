@@ -10,13 +10,14 @@ from app.clients.tmdb_exports import PopularityRow
 from app.core.config import Settings
 from app.models.movie import Movie
 from app.tasks.catalog import (
+    fill_external_scores_task,
     promote_catalogue_task,
     refresh_daily_popularity,
     sync_recent_movies,
     sync_recent_series,
 )
 from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
-from tests.unit.fakes import FakeDailySource
+from tests.unit.fakes import FakeDailySource, FakeExternalRatingsClient, external_title, seed_movie
 
 MOVIE_DETAILS = {
     "id": 11,
@@ -344,6 +345,122 @@ def test_refresh_daily_popularity_passes_min_votes_from_settings(
 
     assert result["updated"] == 0
     assert result["skipped"] == 1
+
+
+def test_fill_external_scores_skips_when_disabled(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed_movie(sync_session, 27205, tmdb_score=8.8)
+    client = FakeExternalRatingsClient()
+    client.titles = {27205: external_title(27205, [{"source": "imdb", "score": 88, "votes": 100}])}
+    monkeypatch.setattr(
+        "app.tasks.catalog.mdblist_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+
+    result = _apply_signal_task(
+        fill_external_scores_task, sync_session, test_settings, monkeypatch, {"mdblist_fill_enabled": False}
+    )
+
+    assert result == {
+        "batches": 0,
+        "titles": 0,
+        "ratings_stored": 0,
+        "blended": 0,
+        "missing": 0,
+        "failed_batches": 0,
+        "quota_stopped": 0,
+        "already_running": 0,
+    }
+    assert client.calls == 0
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 27205))
+    assert movie is not None
+    assert movie.external_synced_at is None
+
+
+def test_fill_external_scores_fills_when_enabled(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed_movie(sync_session, 27205, tmdb_score=8.8)
+    client = FakeExternalRatingsClient()
+    client.titles = {27205: external_title(27205, [{"source": "imdb", "score": 88, "votes": 100}])}
+    monkeypatch.setattr(
+        "app.tasks.catalog.mdblist_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+
+    result = _apply_signal_task(
+        fill_external_scores_task, sync_session, test_settings, monkeypatch, {"mdblist_fill_enabled": True}
+    )
+
+    assert result["titles"] == 1
+    assert result["blended"] == 1
+    assert result["failed_batches"] == 0
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 27205))
+    assert movie is not None
+    assert movie.external_score == pytest.approx(8.8)
+
+
+def test_fill_external_scores_warns_when_a_batch_fails(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    seed_movie(sync_session, 4242, tmdb_score=8.0)
+    client = FakeExternalRatingsClient(fail=True)
+    monkeypatch.setattr(
+        "app.tasks.catalog.mdblist_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="app.tasks.catalog"):
+        result = _apply_signal_task(
+            fill_external_scores_task,
+            sync_session,
+            test_settings,
+            monkeypatch,
+            {"mdblist_fill_enabled": True},
+        )
+
+    assert result["failed_batches"] == 1
+    finished = [record for record in caplog.records if "MDBList external score fill finished" in record.getMessage()]
+    assert finished[-1].levelno == logging.WARNING
+    assert finished[-1].failed == 1
+
+
+def test_fill_external_scores_passes_max_batches_from_settings(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for index in range(201):
+        seed_movie(sync_session, 3000 + index, tmdb_score=8.0)
+    client = FakeExternalRatingsClient()
+    client.titles = {3000 + index: external_title(3000 + index) for index in range(201)}
+    monkeypatch.setattr(
+        "app.tasks.catalog.mdblist_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+
+    result = _apply_signal_task(
+        fill_external_scores_task,
+        sync_session,
+        test_settings,
+        monkeypatch,
+        {"mdblist_fill_enabled": True, "mdblist_max_batches_per_run": 1},
+    )
+
+    assert result["batches"] == 1
+    assert result["titles"] == 200
+    assert len(client.requested) == 1
+    assert len(client.requested[0]) == 200
 
 
 def test_sync_recent_warns_when_items_failed(
