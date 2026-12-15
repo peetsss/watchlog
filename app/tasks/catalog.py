@@ -35,6 +35,7 @@ def _sync_recent(media_type: MediaType) -> dict[str, int]:
         max_pages=settings.tmdb_sync_max_pages,
         refresh_existing=True,
         min_votes=settings.tmdb_sync_min_vote_count,
+        enqueue_embeddings=not settings.embedding_tier_enabled,
     )
     with (
         run_logging(
@@ -94,7 +95,12 @@ def _promote_catalogue() -> dict[str, int]:
         sync_tmdb_client(settings) as client,
         sessionmaker() as session,
     ):
-        stats = promote_catalogue_pass(session, client, min_votes=settings.signal_promotion_min_votes)
+        stats = promote_catalogue_pass(
+            session,
+            client,
+            min_votes=settings.signal_promotion_min_votes,
+            enqueue_embeddings=not settings.embedding_tier_enabled,
+        )
         counters.update(stats.to_dict())
         return stats.to_dict()
 

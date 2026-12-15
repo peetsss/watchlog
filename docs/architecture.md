@@ -310,6 +310,17 @@ snapshot, never a live list render.
   (`WATCHLOG_SIGNAL_DAILY_POPULARITY_ENABLED`, `WATCHLOG_SIGNAL_PROMOTION_ENABLED`)
   and every signal write stamps `movies.signals_refreshed_at`.
   `scripts/refresh_signals.py daily|promote` runs either pass manually.
+- With `WATCHLOG_EMBEDDING_TIER_ENABLED` on, embedding backfills and the nightly
+  sweep select missing-or-stale vectors only for Tier 2 — deck-eligible films plus
+  group watchlist films and finished-lobby winners — ordered by vote count
+  descending, with staleness still decided by the source-digest comparison. Bulk
+  catalogue imports stop enqueueing per-title embedding tasks; the sweep owns bulk
+  work. Sweep counters are `scanned`, `stale`, `embedded`, `unchanged` and
+  `failed`. `scripts/prune_embeddings.py` deletes existing out-of-tier vectors and
+  rebuilds the HNSW index (`--dry-run` reports counts without changing data;
+  `--reindex` rebuilds the index even when nothing is pruned, recovering from a
+  failed rebuild). The flag off restores whole-catalogue selection and import
+  enqueueing.
 - Deck-tier films also carry an internal-only multi-source quality signal from
   MDBList (never displayed): per-source ratings (IMDb, Letterboxd, Rotten
   Tomatoes critics/audience, Metacritic, Trakt) are stored in

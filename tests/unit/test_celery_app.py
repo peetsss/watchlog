@@ -44,6 +44,7 @@ def test_signal_settings_default_to_disabled_jobs() -> None:
     assert defaults.mdblist_fill_enabled is False
     assert defaults.mdblist_max_batches_per_run == 10
     assert defaults.external_blend_weight == 0.0
+    assert defaults.embedding_tier_enabled is False
 
 
 def test_external_blend_weight_must_be_a_fraction() -> None:

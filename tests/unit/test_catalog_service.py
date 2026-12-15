@@ -157,6 +157,29 @@ def test_import_catalogue_items_inserts_released_and_skips_the_rest(sync_session
     assert movie.title == "A New Film"
 
 
+def test_import_catalogue_items_skips_embedding_enqueue_when_tier_gated(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    client = FakeSyncClient()
+    client.details = {(11, "movie"): MOVIE_DETAILS}
+
+    stats = import_catalogue_items(
+        sync_session,
+        client,
+        "movie",
+        [_item(11)],
+        refresh_existing=False,
+        enqueue_embeddings=False,
+    )
+
+    assert stats.inserted == 1
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie"))
+    assert movie is not None
+    assert enqueued == []
+
+
 def test_import_catalogue_items_enqueues_inserted_movies(
     sync_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -29,10 +29,12 @@ def test_refresh_task_passes_one_movie(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "app.tasks.embeddings._embed",
-        lambda movie_ids, limit: calls.append((movie_ids, limit)) or {"processed": 1, "embedded": 1, "failed": 0},
+        lambda movie_ids, limit: (
+            calls.append((movie_ids, limit)) or {"scanned": 1, "stale": 1, "embedded": 1, "unchanged": 0, "failed": 0}
+        ),
     )
 
-    assert refresh_movie_embedding(7) == {"processed": 1, "embedded": 1, "failed": 0}
+    assert refresh_movie_embedding(7) == {"scanned": 1, "stale": 1, "embedded": 1, "unchanged": 0, "failed": 0}
     assert calls == [([7], 1)]
 
 
@@ -44,10 +46,12 @@ def test_sweep_task_uses_the_configured_limit(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "app.tasks.embeddings._embed",
-        lambda movie_ids, limit: calls.append((movie_ids, limit)) or {"processed": 0, "embedded": 0, "failed": 0},
+        lambda movie_ids, limit: (
+            calls.append((movie_ids, limit)) or {"scanned": 0, "stale": 0, "embedded": 0, "unchanged": 0, "failed": 0}
+        ),
     )
 
-    assert sweep_movie_embeddings() == {"processed": 0, "embedded": 0, "failed": 0}
+    assert sweep_movie_embeddings() == {"scanned": 0, "stale": 0, "embedded": 0, "unchanged": 0, "failed": 0}
     assert calls == [(None, 42)]
 
 
@@ -59,8 +63,8 @@ def test_tasks_stop_when_the_toggle_is_off(monkeypatch) -> None:
     )
     monkeypatch.setattr("app.tasks.embeddings._embed", lambda *args, **kwargs: calls.append(1))
 
-    assert refresh_movie_embedding(7) == {"processed": 0, "embedded": 0, "failed": 0}
-    assert sweep_movie_embeddings() == {"processed": 0, "embedded": 0, "failed": 0}
+    assert refresh_movie_embedding(7) == {"scanned": 0, "stale": 0, "embedded": 0, "unchanged": 0, "failed": 0}
+    assert sweep_movie_embeddings() == {"scanned": 0, "stale": 0, "embedded": 0, "unchanged": 0, "failed": 0}
     assert calls == []
 
 
@@ -77,13 +81,13 @@ def test_embed_passes_settings_to_backfill(monkeypatch, test_settings: Settings)
 
     def fake_backfill(session, client, **kwargs) -> dict[str, int]:
         captured.update(kwargs)
-        return {"processed": 1, "embedded": 1, "failed": 0}
+        return {"scanned": 1, "stale": 1, "embedded": 1, "unchanged": 0, "failed": 0}
 
     monkeypatch.setattr("app.tasks.embeddings.backfill_embeddings", fake_backfill)
     monkeypatch.setattr("app.tasks.embeddings.httpx.Client", FakeClient)
     monkeypatch.setattr("app.tasks.embeddings.get_settings", lambda: test_settings)
     try:
-        assert _embed([1], 1) == {"processed": 1, "embedded": 1, "failed": 0}
+        assert _embed([1], 1) == {"scanned": 1, "stale": 1, "embedded": 1, "unchanged": 0, "failed": 0}
     finally:
         dispose_worker_runtime()
 
@@ -93,6 +97,34 @@ def test_embed_passes_settings_to_backfill(monkeypatch, test_settings: Settings)
     assert captured["batch_size"] == test_settings.embedding_batch_size
     assert captured["ollama_url"] == test_settings.ollama_url
     assert captured["timeout"] == test_settings.embedding_timeout_seconds
+    assert captured["tier_enabled"] is False
+
+
+def test_embed_passes_the_embedding_tier_flag(monkeypatch, test_settings: Settings) -> None:
+    init_worker_runtime(test_settings)
+    captured: dict[str, object] = {}
+    gated_settings = test_settings.model_copy(update={"embedding_tier_enabled": True})
+
+    class FakeClient:
+        def __enter__(self) -> FakeClient:
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+    def fake_backfill(session, client, **kwargs) -> dict[str, int]:
+        captured.update(kwargs)
+        return {"scanned": 0, "stale": 0, "embedded": 0, "unchanged": 0, "failed": 0}
+
+    monkeypatch.setattr("app.tasks.embeddings.backfill_embeddings", fake_backfill)
+    monkeypatch.setattr("app.tasks.embeddings.httpx.Client", FakeClient)
+    monkeypatch.setattr("app.tasks.embeddings.get_settings", lambda: gated_settings)
+    try:
+        _embed(None, 10)
+    finally:
+        dispose_worker_runtime()
+
+    assert captured["tier_enabled"] is True
 
 
 def test_embed_warns_when_batches_failed(monkeypatch, test_settings: Settings, caplog) -> None:
@@ -107,13 +139,13 @@ def test_embed_warns_when_batches_failed(monkeypatch, test_settings: Settings, c
 
     monkeypatch.setattr(
         "app.tasks.embeddings.backfill_embeddings",
-        lambda *args, **kwargs: {"processed": 3, "embedded": 1, "failed": 2},
+        lambda *args, **kwargs: {"scanned": 3, "stale": 2, "embedded": 1, "unchanged": 1, "failed": 2},
     )
     monkeypatch.setattr("app.tasks.embeddings.httpx.Client", FakeClient)
     monkeypatch.setattr("app.tasks.embeddings.get_settings", lambda: test_settings)
     try:
         with caplog.at_level(logging.WARNING, logger="app.tasks.embeddings"):
-            assert _embed([1], 3) == {"processed": 3, "embedded": 1, "failed": 2}
+            assert _embed([1], 3) == {"scanned": 3, "stale": 2, "embedded": 1, "unchanged": 1, "failed": 2}
     finally:
         dispose_worker_runtime()
 

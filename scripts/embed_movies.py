@@ -178,6 +178,7 @@ def main() -> int:
                     ollama_url=ollama_url,
                     timeout=timeout,
                     fail_fast=args.fail_fast,
+                    tier_enabled=settings.embedding_tier_enabled,
                     progress=lambda count: logger.info(
                         "embedding progress",
                         extra={"embedded": count},
