@@ -13,7 +13,7 @@ from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.movie import Movie
 from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
-from app.services.recommendations import HNSW_DEPTH_MULTIPLIER, HNSW_MIN_DEPTH
+from app.services.recommendations import HNSW_MIN_DEPTH
 from scripts.eval_recommendations import (
     MEMBER_TOP_AFFINITIES,
     STRATEGIES,
@@ -673,7 +673,7 @@ async def test_evaluate_blended_strategy_honours_blend_weight(
     weighted_settings = test_settings.model_copy(update={"external_blend_weight": 1.0})
     defaulted = await evaluate(db_session, [case], weighted_settings, limit=1, random_trials=1, seed=1)
     assert defaulted["blended"].hits == [True]
-    with pytest.raises(ValueError, match="blend_weight"):
+    with pytest.raises(ValueError, match="blend_weight must be between 0 and 1"):
         await evaluate(db_session, [case], test_settings, limit=1, random_trials=1, seed=1, blend_weight=1.5)
 
 
@@ -688,8 +688,46 @@ async def test_evaluate_validates_corpus_before_running(
         excluded_movie_ids=frozenset(),
     )
 
-    with pytest.raises(ValueError, match="embeddings"):
+    with pytest.raises(ValueError, match="evaluation requires movie embeddings"):
         await evaluate(db_session, [case], test_settings, limit=1, random_trials=1, seed=1)
+
+    unembedded = _deck_movie(944, "Unembedded", status=None, poster_path=None, tmdb_score=None, vote_count=None)
+    db_session.add(unembedded)
+    await db_session.flush()
+    db_session.add(_embedded(unembedded.id, test_settings, _axis_vector(0)))
+    await db_session.flush()
+    with pytest.raises(ValueError, match="ranking signals"):
+        await evaluate(db_session, [case], test_settings, limit=1, random_trials=1, seed=1)
+
+    eligible = _deck_movie(945, "Eligible")
+    db_session.add(eligible)
+    await db_session.flush()
+    db_session.add(_embedded(eligible.id, test_settings, _axis_vector(1)))
+    await db_session.flush()
+    with pytest.raises(ValueError, match="external scores"):
+        await evaluate(db_session, [case], test_settings, limit=1, random_trials=1, seed=1, blend_weight=0.5)
+
+
+async def test_load_group_member_metrics_returns_none_without_active_positive_reviews(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="No Signals Club")
+    user = User(username="low-only", password_hash="unused")
+    db_session.add_all([group, user])
+    await db_session.flush()
+    await _join(db_session, group, user)
+    movie = _deck_movie(946, "Low Rated")
+    db_session.add(movie)
+    await db_session.flush()
+    db_session.add(_embedded(movie.id, test_settings, _axis_vector(0)))
+    group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
+    db_session.add(group_movie)
+    await db_session.flush()
+    db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=4))
+    await db_session.flush()
+
+    assert await load_group_member_metrics(db_session, test_settings, group.id) is None
 
 
 async def test_evaluate_reports_member_coverage_fairness_and_repeat_overlap(
@@ -900,7 +938,9 @@ async def test_load_group_member_metrics_uses_active_positive_reviews(
 async def test_load_group_member_metrics_caps_affinities_and_configures_hnsw(
     db_session: AsyncSession,
     test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("scripts.eval_recommendations.HNSW_DEPTH_MULTIPLIER", 5)
     group = Group(name="Top Affinity Club")
     user = User(username="top-affinity", password_hash="unused")
     db_session.add_all([group, user])
@@ -923,7 +963,7 @@ async def test_load_group_member_metrics_caps_affinities_and_configures_hnsw(
     assert metrics is not None
     assert metrics.top_affinities[user.id] == frozenset(movie.id for movie in movies[:MEMBER_TOP_AFFINITIES])
     ef_search = await db_session.scalar(select(func.current_setting("hnsw.ef_search")))
-    assert int(ef_search or 0) == max(MEMBER_TOP_AFFINITIES * HNSW_DEPTH_MULTIPLIER, HNSW_MIN_DEPTH)
+    assert int(ef_search or 0) == max(MEMBER_TOP_AFFINITIES * 5, HNSW_MIN_DEPTH)
 
 
 async def test_pool_member_metrics_reports_partial_coverage_and_fairness(
@@ -996,11 +1036,15 @@ async def test_main_resolves_blend_weight_and_writes_report(
     assert second_payload["blend_weight"] == pytest.approx(0.5)
 
 
-async def test_main_rejects_an_invalid_blend_weight(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_main_rejects_an_invalid_blend_weight(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     monkeypatch.setattr(sys, "argv", ["eval_recommendations.py", "--blend-weight", "2"])
 
     with pytest.raises(SystemExit):
         await eval_main()
+    assert "--blend-weight must be between 0 and 1" in capsys.readouterr().err
 
 
 async def test_main_fails_loudly_without_embeddings(
