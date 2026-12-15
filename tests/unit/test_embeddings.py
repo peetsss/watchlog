@@ -495,11 +495,11 @@ def test_tier_gated_backfill_embeds_only_tier_two(sync_session: Session, monkeyp
 
 
 def test_tier_gated_backfill_orders_by_votes_descending(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    high = _tier_movie(1, title="High", vote_count=5000)
+    low = _tier_movie(1, title="Low", vote_count=50, tmdb_score=2.0)
     mid = _tier_movie(2, title="Mid", vote_count=700)
-    low = _tier_movie(3, title="Low", vote_count=50, tmdb_score=2.0)
+    high = _tier_movie(3, title="High", vote_count=5000)
     group = Group(name="Friday Film Club")
-    sync_session.add_all([high, mid, low, group])
+    sync_session.add_all([low, mid, high, group])
     sync_session.flush()
     sync_session.add(GroupMovie(group_id=group.id, movie_id=low.id, status="up_next"))
     sync_session.commit()
@@ -600,13 +600,13 @@ def test_tier_gated_backfill_paginates_tied_and_null_votes(
 ) -> None:
     group = Group(name="Friday Film Club")
     movies = [
-        _tier_movie(1, title="High A", vote_count=1000),
-        _tier_movie(2, title="High B", vote_count=1000),
-        _tier_movie(3, title="High C", vote_count=1000),
-        _tier_movie(4, title="Low A", vote_count=5, tmdb_score=4.0),
+        _tier_movie(1, title="Low A", vote_count=5, tmdb_score=4.0),
+        _tier_movie(2, title="High A", vote_count=1000),
+        _tier_movie(3, title="Null A", vote_count=None, tmdb_score=4.0),
+        _tier_movie(4, title="High B", vote_count=1000),
         _tier_movie(5, title="Low B", vote_count=5, tmdb_score=4.0),
-        _tier_movie(6, title="Null A", vote_count=None, tmdb_score=4.0),
-        _tier_movie(7, title="Null B", vote_count=None, tmdb_score=4.0),
+        _tier_movie(6, title="Null B", vote_count=None, tmdb_score=4.0),
+        _tier_movie(7, title="High C", vote_count=1000),
     ]
     sync_session.add_all([*movies, group])
     sync_session.flush()
@@ -695,7 +695,7 @@ def test_tier_gated_backfill_filters_explicit_ids_through_tier_two(
     series = _tier_movie(3, title="Series", media_type="series")
     group_film = _tier_movie(4, title="Group Film", vote_count=5, tmdb_score=4.0)
     group = Group(name="Friday Film Club")
-    sync_session.add_all([eligible, posterless, series, group_film, group])
+    sync_session.add_all([group_film, posterless, series, eligible, group])
     sync_session.flush()
     sync_session.add(GroupMovie(group_id=group.id, movie_id=group_film.id, status="up_next"))
     sync_session.commit()

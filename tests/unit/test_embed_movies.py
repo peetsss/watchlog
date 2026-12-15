@@ -93,16 +93,19 @@ def test_main_exits_one_when_batches_failed(
 def test_main_exits_zero_when_batches_succeed(
     sync_session: Session, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_backfill(session: object, client: object, **kwargs: object) -> dict[str, int]:
+        captured.update(kwargs)
+        return {"scanned": 3, "stale": 3, "embedded": 3, "unchanged": 0, "failed": 0}
+
     monkeypatch.setattr(embed_movies_script, "Settings", lambda: test_settings)
     monkeypatch.setattr(embed_movies_script.httpx, "Client", lambda: contextlib.nullcontext(object()))
-    monkeypatch.setattr(
-        embed_movies_script,
-        "backfill_embeddings",
-        lambda *args, **kwargs: {"scanned": 3, "stale": 3, "embedded": 3, "unchanged": 0, "failed": 0},
-    )
+    monkeypatch.setattr(embed_movies_script, "backfill_embeddings", fake_backfill)
     monkeypatch.setattr(sys, "argv", ["embed_movies.py"])
 
     assert main() == 0
+    assert captured["tier_enabled"] is test_settings.embedding_tier_enabled
 
 
 def test_verify_accepts_active_embeddings(sync_session: Session) -> None:

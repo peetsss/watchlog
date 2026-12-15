@@ -6,11 +6,11 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models.embedding import EMBED_DIMENSIONS, MovieEmbedding
+from app.models.embedding import EMBED_DIMENSIONS, EMBEDDING_HNSW_INDEX, MovieEmbedding
 from app.models.group import Group, GroupMovie
 from app.models.lobby import Lobby
 from app.models.movie import Movie
-from app.services.embeddings import EMBEDDING_HNSW_INDEX, prune_out_of_tier_embeddings
+from app.services.embeddings import prune_out_of_tier_embeddings
 from scripts import prune_embeddings as prune_script
 
 
@@ -104,6 +104,24 @@ def test_prune_deletes_out_of_tier_rows_and_rebuilds_the_index(sync_session: Ses
     assert reindex_count == 1
     assert prune_out_of_tier_embeddings(sync_session) == {"pruned": 0, "kept": 3}
     assert sum(1 for statement in statements if f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}" in statement) == 1
+
+
+def test_prune_dry_run_never_reindexes_even_with_reindex_flag(sync_session: Session) -> None:
+    _seed_mixed_catalogue(sync_session)
+    statements = _recording_statements(sync_session)
+
+    stats = prune_out_of_tier_embeddings(sync_session, dry_run=True, reindex=True)
+
+    assert stats == {"pruned": 1, "kept": 3}
+    assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 4
+    assert not any("REINDEX" in statement for statement in statements)
+
+
+def test_prune_handles_an_empty_table(sync_session: Session) -> None:
+    statements = _recording_statements(sync_session)
+
+    assert prune_out_of_tier_embeddings(sync_session) == {"pruned": 0, "kept": 0}
+    assert not any("REINDEX" in statement for statement in statements)
 
 
 def test_prune_reindex_flag_rebuilds_index_when_nothing_is_pruned(sync_session: Session) -> None:
