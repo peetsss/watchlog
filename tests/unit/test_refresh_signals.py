@@ -215,3 +215,25 @@ def test_main_promote_max_pages_caps_pagination(
     assert {page for page, _, _ in client.calls} == {1}
     assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 101)) is not None
     assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == 102)) is None
+
+
+def test_main_promote_enqueues_embeddings_when_tier_flag_off(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enqueued: list[int] = []
+    client = _promote_client({(None, 1): {"total_pages": 1, "results": [_item(11)]}})
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    monkeypatch.setattr(refresh_signals_script, "get_settings", lambda: test_settings)
+    monkeypatch.setattr(
+        refresh_signals_script,
+        "sync_tmdb_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+    monkeypatch.setattr(sys, "argv", ["refresh_signals.py", "promote"])
+
+    assert refresh_signals_script.main() == 0
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11))
+    assert movie is not None
+    assert enqueued == [movie.id]

@@ -100,18 +100,19 @@ def test_prune_deletes_out_of_tier_rows_and_rebuilds_the_index(sync_session: Ses
     sync_session.expire_all()
     remaining = set(sync_session.scalars(select(MovieEmbedding.movie_id)))
     assert remaining == {tier_one.id, group_film.id, winner.id}
-    assert out_of_tier.id not in remaining
-    assert any(f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}" in statement for statement in statements)
+    reindex_count = sum(1 for statement in statements if f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}" in statement)
+    assert reindex_count == 1
     assert prune_out_of_tier_embeddings(sync_session) == {"pruned": 0, "kept": 3}
+    assert sum(1 for statement in statements if f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}" in statement) == 1
 
 
-def test_main_logs_counters_and_exits_zero(
+def test_main_logs_counters_and_deletes_rows(
     sync_session: Session,
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _seed_mixed_catalogue(sync_session)
+    tier_one, group_film, winner, _ = _seed_mixed_catalogue(sync_session)
     monkeypatch.setattr(prune_script, "get_settings", lambda: test_settings)
     monkeypatch.setattr(sys, "argv", ["prune_embeddings.py"])
 
@@ -122,3 +123,26 @@ def test_main_logs_counters_and_exits_zero(
     finished = [record for record in caplog.records if "embedding prune finished" in record.getMessage()]
     assert finished[-1].pruned == 1
     assert finished[-1].kept == 3
+    sync_session.expire_all()
+    remaining = set(sync_session.scalars(select(MovieEmbedding.movie_id)))
+    assert remaining == {tier_one.id, group_film.id, winner.id}
+
+
+def test_main_dry_run_flag_keeps_rows(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _seed_mixed_catalogue(sync_session)
+    monkeypatch.setattr(prune_script, "get_settings", lambda: test_settings)
+    monkeypatch.setattr(sys, "argv", ["prune_embeddings.py", "--dry-run"])
+
+    with caplog.at_level(logging.INFO, logger="scripts.prune_embeddings"):
+        exit_code = prune_script.main()
+
+    assert exit_code == 0
+    finished = [record for record in caplog.records if "embedding prune finished" in record.getMessage()]
+    assert finished[-1].pruned == 1
+    assert finished[-1].dry_run is True
+    assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 4

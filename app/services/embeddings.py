@@ -202,7 +202,10 @@ def _iter_movie_batches(
         statement = select(Movie).where(Movie.id.in_(movie_ids))
         if tier_enabled:
             statement = statement.where(*embedded_tier_conditions())
-        movies = list(session.scalars(statement.order_by(votes.desc(), Movie.id)))
+            statement = statement.order_by(votes.desc(), Movie.id)
+        else:
+            statement = statement.order_by(Movie.id)
+        movies = list(session.scalars(statement))
         for index in range(0, len(movies), batch_size):
             yield movies[index : index + batch_size]
         return
@@ -225,10 +228,12 @@ def _iter_movie_batches(
         movies = list(session.scalars(statement))
         if not movies:
             return
-        yield movies
         last = movies[-1]
-        cursor_votes = int(last.vote_count or 0)
-        cursor_id = last.id
+        next_cursor_votes = int(last.vote_count or 0)
+        next_cursor_id = last.id
+        yield movies
+        cursor_votes = next_cursor_votes
+        cursor_id = next_cursor_id
 
 
 def _embedding_stats(*, scanned: int, stale: int, embedded: int, unchanged: int, failed: int) -> dict[str, int]:
@@ -239,6 +244,10 @@ def _embedding_stats(*, scanned: int, stale: int, embedded: int, unchanged: int,
         "unchanged": unchanged,
         "failed": failed,
     }
+
+
+def empty_embedding_stats() -> dict[str, int]:
+    return _embedding_stats(scanned=0, stale=0, embedded=0, unchanged=0, failed=0)
 
 
 def backfill_embeddings(

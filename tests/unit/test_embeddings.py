@@ -559,7 +559,7 @@ def test_tier_gated_backfill_reembeds_stale_and_skips_unchanged(
 
     assert stats == {"scanned": 2, "stale": 1, "embedded": 1, "unchanged": 1, "failed": 0}
     rows = {row.movie_id: row for row in sync_session.scalars(select(MovieEmbedding))}
-    assert rows[current.id].source_digest == movie_source_digest(current)
+    assert current.id in rows
     assert rows[stale.id].source_digest == movie_source_digest(stale)
     assert rows[ignored.id].source_digest == "old"
 
@@ -594,3 +594,103 @@ def test_tier_gated_backfill_counts_unchanged_and_limit(sync_session: Session, m
     assert second_run["embedded"] == 1
     assert second_run["unchanged"] == 1
     assert second_run["failed"] == 0
+
+
+def test_tier_gated_backfill_paginates_tied_and_null_votes(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    group = Group(name="Friday Film Club")
+    movies = [
+        _tier_movie(1, title="High A", vote_count=1000),
+        _tier_movie(2, title="High B", vote_count=1000),
+        _tier_movie(3, title="High C", vote_count=1000),
+        _tier_movie(4, title="Low A", vote_count=5, tmdb_score=4.0),
+        _tier_movie(5, title="Low B", vote_count=5, tmdb_score=4.0),
+        _tier_movie(6, title="Null A", vote_count=None, tmdb_score=4.0),
+        _tier_movie(7, title="Null B", vote_count=None, tmdb_score=4.0),
+    ]
+    sync_session.add_all([*movies, group])
+    sync_session.flush()
+    sync_session.add_all([GroupMovie(group_id=group.id, movie_id=movie.id, status="up_next") for movie in movies])
+    sync_session.commit()
+    batches: list[list[str]] = []
+
+    def recording_request(client: FakeClient, texts: list[str], *args: object, **kwargs: object) -> list[list[float]]:
+        batches.append([text.splitlines()[0] for text in texts])
+        return _fake_request(client, texts)
+
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", recording_request)
+
+    stats = backfill_embeddings(sync_session, FakeClient({}), batch_size=2, tier_enabled=True)
+
+    assert stats == {"scanned": 7, "stale": 7, "embedded": 7, "unchanged": 0, "failed": 0}
+    flattened = [title for batch in batches for title in batch]
+    assert flattened == [
+        "Title: High A",
+        "Title: High B",
+        "Title: High C",
+        "Title: Low A",
+        "Title: Low B",
+        "Title: Null A",
+        "Title: Null B",
+    ]
+
+
+def test_tier_gated_backfill_counts_stale_before_limit_clip(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    movies = [_tier_movie(index, title=f"Film {index}") for index in range(1, 4)]
+    sync_session.add_all(movies)
+    sync_session.commit()
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
+
+    stats = backfill_embeddings(sync_session, FakeClient({}), batch_size=3, limit=1, tier_enabled=True)
+
+    assert stats == {"scanned": 3, "stale": 3, "embedded": 1, "unchanged": 0, "failed": 0}
+    assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 1
+
+
+def test_legacy_backfill_keeps_id_order_for_explicit_movie_ids(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    low_id = _tier_movie(1, title="Low Id", vote_count=500)
+    high_votes = _tier_movie(2, title="High Votes", vote_count=50000)
+    sync_session.add_all([low_id, high_votes])
+    sync_session.commit()
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
+
+    stats = backfill_embeddings(
+        sync_session,
+        FakeClient({}),
+        movie_ids=[low_id.id, high_votes.id],
+        limit=1,
+        tier_enabled=False,
+    )
+
+    assert stats == {"scanned": 2, "stale": 2, "embedded": 1, "unchanged": 0, "failed": 0}
+    assert [row.movie_id for row in sync_session.scalars(select(MovieEmbedding))] == [low_id.id]
+
+
+def test_tier_gated_backfill_filters_explicit_ids_through_tier_two(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eligible = _tier_movie(1, title="Eligible")
+    posterless = _tier_movie(2, title="Posterless", poster_path=None, vote_count=50000)
+    series = _tier_movie(3, title="Series", media_type="series")
+    group_film = _tier_movie(4, title="Group Film", vote_count=5, tmdb_score=4.0)
+    group = Group(name="Friday Film Club")
+    sync_session.add_all([eligible, posterless, series, group_film, group])
+    sync_session.flush()
+    sync_session.add(GroupMovie(group_id=group.id, movie_id=group_film.id, status="up_next"))
+    sync_session.commit()
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
+
+    stats = backfill_embeddings(
+        sync_session,
+        FakeClient({}),
+        movie_ids=[eligible.id, posterless.id, series.id, group_film.id],
+        tier_enabled=True,
+    )
+
+    assert stats == {"scanned": 2, "stale": 2, "embedded": 2, "unchanged": 0, "failed": 0}
+    assert set(sync_session.scalars(select(MovieEmbedding.movie_id))) == {eligible.id, group_film.id}

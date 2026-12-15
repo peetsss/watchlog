@@ -282,3 +282,25 @@ def test_main_dry_run_incomplete_window_warns_but_exits_zero(
         and getattr(record, "complete", None) is False
         for record in caplog.records
     )
+
+
+def test_main_enqueues_embeddings_when_tier_flag_off(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enqueued: list[int] = []
+    client = ScriptFakeClient({"total_pages": 1, "results": [{"id": 994}]})
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    monkeypatch.setattr(sync_catalog_script, "get_settings", lambda: test_settings)
+    monkeypatch.setattr(
+        sync_catalog_script,
+        "sync_tmdb_client",
+        lambda settings: contextlib.nullcontext(client),
+    )
+    monkeypatch.setattr(sys, "argv", ["sync_catalog.py", "--since", "2026-01-01", "--until", "2026-01-31"])
+
+    assert sync_catalog_script.main() == 0
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 994))
+    assert movie is not None
+    assert enqueued == [movie.id]
