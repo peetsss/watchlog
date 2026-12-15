@@ -5,11 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.clients.mdblist import ExternalRating, ExternalTitle, MdbListClient, parse_movie_batch
+from app.core.config import Settings
 from app.models.movie import Movie
 from app.models.movie_external_rating import MovieExternalRating
 from app.services.mdblist import FILL_LOCK_KEY, compute_external_blend, fill_external_scores
@@ -412,13 +413,16 @@ def _fresh_synced_at(sync_session: Session, movie_id: int) -> datetime | None:
         return movie.external_synced_at
 
 
-def test_fill_stops_on_quota_remaining_header_and_keeps_committed_work(sync_session: Session) -> None:
+def test_fill_stops_on_quota_remaining_header_and_keeps_committed_work(
+    sync_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
     winner, loser = _seed_winner_with_higher_id(sync_session)
     winner_id, loser_id = winner.id, loser.id
     client = FakeExternalRatingsClient(quota_after=1)
     client.titles = {tmdb_id: _title_for(tmdb_id) for tmdb_id in (201, 202)}
 
-    stats = fill_external_scores(sync_session, client, batch_size=1, max_batches=10)
+    with caplog.at_level(logging.INFO, logger="app.services.mdblist"):
+        stats = fill_external_scores(sync_session, client, batch_size=1, max_batches=10)
 
     assert client.requested == [[202]]
     assert stats.quota_stopped == 1
@@ -426,6 +430,7 @@ def test_fill_stops_on_quota_remaining_header_and_keeps_committed_work(sync_sess
     assert stats.titles == 1
     assert _fresh_synced_at(sync_session, winner_id) is not None
     assert _fresh_synced_at(sync_session, loser_id) is None
+    assert any(getattr(record, "remaining", None) == 0 for record in caplog.records)
 
 
 def test_fill_stops_on_429_quota_error_and_keeps_committed_batch(sync_session: Session) -> None:
@@ -461,6 +466,21 @@ def test_fill_respects_max_batches(sync_session: Session) -> None:
     assert synced == 2
 
 
+def test_fill_orders_candidates_by_evergreen_not_raw_score(sync_session: Session) -> None:
+    high_score_low_votes = _seed_movie(sync_session, 201, tmdb_score=9.0, vote_count=500)
+    solid_with_many_votes = _seed_movie(sync_session, 202, tmdb_score=8.5, vote_count=100000)
+    for index in range(10):
+        _seed_movie(sync_session, 300 + index, tmdb_score=6.0, vote_count=500)
+    client = FakeExternalRatingsClient()
+    client.titles = {201: _title_for(201), 202: _title_for(202)}
+
+    fill_external_scores(sync_session, client, batch_size=1, max_batches=1)
+
+    assert high_score_low_votes.tmdb_score == 9.0
+    assert solid_with_many_votes.tmdb_score == 8.5
+    assert client.requested == [[202]]
+
+
 def test_fill_counts_failed_batches(sync_session: Session) -> None:
     _seed_movie(sync_session, 301)
     client = FakeExternalRatingsClient(fail=True)
@@ -494,26 +514,78 @@ def test_fill_rejects_invalid_batch_sizes(sync_session: Session, batch_size: int
         fill_external_scores(sync_session, FakeExternalRatingsClient(), batch_size=batch_size)
 
 
-def test_fill_skips_when_another_run_holds_the_lock(sync_session: Session) -> None:
+def _try_lock_independently(test_database: Settings) -> bool:
+    engine = create_engine(test_database.sqlalchemy_url, pool_pre_ping=True)
+    try:
+        with engine.connect() as connection:
+            acquired = bool(connection.scalar(select(func.pg_try_advisory_lock(FILL_LOCK_KEY))))
+            if acquired:
+                connection.execute(select(func.pg_advisory_unlock(FILL_LOCK_KEY)))
+                connection.commit()
+            return acquired
+    finally:
+        engine.dispose()
+
+
+def test_fill_skips_when_another_run_holds_the_lock(sync_session: Session, test_database: Settings) -> None:
     movie = _seed_movie(sync_session, 950)
     client = FakeExternalRatingsClient()
     client.titles = {950: _title_for(950)}
-
-    with Session(sync_session.get_bind()) as holder:
-        assert holder.scalar(select(func.pg_try_advisory_lock(FILL_LOCK_KEY))) is True
-        stats = fill_external_scores(sync_session, client)
-        assert holder.scalar(select(func.pg_advisory_unlock(FILL_LOCK_KEY))) is True
-        holder.commit()
+    holder_engine = create_engine(test_database.sqlalchemy_url, pool_pre_ping=True)
+    try:
+        with holder_engine.connect() as holder:
+            assert holder.scalar(select(func.pg_try_advisory_lock(FILL_LOCK_KEY))) is True
+            holder.commit()
+            stats = fill_external_scores(sync_session, client)
+    finally:
+        holder_engine.dispose()
 
     assert stats.already_running == 1
     assert client.calls == 0
     sync_session.expire_all()
     assert sync_session.get(Movie, movie.id).external_synced_at is None  # type: ignore[union-attr]
+    assert _try_lock_independently(test_database) is True
 
     retried = fill_external_scores(sync_session, client)
 
     assert retried.already_running == 0
     assert retried.titles == 1
+    assert _try_lock_independently(test_database) is True
+
+
+def test_fill_releases_the_lock_after_success(sync_session: Session, test_database: Settings) -> None:
+    _seed_movie(sync_session, 951)
+    client = FakeExternalRatingsClient()
+    client.titles = {951: _title_for(951)}
+
+    stats = fill_external_scores(sync_session, client)
+
+    assert stats.titles == 1
+    assert _try_lock_independently(test_database) is True
+
+
+def test_fill_releases_the_lock_after_a_failed_batch(sync_session: Session, test_database: Settings) -> None:
+    _seed_movie(sync_session, 952)
+    client = FakeExternalRatingsClient(fail=True)
+
+    stats = fill_external_scores(sync_session, client)
+
+    assert stats.failed_batches == 1
+    assert _try_lock_independently(test_database) is True
+
+
+def test_fill_releases_the_lock_after_an_exception(sync_session: Session, test_database: Settings) -> None:
+    _seed_movie(sync_session, 953)
+
+    class BoomClient:
+        def fetch_movie_ratings(self, tmdb_ids: list[int]) -> None:
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        fill_external_scores(sync_session, BoomClient())  # type: ignore[arg-type]
+    sync_session.rollback()
+
+    assert _try_lock_independently(test_database) is True
 
 
 def test_fill_delete_only_touches_candidates(sync_session: Session) -> None:

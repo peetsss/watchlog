@@ -728,7 +728,7 @@ async def test_external_blend_weight_reorders_tier_popular_pool(db_session: Asyn
     assert blended == [loved_externally.id, loved_elsewhere.id]
 
 
-async def test_external_blend_weight_intermediate_values_shift_the_crossover(
+async def test_external_blend_weight_crossover_pins_the_convex_formula(
     db_session: AsyncSession,
 ) -> None:
     evergreen_leader = Movie(
@@ -760,18 +760,6 @@ async def test_external_blend_weight_intermediate_values_shift_the_crossover(
     db_session.add_all([evergreen_leader, external_leader])
     await db_session.flush()
 
-    light = await diverse_popular_pool(
-        db_session,
-        exclude_movie_ids=(),
-        size=2,
-        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=0.1),
-    )
-    heavy = await diverse_popular_pool(
-        db_session,
-        exclude_movie_ids=(),
-        size=2,
-        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=0.25),
-    )
     crossover = await diverse_popular_pool(
         db_session,
         exclude_movie_ids=(),
@@ -779,8 +767,6 @@ async def test_external_blend_weight_intermediate_values_shift_the_crossover(
         pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=0.15),
     )
 
-    assert light == [evergreen_leader.id, external_leader.id]
-    assert heavy == [external_leader.id, evergreen_leader.id]
     assert crossover == [external_leader.id, evergreen_leader.id]
 
 

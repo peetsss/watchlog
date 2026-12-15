@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
 from app.clients.mdblist import MAX_BATCH_IDS, ExternalRating, ExternalRatingsClient
@@ -96,14 +97,98 @@ def _stale_candidates(session: Session, *, batch_size: int, now: datetime) -> li
     return list(rows)
 
 
-def _try_acquire_fill_lock(session: Session) -> bool:
-    return bool(session.scalar(select(func.pg_try_advisory_lock(FILL_LOCK_KEY))))
+def _lock_engine(session: Session) -> Engine:
+    bind = session.get_bind()
+    if isinstance(bind, Connection):
+        return bind.engine
+    return bind
 
 
-def _release_fill_lock(session: Session) -> None:
-    session.rollback()
-    session.execute(select(func.pg_advisory_unlock(FILL_LOCK_KEY)))
-    session.commit()
+def _acquire_fill_lock(connection: Connection) -> bool:
+    return bool(connection.scalar(select(func.pg_try_advisory_lock(FILL_LOCK_KEY))))
+
+
+def _release_fill_lock(connection: Connection) -> None:
+    connection.execute(select(func.pg_advisory_unlock(FILL_LOCK_KEY)))
+    connection.commit()
+
+
+def _fill_batches(
+    session: Session,
+    client: ExternalRatingsClient,
+    *,
+    batch_size: int,
+    max_batches: int,
+    stamp: datetime,
+) -> ExternalFillStats:
+    stats = ExternalFillStats()
+    for _ in range(max_batches):
+        candidates = _stale_candidates(session, batch_size=batch_size, now=stamp)
+        if not candidates:
+            break
+        tmdb_ids = [int(movie.tmdb_id) for movie in candidates if movie.tmdb_id is not None]
+        result = client.fetch_movie_ratings(tmdb_ids)
+        if result is None:
+            logger.error(
+                "MDBList fill batch failed for %s titles; stopping the run",
+                len(tmdb_ids),
+                extra={"batch_titles": len(tmdb_ids)},
+            )
+            return stats + ExternalFillStats(batches=1, failed_batches=1)
+        if result.quota_exhausted:
+            logger.warning(
+                "MDBList quota exhausted during fill; committed batches stand, rerun tomorrow",
+                extra={"remaining": result.remaining},
+            )
+            return stats + ExternalFillStats(batches=1, quota_stopped=1)
+        by_tmdb_id = {title.tmdb_id: title for title in result.titles}
+        batch_stats = ExternalFillStats(batches=1, titles=len(candidates))
+        session.execute(
+            delete(MovieExternalRating).where(MovieExternalRating.movie_id.in_([movie.id for movie in candidates]))
+        )
+        for movie in candidates:
+            assert movie.tmdb_id is not None
+            title = by_tmdb_id.get(int(movie.tmdb_id))
+            movie.external_synced_at = stamp
+            if title is None:
+                movie.external_score = None
+                movie.mdblist_score = None
+                batch_stats += ExternalFillStats(missing=1)
+                continue
+            for rating in title.ratings:
+                session.add(
+                    MovieExternalRating(
+                        movie_id=movie.id,
+                        source=rating.source,
+                        score=rating.score,
+                        votes=rating.votes,
+                        fetched_at=stamp,
+                    )
+                )
+                batch_stats += ExternalFillStats(ratings_stored=1)
+            blend = compute_external_blend(title.ratings)
+            movie.external_score = blend
+            movie.mdblist_score = title.aggregate_score
+            if blend is not None:
+                batch_stats += ExternalFillStats(blended=1)
+        session.commit()
+        stats += batch_stats
+        logger.info(
+            "MDBList fill batch finished: titles=%s ratings=%s blended=%s missing=%s remaining=%s",
+            batch_stats.titles,
+            batch_stats.ratings_stored,
+            batch_stats.blended,
+            batch_stats.missing,
+            result.remaining,
+            extra={**batch_stats.to_dict(), "remaining": result.remaining},
+        )
+        if result.remaining is not None and result.remaining <= 0:
+            logger.warning(
+                "MDBList quota exhausted after fill batch; rerun tomorrow",
+                extra={"remaining": result.remaining},
+            )
+            return stats + ExternalFillStats(quota_stopped=1)
+    return stats
 
 
 def fill_external_scores(
@@ -117,81 +202,21 @@ def fill_external_scores(
     if batch_size < 1 or batch_size > MAX_BATCH_IDS:
         raise ValueError(f"batch_size must be within 1..{MAX_BATCH_IDS}, got {batch_size}")
     stamp = now if now is not None else datetime.now(UTC)
-    if not _try_acquire_fill_lock(session):
-        session.rollback()
-        logger.warning(
-            "MDBList external score fill is already running; skipping this run",
-            extra={"already_running": 1},
-        )
-        return ExternalFillStats(already_running=1)
-    try:
-        stats = ExternalFillStats()
-        for _ in range(max_batches):
-            candidates = _stale_candidates(session, batch_size=batch_size, now=stamp)
-            if not candidates:
-                break
-            tmdb_ids = [int(movie.tmdb_id) for movie in candidates if movie.tmdb_id is not None]
-            result = client.fetch_movie_ratings(tmdb_ids)
-            if result is None:
-                logger.error(
-                    "MDBList fill batch failed for %s titles; stopping the run",
-                    len(tmdb_ids),
-                    extra={"batch_titles": len(tmdb_ids)},
-                )
-                return stats + ExternalFillStats(batches=1, failed_batches=1)
-            if result.quota_exhausted:
-                logger.warning(
-                    "MDBList quota exhausted during fill; committed batches stand, rerun tomorrow",
-                    extra={"remaining": result.remaining},
-                )
-                return stats + ExternalFillStats(batches=1, quota_stopped=1)
-            by_tmdb_id = {title.tmdb_id: title for title in result.titles}
-            batch_stats = ExternalFillStats(batches=1, titles=len(candidates))
-            session.execute(
-                delete(MovieExternalRating).where(MovieExternalRating.movie_id.in_([movie.id for movie in candidates]))
+    with _lock_engine(session).connect() as lock_connection:
+        if not _acquire_fill_lock(lock_connection):
+            lock_connection.rollback()
+            logger.warning(
+                "MDBList external score fill is already running; skipping this run",
+                extra={"already_running": 1},
             )
-            for movie in candidates:
-                assert movie.tmdb_id is not None
-                title = by_tmdb_id.get(int(movie.tmdb_id))
-                movie.external_synced_at = stamp
-                if title is None:
-                    movie.external_score = None
-                    movie.mdblist_score = None
-                    batch_stats += ExternalFillStats(missing=1)
-                    continue
-                for rating in title.ratings:
-                    session.add(
-                        MovieExternalRating(
-                            movie_id=movie.id,
-                            source=rating.source,
-                            score=rating.score,
-                            votes=rating.votes,
-                            fetched_at=stamp,
-                        )
-                    )
-                    batch_stats += ExternalFillStats(ratings_stored=1)
-                blend = compute_external_blend(title.ratings)
-                movie.external_score = blend
-                movie.mdblist_score = title.aggregate_score
-                if blend is not None:
-                    batch_stats += ExternalFillStats(blended=1)
-            session.commit()
-            stats += batch_stats
-            logger.info(
-                "MDBList fill batch finished: titles=%s ratings=%s blended=%s missing=%s remaining=%s",
-                batch_stats.titles,
-                batch_stats.ratings_stored,
-                batch_stats.blended,
-                batch_stats.missing,
-                result.remaining,
-                extra={**batch_stats.to_dict(), "remaining": result.remaining},
+            return ExternalFillStats(already_running=1)
+        try:
+            return _fill_batches(
+                session,
+                client,
+                batch_size=batch_size,
+                max_batches=max_batches,
+                stamp=stamp,
             )
-            if result.remaining is not None and result.remaining <= 0:
-                logger.warning(
-                    "MDBList quota exhausted after fill batch; rerun tomorrow",
-                    extra={"remaining": result.remaining},
-                )
-                return stats + ExternalFillStats(quota_stopped=1)
-        return stats
-    finally:
-        _release_fill_lock(session)
+        finally:
+            _release_fill_lock(lock_connection)
