@@ -723,6 +723,7 @@ def test_embedding_coverage_reports_tiers_and_vote_buckets(sync_session: Session
     assert rows[("tier_2", "1-99")].movies == 1
     assert rows[("tier_2", "1-99")].embedded == 1
     assert rows[("tier_2", "0")].movies == 0
+    assert rows[("tier_2", "0")].coverage == 0.0
     assert rows[("tier_2", "all")].movies == 4
     assert rows[("tier_2", "all")].embedded == 2
     assert rows[("tier_2", "all")].coverage == pytest.approx(0.5)

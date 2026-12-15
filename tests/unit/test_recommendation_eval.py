@@ -13,7 +13,9 @@ from app.models.group import Group, GroupMembership, GroupMovie, Review
 from app.models.movie import Movie
 from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
+from app.services.recommendations import HNSW_DEPTH_MULTIPLIER, HNSW_MIN_DEPTH
 from scripts.eval_recommendations import (
+    MEMBER_TOP_AFFINITIES,
     STRATEGIES,
     EvaluationCase,
     GroupMemberMetrics,
@@ -290,6 +292,8 @@ async def test_evaluate_reports_every_strategy_and_repeats_the_seed(
     for strategy in ("taste", "popularity", "fallback", "evergreen", "blended"):
         assert len(first_run[strategy].hits) == len(cases)
     assert len(first_run["random"].hits) == len(cases) * 2
+    assert len(first_run["random"].repeat_overlaps) == len(cases) - 1
+    assert first_run["random"].repeat_overlaps == second_run["random"].repeat_overlaps
     assert first_run["popularity"].mean_diversity == pytest.approx(0.0)
     assert first_run["fallback"].mean_diversity == pytest.approx(1.0)
     assert first_run["random"].hits == second_run["random"].hits
@@ -619,15 +623,16 @@ async def test_evaluate_fails_loudly_when_case_signals_are_not_embedded(
     await db_session.flush()
     db_session.add(_embedded(embedded_movie.id, test_settings, _axis_vector(0)))
     await db_session.flush()
-    case = EvaluationCase(
-        group_id=uuid4(),
-        held_out_movie_id=embedded_movie.id,
-        signal_movie_ids=(unembedded_signal.id,),
-        excluded_movie_ids=frozenset(),
-    )
+    for signal_ids in ((unembedded_signal.id,), (embedded_movie.id, unembedded_signal.id)):
+        case = EvaluationCase(
+            group_id=uuid4(),
+            held_out_movie_id=embedded_movie.id,
+            signal_movie_ids=signal_ids,
+            excluded_movie_ids=frozenset(),
+        )
 
-    with pytest.raises(ValueError, match="missing embeddings"):
-        await evaluate(db_session, [case], test_settings, limit=2, random_trials=1, seed=1)
+        with pytest.raises(ValueError, match="missing embeddings"):
+            await evaluate(db_session, [case], test_settings, limit=2, random_trials=1, seed=1)
 
 
 async def test_evaluate_blended_strategy_honours_blend_weight(
@@ -664,6 +669,27 @@ async def test_evaluate_blended_strategy_honours_blend_weight(
     assert pure_external["blended"].hits == [True]
     assert pure_evergreen["evergreen"].hits == [False]
     assert pure_external["evergreen"].hits == [False]
+
+    weighted_settings = test_settings.model_copy(update={"external_blend_weight": 1.0})
+    defaulted = await evaluate(db_session, [case], weighted_settings, limit=1, random_trials=1, seed=1)
+    assert defaulted["blended"].hits == [True]
+    with pytest.raises(ValueError, match="blend_weight"):
+        await evaluate(db_session, [case], test_settings, limit=1, random_trials=1, seed=1, blend_weight=1.5)
+
+
+async def test_evaluate_validates_corpus_before_running(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    case = EvaluationCase(
+        group_id=uuid4(),
+        held_out_movie_id=1,
+        signal_movie_ids=(2,),
+        excluded_movie_ids=frozenset(),
+    )
+
+    with pytest.raises(ValueError, match="embeddings"):
+        await evaluate(db_session, [case], test_settings, limit=1, random_trials=1, seed=1)
 
 
 async def test_evaluate_reports_member_coverage_fairness_and_repeat_overlap(
@@ -869,6 +895,35 @@ async def test_load_group_member_metrics_uses_active_positive_reviews(
     assert metrics.profiles[active.id][:2] == pytest.approx([0.5, 0.5])
     assert all(abs(value) < 1e-9 for value in metrics.profiles[active.id][2:])
     assert set(metrics.top_affinities) == {active.id}
+
+
+async def test_load_group_member_metrics_caps_affinities_and_configures_hnsw(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Top Affinity Club")
+    user = User(username="top-affinity", password_hash="unused")
+    db_session.add_all([group, user])
+    await db_session.flush()
+    await _join(db_session, group, user)
+    movies = [_deck_movie(950 + index, f"Film {index}") for index in range(27)]
+    db_session.add_all(movies)
+    await db_session.flush()
+    db_session.add_all(
+        [_embedded(movie.id, test_settings, _vector(1.0, index * 0.02)) for index, movie in enumerate(movies)]
+    )
+    group_movie = GroupMovie(group_id=group.id, movie_id=movies[0].id, status="watched")
+    db_session.add(group_movie)
+    await db_session.flush()
+    db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=8))
+    await db_session.flush()
+
+    metrics = await load_group_member_metrics(db_session, test_settings, group.id)
+
+    assert metrics is not None
+    assert metrics.top_affinities[user.id] == frozenset(movie.id for movie in movies[:MEMBER_TOP_AFFINITIES])
+    ef_search = await db_session.scalar(select(func.current_setting("hnsw.ef_search")))
+    assert int(ef_search or 0) == max(MEMBER_TOP_AFFINITIES * HNSW_DEPTH_MULTIPLIER, HNSW_MIN_DEPTH)
 
 
 async def test_pool_member_metrics_reports_partial_coverage_and_fairness(

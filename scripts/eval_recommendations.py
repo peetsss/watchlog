@@ -418,6 +418,22 @@ async def evaluate(
     member_metrics: dict[UUID, GroupMemberMetrics | None] = {}
     results = {strategy: StrategyResult() for strategy in STRATEGIES}
     for case in cases:
+        embedded_signals = set(
+            await session.scalars(
+                select(MovieEmbedding.movie_id).where(
+                    MovieEmbedding.movie_id.in_(case.signal_movie_ids),
+                    *embedding_matches(
+                        settings.embedding_model,
+                        settings.embedding_model_digest,
+                        EMBED_DIMENSIONS,
+                    ),
+                )
+            )
+        )
+        if embedded_signals != set(case.signal_movie_ids):
+            raise ValueError(
+                f"evaluation case is missing embeddings for the signal movies of held-out {case.held_out_movie_id}"
+            )
         centroid = await centroid_for_movie_ids(
             session,
             case.signal_movie_ids,
