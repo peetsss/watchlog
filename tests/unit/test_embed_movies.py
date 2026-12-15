@@ -62,6 +62,52 @@ def test_main_passes_the_embedding_tier_flag(
     assert captured["tier_enabled"] is True
 
 
+def test_main_coverage_reports_tier_and_bucket_rows(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    movie = Movie(
+        tmdb_id=1,
+        title="Covered",
+        media_type="movie",
+        status="Released",
+        poster_path="/p.jpg",
+        adult=False,
+        vote_count=900,
+        tmdb_score=7.0,
+    )
+    sync_session.add(movie)
+    sync_session.flush()
+    sync_session.add(
+        MovieEmbedding(
+            movie_id=movie.id,
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+            dimensions=EMBED_DIMENSIONS,
+            source_digest="x",
+            embedding=[0.5] * EMBED_DIMENSIONS,
+        )
+    )
+    sync_session.commit()
+    monkeypatch.setattr(embed_movies_script, "Settings", lambda: test_settings)
+    monkeypatch.setattr(sys, "argv", ["embed_movies.py", "--coverage"])
+
+    with caplog.at_level(logging.INFO, logger="scripts.embed_movies"):
+        assert main() == 0
+
+    tier_one_rows = [
+        record
+        for record in caplog.records
+        if getattr(record, "tier", None) == "tier_1" and getattr(record, "vote_bucket", None) == "500-1999"
+    ]
+    assert tier_one_rows
+    assert tier_one_rows[-1].movies == 1
+    assert tier_one_rows[-1].embedded == 1
+    assert tier_one_rows[-1].coverage == pytest.approx(1.0)
+
+
 def test_verify_exits_when_no_active_embeddings(sync_session: Session) -> None:
     with pytest.raises(SystemExit, match="no embeddings"):
         run_verify(sync_session, DEFAULT_MODEL, DEFAULT_MODEL_DIGEST)

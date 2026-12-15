@@ -17,6 +17,7 @@ from app.services.embeddings import (  # noqa: E402
     EMBED_DIMENSIONS,
     backfill_embeddings,
     build_movie_document,
+    embedding_coverage,
 )
 
 logger = logging.getLogger(__name__)
@@ -113,6 +114,25 @@ def run_verify(session: Session, model: str, model_digest: str) -> None:
         )
 
 
+def run_coverage(session: Session, model: str, model_digest: str) -> None:
+    for row in embedding_coverage(session, model=model, model_digest=model_digest):
+        logger.info(
+            "embedding coverage: tier=%s bucket=%s movies=%s embedded=%s coverage=%.3f",
+            row["tier"],
+            row["vote_bucket"],
+            row["movies"],
+            row["embedded"],
+            row["coverage"],
+            extra={
+                "tier": row["tier"],
+                "vote_bucket": row["vote_bucket"],
+                "movies": row["movies"],
+                "embedded": row["embedded"],
+                "coverage": row["coverage"],
+            },
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Backfill movie embeddings from Ollama.")
     parser.add_argument("--limit", type=int, default=None)
@@ -125,6 +145,7 @@ def main() -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument("--verify", action="store_true")
+    modes.add_argument("--coverage", action="store_true")
     parser.add_argument("--fail-fast", action="store_true", help="abort on the first failed batch")
     args = parser.parse_args()
 
@@ -153,6 +174,9 @@ def main() -> int:
                 return 0
             if args.verify:
                 run_verify(session, model, model_digest)
+                return 0
+            if args.coverage:
+                run_coverage(session, model, model_digest)
                 return 0
 
             with (

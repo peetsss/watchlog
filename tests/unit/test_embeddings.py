@@ -13,6 +13,7 @@ from app.services.embeddings import (
     backfill_embeddings,
     build_movie_document,
     clean_names,
+    embedding_coverage,
     format_query_for_embedding,
     movie_source_digest,
     normalize_text,
@@ -647,6 +648,61 @@ def test_tier_gated_backfill_counts_stale_before_limit_clip(
 
     assert stats == {"scanned": 3, "stale": 3, "embedded": 1, "unchanged": 0, "failed": 0}
     assert len(sync_session.scalars(select(MovieEmbedding)).all()) == 1
+
+
+def test_embedding_coverage_reports_tiers_and_vote_buckets(sync_session: Session) -> None:
+    eligible_embedded = _tier_movie(1, title="Eligible Embedded", vote_count=600)
+    eligible_missing = _tier_movie(2, title="Eligible Missing", vote_count=2500)
+    out_of_tier = _tier_movie(3, title="Out Of Tier", vote_count=50, tmdb_score=4.0)
+    group_film = _tier_movie(4, title="Group Film", vote_count=5, tmdb_score=4.0)
+    group = Group(name="Coverage Club")
+    sync_session.add_all([eligible_embedded, eligible_missing, out_of_tier, group_film, group])
+    sync_session.flush()
+    sync_session.add(GroupMovie(group_id=group.id, movie_id=group_film.id, status="up_next"))
+    sync_session.add_all(
+        [
+            MovieEmbedding(
+                movie_id=eligible_embedded.id,
+                model=DEFAULT_MODEL,
+                model_digest=DEFAULT_MODEL_DIGEST,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="d",
+                embedding=fake_vector(0.1),
+            ),
+            MovieEmbedding(
+                movie_id=group_film.id,
+                model=DEFAULT_MODEL,
+                model_digest=DEFAULT_MODEL_DIGEST,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="d",
+                embedding=fake_vector(0.2),
+            ),
+        ]
+    )
+    sync_session.commit()
+
+    rows = {
+        (row["tier"], row["vote_bucket"]): row
+        for row in embedding_coverage(sync_session, model=DEFAULT_MODEL, model_digest=DEFAULT_MODEL_DIGEST)
+    }
+
+    assert rows[("tier_1", "500-1999")]["movies"] == 1
+    assert rows[("tier_1", "500-1999")]["embedded"] == 1
+    assert rows[("tier_1", "500-1999")]["coverage"] == pytest.approx(1.0)
+    assert rows[("tier_1", "2000-9999")]["movies"] == 1
+    assert rows[("tier_1", "2000-9999")]["embedded"] == 0
+    assert rows[("tier_1", "all")]["movies"] == 2
+    assert rows[("tier_1", "all")]["embedded"] == 1
+    assert rows[("tier_1", "all")]["coverage"] == pytest.approx(0.5)
+    assert rows[("tier_2", "1-99")]["movies"] == 1
+    assert rows[("tier_2", "1-99")]["embedded"] == 1
+    assert rows[("tier_2", "all")]["movies"] == 3
+    assert rows[("tier_2", "all")]["embedded"] == 2
+    assert rows[("tier_2", "all")]["coverage"] == pytest.approx(2 / 3)
+    assert rows[("tier_0", "500-1999")]["movies"] == 1
+    assert rows[("tier_0", "500-1999")]["embedded"] == 1
+    assert rows[("tier_0", "2000-9999")]["movies"] == 1
+    assert rows[("tier_0", "2000-9999")]["embedded"] == 0
 
 
 def test_tier_gated_backfill_failure_counts_attempted_stale_rows(

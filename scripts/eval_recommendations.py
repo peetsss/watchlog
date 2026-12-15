@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import random
 import sys
 from collections.abc import Sequence
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Final
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -19,11 +20,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.core.config import Settings  # noqa: E402
 from app.core.db import create_engine, create_sessionmaker  # noqa: E402
 from app.models.embedding import MovieEmbedding  # noqa: E402
-from app.models.group import Group  # noqa: E402
+from app.models.group import Group, GroupMembership, GroupMovie, Review  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
+from app.models.user import User  # noqa: E402
 from app.services.embeddings import EMBED_DIMENSIONS  # noqa: E402
 from app.services.recommendations import (  # noqa: E402
+    MIN_TASTE_SCORE,
+    PoolOptions,
     centroid_for_movie_ids,
+    deck_eligible_conditions,
     diverse_popular_pool,
     genre_diversity,
     popular_pool,
@@ -36,7 +41,10 @@ from app.services.vector_index import embedding_matches  # noqa: E402
 
 TOP_K: Final[int] = 25
 DEFAULT_OUT: Final[Path] = Path("/tmp/watchlog-recommendation-eval")
-STRATEGIES: Final[tuple[str, ...]] = ("taste", "popularity", "fallback", "random")
+STRATEGIES: Final[tuple[str, ...]] = ("taste", "popularity", "fallback", "evergreen", "blended", "random")
+MEMBER_TOP_AFFINITIES: Final[int] = 25
+FAIRNESS_MEAN_WEIGHT: Final[float] = 0.7
+FAIRNESS_LEAST_WEIGHT: Final[float] = 0.3
 
 
 @dataclass(frozen=True)
@@ -51,10 +59,37 @@ class EvaluationCase:
 class StrategyResult:
     hits: list[bool] = field(default_factory=list)
     diversity: list[float] = field(default_factory=list)
+    member_coverages: list[float] = field(default_factory=list)
+    fairness_scores: list[float] = field(default_factory=list)
+    repeat_overlaps: list[float] = field(default_factory=list)
+    leakages: list[int] = field(default_factory=list)
+    _last_pool_by_group: dict[UUID, set[int]] = field(default_factory=dict)
 
-    def add(self, held_out_movie_id: int, hits: Sequence[int], genres: Sequence[Sequence[str] | None]) -> None:
+    def add(
+        self,
+        held_out_movie_id: int,
+        hits: Sequence[int],
+        genres: Sequence[Sequence[str] | None],
+        *,
+        group_id: UUID | None = None,
+        leakage: int = 0,
+        member_coverage: float | None = None,
+        fairness: float | None = None,
+    ) -> None:
         self.hits.append(held_out_movie_id in hits)
         self.diversity.append(genre_diversity(genres))
+        self.leakages.append(leakage)
+        if group_id is not None:
+            current = set(hits)
+            previous = self._last_pool_by_group.get(group_id)
+            if previous is not None:
+                union = previous | current
+                self.repeat_overlaps.append(len(previous & current) / len(union) if union else 0.0)
+            self._last_pool_by_group[group_id] = current
+        if member_coverage is not None:
+            self.member_coverages.append(member_coverage)
+        if fairness is not None:
+            self.fairness_scores.append(fairness)
 
     @property
     def hit_rate(self) -> float:
@@ -63,6 +98,22 @@ class StrategyResult:
     @property
     def mean_diversity(self) -> float:
         return sum(self.diversity) / len(self.diversity) if self.diversity else 0.0
+
+    @property
+    def mean_member_coverage(self) -> float:
+        return sum(self.member_coverages) / len(self.member_coverages) if self.member_coverages else 0.0
+
+    @property
+    def mean_fairness(self) -> float:
+        return sum(self.fairness_scores) / len(self.fairness_scores) if self.fairness_scores else 0.0
+
+    @property
+    def mean_repeat_overlap(self) -> float:
+        return sum(self.repeat_overlaps) / len(self.repeat_overlaps) if self.repeat_overlaps else 0.0
+
+    @property
+    def leakage_count(self) -> int:
+        return sum(self.leakages)
 
 
 def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
@@ -74,6 +125,7 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser.add_argument("--synthetic-likes", type=int, default=5)
     parser.add_argument("--random-trials", type=int, default=20)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--blend-weight", type=float, default=None)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     return parser, parser.parse_args()
 
@@ -183,6 +235,147 @@ async def movie_genres(
     return [by_id.get(movie_id) for movie_id in movie_ids]
 
 
+@dataclass(frozen=True)
+class GroupMemberMetrics:
+    profiles: dict[int, list[float]]
+    top_affinities: dict[int, frozenset[int]]
+
+
+def _mean_vector(vectors: Sequence[Sequence[float]]) -> list[float]:
+    count = len(vectors)
+    return [math.fsum(vector[index] for vector in vectors) / count for index in range(EMBED_DIMENSIONS)]
+
+
+def _normalized_cosine(left: Sequence[float], right: Sequence[float]) -> float:
+    dot = math.fsum(a * b for a, b in zip(left, right, strict=True))
+    left_norm = math.sqrt(math.fsum(a * a for a in left))
+    right_norm = math.sqrt(math.fsum(b * b for b in right))
+    if left_norm == 0.0 or right_norm == 0.0:
+        return 0.0
+    cosine = max(-1.0, min(1.0, dot / (left_norm * right_norm)))
+    return (cosine + 1.0) / 2.0
+
+
+async def load_group_member_metrics(
+    session: AsyncSession,
+    settings: Settings,
+    group_id: UUID,
+) -> GroupMemberMetrics | None:
+    rows = await session.execute(
+        select(Review.user_id, MovieEmbedding.embedding)
+        .join(GroupMovie, GroupMovie.id == Review.group_movie_id)
+        .join(
+            GroupMembership,
+            and_(
+                GroupMembership.user_id == Review.user_id,
+                GroupMembership.group_id == GroupMovie.group_id,
+            ),
+        )
+        .join(User, User.id == Review.user_id)
+        .join(MovieEmbedding, MovieEmbedding.movie_id == GroupMovie.movie_id)
+        .where(
+            GroupMovie.group_id == group_id,
+            Review.score >= MIN_TASTE_SCORE,
+            User.is_active.is_(True),
+            *embedding_matches(settings.embedding_model, settings.embedding_model_digest, EMBED_DIMENSIONS),
+        )
+    )
+    by_member: dict[int, list[list[float]]] = {}
+    for user_id, embedding in rows:
+        by_member.setdefault(int(user_id), []).append([float(value) for value in embedding])
+    if not by_member:
+        return None
+    profiles = {member_id: _mean_vector(vectors) for member_id, vectors in by_member.items()}
+    top_affinities: dict[int, frozenset[int]] = {}
+    for member_id, profile in profiles.items():
+        matches = await session.scalars(
+            select(MovieEmbedding.movie_id)
+            .where(*embedding_matches(settings.embedding_model, settings.embedding_model_digest, EMBED_DIMENSIONS))
+            .order_by(MovieEmbedding.embedding.cosine_distance(profile))
+            .limit(MEMBER_TOP_AFFINITIES)
+        )
+        top_affinities[member_id] = frozenset(int(movie_id) for movie_id in matches)
+    return GroupMemberMetrics(profiles=profiles, top_affinities=top_affinities)
+
+
+async def pool_member_metrics(
+    session: AsyncSession,
+    settings: Settings,
+    pool: Sequence[int],
+    metrics: GroupMemberMetrics | None,
+) -> tuple[float | None, float | None]:
+    if metrics is None or not pool or not metrics.profiles:
+        return None, None
+    covered = sum(1 for top in metrics.top_affinities.values() if top.intersection(pool))
+    coverage = covered / len(metrics.top_affinities)
+    rows = await session.execute(
+        select(MovieEmbedding.movie_id, MovieEmbedding.embedding).where(
+            MovieEmbedding.movie_id.in_(pool),
+            *embedding_matches(settings.embedding_model, settings.embedding_model_digest, EMBED_DIMENSIONS),
+        )
+    )
+    vectors = [[float(value) for value in embedding] for _, embedding in rows]
+    if not vectors:
+        return coverage, None
+    fairness_scores: list[float] = []
+    for vector in vectors:
+        affinities = [_normalized_cosine(vector, profile) for profile in metrics.profiles.values()]
+        fairness_scores.append(
+            FAIRNESS_MEAN_WEIGHT * (math.fsum(affinities) / len(affinities)) + FAIRNESS_LEAST_WEIGHT * min(affinities)
+        )
+    return coverage, math.fsum(fairness_scores) / len(fairness_scores)
+
+
+async def validate_evaluation_data(
+    session: AsyncSession,
+    settings: Settings,
+    *,
+    blend_weight: float,
+) -> None:
+    embedded = await session.scalar(
+        select(func.count())
+        .select_from(MovieEmbedding)
+        .where(*embedding_matches(settings.embedding_model, settings.embedding_model_digest, EMBED_DIMENSIONS))
+    )
+    if not embedded:
+        raise ValueError("evaluation requires movie embeddings for the configured model and digest")
+    signals = await session.scalar(select(func.count()).select_from(Movie).where(*deck_eligible_conditions()))
+    if not signals:
+        raise ValueError(
+            "evaluation requires ranking signals: no deck-eligible movies with votes, score, poster and Released status"
+        )
+    if blend_weight > 0:
+        external = await session.scalar(
+            select(func.count()).select_from(Movie).where(Movie.external_score.is_not(None))
+        )
+        if not external:
+            raise ValueError("blended evaluation requires external scores; run the MDBList fill first")
+
+
+async def _record_strategy(
+    session: AsyncSession,
+    settings: Settings,
+    results: dict[str, StrategyResult],
+    strategy: str,
+    case: EvaluationCase,
+    hits: Sequence[int],
+    *,
+    eligible_ids: set[int],
+    metrics: GroupMemberMetrics | None,
+) -> None:
+    genres = await movie_genres(session, hits)
+    coverage, fairness = await pool_member_metrics(session, settings, hits, metrics)
+    results[strategy].add(
+        case.held_out_movie_id,
+        hits,
+        genres,
+        group_id=case.group_id,
+        leakage=sum(1 for movie_id in hits if movie_id not in eligible_ids),
+        member_coverage=coverage,
+        fairness=fairness,
+    )
+
+
 async def select_cases(
     session: AsyncSession,
     settings: Settings,
@@ -217,7 +410,14 @@ async def evaluate(
     limit: int,
     random_trials: int,
     seed: int,
+    blend_weight: float | None = None,
 ) -> dict[str, StrategyResult]:
+    resolved_weight = settings.external_blend_weight if blend_weight is None else blend_weight
+    if not 0.0 <= resolved_weight <= 1.0:
+        raise ValueError(f"blend_weight must be between 0 and 1, got {resolved_weight}")
+    await validate_evaluation_data(session, settings, blend_weight=resolved_weight)
+    eligible_ids = set(await session.scalars(select(Movie.id).where(*deck_eligible_conditions())))
+    member_metrics: dict[UUID, GroupMemberMetrics | None] = {}
     results = {strategy: StrategyResult() for strategy in STRATEGIES}
     for case in cases:
         centroid = await centroid_for_movie_ids(
@@ -226,30 +426,40 @@ async def evaluate(
             model=settings.embedding_model,
             model_digest=settings.embedding_model_digest,
         )
-        if centroid is not None:
-            taste_hits = await rank_by_centroid(
-                session,
-                centroid,
-                exclude_movie_ids=case.excluded_movie_ids,
-                size=limit,
-                model=settings.embedding_model,
-                model_digest=settings.embedding_model_digest,
+        if centroid is None:
+            raise ValueError(
+                f"evaluation case is missing embeddings for the signal movies of held-out {case.held_out_movie_id}"
             )
-            results["taste"].add(
-                case.held_out_movie_id,
-                taste_hits,
-                await movie_genres(session, taste_hits),
-            )
+        if case.group_id not in member_metrics:
+            member_metrics[case.group_id] = await load_group_member_metrics(session, settings, case.group_id)
+        metrics = member_metrics[case.group_id]
+
+        taste_hits = await rank_by_centroid(
+            session,
+            centroid,
+            exclude_movie_ids=case.excluded_movie_ids,
+            size=limit,
+            model=settings.embedding_model,
+            model_digest=settings.embedding_model_digest,
+        )
+        await _record_strategy(
+            session, settings, results, "taste", case, taste_hits, eligible_ids=eligible_ids, metrics=metrics
+        )
 
         popularity_hits = await popular_pool(
             session,
             exclude_movie_ids=case.excluded_movie_ids,
             size=limit,
         )
-        results["popularity"].add(
-            case.held_out_movie_id,
+        await _record_strategy(
+            session,
+            settings,
+            results,
+            "popularity",
+            case,
             popularity_hits,
-            await movie_genres(session, popularity_hits),
+            eligible_ids=eligible_ids,
+            metrics=metrics,
         )
 
         fallback_hits = await diverse_popular_pool(
@@ -257,10 +467,49 @@ async def evaluate(
             exclude_movie_ids=case.excluded_movie_ids,
             size=limit,
         )
-        results["fallback"].add(
-            case.held_out_movie_id,
+        await _record_strategy(
+            session,
+            settings,
+            results,
+            "fallback",
+            case,
             fallback_hits,
-            await movie_genres(session, fallback_hits),
+            eligible_ids=eligible_ids,
+            metrics=metrics,
+        )
+
+        evergreen_hits = await diverse_popular_pool(
+            session,
+            exclude_movie_ids=case.excluded_movie_ids,
+            size=limit,
+            pool_options=PoolOptions(deck_tier_enabled=True),
+        )
+        await _record_strategy(
+            session,
+            settings,
+            results,
+            "evergreen",
+            case,
+            evergreen_hits,
+            eligible_ids=eligible_ids,
+            metrics=metrics,
+        )
+
+        blended_hits = await diverse_popular_pool(
+            session,
+            exclude_movie_ids=case.excluded_movie_ids,
+            size=limit,
+            pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=resolved_weight),
+        )
+        await _record_strategy(
+            session,
+            settings,
+            results,
+            "blended",
+            case,
+            blended_hits,
+            eligible_ids=eligible_ids,
+            metrics=metrics,
         )
 
         for trial in range(random_trials):
@@ -270,10 +519,15 @@ async def evaluate(
                 size=limit,
                 seed=seed + case.held_out_movie_id * random_trials + trial,
             )
-            results["random"].add(
-                case.held_out_movie_id,
+            await _record_strategy(
+                session,
+                settings,
+                results,
+                "random",
+                case,
                 random_hits,
-                await movie_genres(session, random_hits),
+                eligible_ids=eligible_ids,
+                metrics=metrics,
             )
     return results
 
@@ -285,6 +539,7 @@ def write_report(
     cases: Sequence[EvaluationCase],
     results: dict[str, StrategyResult],
     limit: int,
+    blend_weight: float | None = None,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -293,22 +548,32 @@ def write_report(
         f"- Source: {source}",
         f"- Cases: {len(cases)}",
         f"- K: {limit}",
+        f"- Blend weight: {blend_weight}",
         "",
-        "| strategy | hit rate@K | genre diversity |",
-        "| --- | --- | --- |",
+        "| strategy | hit rate@K | genre diversity | member coverage | fairness | repeat overlap | leakage |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for strategy in STRATEGIES:
         result = results[strategy]
-        lines.append(f"| {strategy} | {result.hit_rate:.3f} | {result.mean_diversity:.3f} |")
+        lines.append(
+            f"| {strategy} | {result.hit_rate:.3f} | {result.mean_diversity:.3f} | "
+            f"{result.mean_member_coverage:.3f} | {result.mean_fairness:.3f} | "
+            f"{result.mean_repeat_overlap:.3f} | {result.leakage_count} |"
+        )
     (out_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     payload = {
         "source": source,
         "cases": len(cases),
         "limit": limit,
+        "blend_weight": blend_weight,
         "results": {
             strategy: {
                 "hit_rate": results[strategy].hit_rate,
                 "genre_diversity": results[strategy].mean_diversity,
+                "member_coverage": results[strategy].mean_member_coverage,
+                "fairness": results[strategy].mean_fairness,
+                "repeat_overlap": results[strategy].mean_repeat_overlap,
+                "leakage_count": results[strategy].leakage_count,
                 "samples": len(results[strategy].hits),
             }
             for strategy in STRATEGIES
@@ -329,12 +594,19 @@ async def main() -> None:
         parser.error("--synthetic-likes must be at least 2")
     if args.random_trials < 1:
         parser.error("--random-trials must be positive")
+    if args.blend_weight is not None and not 0.0 <= args.blend_weight <= 1.0:
+        parser.error("--blend-weight must be between 0 and 1")
 
     settings = Settings()
+    blend_weight = settings.external_blend_weight if args.blend_weight is None else args.blend_weight
     engine = create_engine(settings)
     sessionmaker = create_sessionmaker(engine)
     try:
         async with sessionmaker() as session:
+            try:
+                await validate_evaluation_data(session, settings, blend_weight=blend_weight)
+            except ValueError as exc:
+                parser.error(str(exc))
             source, cases = await select_cases(
                 session,
                 settings,
@@ -356,6 +628,7 @@ async def main() -> None:
                 limit=args.limit,
                 random_trials=args.random_trials,
                 seed=args.seed,
+                blend_weight=blend_weight,
             )
     finally:
         await engine.dispose()
@@ -366,11 +639,16 @@ async def main() -> None:
         cases=cases,
         results=results,
         limit=args.limit,
+        blend_weight=blend_weight,
     )
     print(f"source: {source}, cases: {len(cases)}")
     for strategy in STRATEGIES:
         result = results[strategy]
-        print(f"{strategy}: hit@{args.limit}={result.hit_rate:.3f} diversity={result.mean_diversity:.3f}")
+        print(
+            f"{strategy}: hit@{args.limit}={result.hit_rate:.3f} diversity={result.mean_diversity:.3f} "
+            f"coverage={result.mean_member_coverage:.3f} fairness={result.mean_fairness:.3f} "
+            f"repeat={result.mean_repeat_overlap:.3f} leakage={result.leakage_count}"
+        )
     print(f"report written to {args.out_dir / 'report.md'}")
 
 
