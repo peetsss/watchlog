@@ -17,7 +17,7 @@ from app.tasks.catalog import (
     sync_recent_series,
 )
 from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
-from tests.unit.fakes import FakeDailySource, FakeExternalRatingsClient
+from tests.unit.fakes import FakeDailySource, FakeExternalRatingsClient, external_title, seed_movie
 
 MOVIE_DETAILS = {
     "id": 11,
@@ -352,27 +352,9 @@ def test_fill_external_scores_skips_when_disabled(
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.clients.mdblist import parse_movie_batch
-
-    sync_session.add(
-        Movie(
-            tmdb_id=27205,
-            title="Inception",
-            media_type="movie",
-            status="Released",
-            poster_path="/p.jpg",
-            adult=False,
-            vote_count=5000,
-            tmdb_score=8.8,
-        )
-    )
-    sync_session.commit()
+    seed_movie(sync_session, 27205, tmdb_score=8.8)
     client = FakeExternalRatingsClient()
-    client.titles = {
-        27205: parse_movie_batch(
-            [{"ids": {"tmdb": 27205}, "score": 87, "ratings": [{"source": "imdb", "score": 88, "votes": 100}]}]
-        )[0]
-    }
+    client.titles = {27205: external_title(27205, [{"source": "imdb", "score": 88, "votes": 100}])}
     monkeypatch.setattr(
         "app.tasks.catalog.mdblist_client",
         lambda settings: contextlib.nullcontext(client),
@@ -404,27 +386,9 @@ def test_fill_external_scores_fills_when_enabled(
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.clients.mdblist import parse_movie_batch
-
-    sync_session.add(
-        Movie(
-            tmdb_id=27205,
-            title="Inception",
-            media_type="movie",
-            status="Released",
-            poster_path="/p.jpg",
-            adult=False,
-            vote_count=5000,
-            tmdb_score=8.8,
-        )
-    )
-    sync_session.commit()
+    seed_movie(sync_session, 27205, tmdb_score=8.8)
     client = FakeExternalRatingsClient()
-    client.titles = {
-        27205: parse_movie_batch(
-            [{"ids": {"tmdb": 27205}, "score": 87, "ratings": [{"source": "imdb", "score": 88, "votes": 100}]}]
-        )[0]
-    }
+    client.titles = {27205: external_title(27205, [{"source": "imdb", "score": 88, "votes": 100}])}
     monkeypatch.setattr(
         "app.tasks.catalog.mdblist_client",
         lambda settings: contextlib.nullcontext(client),
@@ -449,19 +413,7 @@ def test_fill_external_scores_warns_when_a_batch_fails(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sync_session.add(
-        Movie(
-            tmdb_id=4242,
-            title="Fail Film",
-            media_type="movie",
-            status="Released",
-            poster_path="/p.jpg",
-            adult=False,
-            vote_count=5000,
-            tmdb_score=8.0,
-        )
-    )
-    sync_session.commit()
+    seed_movie(sync_session, 4242, tmdb_score=8.0)
     client = FakeExternalRatingsClient(fail=True)
     monkeypatch.setattr(
         "app.tasks.catalog.mdblist_client",
@@ -488,30 +440,10 @@ def test_fill_external_scores_passes_max_batches_from_settings(
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.clients.mdblist import parse_movie_batch
-
-    seeded = [
-        Movie(
-            tmdb_id=3000 + index,
-            title=f"Film {index}",
-            media_type="movie",
-            status="Released",
-            poster_path="/p.jpg",
-            adult=False,
-            vote_count=5000,
-            tmdb_score=8.0,
-        )
-        for index in range(201)
-    ]
-    sync_session.add_all(seeded)
-    sync_session.commit()
+    for index in range(201):
+        seed_movie(sync_session, 3000 + index, tmdb_score=8.0)
     client = FakeExternalRatingsClient()
-    client.titles = {
-        3000 + index: parse_movie_batch(
-            [{"ids": {"tmdb": 3000 + index}, "score": 80, "ratings": [{"source": "imdb", "score": 80, "votes": 100}]}]
-        )[0]
-        for index in range(201)
-    }
+    client.titles = {3000 + index: external_title(3000 + index) for index in range(201)}
     monkeypatch.setattr(
         "app.tasks.catalog.mdblist_client",
         lambda settings: contextlib.nullcontext(client),

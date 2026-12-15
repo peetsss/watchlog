@@ -210,6 +210,7 @@ def fill_external_scores(
                 extra={"already_running": 1},
             )
             return ExternalFillStats(already_running=1)
+        lock_connection.commit()
         try:
             return _fill_batches(
                 session,

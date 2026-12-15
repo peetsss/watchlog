@@ -6,15 +6,16 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from sqlalchemy import create_engine, func, select
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.clients.mdblist import ExternalRating, ExternalTitle, MdbListClient, parse_movie_batch
+from app.clients.mdblist import ExternalRating, MdbListClient, RatingBatchResult, parse_movie_batch
 from app.core.config import Settings
 from app.models.movie import Movie
 from app.models.movie_external_rating import MovieExternalRating
 from app.services.mdblist import FILL_LOCK_KEY, compute_external_blend, fill_external_scores
-from tests.unit.fakes import FakeExternalRatingsClient
+from tests.unit.fakes import FakeExternalRatingsClient, external_title, seed_movie
 
 RECORDED_BATCH = [
     {
@@ -270,39 +271,14 @@ def test_compute_external_blend_excludes_tmdb_and_unusable_rows() -> None:
     assert compute_external_blend(()) is None
 
 
-def _seed_movie(sync_session: Session, tmdb_id: int, **values: object) -> Movie:
-    defaults: dict[str, object] = {
-        "title": f"Film {tmdb_id}",
-        "media_type": "movie",
-        "status": "Released",
-        "poster_path": "/poster.jpg",
-        "adult": False,
-        "tmdb_score": 7.5,
-        "vote_count": 5000,
-        "popularity": 10.0,
-    }
-    defaults.update(values)
-    movie = Movie(tmdb_id=tmdb_id, **defaults)  # type: ignore[arg-type]
-    sync_session.add(movie)
-    sync_session.commit()
-    sync_session.refresh(movie)
+def _movie(session: Session, movie_id: int) -> Movie:
+    movie = session.get(Movie, movie_id)
+    assert movie is not None
     return movie
 
 
-def _title_for(tmdb_id: int, ratings: list[dict[str, object]] | None = None) -> ExternalTitle:
-    return parse_movie_batch(
-        [
-            {
-                "ids": {"tmdb": tmdb_id},
-                "score": 80,
-                "ratings": ratings or [{"source": "imdb", "score": 80, "votes": 100}],
-            }
-        ]
-    )[0]
-
-
 def test_fill_stores_ratings_blend_and_stamp(sync_session: Session) -> None:
-    movie = _seed_movie(sync_session, 27205)
+    movie = seed_movie(sync_session, 27205)
     title = parse_movie_batch(RECORDED_BATCH)[0]
     client = FakeExternalRatingsClient()
     client.titles = {27205: title}
@@ -329,7 +305,7 @@ def test_fill_stores_ratings_blend_and_stamp(sync_session: Session) -> None:
 
 
 def test_fill_refill_replaces_existing_ratings(sync_session: Session) -> None:
-    movie = _seed_movie(sync_session, 701)
+    movie = seed_movie(sync_session, 701)
     sync_session.add_all(
         [
             MovieExternalRating(
@@ -342,7 +318,7 @@ def test_fill_refill_replaces_existing_ratings(sync_session: Session) -> None:
     )
     sync_session.commit()
     client = FakeExternalRatingsClient()
-    client.titles = {701: _title_for(701, [{"source": "imdb", "score": 90, "votes": 5000}])}
+    client.titles = {701: external_title(701, [{"source": "imdb", "score": 90, "votes": 5000}])}
 
     stats = fill_external_scores(sync_session, client)
 
@@ -355,28 +331,53 @@ def test_fill_refill_replaces_existing_ratings(sync_session: Session) -> None:
 
 def test_fill_only_touches_stale_deck_eligible_movies(sync_session: Session) -> None:
     now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
-    fresh = _seed_movie(sync_session, 101, external_synced_at=now - timedelta(hours=1))
-    boundary = _seed_movie(sync_session, 105, external_synced_at=now - timedelta(days=7))
-    stale = _seed_movie(sync_session, 102, external_synced_at=now - timedelta(days=7, seconds=1))
-    ineligible = _seed_movie(sync_session, 103, vote_count=10)
-    series = _seed_movie(sync_session, 104, media_type="series")
+    fresh = seed_movie(sync_session, 101, external_synced_at=now - timedelta(hours=1))
+    boundary = seed_movie(sync_session, 105, external_synced_at=now - timedelta(days=7))
+    stale = seed_movie(sync_session, 102, external_synced_at=now - timedelta(days=7, seconds=1))
+    ineligible = seed_movie(sync_session, 103, vote_count=10)
+    series = seed_movie(sync_session, 104, media_type="series")
     client = FakeExternalRatingsClient()
-    client.titles = {tmdb_id: _title_for(tmdb_id) for tmdb_id in (101, 102, 103, 104, 105)}
+    client.titles = {tmdb_id: external_title(tmdb_id) for tmdb_id in (101, 102, 103, 104, 105)}
 
     stats = fill_external_scores(sync_session, client, now=now)
 
     assert client.requested == [[102]]
     assert stats.titles == 1
     sync_session.expire_all()
-    assert sync_session.get(Movie, fresh.id).external_score is None  # type: ignore[union-attr]
-    assert sync_session.get(Movie, boundary.id).external_score is None  # type: ignore[union-attr]
-    assert sync_session.get(Movie, stale.id).external_score == pytest.approx(8.0)  # type: ignore[union-attr]
-    assert sync_session.get(Movie, ineligible.id).external_score is None  # type: ignore[union-attr]
-    assert sync_session.get(Movie, series.id).external_score is None  # type: ignore[union-attr]
+    assert _movie(sync_session, fresh.id).external_score is None
+    assert _movie(sync_session, boundary.id).external_score is None
+    assert _movie(sync_session, stale.id).external_score == pytest.approx(8.0)
+    assert _movie(sync_session, ineligible.id).external_score is None
+    assert _movie(sync_session, series.id).external_score is None
+
+
+def test_fill_clears_blend_when_present_title_has_no_usable_ratings(sync_session: Session) -> None:
+    movie = seed_movie(sync_session, 556, external_score=7.0, mdblist_score=75.0)
+    sync_session.add(
+        MovieExternalRating(
+            movie_id=movie.id, source="imdb", score=80.0, votes=100, fetched_at=datetime(2026, 1, 1, tzinfo=UTC)
+        )
+    )
+    sync_session.commit()
+    client = FakeExternalRatingsClient()
+    client.titles = {556: external_title(556, [{"source": "tmdb", "score": 90, "votes": 100}])}
+
+    stats = fill_external_scores(sync_session, client)
+
+    assert stats.titles == 1
+    assert stats.missing == 0
+    assert stats.blended == 0
+    assert stats.ratings_stored == 0
+    sync_session.expire_all()
+    refreshed = _movie(sync_session, movie.id)
+    assert refreshed.external_synced_at is not None
+    assert refreshed.external_score is None
+    assert refreshed.mdblist_score == 80.0
+    assert sync_session.scalar(select(func.count()).where(MovieExternalRating.movie_id == movie.id)) == 0
 
 
 def test_fill_stamps_missing_titles_and_drops_their_ratings(sync_session: Session) -> None:
-    movie = _seed_movie(sync_session, 555, external_score=7.0, mdblist_score=75.0)
+    movie = seed_movie(sync_session, 555, external_score=7.0, mdblist_score=75.0)
     sync_session.add(
         MovieExternalRating(
             movie_id=movie.id, source="imdb", score=80.0, votes=100, fetched_at=datetime(2026, 1, 1, tzinfo=UTC)
@@ -400,8 +401,8 @@ def test_fill_stamps_missing_titles_and_drops_their_ratings(sync_session: Sessio
 
 
 def _seed_winner_with_higher_id(sync_session: Session) -> tuple[Movie, Movie]:
-    loser = _seed_movie(sync_session, 201, tmdb_score=6.5)
-    winner = _seed_movie(sync_session, 202, tmdb_score=9.0)
+    loser = seed_movie(sync_session, 201, tmdb_score=6.5)
+    winner = seed_movie(sync_session, 202, tmdb_score=9.0)
     assert winner.id > loser.id
     return winner, loser
 
@@ -419,7 +420,7 @@ def test_fill_stops_on_quota_remaining_header_and_keeps_committed_work(
     winner, loser = _seed_winner_with_higher_id(sync_session)
     winner_id, loser_id = winner.id, loser.id
     client = FakeExternalRatingsClient(quota_after=1)
-    client.titles = {tmdb_id: _title_for(tmdb_id) for tmdb_id in (201, 202)}
+    client.titles = {tmdb_id: external_title(tmdb_id) for tmdb_id in (201, 202)}
 
     with caplog.at_level(logging.INFO, logger="app.services.mdblist"):
         stats = fill_external_scores(sync_session, client, batch_size=1, max_batches=10)
@@ -437,7 +438,7 @@ def test_fill_stops_on_429_quota_error_and_keeps_committed_batch(sync_session: S
     winner, loser = _seed_winner_with_higher_id(sync_session)
     winner_id, loser_id = winner.id, loser.id
     client = FakeExternalRatingsClient(quota_error_after=1)
-    client.titles = {tmdb_id: _title_for(tmdb_id) for tmdb_id in (201, 202)}
+    client.titles = {tmdb_id: external_title(tmdb_id) for tmdb_id in (201, 202)}
 
     stats = fill_external_scores(sync_session, client, batch_size=1, max_batches=10)
 
@@ -452,9 +453,9 @@ def test_fill_stops_on_429_quota_error_and_keeps_committed_batch(sync_session: S
 
 
 def test_fill_respects_max_batches(sync_session: Session) -> None:
-    movies = [_seed_movie(sync_session, 900 + index, tmdb_score=8.8 + index * 0.1) for index in range(3)]
+    movies = [seed_movie(sync_session, 900 + index, tmdb_score=8.8 + index * 0.1) for index in range(3)]
     client = FakeExternalRatingsClient()
-    client.titles = {int(movie.tmdb_id): _title_for(int(movie.tmdb_id)) for movie in movies if movie.tmdb_id}
+    client.titles = {int(movie.tmdb_id): external_title(int(movie.tmdb_id)) for movie in movies if movie.tmdb_id}
 
     stats = fill_external_scores(sync_session, client, batch_size=1, max_batches=2)
 
@@ -467,22 +468,20 @@ def test_fill_respects_max_batches(sync_session: Session) -> None:
 
 
 def test_fill_orders_candidates_by_evergreen_not_raw_score(sync_session: Session) -> None:
-    high_score_low_votes = _seed_movie(sync_session, 201, tmdb_score=9.0, vote_count=500)
-    solid_with_many_votes = _seed_movie(sync_session, 202, tmdb_score=8.5, vote_count=100000)
+    seed_movie(sync_session, 201, tmdb_score=9.0, vote_count=500)
+    seed_movie(sync_session, 202, tmdb_score=8.5, vote_count=100000)
     for index in range(10):
-        _seed_movie(sync_session, 300 + index, tmdb_score=6.0, vote_count=500)
+        seed_movie(sync_session, 300 + index, tmdb_score=6.0, vote_count=500)
     client = FakeExternalRatingsClient()
-    client.titles = {201: _title_for(201), 202: _title_for(202)}
+    client.titles = {201: external_title(201), 202: external_title(202)}
 
     fill_external_scores(sync_session, client, batch_size=1, max_batches=1)
 
-    assert high_score_low_votes.tmdb_score == 9.0
-    assert solid_with_many_votes.tmdb_score == 8.5
     assert client.requested == [[202]]
 
 
 def test_fill_counts_failed_batches(sync_session: Session) -> None:
-    _seed_movie(sync_session, 301)
+    seed_movie(sync_session, 301)
     client = FakeExternalRatingsClient(fail=True)
 
     stats = fill_external_scores(sync_session, client)
@@ -496,7 +495,7 @@ def test_fill_stops_on_failure_after_a_committed_batch(sync_session: Session) ->
     winner, loser = _seed_winner_with_higher_id(sync_session)
     winner_id, loser_id = winner.id, loser.id
     client = FakeExternalRatingsClient(fail_after=1)
-    client.titles = {tmdb_id: _title_for(tmdb_id) for tmdb_id in (201, 202)}
+    client.titles = {tmdb_id: external_title(tmdb_id) for tmdb_id in (201, 202)}
 
     stats = fill_external_scores(sync_session, client, batch_size=1, max_batches=10)
 
@@ -528,9 +527,9 @@ def _try_lock_independently(test_database: Settings) -> bool:
 
 
 def test_fill_skips_when_another_run_holds_the_lock(sync_session: Session, test_database: Settings) -> None:
-    movie = _seed_movie(sync_session, 950)
+    movie = seed_movie(sync_session, 950)
     client = FakeExternalRatingsClient()
-    client.titles = {950: _title_for(950)}
+    client.titles = {950: external_title(950)}
     holder_engine = create_engine(test_database.sqlalchemy_url, pool_pre_ping=True)
     try:
         with holder_engine.connect() as holder:
@@ -543,8 +542,7 @@ def test_fill_skips_when_another_run_holds_the_lock(sync_session: Session, test_
     assert stats.already_running == 1
     assert client.calls == 0
     sync_session.expire_all()
-    assert sync_session.get(Movie, movie.id).external_synced_at is None  # type: ignore[union-attr]
-    assert _try_lock_independently(test_database) is True
+    assert _movie(sync_session, movie.id).external_synced_at is None
 
     retried = fill_external_scores(sync_session, client)
 
@@ -554,9 +552,9 @@ def test_fill_skips_when_another_run_holds_the_lock(sync_session: Session, test_
 
 
 def test_fill_releases_the_lock_after_success(sync_session: Session, test_database: Settings) -> None:
-    _seed_movie(sync_session, 951)
+    seed_movie(sync_session, 951)
     client = FakeExternalRatingsClient()
-    client.titles = {951: _title_for(951)}
+    client.titles = {951: external_title(951)}
 
     stats = fill_external_scores(sync_session, client)
 
@@ -565,7 +563,7 @@ def test_fill_releases_the_lock_after_success(sync_session: Session, test_databa
 
 
 def test_fill_releases_the_lock_after_a_failed_batch(sync_session: Session, test_database: Settings) -> None:
-    _seed_movie(sync_session, 952)
+    seed_movie(sync_session, 952)
     client = FakeExternalRatingsClient(fail=True)
 
     stats = fill_external_scores(sync_session, client)
@@ -575,30 +573,65 @@ def test_fill_releases_the_lock_after_a_failed_batch(sync_session: Session, test
 
 
 def test_fill_releases_the_lock_after_an_exception(sync_session: Session, test_database: Settings) -> None:
-    _seed_movie(sync_session, 953)
+    seed_movie(sync_session, 953)
 
     class BoomClient:
-        def fetch_movie_ratings(self, tmdb_ids: list[int]) -> None:
+        def fetch_movie_ratings(self, tmdb_ids: list[int]) -> RatingBatchResult | None:
             raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError, match="boom"):
-        fill_external_scores(sync_session, BoomClient())  # type: ignore[arg-type]
+        fill_external_scores(sync_session, BoomClient())
     sync_session.rollback()
 
     assert _try_lock_independently(test_database) is True
 
 
+def test_fill_keeps_the_lock_on_its_own_connection_across_commits(
+    sync_session: Session, test_database: Settings
+) -> None:
+    seed_movie(sync_session, 201, tmdb_score=6.5)
+    seed_movie(sync_session, 202, tmdb_score=9.0)
+    engine = create_engine(test_database.sqlalchemy_url, pool_size=3, max_overflow=0, pool_pre_ping=True)
+    held: list[Connection] = []
+    lock_states: list[bool] = []
+
+    class CheckingClient(FakeExternalRatingsClient):
+        def fetch_movie_ratings(self, tmdb_ids: list[int]) -> RatingBatchResult | None:
+            lock_states.append(_try_lock_independently(test_database))
+            if self.calls == 1:
+                held.append(engine.connect())
+            return super().fetch_movie_ratings(tmdb_ids)
+
+    first, second = engine.connect(), engine.connect()
+    first.close()
+    second.close()
+    client = CheckingClient()
+    client.titles = {201: external_title(201), 202: external_title(202)}
+    try:
+        with Session(engine) as session:
+            stats = fill_external_scores(session, client, batch_size=1, max_batches=2)
+        lock_released = _try_lock_independently(test_database)
+    finally:
+        for connection in held:
+            connection.close()
+        engine.dispose()
+
+    assert stats.titles == 2
+    assert lock_states == [False, False]
+    assert lock_released is True
+
+
 def test_fill_delete_only_touches_candidates(sync_session: Session) -> None:
     now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
     old = datetime(2026, 1, 1, tzinfo=UTC)
-    candidate = _seed_movie(sync_session, 960)
-    fresh = _seed_movie(sync_session, 961, external_synced_at=now)
-    ineligible = _seed_movie(sync_session, 962, vote_count=10)
+    candidate = seed_movie(sync_session, 960)
+    fresh = seed_movie(sync_session, 961, external_synced_at=now)
+    ineligible = seed_movie(sync_session, 962, vote_count=10)
     for movie in (candidate, fresh, ineligible):
         sync_session.add(MovieExternalRating(movie_id=movie.id, source="imdb", score=70.0, votes=100, fetched_at=old))
     sync_session.commit()
     client = FakeExternalRatingsClient()
-    client.titles = {960: _title_for(960)}
+    client.titles = {960: external_title(960)}
 
     fill_external_scores(sync_session, client, now=now)
 
@@ -625,11 +658,11 @@ def test_fill_skips_eligible_movies_without_tmdb_id(sync_session: Session) -> No
         vote_count=5000,
         tmdb_score=9.5,
     )
-    real = _seed_movie(sync_session, 970, tmdb_score=7.0)
+    real = seed_movie(sync_session, 970, tmdb_score=7.0)
     sync_session.add(no_tmdb)
     sync_session.commit()
     client = FakeExternalRatingsClient()
-    client.titles = {970: _title_for(970)}
+    client.titles = {970: external_title(970)}
 
     stats = fill_external_scores(sync_session, client)
 
@@ -645,7 +678,7 @@ def test_fill_skips_eligible_movies_without_tmdb_id(sync_session: Session) -> No
 
 
 def test_external_rating_rows_are_unique_and_cascade_with_the_movie(sync_session: Session) -> None:
-    movie = _seed_movie(sync_session, 801)
+    movie = seed_movie(sync_session, 801)
     stamp = datetime(2026, 12, 15, tzinfo=UTC)
     sync_session.add(MovieExternalRating(movie_id=movie.id, source="imdb", score=80.0, votes=10, fetched_at=stamp))
     sync_session.commit()
@@ -659,6 +692,6 @@ def test_external_rating_rows_are_unique_and_cascade_with_the_movie(sync_session
         sync_session.commit()
     sync_session.rollback()
 
-    sync_session.delete(sync_session.get(Movie, movie.id))  # type: ignore[arg-type]
+    sync_session.delete(_movie(sync_session, movie.id))
     sync_session.commit()
     assert sync_session.scalar(select(func.count()).where(MovieExternalRating.movie_id == movie.id)) == 0

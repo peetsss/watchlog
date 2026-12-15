@@ -1098,4 +1098,5 @@ async def test_lobby_payload_carries_no_external_score_fields(
     assert started["status"] == "playing"
     assert started["pool_size"] > 0
     keys = _all_keys(started) | _all_keys(state)
-    assert not {key for key in keys if "external" in key or "mdblist" in key}
+    forbidden = ("external", "mdblist", "letterboxd", "trakt", "popcorn", "tomatoes", "metacritic")
+    assert not {key for key in keys if any(part in key for part in forbidden)}

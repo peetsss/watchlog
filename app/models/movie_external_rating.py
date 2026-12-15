@@ -6,7 +6,6 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
-    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -22,7 +21,6 @@ class MovieExternalRating(Base):
     __table_args__ = (
         CheckConstraint(f"source IN ({EXTERNAL_RATING_SOURCE_LIST})", name="source"),
         UniqueConstraint("movie_id", "source", name="uq_movie_external_ratings_movie_source"),
-        Index("ix_movie_external_ratings_movie", "movie_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

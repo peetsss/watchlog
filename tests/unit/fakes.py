@@ -1,8 +1,55 @@
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, datetime
 
-from app.clients.mdblist import ExternalTitle, RatingBatchResult
+from sqlalchemy.orm import Session
+
+from app.clients.mdblist import ExternalTitle, RatingBatchResult, parse_movie_batch
 from app.clients.tmdb_exports import PopularityRow
+from app.models.movie import Movie
+
+
+def seed_movie(
+    session: Session,
+    tmdb_id: int,
+    *,
+    media_type: str = "movie",
+    tmdb_score: float = 7.5,
+    vote_count: int | None = 5000,
+    popularity: float = 10.0,
+    external_score: float | None = None,
+    external_synced_at: datetime | None = None,
+    mdblist_score: float | None = None,
+) -> Movie:
+    movie = Movie(
+        tmdb_id=tmdb_id,
+        title=f"Film {tmdb_id}",
+        media_type=media_type,
+        status="Released",
+        poster_path="/poster.jpg",
+        adult=False,
+        tmdb_score=tmdb_score,
+        vote_count=vote_count,
+        popularity=popularity,
+        external_score=external_score,
+        external_synced_at=external_synced_at,
+        mdblist_score=mdblist_score,
+    )
+    session.add(movie)
+    session.commit()
+    session.refresh(movie)
+    return movie
+
+
+def external_title(tmdb_id: int, ratings: list[dict[str, object]] | None = None) -> ExternalTitle:
+    return parse_movie_batch(
+        [
+            {
+                "ids": {"tmdb": tmdb_id},
+                "score": 80,
+                "ratings": ratings or [{"source": "imdb", "score": 80, "votes": 100}],
+            }
+        ]
+    )[0]
 
 
 class FakeExternalRatingsClient:

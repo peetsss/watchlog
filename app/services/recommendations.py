@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.domain.lobby import rules
 from app.models.embedding import MovieEmbedding
 from app.models.group import GroupMovie
@@ -92,6 +93,13 @@ class PoolOptions:
 
 DEFAULT_POOL_OPTIONS: Final[PoolOptions] = PoolOptions()
 TIER_POOL_OPTIONS: Final[PoolOptions] = PoolOptions(deck_tier_enabled=True)
+
+
+def pool_options_from_settings(settings: Settings) -> PoolOptions:
+    return PoolOptions(
+        deck_tier_enabled=settings.deck_tier_enabled,
+        external_blend_weight=settings.external_blend_weight,
+    )
 
 
 async def taste_movie_ids(db: AsyncSession, group_id: UUID) -> list[int]:
