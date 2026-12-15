@@ -1,8 +1,12 @@
+from typing import Final
+
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, SmallInteger, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
+
+EMBED_DIMENSIONS: Final[int] = 1024
 
 
 class MovieEmbedding(TimestampMixin, Base):
@@ -30,4 +34,4 @@ class MovieEmbedding(TimestampMixin, Base):
     model_digest: Mapped[str] = mapped_column(String(128), nullable=False)
     dimensions: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     source_digest: Mapped[str] = mapped_column(String(64), nullable=False)
-    embedding: Mapped[list[float]] = mapped_column(Vector(1024), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBED_DIMENSIONS), nullable=False)

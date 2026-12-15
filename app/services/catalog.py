@@ -205,6 +205,7 @@ class SyncConfig:
     max_pages: int = DEFAULT_MAX_DISCOVER_PAGES
     refresh_existing: bool = True
     min_votes: int = 0
+    enqueue_embeddings: bool = True
 
 
 def should_import(details: dict[str, object], media_type: MediaType) -> bool:
@@ -282,6 +283,7 @@ def import_catalogue_items(
     items: list[dict[str, object]],
     refresh_existing: bool,
     refreshed_at: datetime | None = None,
+    enqueue_embeddings: bool = True,
 ) -> CatalogueImportStats:
     inserted = 0
     updated = 0
@@ -324,7 +326,8 @@ def import_catalogue_items(
             skipped += 1
         else:
             inserted += 1
-            pending_enqueue.append(movie.id)
+            if enqueue_embeddings:
+                pending_enqueue.append(movie.id)
             writer.advance()
     writer.finish()
     return CatalogueImportStats(
@@ -390,6 +393,7 @@ class CatalogSync:
             media_type,
             window.results,
             self._config.refresh_existing,
+            enqueue_embeddings=self._config.enqueue_embeddings,
         )
 
 
@@ -505,6 +509,7 @@ def _run_promotion_slice(
     max_pages: int,
     genre_id: int | None,
     refreshed_at: datetime,
+    enqueue_embeddings: bool,
     first_page: dict[str, object] | None = None,
 ) -> PromotionStats:
     stats = PromotionStats()
@@ -543,7 +548,13 @@ def _run_promotion_slice(
                     return stats + PromotionStats(failed=1)
             items = [item for item in as_list(payload.get("results")) if isinstance(item, dict)]
             page_stats = import_catalogue_items(
-                session, client, "movie", items, refresh_existing=True, refreshed_at=refreshed_at
+                session,
+                client,
+                "movie",
+                items,
+                refresh_existing=True,
+                refreshed_at=refreshed_at,
+                enqueue_embeddings=enqueue_embeddings,
             )
             stats += PromotionStats.from_import_stats(page_stats)
     except BudgetExhaustedError as exc:
@@ -559,6 +570,7 @@ def promote_catalogue(
     max_pages: int = DEFAULT_MAX_DISCOVER_PAGES,
     genre_ids: tuple[int, ...] = MOVIE_GENRE_IDS,
     refreshed_at: datetime | None = None,
+    enqueue_embeddings: bool = True,
 ) -> PromotionStats:
     stamp = refreshed_at if refreshed_at is not None else datetime.now(UTC)
     try:
@@ -583,6 +595,7 @@ def promote_catalogue(
                 max_pages=max_pages,
                 genre_id=None,
                 refreshed_at=stamp,
+                enqueue_embeddings=enqueue_embeddings,
                 first_page=first_page,
             )
         logger.warning(
@@ -599,6 +612,7 @@ def promote_catalogue(
                 max_pages=max_pages,
                 genre_id=genre_id,
                 refreshed_at=stamp,
+                enqueue_embeddings=enqueue_embeddings,
             )
         return stats
     except _PromotionBudgetStop as stop:

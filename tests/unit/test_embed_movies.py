@@ -41,6 +41,27 @@ def test_rejects_negative_limit(monkeypatch: pytest.MonkeyPatch) -> None:
         main()
 
 
+def test_main_passes_the_embedding_tier_flag(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+    gated_settings = test_settings.model_copy(update={"embedding_tier_enabled": True})
+
+    def fake_backfill(session: object, client: object, **kwargs: object) -> dict[str, int]:
+        captured.update(kwargs)
+        return {"scanned": 2, "stale": 1, "embedded": 1, "unchanged": 1, "failed": 0}
+
+    monkeypatch.setattr(embed_movies_script, "Settings", lambda: gated_settings)
+    monkeypatch.setattr(embed_movies_script.httpx, "Client", lambda: contextlib.nullcontext(object()))
+    monkeypatch.setattr(embed_movies_script, "backfill_embeddings", fake_backfill)
+    monkeypatch.setattr(sys, "argv", ["embed_movies.py"])
+
+    assert main() == 0
+    assert captured["tier_enabled"] is True
+
+
 def test_verify_exits_when_no_active_embeddings(sync_session: Session) -> None:
     with pytest.raises(SystemExit, match="no embeddings"):
         run_verify(sync_session, DEFAULT_MODEL, DEFAULT_MODEL_DIGEST)
@@ -57,7 +78,7 @@ def test_main_exits_one_when_batches_failed(
     monkeypatch.setattr(
         embed_movies_script,
         "backfill_embeddings",
-        lambda *args, **kwargs: {"processed": 3, "embedded": 1, "failed": 2},
+        lambda *args, **kwargs: {"scanned": 3, "stale": 2, "embedded": 1, "unchanged": 1, "failed": 2},
     )
     monkeypatch.setattr(sys, "argv", ["embed_movies.py"])
 
@@ -77,7 +98,7 @@ def test_main_exits_zero_when_batches_succeed(
     monkeypatch.setattr(
         embed_movies_script,
         "backfill_embeddings",
-        lambda *args, **kwargs: {"processed": 3, "embedded": 3, "failed": 0},
+        lambda *args, **kwargs: {"scanned": 3, "stale": 3, "embedded": 3, "unchanged": 0, "failed": 0},
     )
     monkeypatch.setattr(sys, "argv", ["embed_movies.py"])
 

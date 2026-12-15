@@ -6,20 +6,21 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import Final
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.models.embedding import MovieEmbedding
+from app.models.embedding import EMBED_DIMENSIONS, MovieEmbedding
 from app.models.movie import Movie
 from app.services.batch import BatchWriter
+from app.services.recommendations import embedded_tier_conditions
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_OLLAMA_URL: Final[str] = "http://127.0.0.1:11434"
 DEFAULT_MODEL: Final[str] = "harrier-0.6b:f16"
 DEFAULT_MODEL_DIGEST: Final[str] = "harrier-0.6b-f16"
-EMBED_DIMENSIONS: Final[int] = 1024
+EMBEDDING_HNSW_INDEX: Final[str] = "ix_movie_embeddings_hnsw"
 
 MAX_OVERVIEW_CHARS: Final[int] = 1500
 MAX_KEYWORDS: Final[int] = 30
@@ -193,20 +194,51 @@ def _iter_movie_batches(
     session: Session,
     movie_ids: Sequence[int] | None,
     batch_size: int,
+    *,
+    tier_enabled: bool = False,
 ) -> Iterator[list[Movie]]:
+    votes = func.coalesce(Movie.vote_count, 0)
     if movie_ids is not None:
-        movies = list(session.scalars(select(Movie).where(Movie.id.in_(movie_ids)).order_by(Movie.id)))
+        statement = select(Movie).where(Movie.id.in_(movie_ids))
+        if tier_enabled:
+            statement = statement.where(*embedded_tier_conditions())
+        movies = list(session.scalars(statement.order_by(votes.desc(), Movie.id)))
         for index in range(0, len(movies), batch_size):
             yield movies[index : index + batch_size]
         return
 
-    cursor = 0
+    if not tier_enabled:
+        cursor = 0
+        while True:
+            movies = list(session.scalars(select(Movie).where(Movie.id > cursor).order_by(Movie.id).limit(batch_size)))
+            if not movies:
+                return
+            cursor = movies[-1].id
+            yield movies
+
+    cursor_votes: int | None = None
+    cursor_id = 0
     while True:
-        movies = list(session.scalars(select(Movie).where(Movie.id > cursor).order_by(Movie.id).limit(batch_size)))
+        statement = select(Movie).where(*embedded_tier_conditions()).order_by(votes.desc(), Movie.id).limit(batch_size)
+        if cursor_votes is not None:
+            statement = statement.where(or_(votes < cursor_votes, and_(votes == cursor_votes, Movie.id > cursor_id)))
+        movies = list(session.scalars(statement))
         if not movies:
             return
-        cursor = movies[-1].id
         yield movies
+        last = movies[-1]
+        cursor_votes = int(last.vote_count or 0)
+        cursor_id = last.id
+
+
+def _embedding_stats(*, scanned: int, stale: int, embedded: int, unchanged: int, failed: int) -> dict[str, int]:
+    return {
+        "scanned": scanned,
+        "stale": stale,
+        "embedded": embedded,
+        "unchanged": unchanged,
+        "failed": failed,
+    }
 
 
 def backfill_embeddings(
@@ -223,6 +255,7 @@ def backfill_embeddings(
     timeout: float = 600.0,
     progress: Callable[[int], None] | None = None,
     fail_fast: bool = False,
+    tier_enabled: bool = False,
 ) -> dict[str, int]:
     if batch_size <= 0:
         raise ValueError(f"batch_size must be positive, got {batch_size}")
@@ -231,14 +264,19 @@ def backfill_embeddings(
     if limit is not None and limit < 0:
         raise ValueError(f"limit must not be negative, got {limit}")
 
-    processed = 0
+    scanned = 0
+    stale_count = 0
     embedded = 0
+    unchanged = 0
     failed = 0
     writer = BatchWriter(session, commit_every=batch_size)
-    for movies in _iter_movie_batches(session, movie_ids, batch_size):
+    for movies in _iter_movie_batches(session, movie_ids, batch_size, tier_enabled=tier_enabled):
         if limit is not None and embedded >= limit:
             break
+        scanned += len(movies)
         stale: list[tuple[Movie, str]] = []
+        detected: list[tuple[Movie, str]] = []
+        batch_unchanged = 0
         stale_complete = False
         try:
             existing = {
@@ -255,12 +293,16 @@ def backfill_embeddings(
                 source_digest = movie_source_digest(movie)
                 current = existing.get(movie.id)
                 if current is None or current.source_digest != source_digest:
-                    stale.append((movie, source_digest))
+                    detected.append((movie, source_digest))
+                else:
+                    batch_unchanged += 1
+            stale = detected
             if limit is not None:
                 stale = stale[: limit - embedded]
             stale_complete = True
+            unchanged += batch_unchanged
+            stale_count += len(detected)
             if not stale:
-                processed += len(movies)
                 continue
             vectors = request_embeddings(
                 client,
@@ -295,15 +337,36 @@ def backfill_embeddings(
             if fail_fast:
                 raise
             failed += len(stale) if stale_complete else len(movies)
-            processed += len(movies)
             logger.exception(
                 "embedding batch failed",
                 extra={"batch_movies": len(movies), "stale_movies": len(stale), "model": model},
             )
             continue
         embedded += len(stale)
-        processed += len(movies)
         if progress is not None:
             progress(embedded)
     writer.finish()
-    return {"processed": processed, "embedded": embedded, "failed": failed}
+    return _embedding_stats(
+        scanned=scanned,
+        stale=stale_count,
+        embedded=embedded,
+        unchanged=unchanged,
+        failed=failed,
+    )
+
+
+def prune_out_of_tier_embeddings(session: Session, *, dry_run: bool = False) -> dict[str, int]:
+    keep = select(Movie.id).where(*embedded_tier_conditions())
+    total = int(session.scalar(select(func.count()).select_from(MovieEmbedding)) or 0)
+    pruned = int(
+        session.scalar(select(func.count()).select_from(MovieEmbedding).where(MovieEmbedding.movie_id.not_in(keep)))
+        or 0
+    )
+    kept = total - pruned
+    if dry_run or pruned == 0:
+        return {"pruned": pruned, "kept": kept}
+    session.execute(delete(MovieEmbedding).where(MovieEmbedding.movie_id.not_in(keep)))
+    session.commit()
+    session.execute(text(f"REINDEX INDEX {EMBEDDING_HNSW_INDEX}"))
+    session.commit()
+    return {"pruned": pruned, "kept": kept}

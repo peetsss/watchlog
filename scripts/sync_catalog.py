@@ -102,7 +102,12 @@ def main() -> int:
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_format)
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
-    config = SyncConfig(max_pages=args.max_pages, refresh_existing=False, min_votes=args.min_votes)
+    config = SyncConfig(
+        max_pages=args.max_pages,
+        refresh_existing=False,
+        min_votes=args.min_votes,
+        enqueue_embeddings=not settings.embedding_tier_enabled,
+    )
     totals = CatalogueImportStats()
     with (
         run_logging(

@@ -92,6 +92,7 @@ def _run_promote(args: argparse.Namespace, engine: Engine, settings: Settings) -
                 budgeted,
                 min_votes=args.min_votes,
                 max_pages=args.max_pages,
+                enqueue_embeddings=not settings.embedding_tier_enabled,
             )
         counters.update(stats.to_dict())
         counters["requests_used"] = budgeted.used

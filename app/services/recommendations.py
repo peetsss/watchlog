@@ -6,17 +6,16 @@ from math import log2
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.domain.lobby import rules
-from app.models.embedding import MovieEmbedding
+from app.models.embedding import EMBED_DIMENSIONS, MovieEmbedding
 from app.models.group import GroupMovie
 from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.services import group_status
-from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.vector_index import configure_hnsw, embedding_matches
 
 MIN_TASTE_SCORE: Final[int] = 7
@@ -46,6 +45,21 @@ def deck_eligible_conditions() -> tuple[ColumnElement[bool], ...]:
         *deck_hard_conditions(),
         Movie.vote_count >= DECK_MIN_VOTE_COUNT,
         Movie.tmdb_score >= DECK_MIN_SCORE,
+    )
+
+
+def embedded_tier_conditions() -> tuple[ColumnElement[bool], ...]:
+    group_watchlist = select(GroupMovie.movie_id)
+    finished_winners = select(Lobby.winner_movie_id).where(
+        Lobby.status == rules.FINISHED,
+        Lobby.winner_movie_id.is_not(None),
+    )
+    return (
+        or_(
+            and_(*deck_eligible_conditions()),
+            Movie.id.in_(group_watchlist),
+            Movie.id.in_(finished_winners),
+        ),
     )
 
 

@@ -463,6 +463,49 @@ def test_fill_external_scores_passes_max_batches_from_settings(
     assert len(client.requested[0]) == 200
 
 
+def test_sync_recent_skips_embedding_enqueue_when_tier_gated(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    client = FakeSyncClient()
+    monkeypatch.setattr("app.tasks.catalog.sync_tmdb_client", lambda _: client)
+
+    result = _apply_signal_task(
+        sync_recent_movies, sync_session, test_settings, monkeypatch, {"embedding_tier_enabled": True}
+    )
+
+    assert result["inserted"] == 1
+    assert enqueued == []
+
+
+def test_promote_catalogue_task_skips_embedding_enqueue_when_tier_gated(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    client = FakeSyncClient()
+    monkeypatch.setattr(
+        "app.tasks.catalog.sync_tmdb_client",
+        lambda _: contextlib.nullcontext(client),
+    )
+
+    result = _apply_signal_task(
+        promote_catalogue_task,
+        sync_session,
+        test_settings,
+        monkeypatch,
+        {"signal_promotion_enabled": True, "embedding_tier_enabled": True},
+    )
+
+    assert result["inserted"] == 1
+    assert enqueued == []
+
+
 def test_sync_recent_warns_when_items_failed(
     sync_session: Session,
     test_settings: Settings,
