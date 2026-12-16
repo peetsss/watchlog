@@ -310,6 +310,14 @@ snapshot, never a live list render.
   (`WATCHLOG_SIGNAL_DAILY_POPULARITY_ENABLED`, `WATCHLOG_SIGNAL_PROMOTION_ENABLED`)
   and every signal write stamps `movies.signals_refreshed_at`.
   `scripts/refresh_signals.py daily|promote` runs either pass manually.
+- Recommendation evaluation (`scripts/eval_recommendations.py`) compares the
+  `taste`, `popularity`, `fallback`, `evergreen`, `blended` and `random`
+  strategies, reporting hit rate at pool size, genre diversity, member
+  coverage/fairness, night-to-night repeat overlap and Tier-1 leakage counts;
+  it refuses to run when embeddings, ranking signals or (for a non-zero blend
+  weight) external scores are missing. `scripts/embed_movies.py --coverage`
+  reports embedding coverage by tier (`tier_0` broad catalogue, `tier_1`
+  deck-eligible, `tier_2` embedded tier) and vote bucket.
 - With `WATCHLOG_EMBEDDING_TIER_ENABLED` on, embedding backfills and the nightly
   sweep select missing-or-stale vectors only for Tier 2 — deck-eligible films plus
   group watchlist films and finished-lobby winners — ordered by vote count

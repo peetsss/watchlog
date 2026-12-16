@@ -3,17 +3,19 @@ import html
 import logging
 import re
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
 from typing import Final
 
 import httpx
-from sqlalchemy import and_, delete, func, or_, select, text
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.models.embedding import EMBED_DIMENSIONS, EMBEDDING_HNSW_INDEX, MovieEmbedding
 from app.models.movie import Movie
 from app.services.batch import BatchWriter
-from app.services.recommendations import embedded_tier_conditions
+from app.services.recommendations import deck_eligible_conditions, embedded_tier_conditions
+from app.services.vector_index import embedding_matches
 
 logger = logging.getLogger(__name__)
 
@@ -365,6 +367,81 @@ def backfill_embeddings(
         unchanged=unchanged,
         failed=failed,
     )
+
+
+COVERAGE_VOTE_BUCKETS: Final[tuple[tuple[str, int, int | None], ...]] = (
+    ("0", 0, 0),
+    ("1-99", 1, 99),
+    ("100-499", 100, 499),
+    ("500-1999", 500, 1999),
+    ("2000-9999", 2000, 9999),
+    ("10000+", 10000, None),
+)
+
+
+@dataclass(frozen=True)
+class EmbeddingCoverageRow:
+    tier: str
+    vote_bucket: str
+    movies: int
+    embedded: int
+    coverage: float
+
+
+def _vote_bucket_conditions(low: int, high: int | None) -> tuple[ColumnElement[bool], ...]:
+    votes = func.coalesce(Movie.vote_count, 0)
+    if high is None:
+        return (votes >= low,)
+    if low == high:
+        return (votes == low,)
+    return (votes >= low, votes <= high)
+
+
+def _coverage_row(
+    session: Session,
+    tier: str,
+    vote_bucket: str,
+    conditions: tuple[ColumnElement[bool], ...],
+    embedding_filters: tuple[ColumnElement[bool], ...],
+) -> EmbeddingCoverageRow:
+    movies = int(session.scalar(select(func.count()).select_from(Movie).where(*conditions)) or 0)
+    embedded = int(
+        session.scalar(
+            select(func.count())
+            .select_from(MovieEmbedding)
+            .join(Movie, Movie.id == MovieEmbedding.movie_id)
+            .where(*conditions, *embedding_filters)
+        )
+        or 0
+    )
+    return EmbeddingCoverageRow(
+        tier=tier,
+        vote_bucket=vote_bucket,
+        movies=movies,
+        embedded=embedded,
+        coverage=embedded / movies if movies else 0.0,
+    )
+
+
+def embedding_coverage(
+    session: Session,
+    *,
+    model: str,
+    model_digest: str,
+) -> list[EmbeddingCoverageRow]:
+    tiers: tuple[tuple[str, tuple[ColumnElement[bool], ...]], ...] = (
+        ("tier_0", ()),
+        ("tier_1", deck_eligible_conditions()),
+        ("tier_2", embedded_tier_conditions()),
+    )
+    embedding_filters = embedding_matches(model, model_digest, EMBED_DIMENSIONS)
+    rows: list[EmbeddingCoverageRow] = []
+    for tier, tier_conditions in tiers:
+        for bucket, low, high in COVERAGE_VOTE_BUCKETS:
+            conditions = (*tier_conditions, *_vote_bucket_conditions(low, high))
+            rows.append(_coverage_row(session, tier, bucket, conditions, embedding_filters))
+        rows.append(_coverage_row(session, tier, "all", tier_conditions, embedding_filters))
+    return rows
 
 
 def prune_out_of_tier_embeddings(session: Session, *, dry_run: bool = False, reindex: bool = False) -> dict[str, int]:

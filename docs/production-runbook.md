@@ -215,6 +215,60 @@ docker compose exec api python scripts/backfill_credits.py --scope missing --lim
 - Do not call JustWatch directly. Keep the TMDB and JustWatch attribution
   visible in the app; removing it can revoke API access.
 
+## Deck data rollout
+
+Deck ranking changes are flag-gated; the previous ranking path is one flag flip
+away. The flags and rollback values live in `.env` and are passed by Compose:
+
+| Variable | Default | Rollback |
+| --- | --- | --- |
+| `WATCHLOG_DECK_TIER_ENABLED` | `false` | set `false` (restores raw popularity ordering) |
+| `WATCHLOG_SIGNAL_DAILY_POPULARITY_ENABLED` | `false` | set `false` |
+| `WATCHLOG_SIGNAL_PROMOTION_ENABLED` | `false` | set `false` |
+| `WATCHLOG_MDBLIST_FILL_ENABLED` | `false` | set `false` |
+| `WATCHLOG_EXTERNAL_BLEND_WEIGHT` | `0` | set `0` (evergreen alone) |
+| `WATCHLOG_EMBEDDING_TIER_ENABLED` | `false` | set `false` (whole-catalogue selection and import enqueue return) |
+
+Roll out in order and observe each step before the next:
+
+1. Record evaluation evidence on a production snapshot (do not use the synthetic
+   corpus alone for this gate):
+
+   ```bash
+   docker compose exec api python scripts/eval_recommendations.py --source groups --out-dir /tmp/deck-eval
+   ```
+
+   The report covers `taste`, `popularity`, `fallback`, `evergreen`, `blended`
+   and `random` with hit rate at pool size, genre diversity, member
+   coverage/fairness, repeat overlap and leakage counts. Pass
+   `--blend-weight 0.25` to evaluate a candidate weight; the harness exits
+   non-zero when embeddings, ranking signals or required external scores are
+   missing.
+2. Enable `WATCHLOG_DECK_TIER_ENABLED=true`.
+3. Enable `WATCHLOG_SIGNAL_DAILY_POPULARITY_ENABLED=true` and
+   `WATCHLOG_SIGNAL_PROMOTION_ENABLED=true`.
+4. Set `MDBLIST_API_KEY`, confirm the internal-only setup with MDBList guidance,
+   then enable `WATCHLOG_MDBLIST_FILL_ENABLED=true`. Keep
+   `WATCHLOG_EXTERNAL_BLEND_WEIGHT=0` until evaluation evidence supports a
+   non-zero weight; raise it in small steps with the report from step 1.
+5. Prune out-of-tier embeddings and enable the embedding tier:
+
+   ```bash
+   docker compose exec api python scripts/embed_movies.py --coverage
+   docker compose exec api python scripts/prune_embeddings.py --dry-run
+   docker compose exec api python scripts/prune_embeddings.py
+   ```
+
+   Then set `WATCHLOG_EMBEDDING_TIER_ENABLED=true`. If a rebuild fails after the
+   prune commit, run `scripts/prune_embeddings.py --reindex`.
+6. `scripts/embed_movies.py --coverage` is the coverage report by tier
+   (`tier_0`, `tier_1`, `tier_2`) and vote bucket, with movie, embedded and
+   coverage counts; use it before and after the prune.
+
+If deck quality regresses, revert the affected flag in `.env` and restart the
+API, worker and beat containers. Embedding vectors are additive except for the
+explicit prune; the previous ranking paths need no schema change.
+
 ## Retrieval
 
 Migration `000d` adds the lexical fields, search-document function and trigger.
