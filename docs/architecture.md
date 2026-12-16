@@ -164,6 +164,17 @@ a vote, reveal or winner.
   diverse popular half; without signals or embeddings they fall back to diverse
   popular. Open rooms always use diverse popular. The resolved strategy is
   stored on `lobbies.pool_strategy`; `random` remains only on legacy rows.
+- With `WATCHLOG_DECK_TIER_ENABLED` on, every deck fill (popular, taste,
+  genre/decade matches) is restricted to the deck-eligible tier — movies with a
+  `Released` status, at least 500 TMDB votes, a score of at least 6.0 and a
+  poster — and the popular half and match ordering use the evergreen Bayesian
+  score `(v·R + 1000·C)/(v+1000)` (`v` votes, `R` TMDB score, `C` the tier mean
+  recomputed per selection) with fresh popularity, votes and id as tiebreaks
+  over a 25× candidate window. When fewer tier films exist than the deck needs,
+  the remainder tops up from other released, poster-bearing, non-adult movies
+  (votes/score gates relaxed) by the previous popularity order. Explicit title
+  ideas bypass the tier gates but stay movie-only. The flag off restores the
+  previous popularity ranking.
 - The waiting room accepts up to three lobby ideas per participant while the
   room is `ready`. `PUT /api/lobby/{uuid}/ideas/` replaces the viewer's set,
   bumps `version`, and broadcasts a `lobby.changed` event with reason `ideas`.
@@ -289,6 +300,54 @@ snapshot, never a live list render.
 - TMDB/JustWatch require visible attribution. Availability is regional (`PL` by
   default). Sync clients pace to 10 req/s by default, honour `Retry-After`, and
   the backfill has a per-run budget.
+- Ranking signals refresh on three cadences: the daily release-window sync above,
+  a daily bulk popularity refresh from TMDB's public daily ID exports (streamed,
+  previous-day fallback before publication, scoped to movies with at least 100
+  votes), and a weekly promotion pass over vote-count-sorted discover slices
+  (genre-sliced when the unsliced pass exceeds the 500-page cap) that imports
+  titles crossing the 500-vote deck gate through the details path and refreshes
+  score/votes/popularity on titles already held. Both signal jobs are flag-gated
+  (`WATCHLOG_SIGNAL_DAILY_POPULARITY_ENABLED`, `WATCHLOG_SIGNAL_PROMOTION_ENABLED`)
+  and every signal write stamps `movies.signals_refreshed_at`.
+  `scripts/refresh_signals.py daily|promote` runs either pass manually.
+- Recommendation evaluation (`scripts/eval_recommendations.py`) compares the
+  `taste`, `popularity`, `fallback`, `evergreen`, `blended` and `random`
+  strategies, reporting hit rate at pool size, genre diversity, member
+  coverage/fairness, night-to-night repeat overlap and Tier-1 leakage counts;
+  it refuses to run when embeddings, ranking signals or (for a non-zero blend
+  weight) external scores are missing. `scripts/embed_movies.py --coverage`
+  reports embedding coverage by tier (`tier_0` broad catalogue, `tier_1`
+  deck-eligible, `tier_2` embedded tier) and vote bucket.
+- With `WATCHLOG_EMBEDDING_TIER_ENABLED` on, embedding backfills and the nightly
+  sweep select missing-or-stale vectors only for Tier 2 — deck-eligible films plus
+  group watchlist films and finished-lobby winners — ordered by vote count
+  descending, with staleness still decided by the source-digest comparison. Bulk
+  catalogue imports stop enqueueing per-title embedding tasks; the sweep owns bulk
+  work. Sweep counters are `scanned`, `stale`, `embedded`, `unchanged` and
+  `failed`. `scripts/prune_embeddings.py` deletes existing out-of-tier vectors and
+  rebuilds the HNSW index (`--dry-run` reports counts without changing data;
+  `--reindex` rebuilds the index even when nothing is pruned, recovering from a
+  failed rebuild). The flag off restores whole-catalogue selection and import
+  enqueueing.
+- Deck-tier films also carry an internal-only multi-source quality signal from
+  MDBList (never displayed): per-source ratings (IMDb, Letterboxd, Rotten
+  Tomatoes critics/audience, Metacritic, Trakt) are stored in
+  `movie_external_ratings`, and the movie row caches an own blend
+  (`external_score`, TMDB excluded, sources weighted by log vote count over
+  normalised scores) plus its sync time and MDBList's aggregate as an evaluation
+  comparator. The fill (`scripts/fill_external_scores.py`, daily flag-gated job)
+  works in batches of at most 200 TMDB ids ordered by evergreen rank, stops on
+  the API's daily quota headers (clean stop), and refreshes titles weekly. The
+  free tier allows 1,000 requests per day and counts one request per batch
+  (verified against the live API: a 3-title batch decremented
+  `X-RateLimit-Remaining` from 1000 to 999). Titles missing from a response are
+  stamped synced with their stored per-source rows removed, so the table always
+  reflects the last response. A Postgres advisory lock serialises fill runs: an
+  overlapping run exits cleanly with `already_running=1` instead of colliding on
+  the per-source rows. The
+  blend enters the evergreen rank as `(1-w)·evergreen + w·external` with
+  `WATCHLOG_EXTERNAL_BLEND_WEIGHT` defaulting to 0 and missing external data
+  falling back to evergreen alone.
 
 ## 11. Background jobs
 
@@ -303,6 +362,9 @@ snapshot, never a live list render.
 | `watch.prefetch_active_finalists` | 2 min | Warm live final-round data |
 | `catalog.sync_recent_movies` | daily 05:15 | Discover, insert, refresh movies |
 | `catalog.sync_recent_series` | daily 05:25 | Discover, insert, refresh series |
+| `catalog.refresh_daily_popularity` | daily 04:30 | Refresh popularity from the TMDB daily export (flag-gated) |
+| `catalog.promote_catalogue` | weekly Mon 06:00 | Import/refresh high-vote movies at the deck gate (flag-gated) |
+| `catalog.fill_external_scores` | daily 05:45 | Fill internal MDBList ratings for the deck tier (flag-gated) |
 
 Workers initialise settings, logging, Sentry and a sync engine per process;
 results are ignored. State lives in Postgres. Import/backfill commands live in

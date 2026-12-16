@@ -116,6 +116,15 @@ def test_openapi_snapshot_matches_the_app() -> None:
     assert snapshot == app.openapi()
 
 
+def test_openapi_carries_no_external_score_fields() -> None:
+    from app.main import app
+
+    document = json.dumps(app.openapi()).lower()
+
+    for forbidden in ("external_score", "external_synced", "mdblist"):
+        assert forbidden not in document
+
+
 def test_auth_contract_fields() -> None:
     assert _fields(SessionViewer) == {
         "mode",

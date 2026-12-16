@@ -97,6 +97,27 @@ def test_scrub_breadcrumb_redacts_invite_paths(monkeypatch: pytest.MonkeyPatch) 
     assert "[REDACTED]" in scrubbed["message"]
 
 
+def test_scrub_breadcrumb_redacts_apikey_query_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr("app.core.observability.sentry_sdk.init", lambda **kwargs: calls.append(kwargs))
+    init_sentry(Settings(_env_file=None, env="test", sentry_dsn="https://public@sentry.example/1"))
+
+    scrub = calls[0]["before_breadcrumb"]
+    crumb = {
+        "message": "POST https://api.mdblist.com/tmdb/movie/?apikey=mdblist-secret",
+        "data": {
+            "url": "https://api.mdblist.com/tmdb/movie/?apikey=mdblist-secret",
+            "http.query": "apikey=mdblist-secret&x=1",
+        },
+    }
+
+    scrubbed = scrub(crumb, {})
+
+    assert "mdblist-secret" not in str(scrubbed)
+    assert "apikey=[REDACTED]" in scrubbed["data"]["url"]
+    assert scrubbed["data"]["http.query"] == "apikey=[REDACTED]&x=1"
+
+
 def test_scrub_breadcrumb_redacts_sensitive_named_data(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict[str, object]] = []
     monkeypatch.setattr("app.core.observability.sentry_sdk.init", lambda **kwargs: calls.append(kwargs))

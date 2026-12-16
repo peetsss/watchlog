@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import math
 import random
 import sys
 from decimal import Decimal
@@ -70,14 +71,26 @@ async def _seed(session: AsyncSession, settings: Settings) -> None:
     for genre_index, genre in enumerate(GENRES):
         movies[genre] = []
         for position in range(MOVIES_PER_GENRE):
+            tmdb_score = round(min(9.5, max(3.0, rng.gauss(6.7, 1.1))), 1)
+            vote_count = int(min(40000, max(0, rng.lognormvariate(math.log(900), 0.9))))
+            popularity = round(vote_count * rng.uniform(0.4, 2.5) + rng.uniform(0.0, 80.0), 2)
+            released = rng.random() > 0.08
+            external_score = (
+                round(min(10.0, max(1.0, tmdb_score + rng.gauss(0.0, 0.8))), 2) if rng.random() > 0.15 else None
+            )
             movie = Movie(
                 tmdb_id=FIRST_TMDB_ID + movie_index,
                 imdb_id=f"{SYNTHETIC_IMDB_PREFIX}{movie_index}",
                 title=f"{genre} Film {position + 1}",
                 media_type="movie",
+                status="Released" if released else "Post Production",
+                poster_path=f"/synthetic-{movie_index}.jpg" if rng.random() > 0.06 else None,
                 genres=genre,
-                popularity=1000.0 - movie_index * 5,
-                vote_count=2000 - movie_index * 10,
+                genres_arr=[genre],
+                popularity=popularity,
+                vote_count=vote_count,
+                tmdb_score=tmdb_score,
+                external_score=external_score,
                 adult=False,
             )
             session.add(movie)

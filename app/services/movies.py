@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Literal
 
 from sqlalchemy import select, tuple_
@@ -28,6 +29,11 @@ def credits_from_details(details: dict[str, object]) -> dict[str, str | None]:
     }
 
 
+def stamp_movie_signals(movie: Movie, refreshed_at: datetime) -> None:
+    if movie.media_type == "movie":
+        movie.signals_refreshed_at = refreshed_at
+
+
 def needs_credit_refresh(movie: Movie) -> bool:
     return movie.director is None or movie.writers is None or movie.actors is None
 
@@ -41,7 +47,9 @@ def apply_credits_from_details(movie: Movie, details: dict[str, object]) -> bool
     return changed
 
 
-def create_movie_from_details(details: dict[str, object], media_type: str) -> Movie:
+def create_movie_from_details(
+    details: dict[str, object], media_type: str, refreshed_at: datetime | None = None
+) -> Movie:
     if media_type not in {"movie", "series"}:
         raise ValueError(f"Unsupported media type: {media_type}")
 
@@ -59,7 +67,7 @@ def create_movie_from_details(details: dict[str, object], media_type: str) -> Mo
     if runtime is None and runtimes:
         runtime = as_int(runtimes[0])
 
-    return Movie(
+    movie = Movie(
         tmdb_id=tmdb_id,
         imdb_id=imdb_id,
         title=as_str(details.get("title")) or as_str(details.get("name")) or "",
@@ -90,6 +98,8 @@ def create_movie_from_details(details: dict[str, object], media_type: str) -> Mo
         imdb_url=f"https://www.imdb.com/title/{imdb_id}" if imdb_id else None,
         homepage=as_str(details.get("homepage")),
     )
+    stamp_movie_signals(movie, refreshed_at or datetime.now(UTC))
+    return movie
 
 
 async def get_or_create_movie(

@@ -92,10 +92,23 @@ class Settings(BaseSettings):
     embedding_batch_size: int = Field(250, gt=0)
     embedding_sweep_limit: int = Field(5000, ge=1)
     embedding_refresh_enabled: bool = True
+    embedding_tier_enabled: bool = False
     embedding_query_enabled: bool = False
     embedding_cache_ttl_seconds: int = Field(86400, gt=0)
     embedding_query_concurrency: int = Field(4, ge=1)
     search_event_retention_days: int = Field(90, ge=1)
+    deck_tier_enabled: bool = False
+    signal_daily_popularity_enabled: bool = False
+    signal_promotion_enabled: bool = False
+    signal_popularity_min_votes: int = Field(100, ge=0)
+    signal_promotion_min_votes: int = Field(500, ge=0)
+    signal_export_fallback_days: int = Field(2, ge=0)
+    mdblist_api_key: SecretStr = Field(
+        SecretStr(""), validation_alias=AliasChoices("WATCHLOG_MDBLIST_API_KEY", "MDBLIST_API_KEY")
+    )
+    mdblist_fill_enabled: bool = False
+    mdblist_max_batches_per_run: int = Field(10, ge=1)
+    external_blend_weight: float = Field(0.0, ge=0, le=1)
 
     mail_backend: Literal["console", "resend"] = "console"
     mail_from: str = ""

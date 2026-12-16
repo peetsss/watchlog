@@ -1070,3 +1070,33 @@ async def test_ending_a_finished_lobby_is_a_noop(client: AsyncClient) -> None:
 
     assert again["status"] == "finished"
     assert again["version"] == finished["version"]
+
+
+def _all_keys(payload: object) -> set[str]:
+    if isinstance(payload, dict):
+        keys = set(payload)
+        for value in payload.values():
+            keys |= _all_keys(value)
+        return keys
+    if isinstance(payload, list):
+        keys = set()
+        for item in payload:
+            keys |= _all_keys(item)
+        return keys
+    return set()
+
+
+async def test_lobby_payload_carries_no_external_score_fields(
+    client: AsyncClient, movie_factory: Callable[..., int]
+) -> None:
+    insert_movies(movie_factory, 3)
+    await register_member(client)
+    lobby = await create_lobby(client)
+    started = await lobby_action(client, lobby["uuid"], "start")
+    state = await lobby_state(client, lobby["uuid"])
+
+    assert started["status"] == "playing"
+    assert started["pool_size"] > 0
+    keys = _all_keys(started) | _all_keys(state)
+    forbidden = ("external", "mdblist", "letterboxd", "trakt", "popcorn", "tomatoes", "metacritic")
+    assert not {key for key in keys if any(part in key for part in forbidden)}

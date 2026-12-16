@@ -4,7 +4,8 @@ import httpx
 
 from app.celery_app import celery_app
 from app.core.config import get_settings
-from app.services.embeddings import backfill_embeddings
+from app.core.logging import run_logging
+from app.services.embeddings import backfill_embeddings, empty_embedding_stats
 from app.workers.runtime import get_worker_runtime
 
 logger = logging.getLogger(__name__)
@@ -12,7 +13,18 @@ logger = logging.getLogger(__name__)
 
 def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
     settings = get_settings()
-    with get_worker_runtime().sessionmaker() as session, httpx.Client() as client:
+    with (
+        run_logging(
+            logger,
+            "embedding refresh",
+            warn_when_failed=True,
+            movie_ids=movie_ids,
+            limit=limit,
+            model=settings.embedding_model,
+        ) as counters,
+        get_worker_runtime().sessionmaker() as session,
+        httpx.Client() as client,
+    ):
         stats = backfill_embeddings(
             session,
             client,
@@ -24,16 +36,17 @@ def _embed(movie_ids: list[int] | None, limit: int | None) -> dict[str, int]:
             limit=limit,
             ollama_url=settings.ollama_url,
             timeout=settings.embedding_timeout_seconds,
+            tier_enabled=settings.embedding_tier_enabled,
         )
-    logger.info("embedding refresh: %s", stats)
-    return stats
+        counters.update(stats)
+        return stats
 
 
 @celery_app.task(name="watchlog.embeddings.refresh_movie")
 def refresh_movie_embedding(movie_id: int) -> dict[str, int]:
     settings = get_settings()
     if not settings.embedding_refresh_enabled:
-        return {"processed": 0, "embedded": 0}
+        return empty_embedding_stats()
     return _embed([movie_id], 1)
 
 
@@ -41,5 +54,5 @@ def refresh_movie_embedding(movie_id: int) -> dict[str, int]:
 def sweep_movie_embeddings() -> dict[str, int]:
     settings = get_settings()
     if not settings.embedding_refresh_enabled:
-        return {"processed": 0, "embedded": 0}
+        return empty_embedding_stats()
     return _embed(None, settings.embedding_sweep_limit)

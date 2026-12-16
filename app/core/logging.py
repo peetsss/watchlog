@@ -1,15 +1,45 @@
 import json
 import logging
 import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Final, Literal
 
-from app.core.redaction import RedactSecretsFilter
+from app.core.redaction import RedactSecretsFilter, redact_mapping
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 _HANDLER_NAME = "watchlog"
 _TEXT_LOG_FORMAT = "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s"
+_STANDARD_RECORD_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "name",
+        "msg",
+        "args",
+        "levelname",
+        "levelno",
+        "pathname",
+        "filename",
+        "module",
+        "exc_info",
+        "exc_text",
+        "stack_info",
+        "lineno",
+        "funcName",
+        "created",
+        "msecs",
+        "relativeCreated",
+        "thread",
+        "threadName",
+        "processName",
+        "process",
+        "message",
+        "asctime",
+        "taskName",
+    }
+)
 
 
 class RequestIdFilter(logging.Filter):
@@ -29,7 +59,43 @@ class JsonFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False)
+        extras = {
+            key: value
+            for key, value in record.__dict__.items()
+            if key not in _STANDARD_RECORD_KEYS and key not in payload
+        }
+        payload.update(redact_mapping(extras))
+        return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+@contextmanager
+def run_logging(
+    logger: logging.Logger,
+    operation: str,
+    *,
+    warn_when_failed: bool = False,
+    **fields: object,
+) -> Iterator[dict[str, object]]:
+    started = time.monotonic()
+    logger.info("%s started", operation, extra=dict(fields))
+    counters: dict[str, object] = {}
+    try:
+        yield counters
+    except Exception:
+        logger.exception(
+            "%s failed",
+            operation,
+            extra={**fields, **counters, "duration_seconds": time.monotonic() - started},
+        )
+        raise
+    suffix = ", ".join(f"{key}={value}" for key, value in counters.items())
+    extra = {**fields, **counters, "duration_seconds": time.monotonic() - started}
+    failed_count = counters.get("failed")
+    level = logging.WARNING if warn_when_failed and isinstance(failed_count, int) and failed_count > 0 else logging.INFO
+    if suffix:
+        logger.log(level, "%s finished: %s", operation, suffix, extra=extra)
+    else:
+        logger.log(level, "%s finished", operation, extra=extra)
 
 
 def configure_logging(level: str, log_format: Literal["text", "json"] = "text") -> None:
