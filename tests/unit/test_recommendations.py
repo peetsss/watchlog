@@ -11,10 +11,13 @@ from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.lobby_pool import select_normal_pool
 from app.services.recommendations import (
+    TIER_POOL_OPTIONS,
+    PoolOptions,
     diverse_popular_pool,
     genre_diversity,
     popular_pool,
     random_pool,
+    rank_by_centroid,
     taste_centroid,
     taste_movie_ids,
     watched_movie_ids,
@@ -228,6 +231,134 @@ async def test_taste_pool_excludes_watched_and_keeps_up_next(
 
     assert selection.strategy == rules.POOL_TASTE
     assert selection.movie_ids == [close.id, up_next.id]
+
+
+async def test_tier_taste_ranking_excludes_ineligible_candidates(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    obscure = Movie(
+        tmdb_id=40,
+        title="Obscure",
+        media_type="movie",
+        status="Released",
+        poster_path=None,
+        vote_count=10,
+        tmdb_score=9.0,
+    )
+    series = Movie(
+        tmdb_id=41,
+        title="Series",
+        media_type="series",
+        status="Released",
+        poster_path="/poster.jpg",
+        vote_count=99999,
+        tmdb_score=9.9,
+    )
+    eligible = Movie(
+        tmdb_id=42,
+        title="Eligible",
+        media_type="movie",
+        status="Released",
+        poster_path="/poster.jpg",
+        vote_count=5000,
+        tmdb_score=8.0,
+    )
+    db_session.add_all([obscure, series, eligible])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            _embedding(obscure.id, _vector(1.0, 0.0), test_settings),
+            _embedding(series.id, _vector(1.0, 0.0), test_settings),
+            _embedding(eligible.id, _vector(0.9, 0.1), test_settings),
+        ]
+    )
+    await db_session.flush()
+    centroid = _vector(1.0, 0.0)
+
+    tiered = await rank_by_centroid(
+        db_session,
+        centroid,
+        exclude_movie_ids=(),
+        size=3,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        pool_options=TIER_POOL_OPTIONS,
+    )
+    legacy = await rank_by_centroid(
+        db_session,
+        centroid,
+        exclude_movie_ids=(),
+        size=3,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert tiered == [eligible.id]
+    assert set(legacy) == {obscure.id, series.id, eligible.id}
+
+
+async def test_tier_group_pool_taste_half_skips_ineligible_candidates(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    user = User(username="alice", password_hash="unused")
+    db_session.add_all([group, user])
+    await db_session.flush()
+    await _join(db_session, group, user)
+    liked = Movie(tmdb_id=50, title="Liked", media_type="movie", status="Released", poster_path="/poster.jpg")
+    posterless = Movie(
+        tmdb_id=51,
+        title="Posterless",
+        media_type="movie",
+        status="Released",
+        poster_path=None,
+        vote_count=99999,
+        tmdb_score=9.9,
+    )
+    close = Movie(
+        tmdb_id=52,
+        title="Close",
+        media_type="movie",
+        status="Released",
+        poster_path="/poster.jpg",
+        vote_count=5000,
+        tmdb_score=8.0,
+    )
+    far = Movie(
+        tmdb_id=53,
+        title="Far",
+        media_type="movie",
+        status="Released",
+        poster_path="/poster.jpg",
+        vote_count=4000,
+        tmdb_score=7.0,
+    )
+    db_session.add_all([liked, posterless, close, far])
+    await db_session.flush()
+    await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
+    db_session.add_all(
+        [
+            _embedding(liked.id, _vector(1.0, 0.0), test_settings),
+            _embedding(posterless.id, _vector(1.0, 0.0), test_settings),
+            _embedding(close.id, _vector(0.9, 0.1), test_settings),
+            _embedding(far.id, _vector(0.0, 1.0), test_settings),
+        ]
+    )
+    await db_session.flush()
+
+    selection = await select_normal_pool(
+        db_session,
+        group_id=group.id,
+        size=4,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        pool_options=TIER_POOL_OPTIONS,
+    )
+
+    assert selection.strategy == rules.POOL_TASTE
+    assert selection.movie_ids == [close.id, far.id]
 
 
 async def test_taste_pool_falls_back_to_diverse_popular_picks(
@@ -548,3 +679,144 @@ async def test_watched_movie_ids_keep_up_next_films(db_session: AsyncSession) ->
 )
 def test_genre_diversity(genres: list[list[str]], expected: float) -> None:
     assert genre_diversity(genres) == pytest.approx(expected)
+
+
+async def test_external_blend_weight_reorders_tier_popular_pool(db_session: AsyncSession) -> None:
+    loved_elsewhere = Movie(
+        tmdb_id=71,
+        title="Evergreen Favourite",
+        media_type="movie",
+        status="Released",
+        poster_path="/a.jpg",
+        adult=False,
+        vote_count=5000,
+        tmdb_score=8.0,
+        popularity=50.0,
+        genres_arr=["Drama"],
+        external_score=5.0,
+    )
+    loved_externally = Movie(
+        tmdb_id=72,
+        title="External Darling",
+        media_type="movie",
+        status="Released",
+        poster_path="/b.jpg",
+        adult=False,
+        vote_count=5000,
+        tmdb_score=7.0,
+        popularity=40.0,
+        genres_arr=["Drama"],
+        external_score=9.5,
+    )
+    db_session.add_all([loved_elsewhere, loved_externally])
+    await db_session.flush()
+
+    evergreen_only = await diverse_popular_pool(
+        db_session,
+        exclude_movie_ids=(),
+        size=2,
+        pool_options=PoolOptions(deck_tier_enabled=True),
+    )
+    blended = await diverse_popular_pool(
+        db_session,
+        exclude_movie_ids=(),
+        size=2,
+        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=1.0),
+    )
+
+    assert evergreen_only == [loved_elsewhere.id, loved_externally.id]
+    assert blended == [loved_externally.id, loved_elsewhere.id]
+
+
+async def test_external_blend_weight_crossover_pins_the_convex_formula(
+    db_session: AsyncSession,
+) -> None:
+    evergreen_leader = Movie(
+        tmdb_id=81,
+        title="Evergreen Leader",
+        media_type="movie",
+        status="Released",
+        poster_path="/a.jpg",
+        adult=False,
+        vote_count=1000,
+        tmdb_score=9.0,
+        popularity=10.0,
+        genres_arr=["Drama"],
+        external_score=4.0,
+    )
+    external_leader = Movie(
+        tmdb_id=82,
+        title="External Leader",
+        media_type="movie",
+        status="Released",
+        poster_path="/b.jpg",
+        adult=False,
+        vote_count=1000,
+        tmdb_score=7.0,
+        popularity=10.0,
+        genres_arr=["Drama"],
+        external_score=10.0,
+    )
+    db_session.add_all([evergreen_leader, external_leader])
+    await db_session.flush()
+
+    crossover = await diverse_popular_pool(
+        db_session,
+        exclude_movie_ids=(),
+        size=2,
+        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=0.15),
+    )
+
+    assert crossover == [external_leader.id, evergreen_leader.id]
+
+
+async def test_external_blend_missing_score_falls_back_to_evergreen(db_session: AsyncSession) -> None:
+    missing_external = Movie(
+        tmdb_id=91,
+        title="No External Data",
+        media_type="movie",
+        status="Released",
+        poster_path="/a.jpg",
+        adult=False,
+        vote_count=10000,
+        tmdb_score=10.0,
+        popularity=10.0,
+        genres_arr=["Drama"],
+        external_score=None,
+    )
+    strong_external = Movie(
+        tmdb_id=92,
+        title="Strong External",
+        media_type="movie",
+        status="Released",
+        poster_path="/b.jpg",
+        adult=False,
+        vote_count=1000,
+        tmdb_score=7.0,
+        popularity=10.0,
+        genres_arr=["Drama"],
+        external_score=9.0,
+    )
+    db_session.add_all([missing_external, strong_external])
+    await db_session.flush()
+    missing_id, strong_id = missing_external.id, strong_external.id
+
+    blended = await diverse_popular_pool(
+        db_session,
+        exclude_movie_ids=(),
+        size=2,
+        pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=1.0),
+    )
+
+    assert blended == [missing_id, strong_id]
+
+
+@pytest.mark.parametrize("weight", [-0.1, 1.5])
+async def test_external_blend_weight_outside_range_is_rejected(db_session: AsyncSession, weight: float) -> None:
+    with pytest.raises(ValueError, match="external_blend_weight"):
+        await diverse_popular_pool(
+            db_session,
+            exclude_movie_ids=(),
+            size=2,
+            pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=weight),
+        )

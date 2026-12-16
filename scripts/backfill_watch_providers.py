@@ -1,4 +1,5 @@
 import argparse
+import logging
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,13 +11,16 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.clients.tmdb import sync_watch_provider_client  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
+from app.core.logging import configure_logging, run_logging  # noqa: E402
 from app.models.group import GroupMovie  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
 from app.services.watch_providers import (  # noqa: E402
     RefreshOutcome,
-    mark_watch_region_failed_sync,
+    mark_watch_region_failed_unless_newer_sync,
     refresh_watch_availability_sync,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _movies(session: Session, scope: str, limit: int) -> list[Movie]:
@@ -32,8 +36,9 @@ def _movies(session: Session, scope: str, limit: int) -> list[Movie]:
     return list(session.scalars(statement.limit(limit)))
 
 
-def main() -> None:
+def main() -> int:
     settings = get_settings()
+    configure_logging(settings.log_level, settings.log_format)
     parser = argparse.ArgumentParser(description="Backfill TMDB/JustWatch availability into Postgres.")
     parser.add_argument("--region", choices=settings.supported_regions, default=settings.default_region)
     parser.add_argument("--scope", choices=("watchlists", "popular", "all"), default="watchlists")
@@ -47,13 +52,24 @@ def main() -> None:
     access_token = settings.tmdb_access_token.get_secret_value()
 
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
-    with Session(engine) as session:
+    with (
+        run_logging(
+            logger,
+            "watch provider backfill",
+            warn_when_failed=True,
+            scope=args.scope,
+            limit=args.limit,
+            region=region,
+            dry_run=args.dry_run,
+        ) as counters,
+        Session(engine) as session,
+    ):
         movies = _movies(session, args.scope, args.limit)
         if args.dry_run:
             print(f"dry run: {len(movies)} movies in scope={args.scope} region={region}")
             for movie in movies[:10]:
                 print(f"  {movie.tmdb_id} {movie.title}")
-            return
+            return 0
 
         if not api_key and not access_token:
             raise SystemExit("TMDB_ACCESS_TOKEN or TMDB_API_KEY is required")
@@ -77,15 +93,25 @@ def main() -> None:
                     )
                 except Exception:
                     session.rollback()
-                    mark_watch_region_failed_sync(
-                        session,
-                        movie_id,
-                        region,
-                        attempt_started_at=attempt_started_at,
-                    )
-                    session.commit()
                     failed += 1
-                    print(f"failed: {movie.tmdb_id} {movie.title}")
+                    logger.exception(
+                        "watch provider refresh failed",
+                        extra={"tmdb_id": movie.tmdb_id, "region": region},
+                    )
+                    try:
+                        mark_watch_region_failed_unless_newer_sync(
+                            session,
+                            movie_id,
+                            region,
+                            attempt_started_at=attempt_started_at,
+                        )
+                        session.commit()
+                    except Exception:
+                        session.rollback()
+                        logger.exception(
+                            "watch provider failure marking failed",
+                            extra={"tmdb_id": movie.tmdb_id, "region": region},
+                        )
                     continue
                 if outcome is RefreshOutcome.UPDATED:
                     session.commit()
@@ -93,14 +119,27 @@ def main() -> None:
                 elif outcome is RefreshOutcome.FAILED:
                     session.commit()
                     failed += 1
-                    print(f"failed: {movie.tmdb_id} {movie.title}")
+                    logger.warning(
+                        "watch provider refresh failed",
+                        extra={"tmdb_id": movie.tmdb_id, "region": region},
+                    )
                 else:
                     skipped += 1
                 if index % 50 == 0:
-                    print(f"processed {index}/{len(movies)}; updated={updated} skipped={skipped} failed={failed}")
+                    logger.info(
+                        "watch provider backfill progress",
+                        extra={
+                            "processed": index,
+                            "total": len(movies),
+                            "updated": updated,
+                            "skipped": skipped,
+                            "failed": failed,
+                        },
+                    )
 
-    print(f"done: updated={updated} skipped={skipped} failed={failed}")
+        counters.update(updated=updated, skipped=skipped, failed=failed)
+        return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

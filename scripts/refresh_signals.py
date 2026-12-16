@@ -1,0 +1,118 @@
+import argparse
+import logging
+import sys
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.engine import Engine  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+
+from app.clients.tmdb import sync_tmdb_client  # noqa: E402
+from app.clients.tmdb_exports import tmdb_daily_export_client  # noqa: E402
+from app.core.config import Settings, get_settings  # noqa: E402
+from app.core.logging import configure_logging, run_logging  # noqa: E402
+from app.services.catalog import (  # noqa: E402
+    DEFAULT_MAX_DISCOVER_PAGES,
+    BudgetClient,
+    promote_catalogue,
+    refresh_daily_popularity,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_MAX_REQUESTS = 10_000
+
+
+def build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
+    resolved = settings or Settings()
+    parser = argparse.ArgumentParser(description="Refresh catalogue ranking signals from TMDB.")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    daily = subparsers.add_parser("daily", help="refresh popularity from the TMDB daily ID export")
+    daily.add_argument("--date", type=date.fromisoformat, default=None)
+    daily.add_argument("--min-votes", type=int, default=resolved.signal_popularity_min_votes)
+    daily.add_argument("--fallback-days", type=int, default=resolved.signal_export_fallback_days)
+
+    promote = subparsers.add_parser("promote", help="run the weekly high-vote promotion pass")
+    promote.add_argument("--min-votes", type=int, default=resolved.signal_promotion_min_votes)
+    promote.add_argument("--max-pages", type=int, default=DEFAULT_MAX_DISCOVER_PAGES)
+    promote.add_argument(
+        "--max-requests",
+        type=int,
+        default=DEFAULT_MAX_REQUESTS,
+        help="stop after this many API requests; run again to continue",
+    )
+    return parser
+
+
+def _run_daily(args: argparse.Namespace, engine: Engine) -> int:
+    requested = args.date or datetime.now(UTC).date()
+    with (
+        run_logging(
+            logger,
+            "popularity refresh",
+            warn_when_failed=True,
+            requested_date=requested.isoformat(),
+            min_votes=args.min_votes,
+        ) as counters,
+        tmdb_daily_export_client() as source,
+        Session(engine) as session,
+    ):
+        stats, export_day = refresh_daily_popularity(
+            session,
+            source,
+            requested,
+            fallback_days=args.fallback_days,
+            min_votes=args.min_votes,
+            refreshed_at=datetime.now(UTC),
+        )
+        if export_day is not None:
+            counters["export_date"] = export_day.isoformat()
+        counters.update(stats.to_dict())
+        return 1 if stats.failed else 0
+
+
+def _run_promote(args: argparse.Namespace, engine: Engine, settings: Settings) -> int:
+    with (
+        run_logging(
+            logger,
+            "catalogue promotion",
+            warn_when_failed=True,
+            min_votes=args.min_votes,
+        ) as counters,
+        sync_tmdb_client(settings) as client,
+    ):
+        budgeted = BudgetClient(client, args.max_requests)
+        with Session(engine) as session:
+            stats = promote_catalogue(
+                session,
+                budgeted,
+                min_votes=args.min_votes,
+                max_pages=args.max_pages,
+                enqueue_embeddings=not settings.embedding_tier_enabled,
+            )
+        counters.update(stats.to_dict())
+        counters["requests_used"] = budgeted.used
+        counters["requests_budget"] = args.max_requests
+        counters["budget_exhausted"] = budgeted.exhausted
+        return 1 if stats.failed else 0
+
+
+def main() -> int:
+    settings = get_settings()
+    args = build_parser(settings).parse_args()
+    configure_logging(settings.log_level, settings.log_format)
+    engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
+    try:
+        if args.command == "daily":
+            return _run_daily(args, engine)
+        return _run_promote(args, engine, settings)
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -6,29 +6,114 @@ from math import log2
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.domain.lobby import rules
-from app.models.embedding import MovieEmbedding
+from app.models.embedding import EMBED_DIMENSIONS, MovieEmbedding
 from app.models.group import GroupMovie
 from app.models.lobby import Lobby
 from app.models.movie import Movie
 from app.services import group_status
-from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.vector_index import configure_hnsw, embedding_matches
 
 MIN_TASTE_SCORE: Final[int] = 7
 HNSW_MIN_DEPTH: Final[int] = 100
 HNSW_DEPTH_MULTIPLIER: Final[int] = 4
 POPULAR_CANDIDATE_MULTIPLIER: Final[int] = 8
+TIER_POPULAR_CANDIDATE_MULTIPLIER: Final[int] = 25
+TOP_UP_CANDIDATE_MULTIPLIER: Final[int] = 8
+DECK_MIN_VOTE_COUNT: Final[int] = 500
+DECK_MIN_SCORE: Final[float] = 6.0
+BAYES_PRIOR_STRENGTH: Final[int] = 1000
 UNKNOWN_GENRE: Final[str] = "unknown"
+
+
+def deck_hard_conditions() -> tuple[ColumnElement[bool], ...]:
+    return (
+        Movie.media_type == "movie",
+        Movie.adult.is_(False),
+        Movie.status == "Released",
+        Movie.poster_path.is_not(None),
+        Movie.poster_path != "",
+    )
+
+
+def deck_eligible_conditions() -> tuple[ColumnElement[bool], ...]:
+    return (
+        *deck_hard_conditions(),
+        Movie.vote_count >= DECK_MIN_VOTE_COUNT,
+        Movie.tmdb_score >= DECK_MIN_SCORE,
+    )
+
+
+def embedded_tier_conditions() -> tuple[ColumnElement[bool], ...]:
+    group_watchlist = select(GroupMovie.movie_id)
+    finished_winners = select(Lobby.winner_movie_id).where(
+        Lobby.status == rules.FINISHED,
+        Lobby.winner_movie_id.is_not(None),
+    )
+    return (
+        or_(
+            and_(*deck_eligible_conditions()),
+            Movie.id.in_(group_watchlist),
+            Movie.id.in_(finished_winners),
+        ),
+    )
+
+
+def deck_tier_mean_statement() -> Select[tuple[float | None]]:
+    return select(func.avg(Movie.tmdb_score)).where(*deck_eligible_conditions())
+
+
+async def deck_tier_mean_score(db: AsyncSession) -> float:
+    mean = await db.scalar(deck_tier_mean_statement())
+    return float(mean) if mean is not None else 0.0
+
+
+def evergreen_order(
+    mean_score: float, external_blend_weight: float = 0.0
+) -> tuple[ColumnElement[float], ColumnElement[float], ColumnElement[int]]:
+    if not 0.0 <= external_blend_weight <= 1.0:
+        raise ValueError(f"external_blend_weight must be within 0..1, got {external_blend_weight}")
+    votes = func.coalesce(Movie.vote_count, 0)
+    evergreen = (votes * func.coalesce(Movie.tmdb_score, 0.0) + BAYES_PRIOR_STRENGTH * mean_score) / (
+        votes + BAYES_PRIOR_STRENGTH
+    )
+    if external_blend_weight == 0.0:
+        primary = evergreen
+    else:
+        external = func.coalesce(Movie.external_score, evergreen)
+        primary = (1.0 - external_blend_weight) * evergreen + external_blend_weight * external
+    return (
+        primary.desc(),
+        func.coalesce(Movie.popularity, 0.0).desc(),
+        votes.desc(),
+    )
 
 
 @dataclass(frozen=True)
 class PoolSelection:
     movie_ids: list[int]
     strategy: str
+
+
+@dataclass(frozen=True)
+class PoolOptions:
+    deck_tier_enabled: bool = False
+    external_blend_weight: float = 0.0
+
+
+DEFAULT_POOL_OPTIONS: Final[PoolOptions] = PoolOptions()
+TIER_POOL_OPTIONS: Final[PoolOptions] = PoolOptions(deck_tier_enabled=True)
+
+
+def pool_options_from_settings(settings: Settings) -> PoolOptions:
+    return PoolOptions(
+        deck_tier_enabled=settings.deck_tier_enabled,
+        external_blend_weight=settings.external_blend_weight,
+    )
 
 
 async def taste_movie_ids(db: AsyncSession, group_id: UUID) -> list[int]:
@@ -106,17 +191,19 @@ async def rank_by_centroid(
     size: int,
     model: str,
     model_digest: str,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> list[int]:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
     distance = MovieEmbedding.embedding.cosine_distance(list(centroid))
+    conditions: list[ColumnElement[bool]] = (
+        list(deck_eligible_conditions()) if pool_options.deck_tier_enabled else [Movie.adult.is_(False)]
+    )
+    conditions.extend(embedding_matches(model, model_digest, len(centroid)))
     statement = (
         select(Movie.id)
         .join(MovieEmbedding, MovieEmbedding.movie_id == Movie.id)
-        .where(
-            Movie.adult.is_(False),
-            *embedding_matches(model, model_digest, len(centroid)),
-        )
+        .where(*conditions)
         .order_by(distance, Movie.id)
         .limit(size)
     )
@@ -164,9 +251,14 @@ async def diverse_popular_pool(
     *,
     exclude_movie_ids: Collection[int],
     size: int,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> list[int]:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
+    if pool_options.deck_tier_enabled:
+        return await _tier_diverse_popular_pool(
+            db, set(exclude_movie_ids), size, external_blend_weight=pool_options.external_blend_weight
+        )
     statement = (
         select(Movie.id, Movie.genres_arr)
         .where(Movie.adult.is_(False))
@@ -177,6 +269,36 @@ async def diverse_popular_pool(
         statement = statement.where(Movie.id.not_in(exclude_movie_ids))
     rows = list(await db.execute(statement))
     return _diverse_by_primary_genre(rows, size)
+
+
+async def _tier_diverse_popular_pool(
+    db: AsyncSession, excluded: set[int], size: int, *, external_blend_weight: float = 0.0
+) -> list[int]:
+    mean_score = await deck_tier_mean_score(db)
+    statement = (
+        select(Movie.id, Movie.genres_arr)
+        .where(*deck_eligible_conditions())
+        .order_by(*evergreen_order(mean_score, external_blend_weight), Movie.id)
+        .limit(size * TIER_POPULAR_CANDIDATE_MULTIPLIER)
+    )
+    if excluded:
+        statement = statement.where(Movie.id.not_in(excluded))
+    rows = list(await db.execute(statement))
+    selected = _diverse_by_primary_genre(rows, size)
+    if len(selected) >= size:
+        return selected
+    remaining = size - len(selected)
+    blocked = excluded | set(selected)
+    top_up = (
+        select(Movie.id, Movie.genres_arr)
+        .where(*deck_hard_conditions())
+        .order_by(*_popular_order())
+        .limit(remaining * TOP_UP_CANDIDATE_MULTIPLIER)
+    )
+    if blocked:
+        top_up = top_up.where(Movie.id.not_in(blocked))
+    top_up_rows = list(await db.execute(top_up))
+    return selected + _diverse_by_primary_genre(top_up_rows, remaining)
 
 
 def _popular_order() -> tuple[ColumnElement[float], ColumnElement[int], ColumnElement[int]]:

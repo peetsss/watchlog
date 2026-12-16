@@ -2,7 +2,7 @@ import logging
 import re
 from collections.abc import Mapping
 
-_TOKEN_QUERY = re.compile(r"(?i)\b(token|api_key|access_token|csrf|password)=([^&\s\"']+)")
+_TOKEN_QUERY = re.compile(r"(?i)\b(token|api_key|apikey|access_token|csrf|password)=([^&\s\"']+)")
 _INVITE_PATH = re.compile(r"(?i)(/(?:api/group-invites|join/group)/)([^/?#\s\"']+)")
 _BEARER = re.compile(r"(?i)\b(bearer\s+)([A-Za-z0-9._~+/=-]+)")
 _SENSITIVE_NAMES = ("authorization", "cookie", "token", "key", "secret", "password")

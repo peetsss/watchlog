@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from sqlalchemy import select
@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.movie import Movie
 from app.services.catalog import (
+    INSERT_BATCH_SIZE,
     CatalogSync,
     SyncConfig,
     discover_window,
@@ -156,6 +157,29 @@ def test_import_catalogue_items_inserts_released_and_skips_the_rest(sync_session
     assert movie.title == "A New Film"
 
 
+def test_import_catalogue_items_skips_embedding_enqueue_when_tier_gated(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    client = FakeSyncClient()
+    client.details = {(11, "movie"): MOVIE_DETAILS}
+
+    stats = import_catalogue_items(
+        sync_session,
+        client,
+        "movie",
+        [_item(11)],
+        refresh_existing=False,
+        enqueue_embeddings=False,
+    )
+
+    assert stats.inserted == 1
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie"))
+    assert movie is not None
+    assert enqueued == []
+
+
 def test_import_catalogue_items_enqueues_inserted_movies(
     sync_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -169,6 +193,40 @@ def test_import_catalogue_items_enqueues_inserted_movies(
     movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie"))
     assert movie is not None
     assert enqueued == [movie.id]
+
+
+def test_import_enqueues_only_committed_batches_before_a_later_failure(
+    sync_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch = INSERT_BATCH_SIZE
+    tail = batch // 2
+    failing_id = batch + tail + 1
+    enqueued: list[int] = []
+    monkeypatch.setattr("app.services.catalog.enqueue_movie_embedding", enqueued.append)
+    client = FakeSyncClient()
+    client.details = {(tmdb_id, "movie"): {**MOVIE_DETAILS, "id": tmdb_id} for tmdb_id in range(1, failing_id)}
+
+    def flaky_details(tmdb_id: int, media_type: str) -> dict[str, object] | None:
+        if tmdb_id == failing_id:
+            raise RuntimeError("tmdb unavailable")
+        return client.details.get((tmdb_id, media_type))
+
+    client.get_details = flaky_details
+
+    with pytest.raises(RuntimeError, match="tmdb unavailable"):
+        import_catalogue_items(
+            sync_session,
+            client,
+            "movie",
+            [_item(tmdb_id) for tmdb_id in range(1, failing_id + 1)],
+            refresh_existing=False,
+        )
+    sync_session.rollback()
+
+    committed_ids = list(sync_session.scalars(select(Movie.id).where(Movie.tmdb_id <= batch).order_by(Movie.id)))
+    assert enqueued == committed_ids
+    assert len(enqueued) == batch
+    assert sync_session.scalar(select(Movie).where(Movie.tmdb_id == failing_id - 1)) is None
 
 
 def test_import_catalogue_items_refreshes_existing_movies(sync_session: Session) -> None:
@@ -220,6 +278,67 @@ def test_import_catalogue_items_accepts_series_statuses(sync_session: Session) -
 
     assert stats.inserted == 1
     assert stats.skipped == 1
+
+
+def test_import_refresh_stamps_signals_refreshed_at_on_change(sync_session: Session) -> None:
+    sync_session.add(Movie(tmdb_id=11, title="Stale", media_type="movie", tmdb_score=5.0, vote_count=3, popularity=0.5))
+    sync_session.commit()
+    client = FakeSyncClient()
+
+    import_catalogue_items(
+        sync_session,
+        client,
+        "movie",
+        [_item(11, score=7.5, votes=100, popularity=9.0)],
+        refresh_existing=True,
+    )
+
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11))
+    assert movie is not None
+    assert movie.signals_refreshed_at is not None
+    assert movie.signals_refreshed_at.tzinfo is not None
+
+
+def test_import_refresh_keeps_signal_stamp_when_nothing_changed(sync_session: Session) -> None:
+    sync_session.add(
+        Movie(
+            tmdb_id=11,
+            title="Current",
+            media_type="movie",
+            tmdb_score=7.5,
+            vote_count=100,
+            popularity=9.0,
+            signals_refreshed_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    sync_session.commit()
+    client = FakeSyncClient()
+
+    stats = import_catalogue_items(
+        sync_session,
+        client,
+        "movie",
+        [_item(11, score=7.5, votes=100, popularity=9.0)],
+        refresh_existing=True,
+    )
+
+    assert stats.updated == 0
+    sync_session.expire_all()
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11))
+    assert movie is not None
+    assert movie.signals_refreshed_at == datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def test_import_stamps_signals_refreshed_at_on_insert(sync_session: Session) -> None:
+    client = FakeSyncClient()
+    client.details = {(11, "movie"): MOVIE_DETAILS}
+
+    import_catalogue_items(sync_session, client, "movie", [_item(11)], refresh_existing=False)
+
+    movie = sync_session.scalar(select(Movie).where(Movie.tmdb_id == 11, Movie.media_type == "movie"))
+    assert movie is not None
+    assert movie.signals_refreshed_at is not None
 
 
 def test_should_import_rules() -> None:

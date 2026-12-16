@@ -74,6 +74,18 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
                 "task": "watchlog.catalog.sync_recent_series",
                 "schedule": crontab(hour=5, minute=25),
             },
+            "refresh-daily-popularity": {
+                "task": "watchlog.catalog.refresh_daily_popularity",
+                "schedule": crontab(hour=4, minute=30),
+            },
+            "promote-catalogue": {
+                "task": "watchlog.catalog.promote_catalogue",
+                "schedule": crontab(day_of_week=1, hour=6, minute=0),
+            },
+            "fill-external-scores": {
+                "task": "watchlog.catalog.fill_external_scores",
+                "schedule": crontab(hour=5, minute=45),
+            },
             "sweep-movie-embeddings": {
                 "task": "watchlog.embeddings.sweep",
                 "schedule": crontab(hour=3, minute=0),

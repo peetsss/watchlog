@@ -33,6 +33,13 @@ class CatalogueClient(Protocol):
         min_votes: int = 0,
     ) -> dict[str, object] | None: ...
 
+    def discover_by_votes(
+        self,
+        page: int = 1,
+        min_votes: int = 500,
+        genre_id: int | None = None,
+    ) -> dict[str, object] | None: ...
+
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None: ...
 
 
@@ -322,6 +329,26 @@ class SyncTMDBClient(_SyncTMDBBase):
         if min_votes > 0:
             params["vote_count.gte"] = min_votes
         return self._get(endpoint, params)
+
+    def discover_by_votes(
+        self,
+        page: int = 1,
+        min_votes: int = 500,
+        genre_id: int | None = None,
+    ) -> dict[str, object] | None:
+        if page < 1:
+            raise ValueError(f"page must be at least 1, got {page}")
+        if min_votes < 0:
+            raise ValueError(f"min_votes must not be negative, got {min_votes}")
+        params: dict[str, object] = {
+            "sort_by": "vote_count.desc",
+            "vote_count.gte": min_votes,
+            "include_adult": False,
+            "page": page,
+        }
+        if genre_id is not None:
+            params["with_genres"] = genre_id
+        return self._get("/discover/movie", params)
 
     def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object] | None:
         if media_type not in {"movie", "series"}:
