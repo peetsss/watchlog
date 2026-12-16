@@ -182,11 +182,20 @@ a vote, reveal or winner.
   carries identities. Ideas cascade away when the participant leaves and reset
   with the next night.
 - On start, exact titles resolve through local retrieval and lead the deck.
-  Genre/decade filters are OR-matched with a weight equal to the number of
-  distinct people who suggested them; up to five of those matches follow the
-  titles. The normal mix fills the rest, so both halves can reach the
-  ten-finalist cap. Short decks top up from the normal pool; with no ideas the
-  creation-time pool is kept.
+  Idea matches fill up to 20 of the 25 deck slots, leaving at least the last
+  five for the normal mix (a deck of five or fewer uses only normal fill);
+  short decks top up from the normal pool, and with no ideas the creation-time
+  pool is kept. Titles resolve first and consume the
+  20-film idea block; extra titles are skipped. Genre/decade ideas are weighted
+  by distinct people; each matching idea gets a guaranteed seat (top-weighted
+  ideas when there are more ideas than seats), and remaining seats split by
+  D'Hondt highest averages, with equal-weight ties ordered by a stable
+  lobby-id shuffle. Films matching two or more filter ideas lead the match
+  block, ordered by matched-idea count, summed weight and the existing internal
+  rank, and count toward every matched idea's seats. Remaining seats recompute
+  weighted quotas among ideas with unused matches, including unused cross-genre
+  films. Single-idea matches interleave across ideas in weight order, each in
+  internal rank order; all matches precede the normal fill.
 - Ready players are the players; unready non-host members are removed on start.
   The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
