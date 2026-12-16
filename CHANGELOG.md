@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.1](https://github.com/peetsss/watchlog/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+
+### Features
+
+* **catalog:** daily popularity refresh and weekly promotion pass ([#57](https://github.com/peetsss/watchlog/issues/57)) ([145c2cd](https://github.com/peetsss/watchlog/commit/145c2cd63d1b0bce44b6c7881e4c5036a3355509))
+* **catalog:** internal MDBList quality blend behind zero-weight flag ([#58](https://github.com/peetsss/watchlog/issues/58)) ([7237be6](https://github.com/peetsss/watchlog/commit/7237be69e97c41c2f41aea76331449588308d16a))
+* **embeddings:** gate backfills to tier 2 and add out-of-tier prune ([#59](https://github.com/peetsss/watchlog/issues/59)) ([c2c651d](https://github.com/peetsss/watchlog/commit/c2c651d7834965f2af2141ca8afb5081d33dc346))
+* **eval:** deck evaluation metrics, coverage report and rollout runbook ([#60](https://github.com/peetsss/watchlog/issues/60)) ([1ce43c1](https://github.com/peetsss/watchlog/commit/1ce43c1348ec429cb8d9d378f5df92663c96b624))
+* logging foundation, deck tier and evergreen ranking ([#56](https://github.com/peetsss/watchlog/issues/56)) ([6a6137a](https://github.com/peetsss/watchlog/commit/6a6137a46e1ea64eea9b697c43e405780b54c48b))
+
 ## [0.3.0](https://github.com/peetsss/watchlog/compare/v0.2.1...v0.3.0) (2026-12-13)
 
 
