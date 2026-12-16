@@ -187,8 +187,9 @@ a vote, reveal or winner.
   short decks top up from the normal pool, and with no ideas the creation-time
   pool is kept. Titles resolve first and consume the
   20-film idea block; extra titles are skipped. Genre/decade ideas are weighted
-  by distinct people, get one guaranteed seat each, and split the remaining
-  seats by D'Hondt highest averages, with equal-weight ties ordered by a stable
+  by distinct people; each matching idea gets a guaranteed seat (top-weighted
+  ideas when there are more ideas than seats), and remaining seats split by
+  D'Hondt highest averages, with equal-weight ties ordered by a stable
   lobby-id shuffle. Films matching two or more filter ideas lead the match
   block, ordered by matched-idea count, summed weight and the existing internal
   rank, and count toward every matched idea's seats. Remaining seats recompute

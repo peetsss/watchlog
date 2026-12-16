@@ -761,36 +761,36 @@ async def test_cross_genre_matches_order_by_matched_weight_then_rank(
     test_database: Settings,
     movie_factory: Callable[..., int],
 ) -> None:
-    triple = seed_movie(
+    low_triple = seed_movie(
         movie_factory,
         tmdb_id=900,
-        title="Triple",
+        title="Low Triple",
         year=2000,
-        genres=["Action", "Western", "Comedy"],
+        genres=["Comedy", "Western", "Horror"],
         popularity=1,
     )
-    action_comedy_high = seed_movie(
+    high_double_action_comedy = seed_movie(
         movie_factory,
         tmdb_id=901,
-        title="Action Comedy High",
+        title="Action Comedy",
         year=2000,
         genres=["Action", "Comedy"],
         popularity=20,
     )
-    action_comedy_low = seed_movie(
+    high_double_action_western = seed_movie(
         movie_factory,
         tmdb_id=902,
-        title="Action Comedy Low",
-        year=2000,
-        genres=["Action", "Comedy"],
-        popularity=10,
-    )
-    action_western = seed_movie(
-        movie_factory,
-        tmdb_id=903,
         title="Action Western",
         year=2000,
         genres=["Action", "Western"],
+        popularity=10,
+    )
+    low_double = seed_movie(
+        movie_factory,
+        tmdb_id=903,
+        title="Low Double",
+        year=2000,
+        genres=["Comedy", "Western"],
         popularity=100,
     )
     for index in range(25):
@@ -799,7 +799,7 @@ async def test_cross_genre_matches_order_by_matched_weight_then_rank(
             tmdb_id=910 + index,
             title=f"Filler {index}",
             year=2010,
-            genres=["Horror"],
+            genres=["Family"],
             popularity=1000 - index,
         )
     await register_member(client)
@@ -809,8 +809,8 @@ async def test_cross_genre_matches_order_by_matched_weight_then_rank(
         lobby["uuid"],
         [
             {"kind": "genre", "value": "Action"},
-            {"kind": "genre", "value": "Western"},
             {"kind": "genre", "value": "Comedy"},
+            {"kind": "genre", "value": "Western"},
         ],
     )
     async with new_client(app) as bob_client:
@@ -821,16 +821,26 @@ async def test_cross_genre_matches_order_by_matched_weight_then_rank(
             lobby["uuid"],
             [
                 {"kind": "genre", "value": "Action"},
-                {"kind": "genre", "value": "Comedy"},
+                {"kind": "genre", "value": "Horror"},
             ],
         )
         await lobby_action(bob_client, lobby["uuid"], "ready")
-        await lobby_action(client, lobby["uuid"], "ready")
-        await lobby_action(client, lobby["uuid"], "start")
+    async with new_client(app) as cara_client:
+        await register_member(cara_client, "cara")
+        await join_open_lobby(cara_client, lobby["uuid"])
+        await put_ideas(cara_client, lobby["uuid"], [{"kind": "genre", "value": "Action"}])
+        await lobby_action(cara_client, lobby["uuid"], "ready")
+    await lobby_action(client, lobby["uuid"], "ready")
+    await lobby_action(client, lobby["uuid"], "start")
 
     pool = lobby_pool(test_database, lobby["uuid"])
     assert len(pool) == 25
-    assert pool[:4] == [triple, action_comedy_high, action_comedy_low, action_western]
+    assert pool[:4] == [
+        low_triple,
+        high_double_action_comedy,
+        high_double_action_western,
+        low_double,
+    ]
 
 
 async def test_idea_without_matches_returns_slots_to_other_ideas(
@@ -1081,14 +1091,14 @@ async def test_title_matches_share_the_twenty_film_idea_block(
         seed_movie(
             movie_factory,
             tmdb_id=700 + index,
-            title=f"Comedy {index}",
-            year=2000 + index,
-            genres=["Comedy"],
+            title=f"Nineties {index}",
+            year=1995,
+            genres=["Horror"],
             popularity=100 - index,
         )
         for index in range(20)
     ]
-    for index in range(5):
+    fillers = [
         seed_movie(
             movie_factory,
             tmdb_id=750 + index,
@@ -1097,6 +1107,8 @@ async def test_title_matches_share_the_twenty_film_idea_block(
             genres=["Horror"],
             popularity=1000 - index,
         )
+        for index in range(25)
+    ]
     await register_member(client)
     lobby = await create_lobby(client)
     await put_ideas(
@@ -1104,7 +1116,7 @@ async def test_title_matches_share_the_twenty_film_idea_block(
         lobby["uuid"],
         [
             {"kind": "title", "value": "Heat"},
-            {"kind": "genre", "value": "Comedy"},
+            {"kind": "decade", "value": "1990s"},
         ],
     )
 
@@ -1113,6 +1125,7 @@ async def test_title_matches_share_the_twenty_film_idea_block(
     pool = lobby_pool(test_database, lobby["uuid"])
     assert len(pool) == 25
     assert pool[:20] == [title, *matches[:19]]
+    assert pool[20:] == fillers[:5]
 
 
 async def test_filter_match_cap_is_twenty(
@@ -1124,30 +1137,34 @@ async def test_filter_match_cap_is_twenty(
         seed_movie(
             movie_factory,
             tmdb_id=100 + index,
-            title=f"Comedy {index}",
-            year=2000 + index,
-            genres=["Comedy"],
+            title=f"Nineties {index}",
+            year=1995,
+            genres=["Horror"],
             popularity=300 - index * 10,
         )
         for index in range(21)
     ]
-    filler = seed_movie(
-        movie_factory,
-        tmdb_id=130,
-        title="Filler",
-        year=2010,
-        genres=["Western"],
-        popularity=500,
-    )
+    fillers = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=200 + index,
+            title=f"Filler {index}",
+            year=2010,
+            genres=["Horror"],
+            popularity=1000 - index,
+        )
+        for index in range(25)
+    ]
     await register_member(client)
     lobby = await create_lobby(client)
-    await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Comedy"}])
+    await put_ideas(client, lobby["uuid"], [{"kind": "decade", "value": "1990s"}])
 
     await lobby_action(client, lobby["uuid"], "start")
 
     pool = lobby_pool(test_database, lobby["uuid"])
+    assert len(pool) == 25
     assert pool[:20] == matches[:20]
-    assert set(pool[20:]) == {filler, matches[20]}
+    assert pool[20:] == fillers[:5]
 
 
 async def test_exact_year_filter_leads_the_deck(

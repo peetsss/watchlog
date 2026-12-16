@@ -145,7 +145,7 @@ async def test_ideas_more_than_seats_guarantee_top_weighted_ideas(db_session: As
     lobby = await _idea_lobby(
         db_session,
         [
-            *[[("genre", "Action")] for _ in range(3)],
+            *[[("genre", "Action")] for _ in range(5)],
             *[[("genre", "Western")] for _ in range(2)],
             [("genre", "Comedy")],
         ],
@@ -257,6 +257,50 @@ async def test_idea_order_shuffle_depends_on_lobby_id(db_session: AsyncSession) 
     assert set(first.movie_ids) == {action.id, western.id}
     assert set(second.movie_ids) == {action.id, western.id}
     assert first.movie_ids[0] != second.movie_ids[0]
+
+
+async def test_title_order_shuffle_depends_on_lobby_id(db_session: AsyncSession) -> None:
+    alpha = _idea_movie(1, "Alpha", genres=["Drama"], popularity=100)
+    zulu = _idea_movie(2, "Zulu", genres=["Drama"], popularity=1)
+    db_session.add_all([alpha, zulu])
+    await db_session.flush()
+    first_lobby = await _idea_lobby(
+        db_session,
+        [[("title", "Alpha"), ("title", "Zulu")]],
+        lobby_id=UUID("a40ba5fe-3f21-5667-905e-6d7f5e23ef08"),
+    )
+    second_lobby = await _idea_lobby(
+        db_session,
+        [[("title", "Alpha"), ("title", "Zulu")]],
+        lobby_id=UUID("476f8668-58c2-588b-96ab-3cb1139d186c"),
+    )
+
+    first = await select_idea_pool(db_session, first_lobby)
+    second = await select_idea_pool(db_session, second_lobby)
+
+    assert first is not None
+    assert second is not None
+    assert set(first.movie_ids) == {alpha.id, zulu.id}
+    assert set(second.movie_ids) == {alpha.id, zulu.id}
+    assert first.movie_ids[0] != second.movie_ids[0]
+
+
+async def test_idea_pool_size_six_uses_one_idea_slot(db_session: AsyncSession) -> None:
+    matches = [
+        _idea_movie(1, "Match low", genres=["Horror"], release_year=1995, popularity=1),
+        _idea_movie(2, "Match high", genres=["Horror"], release_year=1995, popularity=2),
+    ]
+    fillers = [
+        _idea_movie(10 + index, f"Filler {index}", genres=["Horror"], popularity=100 - index) for index in range(5)
+    ]
+    db_session.add_all([*matches, *fillers])
+    await db_session.flush()
+    lobby = await _idea_lobby(db_session, [[("decade", "1990s")]])
+
+    selection = await select_idea_pool(db_session, lobby, size=6)
+
+    assert selection is not None
+    assert selection.movie_ids == [matches[1].id, *[movie.id for movie in fillers]]
 
 
 async def test_idea_pool_small_size_uses_only_normal_fill(db_session: AsyncSession) -> None:
