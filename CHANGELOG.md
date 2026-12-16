@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/peetsss/watchlog/compare/v0.3.1...v0.3.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **lobby:** balance idea matches across the deck ([#64](https://github.com/peetsss/watchlog/issues/64)) ([97d6191](https://github.com/peetsss/watchlog/commit/97d61914fe223e1c48645595e2b4c9d30abb3c92))
+
 ## [0.3.1](https://github.com/peetsss/watchlog/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 
