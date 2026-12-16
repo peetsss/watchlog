@@ -183,8 +183,9 @@ a vote, reveal or winner.
   with the next night.
 - On start, exact titles resolve through local retrieval and lead the deck.
   Idea matches fill up to 20 of the 25 deck slots, leaving at least the last
-  five for the normal mix; short decks top up from the normal pool, and with no
-  ideas the creation-time pool is kept. Titles resolve first and consume the
+  five for the normal mix (a deck of five or fewer uses only normal fill);
+  short decks top up from the normal pool, and with no ideas the creation-time
+  pool is kept. Titles resolve first and consume the
   20-film idea block; extra titles are skipped. Genre/decade ideas are weighted
   by distinct people, get one guaranteed seat each, and split the remaining
   seats by D'Hondt highest averages, with equal-weight ties ordered by a stable

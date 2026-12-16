@@ -5,7 +5,7 @@ from fractions import Fraction
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, case, false, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import ideas as idea_rules
@@ -172,13 +172,21 @@ def _weighted_idea_order(
     return ordered
 
 
-def _highest_averages_seats(weights: Sequence[int], eligible: Sequence[int], seats: int) -> list[int]:
-    allocation = [0 for _ in weights]
-    if seats <= 0 or not eligible:
-        return allocation
+def _award_highest_averages(
+    weights: Sequence[int],
+    eligible: Sequence[int],
+    seats: int,
+    allocation: list[int],
+) -> None:
     for _ in range(seats):
         best = max(eligible, key=lambda index: (Fraction(weights[index], allocation[index] + 1), -index))
         allocation[best] += 1
+
+
+def _highest_averages_seats(weights: Sequence[int], eligible: Sequence[int], seats: int) -> list[int]:
+    allocation = [0 for _ in weights]
+    if seats > 0 and eligible:
+        _award_highest_averages(weights, eligible, seats, allocation)
     return allocation
 
 
@@ -189,102 +197,140 @@ def _initial_quotas(weights: Sequence[int], eligible: Sequence[int], seats: int)
     guaranteed = eligible[:seats]
     for index in guaranteed:
         allocation[index] = 1
-    remaining = seats - len(guaranteed)
-    while remaining > 0:
-        best = max(eligible, key=lambda index: (Fraction(weights[index], allocation[index] + 1), -index))
-        allocation[best] += 1
-        remaining -= 1
+    _award_highest_averages(weights, eligible, seats - len(guaranteed), allocation)
     return allocation
 
 
-def _matches_filter_idea(
-    idea: idea_rules.ParsedIdea,
-    genres: Sequence[str] | None,
-    release_year: int | None,
-) -> bool:
-    if idea.kind == idea_rules.GENRE:
-        return bool(genres) and idea.value in genres
-    start, end = idea_rules.decade_bounds(idea.normalized_value)
-    return release_year is not None and start <= release_year <= end
+def _matched_total(
+    conditions: Sequence[ColumnElement[bool]],
+    values: Sequence[int],
+) -> ColumnElement[int]:
+    terms = [case((condition, value), else_=0) for condition, value in zip(conditions, values, strict=True)]
+    total = terms[0]
+    for term in terms[1:]:
+        total = total + term
+    return total
 
 
 async def _filter_candidates(
     db: AsyncSession,
     filters: Sequence[tuple[idea_rules.ParsedIdea, int]],
     excluded: Collection[int],
+    limit: int,
     *,
     pool_options: recommendations.PoolOptions,
-) -> list[tuple[int, tuple[int, ...]]]:
+) -> tuple[list[list[int]], list[tuple[int, tuple[int, ...]]]]:
     conditions = [_filter_condition(idea) for idea, _ in filters]
-    statement = select(Movie.id, Movie.genres_arr, Movie.release_year).where(or_(*conditions))
+    weights = [weight for _, weight in filters]
+    matched_count = _matched_total(conditions, [1 for _ in conditions])
+    matched_weight = _matched_total(conditions, weights)
     if pool_options.deck_tier_enabled:
         mean_score = await recommendations.deck_tier_mean_score(db)
-        statement = statement.where(*recommendations.deck_eligible_conditions()).order_by(
+        eligibility = recommendations.deck_eligible_conditions()
+        rank_order = (
             *recommendations.evergreen_order(mean_score, pool_options.external_blend_weight),
             Movie.id,
         )
     else:
-        statement = statement.where(Movie.adult.is_(False)).order_by(
-            func.coalesce(Movie.popularity, 0.0).desc(),
-            Movie.id,
-        )
+        eligibility = (Movie.adult.is_(False),)
+        rank_order = (func.coalesce(Movie.popularity, 0.0).desc(), Movie.id)
+    base_conditions: list[ColumnElement[bool]] = [*eligibility]
     if excluded:
-        statement = statement.where(Movie.id.not_in(excluded))
-    rows = await db.execute(statement)
-    candidates: list[tuple[int, tuple[int, ...]]] = []
-    for movie_id, genres, release_year in rows:
-        matched = tuple(
-            index for index, (idea, _) in enumerate(filters) if _matches_filter_idea(idea, genres, release_year)
+        base_conditions.append(Movie.id.not_in(excluded))
+    single_lists: list[list[int]] = [[] for _ in filters]
+    overlaps: dict[int, tuple[int, ...]] = {}
+    for index, condition in enumerate(conditions):
+        statement = (
+            select(
+                Movie.id,
+                *(case((matched, true()), else_=false()) for matched in conditions),
+            )
+            .where(condition, *base_conditions)
+            .order_by(matched_count.desc(), matched_weight.desc(), *rank_order)
+            .limit(limit)
         )
-        if matched:
-            candidates.append((int(movie_id), matched))
-    return candidates
+        for row in (await db.execute(statement)).all():
+            movie_id = int(row[0])
+            matched = tuple(idea_index for idea_index, flag in enumerate(row[1:]) if flag)
+            if len(matched) == 1:
+                single_lists[index].append(movie_id)
+            else:
+                overlaps[movie_id] = matched
+    ordered_overlaps: list[tuple[int, tuple[int, ...]]] = []
+    if overlaps:
+        rank_statement = select(Movie.id).where(Movie.id.in_(list(overlaps))).order_by(*rank_order)
+        ranked_ids = list(await db.scalars(rank_statement))
+        internal_index = {movie_id: index for index, movie_id in enumerate(ranked_ids)}
+        ordered_overlaps = sorted(
+            overlaps.items(),
+            key=lambda item: (
+                -len(item[1]),
+                -sum(weights[idea_index] for idea_index in item[1]),
+                internal_index[item[0]],
+            ),
+        )
+    return single_lists, ordered_overlaps
 
 
-def _select_overlaps(
-    overlaps: Sequence[tuple[int, tuple[int, ...]]],
-    quotas: list[int],
-    selected: set[int],
-    selected_overlaps: set[int],
-    *,
-    limit: int,
-) -> None:
-    for movie_id, matched in overlaps:
-        if len(selected) >= limit:
-            break
-        if not any(quotas[index] > 0 for index in matched):
-            continue
-        selected.add(movie_id)
-        selected_overlaps.add(movie_id)
-        for index in matched:
-            if quotas[index] > 0:
-                quotas[index] -= 1
+class _MatchPicker:
+    def __init__(self, single_lists: Sequence[Sequence[int]], limit: int) -> None:
+        self.single_lists = single_lists
+        self.limit = limit
+        self.selected: set[int] = set()
+        self.selected_overlaps: set[int] = set()
+        self.single_selected: list[list[int]] = [[] for _ in single_lists]
+        self.single_positions = [0 for _ in single_lists]
 
-
-def _select_singles(
-    single_lists: Sequence[Sequence[int]],
-    positions: list[int],
-    quotas: Sequence[int],
-    single_selected: list[list[int]],
-    selected: set[int],
-    *,
-    limit: int,
-) -> None:
-    for idea_index, count in enumerate(quotas):
-        if count <= 0:
-            continue
-        idea_singles = single_lists[idea_index]
-        position = positions[idea_index]
-        taken = 0
-        while position < len(idea_singles) and taken < count and len(selected) < limit:
-            movie_id = idea_singles[position]
-            position += 1
-            if movie_id in selected:
+    def pick_overlaps(
+        self,
+        overlaps: Sequence[tuple[int, tuple[int, ...]]],
+        quotas: Sequence[int],
+    ) -> list[int]:
+        remaining = list(quotas)
+        for movie_id, matched in overlaps:
+            if len(self.selected) >= self.limit:
+                break
+            if not any(remaining[index] > 0 for index in matched):
                 continue
-            selected.add(movie_id)
-            single_selected[idea_index].append(movie_id)
-            taken += 1
-        positions[idea_index] = position
+            self.selected.add(movie_id)
+            self.selected_overlaps.add(movie_id)
+            for index in matched:
+                if remaining[index] > 0:
+                    remaining[index] -= 1
+        return remaining
+
+    def pick_singles(self, quotas: Sequence[int]) -> None:
+        for idea_index, count in enumerate(quotas):
+            if count <= 0:
+                continue
+            idea_singles = self.single_lists[idea_index]
+            position = self.single_positions[idea_index]
+            taken = 0
+            while position < len(idea_singles) and taken < count and len(self.selected) < self.limit:
+                movie_id = idea_singles[position]
+                position += 1
+                self.selected.add(movie_id)
+                self.single_selected[idea_index].append(movie_id)
+                taken += 1
+            self.single_positions[idea_index] = position
+
+    def has_unused_single(self, idea_index: int) -> bool:
+        return self.single_positions[idea_index] < len(self.single_lists[idea_index])
+
+    def unused_overlaps(
+        self,
+        overlaps: Sequence[tuple[int, tuple[int, ...]]],
+    ) -> list[tuple[int, tuple[int, ...]]]:
+        return [(movie_id, matched) for movie_id, matched in overlaps if movie_id not in self.selected_overlaps]
+
+    def deck(self, overlap_priority: dict[int, int]) -> list[int]:
+        deck = sorted(self.selected_overlaps, key=lambda movie_id: overlap_priority[movie_id])
+        queues = [deque(movie_ids) for movie_ids in self.single_selected]
+        while any(queues):
+            for queue in queues:
+                if queue:
+                    deck.append(queue.popleft())
+        return deck[: self.limit]
 
 
 async def _weighted_filter_matches(
@@ -300,73 +346,41 @@ async def _weighted_filter_matches(
         return []
     ordered = _weighted_idea_order(list(filters), lobby_id)
     weights = [weight for _, weight in ordered]
-    candidates = await _filter_candidates(db, ordered, excluded, pool_options=pool_options)
-    if not candidates:
+    single_lists, overlaps = await _filter_candidates(
+        db,
+        ordered,
+        excluded,
+        limit,
+        pool_options=pool_options,
+    )
+    if not overlaps and not any(single_lists):
         return []
-    internal_index = {movie_id: index for index, (movie_id, _) in enumerate(candidates)}
-    overlaps = sorted(
-        ((movie_id, matched) for movie_id, matched in candidates if len(matched) >= 2),
-        key=lambda item: (
-            -len(item[1]),
-            -sum(weights[index] for index in item[1]),
-            internal_index[item[0]],
-        ),
-    )
     overlap_priority = {movie_id: index for index, (movie_id, _) in enumerate(overlaps)}
-    single_lists: list[list[int]] = [[] for _ in ordered]
-    matched_ideas: set[int] = set()
-    for movie_id, matched in candidates:
-        matched_ideas.update(matched)
-        if len(matched) == 1:
-            single_lists[matched[0]].append(movie_id)
-    eligible = [index for index in range(len(ordered)) if index in matched_ideas]
-    selected: set[int] = set()
-    selected_overlaps: set[int] = set()
-    single_selected: list[list[int]] = [[] for _ in ordered]
-    single_positions = [0 for _ in ordered]
+    matched_ideas = {index for index, movie_ids in enumerate(single_lists) if movie_ids}
+    matched_ideas.update(idea_index for _, matched in overlaps for idea_index in matched)
+    eligible = sorted(matched_ideas)
+    picker = _MatchPicker(single_lists, limit)
+    remaining_quota = picker.pick_overlaps(overlaps, _initial_quotas(weights, eligible, limit))
+    picker.pick_singles(remaining_quota)
 
-    remaining_quota = _initial_quotas(weights, eligible, limit)
-    _select_overlaps(overlaps, remaining_quota, selected, selected_overlaps, limit=limit)
-    _select_singles(
-        single_lists,
-        single_positions,
-        remaining_quota,
-        single_selected,
-        selected,
-        limit=limit,
-    )
-
-    while len(selected) < limit:
-        unused_overlaps = [(movie_id, matched) for movie_id, matched in overlaps if movie_id not in selected_overlaps]
+    while len(picker.selected) < limit:
+        unused_overlaps = picker.unused_overlaps(overlaps)
         eligible_extra = [
             idea_index
             for idea_index in range(len(ordered))
-            if any(movie_id not in selected for movie_id in single_lists[idea_index][single_positions[idea_index] :])
-            or any(idea_index in matched for _, matched in unused_overlaps)
+            if picker.has_unused_single(idea_index) or any(idea_index in matched for _, matched in unused_overlaps)
         ]
         if not eligible_extra:
             break
-        previously_selected = len(selected)
-        extra_quota = _highest_averages_seats(weights, eligible_extra, limit - len(selected))
-        _select_overlaps(unused_overlaps, extra_quota, selected, selected_overlaps, limit=limit)
-        _select_singles(
-            single_lists,
-            single_positions,
-            extra_quota,
-            single_selected,
-            selected,
-            limit=limit,
+        previously_selected = len(picker.selected)
+        extra_quota = picker.pick_overlaps(
+            unused_overlaps,
+            _highest_averages_seats(weights, eligible_extra, limit - len(picker.selected)),
         )
-        if len(selected) == previously_selected:
+        picker.pick_singles(extra_quota)
+        if len(picker.selected) == previously_selected:
             break
-
-    deck = sorted(selected_overlaps, key=lambda movie_id: overlap_priority[movie_id])
-    queues = [deque(movie_ids) for movie_ids in single_selected]
-    while any(queues):
-        for queue in queues:
-            if queue:
-                deck.append(queue.popleft())
-    return deck[:limit]
+    return picker.deck(overlap_priority)
 
 
 def _filter_condition(idea: idea_rules.ParsedIdea) -> ColumnElement[bool]:

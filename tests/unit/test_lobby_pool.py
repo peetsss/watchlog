@@ -1,3 +1,7 @@
+from collections.abc import Sequence
+from datetime import date
+from uuid import UUID
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,11 +10,39 @@ from app.models.group import Group, GroupMovie
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant
 from app.models.movie import Movie
+from app.schemas.lobby import LobbyIdeaIn
+from app.services.lobby_ideas import normalize_ideas
 from app.services.lobby_pool import select_idea_pool, select_normal_pool
 from app.services.recommendations import TIER_POOL_OPTIONS
 
 
-async def test_idea_pool_caps_title_matches_at_twenty(db_session: AsyncSession) -> None:
+def _idea_movie(
+    tmdb_id: int,
+    title: str,
+    *,
+    genres: Sequence[str],
+    release_year: int = 2000,
+    popularity: float = 1.0,
+) -> Movie:
+    return Movie(
+        tmdb_id=tmdb_id,
+        title=title,
+        media_type="movie",
+        adult=False,
+        release_date=date(release_year, 1, 1),
+        release_year=release_year,
+        genres=", ".join(genres),
+        genres_arr=list(genres),
+        popularity=popularity,
+    )
+
+
+async def _idea_lobby(
+    db_session: AsyncSession,
+    ideas: Sequence[Sequence[tuple[str, str]]],
+    *,
+    lobby_id: UUID | None = None,
+) -> Lobby:
     lobby = Lobby(
         type="open",
         status="ready",
@@ -19,55 +51,47 @@ async def test_idea_pool_caps_title_matches_at_twenty(db_session: AsyncSession) 
         finalists=[],
         version=0,
     )
+    if lobby_id is not None:
+        lobby.id = lobby_id
     db_session.add(lobby)
     await db_session.flush()
-    participants: list[LobbyParticipant] = []
-    for index in range(7):
-        guest = Guest(display_name=f"Guest {index}")
+    for participant_index, participant_ideas in enumerate(ideas):
+        guest = Guest(display_name=f"Guest {participant_index}")
         db_session.add(guest)
         await db_session.flush()
         participant = LobbyParticipant(lobby_id=lobby.id, guest_id=guest.id, display_name=guest.display_name)
         db_session.add(participant)
-        participants.append(participant)
+        await db_session.flush()
+        normalized = normalize_ideas([LobbyIdeaIn(kind=kind, value=value) for kind, value in participant_ideas])
+        for position, idea in enumerate(normalized):
+            db_session.add(
+                LobbyIdea(
+                    lobby_id=lobby.id,
+                    participant_id=participant.id,
+                    kind=idea.kind,
+                    value=idea.value,
+                    normalized_value=idea.normalized_value,
+                    position=position,
+                )
+            )
     await db_session.flush()
-    titles = [f"Title {index:02d}" for index in range(21)]
+    return lobby
+
+
+async def test_idea_pool_caps_title_matches_at_twenty(db_session: AsyncSession) -> None:
     title_movies = [
-        Movie(
-            tmdb_id=1000 + index,
-            title=title,
-            media_type="movie",
-            adult=False,
-            genres="Horror",
-            genres_arr=["Horror"],
-            popularity=index + 1,
-        )
-        for index, title in enumerate(titles)
+        _idea_movie(1000 + index, f"Title {index:02d}", genres=["Horror"], popularity=index + 1) for index in range(21)
     ]
     fillers = [
-        Movie(
-            tmdb_id=1100 + index,
-            title=f"Filler {index:02d}",
-            media_type="movie",
-            adult=False,
-            genres="Horror",
-            genres_arr=["Horror"],
-            popularity=1000 - index,
-        )
+        _idea_movie(1100 + index, f"Filler {index:02d}", genres=["Horror"], popularity=1000 - index)
         for index in range(25)
     ]
     db_session.add_all([*title_movies, *fillers])
-    for index, title in enumerate(titles):
-        db_session.add(
-            LobbyIdea(
-                lobby_id=lobby.id,
-                participant_id=participants[index // 3].id,
-                kind="title",
-                value=title,
-                normalized_value=f"title:{title.casefold()}",
-                position=index % 3,
-            )
-        )
     await db_session.flush()
+    lobby = await _idea_lobby(
+        db_session,
+        [[("title", f"Title {participant * 3 + offset:02d}") for offset in range(3)] for participant in range(7)],
+    )
 
     selection = await select_idea_pool(db_session, lobby)
 
@@ -79,6 +103,175 @@ async def test_idea_pool_caps_title_matches_at_twenty(db_session: AsyncSession) 
     again = await select_idea_pool(db_session, lobby)
     assert again is not None
     assert again.movie_ids == selection.movie_ids
+
+
+async def test_idea_pool_guarantees_minority_seat_over_three_slots(db_session: AsyncSession) -> None:
+    actions = [
+        _idea_movie(10 + index, f"Action {index}", genres=["Action"], popularity=100 - index) for index in range(3)
+    ]
+    western = _idea_movie(20, "Western", genres=["Western"], popularity=1)
+    fillers = [
+        _idea_movie(30 + index, f"Filler {index}", genres=["Horror"], release_year=2010, popularity=1000 - index)
+        for index in range(5)
+    ]
+    db_session.add_all([*actions, western, *fillers])
+    await db_session.flush()
+    lobby = await _idea_lobby(
+        db_session,
+        [[("genre", "Action")] for _ in range(4)] + [[("genre", "Western")]],
+    )
+
+    selection = await select_idea_pool(db_session, lobby, size=8)
+
+    assert selection is not None
+    assert len(selection.movie_ids) == 8
+    assert selection.movie_ids[:3] == [actions[0].id, western.id, actions[1].id]
+
+
+async def test_ideas_more_than_seats_guarantee_top_weighted_ideas(db_session: AsyncSession) -> None:
+    actions = [
+        _idea_movie(10 + index, f"Action {index}", genres=["Action"], popularity=100 - index) for index in range(2)
+    ]
+    westerns = [
+        _idea_movie(20 + index, f"Western {index}", genres=["Western"], popularity=90 - index) for index in range(2)
+    ]
+    comedy = _idea_movie(30, "Comedy", genres=["Comedy"], popularity=80)
+    fillers = [
+        _idea_movie(40 + index, f"Filler {index}", genres=["Horror"], release_year=2010, popularity=1000 - index)
+        for index in range(5)
+    ]
+    db_session.add_all([*actions, *westerns, comedy, *fillers])
+    await db_session.flush()
+    lobby = await _idea_lobby(
+        db_session,
+        [
+            *[[("genre", "Action")] for _ in range(3)],
+            *[[("genre", "Western")] for _ in range(2)],
+            [("genre", "Comedy")],
+        ],
+    )
+
+    selection = await select_idea_pool(db_session, lobby, size=7)
+
+    assert selection is not None
+    assert len(selection.movie_ids) == 7
+    assert selection.movie_ids[:2] == [actions[0].id, westerns[0].id]
+
+
+async def test_cross_genre_credits_leave_weighted_extra_seats(db_session: AsyncSession) -> None:
+    overlaps = [
+        _idea_movie(100 + index, f"Overlap {index}", genres=["Action", "Western"], popularity=100 - index)
+        for index in range(5)
+    ]
+    actions = [
+        _idea_movie(200 + index, f"Action {index}", genres=["Action"], popularity=90 - index) for index in range(20)
+    ]
+    westerns = [
+        _idea_movie(300 + index, f"Western {index}", genres=["Western"], popularity=80 - index) for index in range(12)
+    ]
+    db_session.add_all([*overlaps, *actions, *westerns])
+    await db_session.flush()
+    lobby = await _idea_lobby(
+        db_session,
+        [
+            [("genre", "Action"), ("genre", "Western")],
+            [("genre", "Action")],
+            [("genre", "Action")],
+        ],
+    )
+
+    selection = await select_idea_pool(db_session, lobby)
+
+    assert selection is not None
+    assert len(selection.movie_ids) == rules.POOL_SIZE
+    expected = [
+        *[movie.id for movie in overlaps],
+        actions[0].id,
+        westerns[0].id,
+        *[movie.id for movie in actions[1:14]],
+    ]
+    assert selection.movie_ids[:20] == expected
+
+
+async def test_genre_and_decade_overlap_uses_release_year(db_session: AsyncSession) -> None:
+    both = _idea_movie(1, "Both", genres=["Action"], release_year=1995, popularity=1)
+    action_only = _idea_movie(2, "Action only", genres=["Action"], release_year=2000, popularity=100)
+    decade_only = _idea_movie(3, "Decade only", genres=["Drama"], release_year=1995, popularity=50)
+    fillers = [
+        _idea_movie(10 + index, f"Filler {index}", genres=["Horror"], release_year=2010, popularity=1000 - index)
+        for index in range(5)
+    ]
+    db_session.add_all([both, action_only, decade_only, *fillers])
+    await db_session.flush()
+    lobby = await _idea_lobby(db_session, [[("genre", "Action"), ("decade", "1990s")]])
+
+    selection = await select_idea_pool(db_session, lobby)
+
+    assert selection is not None
+    assert selection.movie_ids[0] == both.id
+    assert set(selection.movie_ids[1:3]) == {action_only.id, decade_only.id}
+
+
+async def test_cross_genre_order_uses_tier_evergreen_rank(db_session: AsyncSession) -> None:
+    proven = _tier_movie(1, "Proven", votes=100000, score=8.0, popularity=999.0)
+    proven.genres = "Action, Western"
+    proven.genres_arr = ["Action", "Western"]
+    newcomer = _tier_movie(2, "Newcomer", votes=500, score=10.0, popularity=500.0)
+    newcomer.genres = "Action, Western"
+    newcomer.genres_arr = ["Action", "Western"]
+    fillers = [_tier_movie(10 + index, f"Filler {index}", votes=1000, score=8.0, popularity=1.0) for index in range(5)]
+    db_session.add_all([proven, newcomer, *fillers])
+    await db_session.flush()
+    lobby = await _idea_lobby(db_session, [[("genre", "Action"), ("genre", "Western")]])
+
+    selection = await select_idea_pool(db_session, lobby, pool_options=TIER_POOL_OPTIONS)
+
+    assert selection is not None
+    assert selection.movie_ids[:2] == [newcomer.id, proven.id]
+
+
+async def test_idea_order_shuffle_depends_on_lobby_id(db_session: AsyncSession) -> None:
+    action = _idea_movie(1, "Action", genres=["Action"])
+    western = _idea_movie(2, "Western", genres=["Western"])
+    db_session.add_all([action, western])
+    await db_session.flush()
+    first_lobby = await _idea_lobby(
+        db_session,
+        [[("genre", "Action"), ("genre", "Western")]],
+        lobby_id=UUID("af105a21-4686-53da-a4f9-819449147c5f"),
+    )
+    second_lobby = await _idea_lobby(
+        db_session,
+        [[("genre", "Action"), ("genre", "Western")]],
+        lobby_id=UUID("adcc33f9-c99c-5d46-b802-ed13b450bf32"),
+    )
+
+    first = await select_idea_pool(db_session, first_lobby)
+    again = await select_idea_pool(db_session, first_lobby)
+    second = await select_idea_pool(db_session, second_lobby)
+
+    assert first is not None
+    assert again is not None
+    assert second is not None
+    assert first.movie_ids == again.movie_ids
+    assert set(first.movie_ids) == {action.id, western.id}
+    assert set(second.movie_ids) == {action.id, western.id}
+    assert first.movie_ids[0] != second.movie_ids[0]
+
+
+async def test_idea_pool_small_size_uses_only_normal_fill(db_session: AsyncSession) -> None:
+    matching = _idea_movie(1, "Nineties", genres=["Horror"], release_year=1995, popularity=1)
+    fillers = [
+        _idea_movie(10 + index, f"Filler {index}", genres=["Horror"], popularity=100 - index) for index in range(5)
+    ]
+    db_session.add_all([matching, *fillers])
+    await db_session.flush()
+    lobby = await _idea_lobby(db_session, [[("decade", "1990s")]])
+
+    selection = await select_idea_pool(db_session, lobby, size=5)
+
+    assert selection is not None
+    assert selection.movie_ids == [movie.id for movie in fillers]
 
 
 async def test_normal_pool_excludes_adult_and_watched_group_films(db_session: AsyncSession) -> None:

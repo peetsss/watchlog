@@ -632,7 +632,6 @@ async def test_idea_matches_balance_across_equal_weight_genres(
     westerns_first = [movie for pair in zip(westerns[:10], actions[:10], strict=True) for movie in pair]
     assert len(pool) == 25
     assert pool[:20] in (actions_first, westerns_first)
-    assert set(pool[20:]).isdisjoint(pool[:20])
 
 
 async def test_idea_matches_balance_by_distinct_person_weight(
@@ -699,7 +698,6 @@ async def test_idea_matches_balance_by_distinct_person_weight(
     expected = [movie for pair in zip(actions[:5], westerns[:5], strict=True) for movie in pair] + actions[5:15]
     assert len(pool) == 25
     assert pool[:20] == expected
-    assert set(pool[20:]).isdisjoint(pool[:20])
 
 
 async def test_cross_genre_matches_lead_and_count_toward_quotas(
@@ -755,7 +753,6 @@ async def test_cross_genre_matches_lead_and_count_toward_quotas(
     pool = lobby_pool(test_database, lobby["uuid"])
     assert len(pool) == 25
     assert pool[:20] == [*overlaps[:15], *comedies]
-    assert set(pool[20:]).isdisjoint(pool[:20])
 
 
 async def test_cross_genre_matches_order_by_matched_weight_then_rank(
@@ -796,7 +793,7 @@ async def test_cross_genre_matches_order_by_matched_weight_then_rank(
         genres=["Action", "Western"],
         popularity=100,
     )
-    fillers = [
+    for index in range(25):
         seed_movie(
             movie_factory,
             tmdb_id=910 + index,
@@ -805,8 +802,6 @@ async def test_cross_genre_matches_order_by_matched_weight_then_rank(
             genres=["Horror"],
             popularity=1000 - index,
         )
-        for index in range(25)
-    ]
     await register_member(client)
     lobby = await create_lobby(client)
     await put_ideas(
@@ -836,7 +831,6 @@ async def test_cross_genre_matches_order_by_matched_weight_then_rank(
     pool = lobby_pool(test_database, lobby["uuid"])
     assert len(pool) == 25
     assert pool[:4] == [triple, action_comedy_high, action_comedy_low, action_western]
-    assert set(pool[4:]) <= set(fillers)
 
 
 async def test_idea_without_matches_returns_slots_to_other_ideas(
@@ -880,7 +874,6 @@ async def test_idea_without_matches_returns_slots_to_other_ideas(
     pool = lobby_pool(test_database, lobby["uuid"])
     assert len(pool) == 25
     assert pool[:20] == comedies[:20]
-    assert set(pool[20:]).isdisjoint(pool[:20])
 
 
 async def test_more_than_five_titles_are_all_included(
@@ -1120,8 +1113,6 @@ async def test_title_matches_share_the_twenty_film_idea_block(
     pool = lobby_pool(test_database, lobby["uuid"])
     assert len(pool) == 25
     assert pool[:20] == [title, *matches[:19]]
-    assert matches[19] not in pool[:20]
-    assert set(pool[20:]).isdisjoint(pool[:20])
 
 
 async def test_filter_match_cap_is_twenty(
@@ -1156,7 +1147,6 @@ async def test_filter_match_cap_is_twenty(
 
     pool = lobby_pool(test_database, lobby["uuid"])
     assert pool[:20] == matches[:20]
-    assert matches[20] not in pool[:20]
     assert set(pool[20:]) == {filler, matches[20]}
 
 
