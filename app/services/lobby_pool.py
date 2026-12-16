@@ -1,8 +1,11 @@
-from collections.abc import Collection, Iterable
+import hashlib
+from collections import deque
+from collections.abc import Collection, Iterable, Sequence
+from fractions import Fraction
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import ideas as idea_rules
@@ -12,7 +15,7 @@ from app.models.movie import Movie
 from app.services import recommendations
 from app.services.retrieval import SearchFilters, search
 
-IDEA_MATCH_LIMIT: Final[int] = max(rules.FINALIST_COUNT // 2, 1)
+NORMAL_FILL_MIN: Final[int] = 5
 
 
 def interleave(first: Collection[int], second: Collection[int]) -> list[int]:
@@ -93,8 +96,11 @@ async def select_idea_pool(
 
     excluded = await recommendations.watched_movie_ids(db, lobby.group_id) if lobby.group_id is not None else set()
     title_ideas, filter_ideas = _group_ideas(ideas)
+    idea_limit = max(size - NORMAL_FILL_MIN, 0)
     selected: list[int] = []
-    for title, _ in title_ideas:
+    for title, _ in _weighted_idea_order(title_ideas, lobby.id):
+        if len(selected) >= idea_limit:
+            break
         movie_id = await _resolve_title(
             db,
             title.value,
@@ -104,16 +110,18 @@ async def select_idea_pool(
         if movie_id is not None:
             selected.append(movie_id)
 
-    selected.extend(
-        await _weighted_filter_matches(
-            db,
-            filter_ideas,
-            excluded | set(selected),
-            IDEA_MATCH_LIMIT,
-            pool_options=pool_options,
+    filter_slots = idea_limit - len(selected)
+    if filter_slots > 0 and filter_ideas:
+        selected.extend(
+            await _weighted_filter_matches(
+                db,
+                filter_ideas,
+                excluded | set(selected),
+                filter_slots,
+                lobby_id=lobby.id,
+                pool_options=pool_options,
+            )
         )
-    )
-    selected = selected[:size]
 
     fill_slots = size - len(selected)
     if fill_slots > 0:
@@ -152,47 +160,213 @@ def _group_ideas(
     return titles, filters
 
 
+def _weighted_idea_order(
+    ideas: Sequence[tuple[idea_rules.ParsedIdea, int]],
+    lobby_id: UUID,
+) -> list[tuple[idea_rules.ParsedIdea, int]]:
+    ordered: list[tuple[idea_rules.ParsedIdea, int]] = []
+    for weight in sorted({weight for _, weight in ideas}, reverse=True):
+        group = [(idea, idea_weight) for idea, idea_weight in ideas if idea_weight == weight]
+        group.sort(key=lambda item: hashlib.sha256(f"{lobby_id}:{item[0].normalized_value}".encode()).hexdigest())
+        ordered.extend(group)
+    return ordered
+
+
+def _highest_averages_seats(weights: Sequence[int], eligible: Sequence[int], seats: int) -> list[int]:
+    allocation = [0 for _ in weights]
+    if seats <= 0 or not eligible:
+        return allocation
+    for _ in range(seats):
+        best = max(eligible, key=lambda index: (Fraction(weights[index], allocation[index] + 1), -index))
+        allocation[best] += 1
+    return allocation
+
+
+def _initial_quotas(weights: Sequence[int], eligible: Sequence[int], seats: int) -> list[int]:
+    allocation = [0 for _ in weights]
+    if seats <= 0 or not eligible:
+        return allocation
+    guaranteed = eligible[:seats]
+    for index in guaranteed:
+        allocation[index] = 1
+    remaining = seats - len(guaranteed)
+    while remaining > 0:
+        best = max(eligible, key=lambda index: (Fraction(weights[index], allocation[index] + 1), -index))
+        allocation[best] += 1
+        remaining -= 1
+    return allocation
+
+
+def _matches_filter_idea(
+    idea: idea_rules.ParsedIdea,
+    genres: Sequence[str] | None,
+    release_year: int | None,
+) -> bool:
+    if idea.kind == idea_rules.GENRE:
+        return bool(genres) and idea.value in genres
+    start, end = idea_rules.decade_bounds(idea.normalized_value)
+    return release_year is not None and start <= release_year <= end
+
+
+async def _filter_candidates(
+    db: AsyncSession,
+    filters: Sequence[tuple[idea_rules.ParsedIdea, int]],
+    excluded: Collection[int],
+    *,
+    pool_options: recommendations.PoolOptions,
+) -> list[tuple[int, tuple[int, ...]]]:
+    conditions = [_filter_condition(idea) for idea, _ in filters]
+    statement = select(Movie.id, Movie.genres_arr, Movie.release_year).where(or_(*conditions))
+    if pool_options.deck_tier_enabled:
+        mean_score = await recommendations.deck_tier_mean_score(db)
+        statement = statement.where(*recommendations.deck_eligible_conditions()).order_by(
+            *recommendations.evergreen_order(mean_score, pool_options.external_blend_weight),
+            Movie.id,
+        )
+    else:
+        statement = statement.where(Movie.adult.is_(False)).order_by(
+            func.coalesce(Movie.popularity, 0.0).desc(),
+            Movie.id,
+        )
+    if excluded:
+        statement = statement.where(Movie.id.not_in(excluded))
+    rows = await db.execute(statement)
+    candidates: list[tuple[int, tuple[int, ...]]] = []
+    for movie_id, genres, release_year in rows:
+        matched = tuple(
+            index for index, (idea, _) in enumerate(filters) if _matches_filter_idea(idea, genres, release_year)
+        )
+        if matched:
+            candidates.append((int(movie_id), matched))
+    return candidates
+
+
+def _select_overlaps(
+    overlaps: Sequence[tuple[int, tuple[int, ...]]],
+    quotas: list[int],
+    selected: set[int],
+    selected_overlaps: set[int],
+    *,
+    limit: int,
+) -> None:
+    for movie_id, matched in overlaps:
+        if len(selected) >= limit:
+            break
+        if not any(quotas[index] > 0 for index in matched):
+            continue
+        selected.add(movie_id)
+        selected_overlaps.add(movie_id)
+        for index in matched:
+            if quotas[index] > 0:
+                quotas[index] -= 1
+
+
+def _select_singles(
+    single_lists: Sequence[Sequence[int]],
+    positions: list[int],
+    quotas: Sequence[int],
+    single_selected: list[list[int]],
+    selected: set[int],
+    *,
+    limit: int,
+) -> None:
+    for idea_index, count in enumerate(quotas):
+        if count <= 0:
+            continue
+        idea_singles = single_lists[idea_index]
+        position = positions[idea_index]
+        taken = 0
+        while position < len(idea_singles) and taken < count and len(selected) < limit:
+            movie_id = idea_singles[position]
+            position += 1
+            if movie_id in selected:
+                continue
+            selected.add(movie_id)
+            single_selected[idea_index].append(movie_id)
+            taken += 1
+        positions[idea_index] = position
+
+
 async def _weighted_filter_matches(
     db: AsyncSession,
     filters: Collection[tuple[idea_rules.ParsedIdea, int]],
     excluded: Collection[int],
     limit: int,
     *,
+    lobby_id: UUID,
     pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> list[int]:
     if not filters or limit <= 0:
         return []
-    conditions: list[ColumnElement[bool]] = []
-    score: ColumnElement[int] | None = None
-    for idea, weight in filters:
-        condition = _filter_condition(idea)
-        conditions.append(condition)
-        term = case((condition, weight), else_=0)
-        score = term if score is None else score + term
-    if score is None:
+    ordered = _weighted_idea_order(list(filters), lobby_id)
+    weights = [weight for _, weight in ordered]
+    candidates = await _filter_candidates(db, ordered, excluded, pool_options=pool_options)
+    if not candidates:
         return []
-    if pool_options.deck_tier_enabled:
-        mean_score = await recommendations.deck_tier_mean_score(db)
-        statement = (
-            select(Movie.id)
-            .where(or_(*conditions), *recommendations.deck_eligible_conditions())
-            .order_by(
-                score.desc(),
-                *recommendations.evergreen_order(mean_score, pool_options.external_blend_weight),
-                Movie.id,
-            )
-            .limit(limit)
+    internal_index = {movie_id: index for index, (movie_id, _) in enumerate(candidates)}
+    overlaps = sorted(
+        ((movie_id, matched) for movie_id, matched in candidates if len(matched) >= 2),
+        key=lambda item: (
+            -len(item[1]),
+            -sum(weights[index] for index in item[1]),
+            internal_index[item[0]],
+        ),
+    )
+    overlap_priority = {movie_id: index for index, (movie_id, _) in enumerate(overlaps)}
+    single_lists: list[list[int]] = [[] for _ in ordered]
+    matched_ideas: set[int] = set()
+    for movie_id, matched in candidates:
+        matched_ideas.update(matched)
+        if len(matched) == 1:
+            single_lists[matched[0]].append(movie_id)
+    eligible = [index for index in range(len(ordered)) if index in matched_ideas]
+    selected: set[int] = set()
+    selected_overlaps: set[int] = set()
+    single_selected: list[list[int]] = [[] for _ in ordered]
+    single_positions = [0 for _ in ordered]
+
+    remaining_quota = _initial_quotas(weights, eligible, limit)
+    _select_overlaps(overlaps, remaining_quota, selected, selected_overlaps, limit=limit)
+    _select_singles(
+        single_lists,
+        single_positions,
+        remaining_quota,
+        single_selected,
+        selected,
+        limit=limit,
+    )
+
+    while len(selected) < limit:
+        unused_overlaps = [(movie_id, matched) for movie_id, matched in overlaps if movie_id not in selected_overlaps]
+        eligible_extra = [
+            idea_index
+            for idea_index in range(len(ordered))
+            if any(movie_id not in selected for movie_id in single_lists[idea_index][single_positions[idea_index] :])
+            or any(idea_index in matched for _, matched in unused_overlaps)
+        ]
+        if not eligible_extra:
+            break
+        previously_selected = len(selected)
+        extra_quota = _highest_averages_seats(weights, eligible_extra, limit - len(selected))
+        _select_overlaps(unused_overlaps, extra_quota, selected, selected_overlaps, limit=limit)
+        _select_singles(
+            single_lists,
+            single_positions,
+            extra_quota,
+            single_selected,
+            selected,
+            limit=limit,
         )
-    else:
-        statement = (
-            select(Movie.id)
-            .where(or_(*conditions), Movie.adult.is_(False))
-            .order_by(score.desc(), func.coalesce(Movie.popularity, 0.0).desc(), Movie.id)
-            .limit(limit)
-        )
-    if excluded:
-        statement = statement.where(Movie.id.not_in(excluded))
-    return list(await db.scalars(statement))
+        if len(selected) == previously_selected:
+            break
+
+    deck = sorted(selected_overlaps, key=lambda movie_id: overlap_priority[movie_id])
+    queues = [deque(movie_ids) for movie_ids in single_selected]
+    while any(queues):
+        for queue in queues:
+            if queue:
+                deck.append(queue.popleft())
+    return deck[:limit]
 
 
 def _filter_condition(idea: idea_rules.ParsedIdea) -> ColumnElement[bool]:

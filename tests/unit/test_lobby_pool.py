@@ -3,9 +3,82 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
 from app.models.group import Group, GroupMovie
+from app.models.guest import Guest
+from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant
 from app.models.movie import Movie
-from app.services.lobby_pool import select_normal_pool
+from app.services.lobby_pool import select_idea_pool, select_normal_pool
 from app.services.recommendations import TIER_POOL_OPTIONS
+
+
+async def test_idea_pool_caps_title_matches_at_twenty(db_session: AsyncSession) -> None:
+    lobby = Lobby(
+        type="open",
+        status="ready",
+        pool_strategy=rules.POOL_POPULAR,
+        pool=[],
+        finalists=[],
+        version=0,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    participants: list[LobbyParticipant] = []
+    for index in range(7):
+        guest = Guest(display_name=f"Guest {index}")
+        db_session.add(guest)
+        await db_session.flush()
+        participant = LobbyParticipant(lobby_id=lobby.id, guest_id=guest.id, display_name=guest.display_name)
+        db_session.add(participant)
+        participants.append(participant)
+    await db_session.flush()
+    titles = [f"Title {index:02d}" for index in range(21)]
+    title_movies = [
+        Movie(
+            tmdb_id=1000 + index,
+            title=title,
+            media_type="movie",
+            adult=False,
+            genres="Horror",
+            genres_arr=["Horror"],
+            popularity=index + 1,
+        )
+        for index, title in enumerate(titles)
+    ]
+    fillers = [
+        Movie(
+            tmdb_id=1100 + index,
+            title=f"Filler {index:02d}",
+            media_type="movie",
+            adult=False,
+            genres="Horror",
+            genres_arr=["Horror"],
+            popularity=1000 - index,
+        )
+        for index in range(25)
+    ]
+    db_session.add_all([*title_movies, *fillers])
+    for index, title in enumerate(titles):
+        db_session.add(
+            LobbyIdea(
+                lobby_id=lobby.id,
+                participant_id=participants[index // 3].id,
+                kind="title",
+                value=title,
+                normalized_value=f"title:{title.casefold()}",
+                position=index % 3,
+            )
+        )
+    await db_session.flush()
+
+    selection = await select_idea_pool(db_session, lobby)
+
+    assert selection is not None
+    assert len(selection.movie_ids) == rules.POOL_SIZE
+    assert set(selection.movie_ids[:20]) <= {movie.id for movie in title_movies}
+    assert len(set(selection.movie_ids[:20])) == 20
+    assert selection.movie_ids[20:] == [movie.id for movie in fillers[:5]]
+    again = await select_idea_pool(db_session, lobby)
+    assert again is not None
+    assert again.movie_ids == selection.movie_ids
 
 
 async def test_normal_pool_excludes_adult_and_watched_group_films(db_session: AsyncSession) -> None:

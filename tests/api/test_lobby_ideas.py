@@ -571,8 +571,316 @@ async def test_open_lobby_start_puts_ideas_first_and_tops_up(
 
     assert started["pool_strategy"] == "popular"
     assert started["pool_size"] == 6
-    assert pool == [heat, comedy, comedy_two, nineties, nineties_two, filler]
+    assert pool in (
+        [heat, comedy, nineties, comedy_two, nineties_two, filler],
+        [heat, nineties, comedy, nineties_two, comedy_two, filler],
+    )
     assert adult not in pool
+
+
+async def test_idea_matches_balance_across_equal_weight_genres(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    actions = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=10 + index,
+            title=f"Action {index}",
+            year=2000 + index,
+            genres=["Action"],
+            popularity=800 - index * 10,
+        )
+        for index in range(12)
+    ]
+    westerns = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=100 + index,
+            title=f"Western {index}",
+            year=2000 + index,
+            genres=["Western"],
+            popularity=700 - index * 10,
+        )
+        for index in range(12)
+    ]
+    for index in range(5):
+        seed_movie(
+            movie_factory,
+            tmdb_id=200 + index,
+            title=f"Filler {index}",
+            year=2010,
+            genres=["Horror"],
+            popularity=1000 - index,
+        )
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "genre", "value": "Action"},
+            {"kind": "genre", "value": "Western"},
+        ],
+    )
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    actions_first = [movie for pair in zip(actions[:10], westerns[:10], strict=True) for movie in pair]
+    westerns_first = [movie for pair in zip(westerns[:10], actions[:10], strict=True) for movie in pair]
+    assert len(pool) == 25
+    assert pool[:20] in (actions_first, westerns_first)
+    assert set(pool[20:]).isdisjoint(pool[:20])
+
+
+async def test_idea_matches_balance_by_distinct_person_weight(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    actions = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=300 + index,
+            title=f"Action {index}",
+            year=2000 + index,
+            genres=["Action"],
+            popularity=500 - index * 10,
+        )
+        for index in range(15)
+    ]
+    westerns = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=400 + index,
+            title=f"Western {index}",
+            year=2000 + index,
+            genres=["Western"],
+            popularity=600 - index * 10,
+        )
+        for index in range(15)
+    ]
+    for index in range(5):
+        seed_movie(
+            movie_factory,
+            tmdb_id=500 + index,
+            title=f"Filler {index}",
+            year=2010,
+            genres=["Horror"],
+            popularity=1000 - index,
+        )
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "genre", "value": "Action"},
+            {"kind": "genre", "value": "Western"},
+        ],
+    )
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_open_lobby(bob_client, lobby["uuid"])
+        await put_ideas(bob_client, lobby["uuid"], [{"kind": "genre", "value": "Action"}])
+        await lobby_action(bob_client, lobby["uuid"], "ready")
+    async with new_client(app) as cara_client:
+        await register_member(cara_client, "cara")
+        await join_open_lobby(cara_client, lobby["uuid"])
+        await put_ideas(cara_client, lobby["uuid"], [{"kind": "genre", "value": "Action"}])
+        await lobby_action(cara_client, lobby["uuid"], "ready")
+    await lobby_action(client, lobby["uuid"], "ready")
+    await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    expected = [movie for pair in zip(actions[:5], westerns[:5], strict=True) for movie in pair] + actions[5:15]
+    assert len(pool) == 25
+    assert pool[:20] == expected
+    assert set(pool[20:]).isdisjoint(pool[:20])
+
+
+async def test_cross_genre_matches_lead_and_count_toward_quotas(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    overlaps = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=800 + index,
+            title=f"Overlap {index}",
+            year=2000 + index,
+            genres=["Action", "Western"],
+            popularity=100 - index,
+        )
+        for index in range(25)
+    ]
+    comedies = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=830 + index,
+            title=f"Comedy {index}",
+            year=2000 + index,
+            genres=["Comedy"],
+            popularity=50 - index,
+        )
+        for index in range(5)
+    ]
+    for index in range(5):
+        seed_movie(
+            movie_factory,
+            tmdb_id=840 + index,
+            title=f"Filler {index}",
+            year=2010,
+            genres=["Horror"],
+            popularity=1000 - index,
+        )
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "genre", "value": "Action"},
+            {"kind": "genre", "value": "Western"},
+            {"kind": "genre", "value": "Comedy"},
+        ],
+    )
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert len(pool) == 25
+    assert pool[:20] == [*overlaps[:15], *comedies]
+    assert set(pool[20:]).isdisjoint(pool[:20])
+
+
+async def test_cross_genre_matches_order_by_matched_weight_then_rank(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    triple = seed_movie(
+        movie_factory,
+        tmdb_id=900,
+        title="Triple",
+        year=2000,
+        genres=["Action", "Western", "Comedy"],
+        popularity=1,
+    )
+    action_comedy_high = seed_movie(
+        movie_factory,
+        tmdb_id=901,
+        title="Action Comedy High",
+        year=2000,
+        genres=["Action", "Comedy"],
+        popularity=20,
+    )
+    action_comedy_low = seed_movie(
+        movie_factory,
+        tmdb_id=902,
+        title="Action Comedy Low",
+        year=2000,
+        genres=["Action", "Comedy"],
+        popularity=10,
+    )
+    action_western = seed_movie(
+        movie_factory,
+        tmdb_id=903,
+        title="Action Western",
+        year=2000,
+        genres=["Action", "Western"],
+        popularity=100,
+    )
+    fillers = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=910 + index,
+            title=f"Filler {index}",
+            year=2010,
+            genres=["Horror"],
+            popularity=1000 - index,
+        )
+        for index in range(25)
+    ]
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "genre", "value": "Action"},
+            {"kind": "genre", "value": "Western"},
+            {"kind": "genre", "value": "Comedy"},
+        ],
+    )
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_open_lobby(bob_client, lobby["uuid"])
+        await put_ideas(
+            bob_client,
+            lobby["uuid"],
+            [
+                {"kind": "genre", "value": "Action"},
+                {"kind": "genre", "value": "Comedy"},
+            ],
+        )
+        await lobby_action(bob_client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert len(pool) == 25
+    assert pool[:4] == [triple, action_comedy_high, action_comedy_low, action_western]
+    assert set(pool[4:]) <= set(fillers)
+
+
+async def test_idea_without_matches_returns_slots_to_other_ideas(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    comedies = [
+        seed_movie(
+            movie_factory,
+            tmdb_id=600 + index,
+            title=f"Comedy {index}",
+            year=2000 + index,
+            genres=["Comedy"],
+            popularity=500 - index * 10,
+        )
+        for index in range(25)
+    ]
+    for index in range(5):
+        seed_movie(
+            movie_factory,
+            tmdb_id=650 + index,
+            title=f"Filler {index}",
+            year=2010,
+            genres=["Horror"],
+            popularity=1000 - index,
+        )
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "genre", "value": "Comedy"},
+            {"kind": "genre", "value": "Western"},
+        ],
+    )
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert len(pool) == 25
+    assert pool[:20] == comedies[:20]
+    assert set(pool[20:]).isdisjoint(pool[:20])
 
 
 async def test_more_than_five_titles_are_all_included(
@@ -741,7 +1049,36 @@ async def test_removed_player_ideas_do_not_shape_the_deck(
     assert heat in pool
 
 
-async def test_titles_do_not_consume_the_filter_budget(
+async def test_title_matches_order_by_distinct_person_weight(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    zulu = seed_movie(movie_factory, tmdb_id=950, title="Zulu", year=2000, genres=["Drama"], popularity=1)
+    alpha = seed_movie(movie_factory, tmdb_id=951, title="Alpha", year=2001, genres=["Drama"], popularity=100)
+    await register_member(client)
+    lobby = await create_lobby(client)
+    await put_ideas(
+        client,
+        lobby["uuid"],
+        [
+            {"kind": "title", "value": "Alpha"},
+            {"kind": "title", "value": "Zulu"},
+        ],
+    )
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_open_lobby(bob_client, lobby["uuid"])
+        await put_ideas(bob_client, lobby["uuid"], [{"kind": "title", "value": "Zulu"}])
+        await lobby_action(bob_client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "ready")
+        await lobby_action(client, lobby["uuid"], "start")
+
+    assert lobby_pool(test_database, lobby["uuid"]) == [zulu, alpha]
+
+
+async def test_title_matches_share_the_twenty_film_idea_block(
     client: AsyncClient,
     test_database: Settings,
     movie_factory: Callable[..., int],
@@ -750,15 +1087,23 @@ async def test_titles_do_not_consume_the_filter_budget(
     matches = [
         seed_movie(
             movie_factory,
-            tmdb_id=10 + index,
+            tmdb_id=700 + index,
             title=f"Comedy {index}",
             year=2000 + index,
             genres=["Comedy"],
-            popularity=10 - index,
+            popularity=100 - index,
         )
-        for index in range(5)
+        for index in range(20)
     ]
-    filler = seed_movie(movie_factory, tmdb_id=30, title="Filler", year=2010, genres=["Western"])
+    for index in range(5):
+        seed_movie(
+            movie_factory,
+            tmdb_id=750 + index,
+            title=f"Filler {index}",
+            year=2010,
+            genres=["Horror"],
+            popularity=1000 - index,
+        )
     await register_member(client)
     lobby = await create_lobby(client)
     await put_ideas(
@@ -773,12 +1118,13 @@ async def test_titles_do_not_consume_the_filter_budget(
     await lobby_action(client, lobby["uuid"], "start")
 
     pool = lobby_pool(test_database, lobby["uuid"])
-    assert pool[0] == title
-    assert set(pool[1:6]) == set(matches)
-    assert filler in pool
+    assert len(pool) == 25
+    assert pool[:20] == [title, *matches[:19]]
+    assert matches[19] not in pool[:20]
+    assert set(pool[20:]).isdisjoint(pool[:20])
 
 
-async def test_filter_match_cap_is_five(
+async def test_filter_match_cap_is_twenty(
     client: AsyncClient,
     test_database: Settings,
     movie_factory: Callable[..., int],
@@ -786,21 +1132,21 @@ async def test_filter_match_cap_is_five(
     matches = [
         seed_movie(
             movie_factory,
-            tmdb_id=10 + index,
+            tmdb_id=100 + index,
             title=f"Comedy {index}",
             year=2000 + index,
             genres=["Comedy"],
-            popularity=60 - index * 10,
+            popularity=300 - index * 10,
         )
-        for index in range(6)
+        for index in range(21)
     ]
     filler = seed_movie(
         movie_factory,
-        tmdb_id=30,
+        tmdb_id=130,
         title="Filler",
         year=2010,
         genres=["Western"],
-        popularity=100,
+        popularity=500,
     )
     await register_member(client)
     lobby = await create_lobby(client)
@@ -809,8 +1155,9 @@ async def test_filter_match_cap_is_five(
     await lobby_action(client, lobby["uuid"], "start")
 
     pool = lobby_pool(test_database, lobby["uuid"])
-    assert pool[:6] == [*matches[:5], filler]
-    assert pool[6] == matches[5]
+    assert pool[:20] == matches[:20]
+    assert matches[20] not in pool[:20]
+    assert set(pool[20:]) == {filler, matches[20]}
 
 
 async def test_exact_year_filter_leads_the_deck(
