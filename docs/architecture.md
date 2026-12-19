@@ -44,11 +44,12 @@ engine and clients. The lobby engine depends only on the standard library.
 Starlette runs the last-added middleware first:
 
 1. `RequestContext` — request ID, access log, timing.
-2. `SecurityHeaders` — CSP, frame/referrer policy, permissions, HSTS.
-3. `TrustedHost` — `WATCHLOG_ALLOWED_HOSTS`; skipped in tests.
-4. `RequestBodyLimit` — `413 request_too_large`.
-5. `Session` — loads Redis session, refreshes TTL, sets `request.state`.
-6. `CSRF` — header vs cookie and session; trusted `Origin`/`Referer`. Missing
+2. `GZip` — compresses text responses above 1024 bytes.
+3. `SecurityHeaders` — CSP, frame/referrer policy, permissions, HSTS.
+4. `TrustedHost` — `WATCHLOG_ALLOWED_HOSTS`; skipped in tests.
+5. `RequestBodyLimit` — `413 request_too_large`.
+6. `Session` — loads Redis session, refreshes TTL, sets `request.state`.
+7. `CSRF` — header vs cookie and session; trusted `Origin`/`Referer`. Missing
    headers are allowed only when the double-submit token matches.
 
 - A request-scoped `AsyncSession` uses `expire_on_commit=False`,
@@ -276,17 +277,34 @@ votes, reveals or winners.
   uses one Redis channel per lobby; cleanup uses the same codec. The SPA
   reconnects with backoff, ignores stale versions and falls back to REST.
 
-## 8. Frontend serving
+## 8. Frontend shell and serving
 
-`app/main.py` serves the built SPA from `WATCHLOG_FRONTEND_DIR`. Known client
-routes return `index.html` with 200. Unknown paths return `index.html` with
-404, so the SPA can render its own not-found page without a soft-200. The
-allowlist mirrors `frontend/src/App.tsx`; `tests/unit/test_spa_routes.py` guards
-the backend half and the API test checks the status codes.
+![Frontend shell architecture](diagrams/architecture-frontend-dark.svg)
 
-The SPA is client-rendered: the server HTML has no route `<h1>`, `<main>` or
-per-page canonical. Search engines and social unfurlers see the shell until JS
-runs. Pre-rendering or SSR is a known gap, not a serving bug.
+`app/main.py` serves the built SPA from `WATCHLOG_FRONTEND_DIR`: known routes
+return 200 (`lobby.html` for lobby routes when built) and unknown paths return
+the shell with 404. `app/spa_routes.json` is shared by the backend, Vite and
+tests for route/status parity. The SPA is client-rendered, so the shell has no
+route heading, main content or canonical until JS runs.
+
+- **Routes and metadata.** `app-routes.ts` owns paths, chunks and prefetch
+  policy; `route-loaders.ts` owns chunk loaders and lazy components via
+  `lazyRoute`. `page-metadata.ts` maps every route exhaustively to fallback
+  metadata; pages apply it with `usePageMetadata` (low-level canonical/noindex:
+  `useDocumentMetadata`). Lobby metadata is noindex and `filmParamId` accepts
+  only positive safe-integer decimal `?film=` values.
+- **Boot and media.** `boot-preload.js` runs before React, fetches session then
+  lobby data for members/guests, and preloads only the final/winner backdrop;
+  `startup.ts`/`SessionProvider` share those queries single-flight with bounded
+  timeouts and late-result supersession. Lobby preloads are owner-scoped and
+  cleaned by `LobbyPage`. `tmdb-image.ts` bounds TMDB URLs; only final/winner
+  `.room-backdrop-image` is eager/high/preloaded, all other imagery is lazy/low.
+- **Waiting cloud and motion.** `WordCloud.tsx` keeps geometry reads separate
+  from DOM writes and runs one coalesced rAF over pure `word-cloud.ts` physics:
+  at most one transform write per word per rendering frame with reads before
+  writes; reduced motion uses a standalone geometry frame. `pushOutOfNote` and
+  `settleStaticBody` keep words in bounds and clear of the empty note. Hover
+  transforms are guarded by `(prefers-reduced-motion: no-preference)`.
 
 ## 9. Email and account flows
 
