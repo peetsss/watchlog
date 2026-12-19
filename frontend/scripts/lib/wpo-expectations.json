@@ -1,0 +1,10 @@
+{
+  "noindexRoutes": [
+    "verify-email",
+    "account",
+    "lobby-playing",
+    "lobby-final",
+    "lobby-winner",
+    "lobby-waiting"
+  ]
+}
