@@ -1,4 +1,6 @@
 import {
+  assertHoverChanges,
+  assertRatingTargets,
   base,
   createRecorder,
   deleteLobbies,
@@ -38,6 +40,9 @@ try {
   await page.getByRole("button", { name: /you, waiting/ }).click();
   await page.getByRole("button", { name: /Start with 1 ready/i }).click();
   await page.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
+  const playingWatchSource = page.locator(".reel-details .watch-source-link");
+  await playingWatchSource.waitFor({ timeout: 10_000 });
+  await assertHoverChanges(page, check, "playing watch source", playingWatchSource);
 
   const trigger = page.getByRole("button", { name: /Open details for Inception/ });
   await trigger.click();
@@ -81,9 +86,22 @@ try {
     "detail shows where to watch",
     await dialog.getByRole("heading", { name: "Where to watch" }).isVisible(),
   );
+  await assertRatingTargets(page, check, "detail", dialog.locator(".movie-rating-link"));
+  await assertHoverChanges(
+    page,
+    check,
+    "detail rating link",
+    dialog.locator(".movie-rating-link").first(),
+  );
   const justWatchLink = dialog.getByRole("link", { name: /Watch options by JustWatch/i });
   await justWatchLink.waitFor({ timeout: 10_000 });
   check("detail carries JustWatch attribution", await justWatchLink.isVisible());
+  await assertHoverChanges(
+    page,
+    check,
+    "detail watch link",
+    dialog.locator(".watch-attribution a").first(),
+  );
   const tmdbLink = dialog.getByRole("link", { name: /See all on TMDB/i });
   await tmdbLink.waitFor({ timeout: 10_000 });
   const tmdbHref = await tmdbLink.getAttribute("href");
@@ -157,6 +175,12 @@ try {
     metrics.scrollWidth <= metrics.innerWidth,
     JSON.stringify(metrics),
   );
+  await assertRatingTargets(
+    page,
+    check,
+    "390x844 detail",
+    page.locator(".detail-sheet .movie-rating-link"),
+  );
   await page.screenshot({ path: `${out}/02-detail-mobile.png`, fullPage: true });
 
   await page.getByRole("dialog").getByRole("button", { name: "Close movie details" }).click();
@@ -167,7 +191,7 @@ try {
   await page.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: /Finish the reel/ }).click();
   await page.getByRole("heading", { name: /1 movie. One stage./ }).waitFor({ timeout: 10_000 });
-  await page.getByRole("button", { name: "Select Inception" }).click();
+  await page.getByRole("button", { name: /Inception.*Select Inception/ }).click();
   await page.getByRole("button", { name: "Lock in 1 movie" }).click();
   await page.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: /Roll the pick/ }).click();

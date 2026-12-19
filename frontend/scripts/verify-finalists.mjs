@@ -1,5 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { createRecorder, launchBrowser, unexpectedErrors } from "./lib/verify.mjs";
+import {
+  createRecorder,
+  launchBrowser,
+  maxBottom,
+  minBottomClearance,
+  unexpectedErrors,
+} from "./lib/verify.mjs";
 
 const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
 const premiere = await readFile(
@@ -121,6 +127,26 @@ const cases = [
     rows: [3],
     min: 200,
     max: 215,
+  },
+  { label: "3 @ 1440x900", count: 3, width: 1440, height: 900, rows: [3], min: 240, max: 260 },
+  {
+    label: "3 @ 900x900",
+    count: 3,
+    width: 900,
+    height: 900,
+    classic: true,
+    rows: [3],
+    min: 210,
+    max: 230,
+  },
+  {
+    label: "3 @ 390x844",
+    count: 3,
+    width: 390,
+    height: 844,
+    rows: [2, 1],
+    min: 160,
+    max: 220,
   },
   { label: "4 @ 1600x1000", count: 4, width: 1600, height: 1000, rows: [4], min: 230, max: 250 },
   {
@@ -279,6 +305,7 @@ const cases = [
 
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
+const ledeFailures = [];
 
 try {
   for (const test of cases) {
@@ -290,7 +317,19 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(30);
 
-    const result = await page.evaluate(() => {
+    const raw = await page.evaluate(() => {
+      const rectsOf = (selector) =>
+        [...document.querySelectorAll(selector)].map((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          };
+        });
       const frame = document.querySelector("[data-test-frame]");
       const lineup = document.querySelector(".premiere-lineup");
       const cards = Array.from(document.querySelectorAll(".premiere-card"));
@@ -349,8 +388,53 @@ try {
       }
 
       const pick = document.querySelector(".premiere-pick-count");
+      const lede = document.querySelector(".premiere-final-head .lede");
+      const ledeStyle = lede ? getComputedStyle(lede) : null;
+      const ledeRect = lede?.getBoundingClientRect();
+      const ledeVisible = Boolean(
+        lede &&
+          ledeStyle &&
+          ledeRect &&
+          ledeStyle.display !== "none" &&
+          ledeStyle.visibility !== "hidden" &&
+          Number(ledeStyle.opacity) > 0 &&
+          ledeRect.width > 1 &&
+          ledeRect.height > 1,
+      );
+      const bar = document.querySelector(".premiere-bar")?.getBoundingClientRect();
+      const scrollHeight = document.documentElement.scrollHeight;
+      let maxScroll = 0;
+      let bottomAtScrollEndRects = [
+        ...rectsOf(".premiere-card"),
+        ...rectsOf(".premiere-about"),
+        ...rectsOf(".premiere-watch"),
+      ];
+      if (scrollHeight > innerHeight + 0.5) {
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = "auto";
+        window.scrollTo(0, scrollHeight);
+        maxScroll = Math.round(window.scrollY);
+        bottomAtScrollEndRects = [
+          ...rectsOf(".premiere-card"),
+          ...rectsOf(".premiere-about"),
+          ...rectsOf(".premiere-watch"),
+        ];
+        window.scrollTo(0, 0);
+        document.body.style.overflow = previousOverflow;
+      }
 
       return {
+        barTop: Math.round(bar?.top ?? 0),
+        barBottom: Math.round(bar?.bottom ?? Number.POSITIVE_INFINITY),
+        hasBar: Boolean(bar),
+        cardRects: rectsOf(".premiere-card"),
+        aboutRects: rectsOf(".premiere-about"),
+        watchRects: rectsOf(".premiere-watch"),
+        bottomAtScrollEndRects,
+        scrollHeight,
+        maxScroll,
+        viewportWidth: innerWidth,
+        viewportHeight: innerHeight,
         rows: Array.from(rows.values()),
         widths: cards.map((card) => Math.round(card.getBoundingClientRect().width)),
         watchAligned: Array.from(watchByRow.values()).every(
@@ -371,6 +455,7 @@ try {
         watchCentered: watchCentered.length > 0 && watchCentered.every(Boolean),
         copyGap: copyGaps.length ? Math.max(...copyGaps) : 0,
         pickCentered: pick instanceof HTMLElement && getComputedStyle(pick).alignSelf === "center",
+        ledeVisible,
         contained: cards.every((card) => {
           const rect = card.getBoundingClientRect();
           return rect.left >= frameRect.left - 0.5 && rect.right <= frameRect.right + 0.5;
@@ -379,6 +464,26 @@ try {
         frameOverflow: frame.scrollWidth > frame.clientWidth + 1,
       };
     });
+    const cardBottom = maxBottom(raw.cardRects);
+    const aboutBottom = maxBottom(raw.aboutRects);
+    const watchBottom = maxBottom(raw.watchRects);
+    const contentBottom = Math.max(cardBottom, aboutBottom, watchBottom);
+    const bottomAtScrollEnd = maxBottom(raw.bottomAtScrollEndRects);
+    const clearance = minBottomClearance(raw.viewportWidth);
+    const result = {
+      ...raw,
+      cardBottom,
+      aboutBottom,
+      watchBottom,
+      contentBottom,
+      bottomAtScrollEnd,
+      contentFitsViewport: contentBottom <= raw.viewportHeight,
+      barInside:
+        raw.hasBar &&
+        raw.barTop >= 0 &&
+        raw.barBottom <= raw.viewportHeight + 0.5 &&
+        raw.viewportHeight - raw.barBottom >= clearance - 0.5,
+    };
 
     check(
       `${test.label}: rows`,
@@ -406,6 +511,7 @@ try {
     check(`${test.label}: where to watch is centered`, result.watchCentered);
     check(`${test.label}: title and meta stay tight`, result.copyGap <= 6, String(result.copyGap));
     check(`${test.label}: pick count is centered`, result.pickCentered);
+    if (!result.ledeVisible) ledeFailures.push(test.label);
     check(
       `${test.label}: cards inside the viewport`,
       result.contained && !result.lineupOverflow,
@@ -415,9 +521,103 @@ try {
         frameOverflow: result.frameOverflow,
       }),
     );
+    check(
+      `${test.label}: final action bar sits inside the viewport`,
+      result.barInside,
+      JSON.stringify({
+        barTop: result.barTop,
+        barBottom: result.barBottom,
+        viewportHeight: result.viewportHeight,
+      }),
+    );
+    if (result.contentFitsViewport) {
+      check(
+        `${test.label}: final action bar clears cards, About and watch rows at scroll top`,
+        result.barTop >= result.contentBottom - 1,
+        JSON.stringify({
+          barTop: result.barTop,
+          cardBottom: result.cardBottom,
+          aboutBottom: result.aboutBottom,
+          watchBottom: result.watchBottom,
+        }),
+      );
+    } else {
+      check(
+        `${test.label}: overflowing line-up is scrollable`,
+        result.maxScroll > 0 && result.scrollHeight > result.viewportHeight,
+        JSON.stringify({
+          scrollHeight: result.scrollHeight,
+          viewportHeight: result.viewportHeight,
+          maxScroll: result.maxScroll,
+        }),
+      );
+    }
+    check(
+      `${test.label}: final action bar clears cards, About and watch rows at scroll end`,
+      result.barTop >= result.bottomAtScrollEnd - 1,
+      JSON.stringify({
+        barTop: result.barTop,
+        bottomAtScrollEnd: result.bottomAtScrollEnd,
+        maxScroll: result.maxScroll,
+        contentBottom: result.contentBottom,
+      }),
+    );
 
     await page.close();
   }
+  check(
+    "final lede stays visible across every layout case",
+    ledeFailures.length === 0,
+    JSON.stringify(ledeFailures),
+  );
+
+  const safeAreaPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  watch(safeAreaPage, "safe area");
+  await safeAreaPage.setContent(fixture(2, false), { waitUntil: "load" });
+  const safeArea = await safeAreaPage.evaluate(() => {
+    const declaredSafeArea = (() => {
+      let declared = null;
+      const visit = (rules) => {
+        for (const rule of rules) {
+          if (rule instanceof CSSMediaRule) {
+            visit(rule.cssRules);
+            continue;
+          }
+          if (!(rule instanceof CSSStyleRule)) continue;
+          if (!rule.selectorText.split(",").some((selector) => selector.trim() === ":root")) {
+            continue;
+          }
+          const value = rule.style.getPropertyValue("--safe-area-bottom").trim();
+          if (value) declared = value;
+        }
+      };
+      for (const sheet of document.styleSheets) visit(sheet.cssRules);
+      return declared;
+    })();
+    const bar = document.querySelector(".premiere-bar");
+    if (!(bar instanceof HTMLElement)) return { missing: true, declaredSafeArea };
+    const defaultBottom = getComputedStyle(bar).bottom;
+    document.documentElement.style.setProperty("--safe-area-bottom", "34px");
+    const insetBottom = getComputedStyle(bar).bottom;
+    const rect = bar.getBoundingClientRect();
+    return {
+      declaredSafeArea,
+      defaultBottom,
+      insetBottom,
+      clearance: Math.round(innerHeight - rect.bottom),
+      viewportHeight: innerHeight,
+    };
+  });
+  await safeAreaPage.close();
+  check(
+    "mobile final action bar reserves the safe-area inset",
+    !safeArea.missing &&
+      safeArea.declaredSafeArea === "env(safe-area-inset-bottom, 0px)" &&
+      safeArea.defaultBottom === "12px" &&
+      safeArea.insetBottom === "46px" &&
+      Math.abs(safeArea.clearance - 46) <= 1,
+    JSON.stringify(safeArea),
+  );
 
   check(
     "no unexpected console errors",

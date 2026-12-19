@@ -1,6 +1,18 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
+import metadataPolicy from "../../src/lib/metadata-policy.json" with { type: "json" };
+
+export const SITE_URL = metadataPolicy.siteUrl;
+export const DEFAULT_TITLE = metadataPolicy.defaultTitle;
+export const OLD_DEFAULT_DESCRIPTION = metadataPolicy.defaultDescription;
+
+const axeSource = readFileSync(
+  createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
+  "utf8",
+);
 
 export const base = process.env.WATCHLOG_URL ?? "http://localhost:5173";
 const outRoot = process.env.WATCHLOG_OUT ?? "/tmp/watchlog-verify";
@@ -52,10 +64,347 @@ export function unexpectedErrors(errors, ignore = []) {
   );
 }
 
+export const rectsOverlap = (a, b) =>
+  Boolean(
+    a && b && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top),
+  );
+
+export const maxBottom = (rects) =>
+  rects.length ? Math.round(Math.max(...rects.map((rect) => rect.bottom))) : 0;
+
+export const minBottomClearance = (width) => (width >= 761 ? 24 : 12);
+
 export async function settle(page, wait = 350) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(wait);
 }
+
+const targetOf = (page, target) =>
+  typeof target === "string" ? page.locator(target).first() : target;
+
+export const visualStyle = (page, target) =>
+  targetOf(page, target).evaluate((element) => {
+    const readStyle = (pseudo) => {
+      const style = getComputedStyle(element, pseudo);
+      return {
+        animationDuration: style.animationDuration,
+        backgroundColor: style.backgroundColor,
+        backgroundImage: style.backgroundImage,
+        backgroundSize: style.backgroundSize,
+        borderColor: style.borderColor,
+        borderStyle: style.borderStyle,
+        borderWidth: style.borderWidth,
+        boxShadow: style.boxShadow,
+        color: style.color,
+        cursor: style.cursor,
+        filter: style.filter,
+        opacity: style.opacity,
+        outlineColor: style.outlineColor,
+        outlineStyle: style.outlineStyle,
+        outlineWidth: style.outlineWidth,
+        textDecorationColor: style.textDecorationColor,
+        textDecorationLine: style.textDecorationLine,
+        textDecorationThickness: style.textDecorationThickness,
+        textUnderlineOffset: style.textUnderlineOffset,
+        transform: style.transform,
+        transitionDuration: style.transitionDuration,
+      };
+    };
+    return {
+      self: readStyle(null),
+      before: readStyle("::before"),
+      after: readStyle("::after"),
+    };
+  });
+
+export const visualStyleSignature = (style) => JSON.stringify(style);
+
+const nonColorKeys = [
+  "backgroundImage",
+  "backgroundSize",
+  "boxShadow",
+  "filter",
+  "opacity",
+  "transform",
+  "textDecorationLine",
+  "textDecorationThickness",
+  "textUnderlineOffset",
+];
+
+const staticKeys = [
+  "backgroundColor",
+  "backgroundImage",
+  "backgroundSize",
+  "boxShadow",
+  "textDecorationLine",
+  "textDecorationThickness",
+  "textUnderlineOffset",
+];
+
+const pickStyle = (style, keys) => Object.fromEntries(keys.map((key) => [key, style[key]]));
+
+export const nonColorHoverSignature = (style) =>
+  JSON.stringify({
+    self: pickStyle(style.self, nonColorKeys),
+    before: pickStyle(style.before, nonColorKeys),
+    after: pickStyle(style.after, nonColorKeys),
+  });
+
+export const staticHoverSignature = (style) =>
+  JSON.stringify({
+    self: pickStyle(style.self, staticKeys),
+    before: pickStyle(style.before, staticKeys),
+    after: pickStyle(style.after, staticKeys),
+  });
+
+export const assertHoverChanges = async (page, check, label, selector) => {
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(120);
+  const before = await visualStyle(page, selector);
+  await targetOf(page, selector).hover();
+  await page.waitForTimeout(300);
+  const after = await visualStyle(page, selector);
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(220);
+  check(
+    `${label} hover changes a non-colour property`,
+    nonColorHoverSignature(before) !== nonColorHoverSignature(after),
+    `${label}: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`,
+  );
+};
+
+const maxDurationSeconds = (value) => {
+  let max = 0;
+  for (const part of String(value).split(",")) {
+    const trimmed = part.trim();
+    const amount = Number.parseFloat(trimmed);
+    if (!Number.isFinite(amount)) continue;
+    const seconds = trimmed.endsWith("ms") ? amount / 1000 : amount;
+    if (seconds > max) max = seconds;
+  }
+  return max;
+};
+
+export const durationsEffectivelyZero = (style) =>
+  ["self", "before", "after"].every(
+    (pseudo) =>
+      maxDurationSeconds(style[pseudo].transitionDuration) <= 0.001 &&
+      maxDurationSeconds(style[pseudo].animationDuration) <= 0.001,
+  );
+
+export const assertReducedMotionHover = async (
+  page,
+  check,
+  label,
+  selector,
+  feedbackSelector = selector,
+  childSelectors = [],
+) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(120);
+  const before = await visualStyle(page, selector);
+  const feedbackBefore = await visualStyle(page, feedbackSelector);
+  const childrenBefore = await Promise.all(childSelectors.map((child) => visualStyle(page, child)));
+  await targetOf(page, selector).hover();
+  await page.waitForTimeout(120);
+  const after = await visualStyle(page, selector);
+  const feedbackAfter = await visualStyle(page, feedbackSelector);
+  const childrenAfter = await Promise.all(childSelectors.map((child) => visualStyle(page, child)));
+  await page.waitForTimeout(80);
+  const settled = await visualStyle(page, selector);
+  const settledChildren = await Promise.all(
+    childSelectors.map((child) => visualStyle(page, child)),
+  );
+  await page.mouse.move(0, 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.waitForTimeout(100);
+  check(
+    `${label} hover keeps static feedback under reduced motion`,
+    staticHoverSignature(feedbackBefore) !== staticHoverSignature(feedbackAfter),
+    `${feedbackSelector}: ${JSON.stringify(feedbackBefore)} -> ${JSON.stringify(feedbackAfter)}`,
+  );
+  check(
+    `${label} hover does not change transform under reduced motion`,
+    before.self.transform === after.self.transform &&
+      before.before.transform === after.before.transform &&
+      before.after.transform === after.after.transform,
+    `${selector}: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`,
+  );
+  if (childSelectors.length) {
+    check(
+      `${label} children keep their transforms under reduced motion`,
+      childSelectors.every((_child, index) => {
+        const beforeChild = childrenBefore[index];
+        const afterChild = childrenAfter[index];
+        const settledChild = settledChildren[index];
+        if (!beforeChild || !afterChild || !settledChild) return false;
+        return ["self", "before", "after"].every(
+          (pseudo) =>
+            beforeChild[pseudo].transform === afterChild[pseudo].transform &&
+            afterChild[pseudo].transform === settledChild[pseudo].transform,
+        );
+      }),
+      JSON.stringify({ before: childrenBefore, after: childrenAfter, settled: settledChildren }),
+    );
+  }
+  check(
+    `${label} hover has effectively zero transition and animation durations under reduced motion`,
+    durationsEffectivelyZero(after),
+    `${selector}: ${JSON.stringify({
+      transition: after.self.transitionDuration,
+      animation: after.self.animationDuration,
+      beforeTransition: after.before.transitionDuration,
+      beforeAnimation: after.before.animationDuration,
+      afterTransition: after.after.transitionDuration,
+      afterAnimation: after.after.animationDuration,
+    })}`,
+  );
+  check(
+    `${label} hover does not move over time under reduced motion`,
+    after.self.transform === settled.self.transform &&
+      after.before.transform === settled.before.transform &&
+      after.after.transform === settled.after.transform,
+    `${selector}: ${JSON.stringify(after)} -> ${JSON.stringify(settled)}`,
+  );
+};
+
+const disabledCueKeys = [
+  "backgroundColor",
+  "backgroundImage",
+  "borderColor",
+  "boxShadow",
+  "color",
+  "filter",
+  "opacity",
+  "textDecorationLine",
+  "textDecorationThickness",
+  "textUnderlineOffset",
+  "transform",
+];
+
+const disabledCueSignature = (style) =>
+  JSON.stringify({
+    self: pickStyle(style.self, disabledCueKeys),
+    before: pickStyle(style.before, disabledCueKeys),
+    after: pickStyle(style.after, disabledCueKeys),
+  });
+
+export const assertDisabledDistinct = async (
+  page,
+  check,
+  label,
+  disabledSelector,
+  enabledSelector,
+) => {
+  await page.mouse.move(0, 0);
+  const disabled = disabledCueSignature(await visualStyle(page, disabledSelector));
+  const enabled = disabledCueSignature(await visualStyle(page, enabledSelector));
+  check(
+    `${label} has a visible disabled cue`,
+    disabled !== enabled,
+    `${label}: disabled ${disabled} enabled ${enabled}`,
+  );
+};
+
+export const assertDisabledHoverStatic = async (page, check, label, selector) => {
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(120);
+  const before = await visualStyle(page, selector);
+  await targetOf(page, selector).hover();
+  await page.waitForTimeout(250);
+  const after = await visualStyle(page, selector);
+  await page.mouse.move(0, 0);
+  check(
+    `${label} stays static on hover`,
+    JSON.stringify(before) === JSON.stringify(after),
+    `${label}: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`,
+  );
+};
+
+export const runAxe = async (page, check, label) => {
+  await page.addScriptTag({ content: axeSource });
+  const violations = await page.evaluate(async () => {
+    const result = await window.axe.run(document, {
+      runOnly: {
+        type: "tag",
+        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+      },
+    });
+    return result.violations.map((violation) => ({
+      id: violation.id,
+      impact: violation.impact,
+      nodes: violation.nodes.map((node) => node.target),
+    }));
+  });
+  const serious = violations.filter(
+    (violation) => violation.impact === "serious" || violation.impact === "critical",
+  );
+  check(`${label} has no serious axe violations`, serious.length === 0, JSON.stringify(serious));
+};
+
+export const assertTargets = async (page, check, label, selectors) => {
+  const targets = await page.evaluate((selectors) => {
+    return selectors.flatMap((selector) => {
+      const elements = Array.from(document.querySelectorAll(selector));
+      if (!elements.length) return [{ selector, missing: true }];
+      return elements.map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { selector, width: Math.round(rect.width), height: Math.round(rect.height) };
+      });
+    });
+  }, selectors);
+  check(
+    label,
+    targets.every((target) => !target.missing && target.width >= 24 && target.height >= 24),
+    JSON.stringify(targets),
+  );
+};
+
+export const assertFocusVisible = async (page, check, label, target) => {
+  const locator = targetOf(page, target);
+  await locator.waitFor({ timeout: 10_000 });
+  const result = await locator.evaluate((element) => {
+    element.scrollIntoView({ block: "center", inline: "center" });
+    element.focus({ focusVisible: true });
+    const style = getComputedStyle(element);
+    return {
+      active: document.activeElement === element,
+      focusVisible: element.matches(":focus-visible"),
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth) || 0,
+      outlineColor: style.outlineColor,
+    };
+  });
+  check(
+    `${label} shows a visible focus outline`,
+    result.active &&
+      result.focusVisible &&
+      result.outlineStyle !== "none" &&
+      result.outlineWidth >= 2,
+    JSON.stringify(result),
+  );
+};
+
+export const assertRatingTargets = async (page, check, label, target) => {
+  const locator = typeof target === "string" ? page.locator(target) : target;
+  await locator.first().waitFor({ timeout: 10_000 });
+  const targets = await locator.evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        label: element.textContent?.trim() ?? "",
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      };
+    }),
+  );
+  check(
+    `${label} rating links are comfortably tappable`,
+    targets.length > 0 && targets.every((target) => target.width >= 24 && target.height >= 32),
+    JSON.stringify(targets),
+  );
+};
 
 export async function login(page, username = "alice", password = passwords[username]) {
   await page.goto(`${base}/auth`, { waitUntil: "networkidle" });

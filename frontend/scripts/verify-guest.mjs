@@ -1,4 +1,5 @@
 import {
+  assertHoverChanges,
   base,
   createRecorder,
   deleteLobbies,
@@ -40,6 +41,8 @@ try {
   );
 
   await joiner.goto(`${base}/join/${lobbyId}`, { waitUntil: "networkidle" });
+  await joiner.getByLabel("Your display name", { exact: true }).waitFor({ timeout: 10_000 });
+  await assertHoverChanges(joiner, check, "join Not tonight", ".join-actions .text-button");
   await joiner.getByLabel("Your display name", { exact: true }).fill("Alex");
   await joiner.getByRole("button", { name: /Join as guest/i }).click();
   await joiner.waitForURL(new RegExp(`/lobby/${lobbyId}$`), { timeout: 15_000 });

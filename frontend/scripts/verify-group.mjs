@@ -1,5 +1,6 @@
 import {
   addFilmFromApi,
+  assertHoverChanges,
   base,
   createGroupFromApi,
   createRecorder,
@@ -39,6 +40,11 @@ try {
   await addFilmFromApi(context, second.id, 157336);
 
   await page.goto(`${base}/groups/${first.id}`, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: /About Inception/ }).waitFor({ timeout: 10_000 });
+  await assertHoverChanges(page, check, "group crumb link", ".group-crumbs a");
+  await assertHoverChanges(page, check, "active group filter tab", ".group-tab.is-active");
+  await assertHoverChanges(page, check, "group filter tab", ".group-tab:not(.is-active)");
+  await assertHoverChanges(page, check, "active group sidebar link", ".side-group.is-active");
   await page.getByRole("button", { name: /About Inception/ }).click();
   const firstDialog = page.getByRole("dialog");
   await firstDialog.locator(".detail-groups").waitFor({ timeout: 10_000 });
@@ -51,6 +57,7 @@ try {
     "other group is listed in In your groups",
     (await firstLinks.filter({ hasText: second.name }).count()) === 1,
   );
+  await assertHoverChanges(page, check, "detail group link", ".detail-group-link");
   await page.keyboard.press("Escape");
 
   await page.goto(`${base}/groups/${second.id}`, { waitUntil: "networkidle" });
@@ -101,7 +108,6 @@ try {
     new URL(page.url()).pathname.startsWith("/join/group/"),
     page.url(),
   );
-
   await page.goto(`${base}/search?group=${second.id}`, { waitUntil: "networkidle" });
   const selectedGroup = await page.getByLabel("Choose a group to add movies to").inputValue();
   check("search preselects the requested group", selectedGroup === second.id, selectedGroup);

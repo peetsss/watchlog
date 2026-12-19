@@ -1,4 +1,6 @@
 import {
+  assertHoverChanges,
+  assertReducedMotionHover,
   base,
   createRecorder,
   deleteUsers,
@@ -151,6 +153,14 @@ try {
   );
   await settle(page);
   await page.screenshot({ path: `${out}/01-landing-desktop.png`, fullPage: true });
+  await assertReducedMotionHover(
+    page,
+    check,
+    "landing wordmark",
+    ".landing-top .wordmark",
+    ".landing-top .wordmark",
+    [".landing-top .wordmark-icon", ".landing-top .wordmark-text"],
+  );
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   const reducedAnimations = await page.evaluate(() =>
@@ -270,6 +280,77 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
+  await assertHoverChanges(page, check, "landing nav link", ".landing-nav a");
+  await assertHoverChanges(page, check, "landing sign in", ".landing-signin");
+  await assertHoverChanges(
+    page,
+    check,
+    "landing active stage tab",
+    '.landing-room-tab[aria-pressed="true"]',
+  );
+  await assertHoverChanges(
+    page,
+    check,
+    "landing stage tab",
+    '.landing-room-tab:not([aria-pressed="true"])',
+  );
+  await page.getByRole("button", { name: "Vote", exact: true }).click();
+  await assertHoverChanges(
+    page,
+    check,
+    "landing vote option",
+    '.landing-vote-button[aria-pressed="false"]',
+  );
+  await page.locator(".landing-vote-button").first().click();
+  await assertHoverChanges(
+    page,
+    check,
+    "landing selected vote",
+    '.landing-vote-button[aria-pressed="true"]',
+  );
+  await page.getByRole("button", { name: "The pick", exact: true }).click();
+  await assertHoverChanges(
+    page,
+    check,
+    "landing finalist",
+    '.landing-finalist[aria-pressed="false"]',
+  );
+  await page.locator(".landing-finalist").first().click();
+  await assertHoverChanges(
+    page,
+    check,
+    "landing selected finalist",
+    '.landing-finalist[aria-pressed="true"]',
+  );
+  await page.getByRole("button", { name: /^Lock in / }).click();
+  await page.getByRole("button", { name: "Roll the pick" }).click();
+  await page.locator(".landing-winner-reset").waitFor({ timeout: 10_000 });
+  await assertHoverChanges(page, check, "landing winner reset", ".landing-winner-reset");
+
+  const malformedResponse = await page.goto(`${base}/lobby/%E0%A4%A`, { waitUntil: "networkidle" });
+  await page.waitForURL((url) => url.pathname === "/auth", { timeout: 10_000 });
+  await page.getByText(/members' entrance/i).waitFor({ timeout: 10_000 });
+  const malformed = await page.evaluate(() => ({
+    pathname: window.location.pathname,
+    next: new URLSearchParams(window.location.search).get("next"),
+    bootShell: Boolean(document.querySelector(".boot-shell")),
+    heading: document.querySelector("h1")?.textContent?.trim() ?? "",
+  }));
+  check(
+    "malformed lobby URL routes signed-out visitors to auth without a stuck boot shell",
+    malformedResponse?.status() === 200 &&
+      malformed.pathname === "/auth" &&
+      malformed.next === "/lobby/%E0%A4%A" &&
+      !malformed.bootShell &&
+      malformed.heading.length > 0,
+    JSON.stringify({ status: malformedResponse?.status(), ...malformed }),
+  );
+
+  await page.goto(`${base}/start`, { waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: /Start a night/i }).waitFor({ timeout: 10_000 });
+  await assertHoverChanges(page, check, "guest start sign in link", ".auth-top .text-link");
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: /The lobby is open/i }).waitFor({ timeout: 10_000 });
 
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await page.waitForURL(`${base}/auth`, { timeout: 10_000 });
@@ -280,6 +361,19 @@ try {
   );
   await settle(page);
   await page.screenshot({ path: `${out}/01-auth-desktop.png`, fullPage: true });
+  await assertHoverChanges(page, check, "auth forgot password", ".auth-forgot .text-link");
+  await assertHoverChanges(page, check, "auth show password", ".auth-reveal");
+  await assertHoverChanges(page, check, "auth active tab", ".auth-tab.is-active");
+  await assertHoverChanges(page, check, "auth inactive tab", ".auth-tab:not(.is-active)");
+  await assertHoverChanges(page, check, "auth switch mode", ".auth-switch");
+  await assertReducedMotionHover(page, check, "auth switch mode", ".auth-switch");
+  await page.getByRole("link", { name: "Forgot password?" }).click();
+  await page.waitForURL(`${base}/forgot-password`, { timeout: 10_000 });
+  await page.getByRole("heading", { name: /Forgot your password/i }).waitFor({ timeout: 10_000 });
+  await assertHoverChanges(page, check, "forgot password back link", ".auth-top .text-link");
+  await page.getByRole("link", { name: "Back to sign in" }).click();
+  await page.waitForURL(`${base}/auth`, { timeout: 10_000 });
+  await page.getByText(/members' entrance/i).waitFor({ timeout: 10_000 });
 
   await page.getByLabel(/^Username( or email)?$/).fill("alice");
   await page.getByLabel("Password", { exact: true }).fill("wrong password");
