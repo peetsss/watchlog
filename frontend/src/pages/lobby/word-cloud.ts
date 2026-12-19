@@ -54,7 +54,7 @@ export function isPhoneField(fieldWidth: number): boolean {
 }
 
 export function translateTransform(x: number, y: number): string {
-  return `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  return `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
 }
 
 export function greyExited(
@@ -174,42 +174,247 @@ export function spawnVelocity(word: CloudWord): { vx: number; vy: number } {
 
 export type SeparatingRect = Rect & { vx: number; vy: number };
 
-export function separatePair(
-  a: SeparatingRect,
-  c: SeparatingRect,
-  heldA: boolean,
-  heldC: boolean,
-): void {
-  if (heldA && heldC) return;
-  const overlapX = Math.min(a.x + a.w, c.x + c.w) - Math.max(a.x, c.x);
-  const overlapY = Math.min(a.y + a.h, c.y + c.h) - Math.max(a.y, c.y);
+export type CloudBody = Rect & {
+  vx: number;
+  vy: number;
+  grey: boolean;
+  wasInside: boolean;
+};
+
+type PushSide = "left" | "right" | "top" | "bottom";
+
+function applyPushSide(body: SeparatingRect, note: Rect, side: PushSide): void {
+  if (side === "left") {
+    body.x = note.x - body.w;
+    body.vx = -Math.abs(body.vx);
+  } else if (side === "right") {
+    body.x = note.x + note.w;
+    body.vx = Math.abs(body.vx);
+  } else if (side === "top") {
+    body.y = note.y - body.h;
+    body.vy = -Math.abs(body.vy);
+  } else {
+    body.y = note.y + note.h;
+    body.vy = Math.abs(body.vy);
+  }
+}
+
+function insideBounds(rect: Rect, bounds: Bounds): boolean {
+  const epsilon = 0.001;
+  return (
+    rect.x >= bounds.minX - epsilon &&
+    rect.y >= bounds.minY - epsilon &&
+    rect.x + rect.w <= bounds.maxX + epsilon &&
+    rect.y + rect.h <= bounds.maxY + epsilon
+  );
+}
+
+function overlapsRect(rect: Rect, note: Rect): boolean {
+  return (
+    rect.x < note.x + note.w &&
+    rect.x + rect.w > note.x &&
+    rect.y < note.y + note.h &&
+    rect.y + rect.h > note.y
+  );
+}
+
+export type PushBounds = Bounds & { fw?: number; fh?: number };
+
+function sideFitsBounds(body: SeparatingRect, note: Rect, side: PushSide, bounds: Bounds): boolean {
+  const candidate = {
+    x: body.x,
+    y: body.y,
+    w: body.w,
+    h: body.h,
+    vx: body.vx,
+    vy: body.vy,
+  };
+  applyPushSide(candidate, note, side);
+  clampToBounds(candidate, bounds);
+  return insideBounds(candidate, bounds) && !overlapsRect(candidate, note);
+}
+
+export function pushOutOfNote(body: SeparatingRect, note: Rect | null, bounds?: PushBounds): void {
+  if (!note) return;
+  const overlapX = Math.min(body.x + body.w, note.x + note.w) - Math.max(body.x, note.x);
+  const overlapY = Math.min(body.y + body.h, note.y + note.h) - Math.max(body.y, note.y);
   if (overlapX <= 0 || overlapY <= 0) return;
-  const swapVelocity = !heldA && !heldC;
+  const bodyCenterX = body.x + body.w / 2;
+  const noteCenterX = note.x + note.w / 2;
+  const bodyCenterY = body.y + body.h / 2;
+  const noteCenterY = note.y + note.h / 2;
+  const horizontalFirst = overlapX < overlapY;
+  const leftFirst = bodyCenterX < noteCenterX;
+  const topFirst = bodyCenterY < noteCenterY;
+  const preferred: PushSide = horizontalFirst
+    ? leftFirst
+      ? "left"
+      : "right"
+    : topFirst
+      ? "top"
+      : "bottom";
+  if (!bounds) {
+    applyPushSide(body, note, preferred);
+    return;
+  }
+  const horizontalSides: PushSide[] = leftFirst ? ["left", "right"] : ["right", "left"];
+  const verticalSides: PushSide[] = topFirst ? ["top", "bottom"] : ["bottom", "top"];
+  const sides = horizontalFirst
+    ? [...horizontalSides, ...verticalSides]
+    : [...verticalSides, ...horizontalSides];
+  for (const side of sides) {
+    if (sideFitsBounds(body, note, side, bounds)) {
+      applyPushSide(body, note, side);
+      clampToBounds(body, bounds);
+      return;
+    }
+  }
+  if (bounds.fw && bounds.fh) {
+    const field = { minX: 0, minY: 0, maxX: bounds.fw, maxY: bounds.fh };
+    for (const side of sides) {
+      if (sideFitsBounds(body, note, side, field)) {
+        applyPushSide(body, note, side);
+        clampToBounds(body, field);
+        return;
+      }
+    }
+  }
+  applyPushSide(body, note, preferred);
+  clampToBounds(body, bounds);
+}
+
+export function settleStaticBody(
+  body: CloudBody,
+  bounds: Bounds,
+  central: Bounds,
+  note: Rect | null,
+  reduced: boolean,
+): void {
+  if (!body.grey) clampToBounds(body, central);
+  if (reduced) {
+    body.wasInside = true;
+    if (body.grey) clampToBounds(body, bounds);
+  }
+  pushOutOfNote(body, note, body.grey ? bounds : central);
+}
+
+export type CloudStepResult<T extends CloudBody> = {
+  exited: T[];
+  enteredField: boolean;
+};
+
+export function stepCloudBodies<T extends CloudBody>(
+  bodies: T[],
+  bounds: { fw: number; fh: number },
+  central: Bounds,
+  note: Rect | null,
+  dt: number,
+  isHeld: (body: T) => boolean,
+): CloudStepResult<T> {
+  const exited: T[] = [];
+  const heldFlags = new Map<T, boolean>();
+  const held = (body: T) => {
+    const cached = heldFlags.get(body);
+    if (cached !== undefined) return cached;
+    const value = isHeld(body);
+    heldFlags.set(body, value);
+    return value;
+  };
+  let enteredField = false;
+  const fieldBounds = { minX: 0, minY: 0, maxX: bounds.fw, maxY: bounds.fh };
+
+  for (const body of bodies) {
+    if (held(body)) {
+      if (body.grey) clampToBounds(body, fieldBounds);
+      else clampToBounds(body, central);
+      pushOutOfNote(body, note, body.grey ? fieldBounds : central);
+      continue;
+    }
+    body.x += body.vx * dt;
+    body.y += body.vy * dt;
+    if (body.grey) {
+      const inside =
+        body.x < bounds.fw && body.x + body.w > 0 && body.y < bounds.fh && body.y + body.h > 0;
+      if (inside && !body.wasInside) enteredField = true;
+      if (inside) body.wasInside = true;
+      if (greyExited(body, bounds.fw, bounds.fh, body.wasInside)) {
+        exited.push(body);
+        continue;
+      }
+    } else {
+      if (body.x < central.minX) {
+        body.x = central.minX;
+        body.vx = Math.abs(body.vx);
+      }
+      if (body.y < central.minY) {
+        body.y = central.minY;
+        body.vy = Math.abs(body.vy);
+      }
+      if (body.x > central.maxX - body.w) {
+        body.x = Math.max(central.minX, central.maxX - body.w);
+        body.vx = -Math.abs(body.vx);
+      }
+      if (body.y > central.maxY - body.h) {
+        body.y = Math.max(central.minY, central.maxY - body.h);
+        body.vy = -Math.abs(body.vy);
+      }
+    }
+    pushOutOfNote(body, note, body.grey ? fieldBounds : central);
+  }
+
+  const active = exited.length ? bodies.filter((body) => !exited.includes(body)) : bodies;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < active.length; i++) {
+      for (let j = i + 1; j < active.length; j++) {
+        const first = active[i];
+        const second = active[j];
+        separatePair(first, second, held(first), held(second));
+      }
+    }
+  }
+  for (const body of active) {
+    if (!body.grey) clampToBounds(body, central);
+    pushOutOfNote(body, note, body.grey ? fieldBounds : central);
+  }
+  return { exited, enteredField };
+}
+
+export function separatePair(
+  first: SeparatingRect,
+  second: SeparatingRect,
+  heldFirst: boolean,
+  heldSecond: boolean,
+): void {
+  if (heldFirst && heldSecond) return;
+  const overlapX = Math.min(first.x + first.w, second.x + second.w) - Math.max(first.x, second.x);
+  const overlapY = Math.min(first.y + first.h, second.y + second.h) - Math.max(first.y, second.y);
+  if (overlapX <= 0 || overlapY <= 0) return;
+  const swapVelocity = !heldFirst && !heldSecond;
   if (overlapX < overlapY) {
-    const dir = a.x < c.x ? -1 : 1;
-    if (heldA) c.x -= dir * overlapX;
-    else if (heldC) a.x += dir * overlapX;
+    const direction = first.x < second.x ? -1 : 1;
+    if (heldFirst) second.x -= direction * overlapX;
+    else if (heldSecond) first.x += direction * overlapX;
     else {
-      a.x += (dir * overlapX) / 2;
-      c.x -= (dir * overlapX) / 2;
+      first.x += (direction * overlapX) / 2;
+      second.x -= (direction * overlapX) / 2;
     }
     if (swapVelocity) {
-      const tmp = a.vx;
-      a.vx = c.vx;
-      c.vx = tmp;
+      const velocity = first.vx;
+      first.vx = second.vx;
+      second.vx = velocity;
     }
   } else {
-    const dir = a.y < c.y ? -1 : 1;
-    if (heldA) c.y -= dir * overlapY;
-    else if (heldC) a.y += dir * overlapY;
+    const direction = first.y < second.y ? -1 : 1;
+    if (heldFirst) second.y -= direction * overlapY;
+    else if (heldSecond) first.y += direction * overlapY;
     else {
-      a.y += (dir * overlapY) / 2;
-      c.y -= (dir * overlapY) / 2;
+      first.y += (direction * overlapY) / 2;
+      second.y -= (direction * overlapY) / 2;
     }
     if (swapVelocity) {
-      const tmp = a.vy;
-      a.vy = c.vy;
-      c.vy = tmp;
+      const velocity = first.vy;
+      first.vy = second.vy;
+      second.vy = velocity;
     }
   }
 }
@@ -229,19 +434,19 @@ export function spawnPosition(
   let best: Rect | null = null;
   let bestScore = Infinity;
   for (let attempt = 0; attempt < 500; attempt++) {
-    const ux = hash01(`${word.key}#${attempt}`);
-    const uy = hash01(`${attempt}#${word.key}`);
-    const rx = wideField ? ux : (ux + hash01(`${word.key}#${attempt}x`)) / 2;
-    const ry = wideField ? uy : (uy + hash01(`${attempt}#${word.key}y`)) / 2;
+    const unitX = hash01(`${word.key}#${attempt}`);
+    const unitY = hash01(`${attempt}#${word.key}`);
+    const ratioX = wideField ? unitX : (unitX + hash01(`${word.key}#${attempt}x`)) / 2;
+    const ratioY = wideField ? unitY : (unitY + hash01(`${attempt}#${word.key}y`)) / 2;
     const spanX = Math.max(1, central.maxX - w - central.minX);
     const spanY = Math.max(1, central.maxY - h - central.minY);
-    const cand: Rect = {
+    const candidate: Rect = {
       x: Math.min(
-        Math.max(central.minX + rx * spanX, bounds.minX),
+        Math.max(central.minX + ratioX * spanX, bounds.minX),
         Math.max(bounds.minX, bounds.maxX - w),
       ),
       y: Math.min(
-        Math.max(central.minY + ry * spanY, bounds.minY),
+        Math.max(central.minY + ratioY * spanY, bounds.minY),
         Math.max(bounds.minY, bounds.maxY - h),
       ),
       w,
@@ -249,22 +454,22 @@ export function spawnPosition(
     };
     let score = 0;
     for (const other of obstacles) {
-      if (rectsOverlap(cand, other, 10)) {
+      if (rectsOverlap(candidate, other, 10)) {
         const overlapX = Math.max(
           0,
-          Math.min(cand.x + cand.w, other.x + other.w) - Math.max(cand.x, other.x),
+          Math.min(candidate.x + candidate.w, other.x + other.w) - Math.max(candidate.x, other.x),
         );
         const overlapY = Math.max(
           0,
-          Math.min(cand.y + cand.h, other.y + other.h) - Math.max(cand.y, other.y),
+          Math.min(candidate.y + candidate.h, other.y + other.h) - Math.max(candidate.y, other.y),
         );
         score += overlapX * overlapY + 1000;
       }
     }
-    if (score === 0) return cand;
+    if (score === 0) return candidate;
     if (score < bestScore) {
       bestScore = score;
-      best = cand;
+      best = candidate;
     }
   }
   return best ?? { x: bounds.minX, y: bounds.minY, w, h };

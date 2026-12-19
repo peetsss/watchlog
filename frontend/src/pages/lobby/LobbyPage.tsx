@@ -1,27 +1,38 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Film, Loader2, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
-import { MovieDetailSheet } from "../../components/MovieDetailSheet";
 import { PublicFrame } from "../../components/PublicFrame";
 import { ScreenState } from "../../components/ScreenState";
 import { SkipLink } from "../../components/SkipLink";
 import { Wordmark } from "../../components/Wordmark";
 import { ApiError } from "../../lib/api";
 import { cx } from "../../lib/cx";
+import {
+  clearLobbyPreload,
+  lobbyPreloadBackdrop,
+  syncLobbyBackdropPreload,
+} from "../../lib/lobby-preload";
 import { CLOSED_ROOM_COPY, roomGate } from "../../lib/lobby-session";
+import { filmParamId, lobbyPageMetadata } from "../../lib/page-metadata";
 import { prefetchHome } from "../../lib/prefetch";
 import { invalidateSession } from "../../lib/query-policy";
 import { useLobbyRoom } from "../../lib/useLobbyRoom";
-import { usePageTitle } from "../../lib/usePageTitle";
+import { usePageMetadata } from "../../lib/usePageMetadata";
 import { useSession } from "../../state/Session";
 import { useToast } from "../../state/Toast";
 import { FinalRoom } from "./FinalRoom";
 import { PlayingRoom } from "./PlayingRoom";
 import { WaitingRoom } from "./WaitingRoom";
 import { WinnerRoom } from "./WinnerRoom";
+
+const MovieDetailSheet = lazy(() =>
+  import("../../components/MovieDetailSheet").then((module) => ({
+    default: module.MovieDetailSheet,
+  })),
+);
 
 function ClosedRoom({
   title,
@@ -48,30 +59,56 @@ export function LobbyPage() {
   const { showToast } = useToast();
   const lastTrigger = useRef<HTMLElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
+  const preloadApplied = useRef(false);
+  const preloadClaim = useRef<symbol | null>(null);
   const room = useLobbyRoom(id);
   const currentLobby = room.lobby;
+  const preloadBackdrop = lobbyPreloadBackdrop(currentLobby);
+  const hasLobby = currentLobby !== null;
 
-  const rawMovie = params.get("film");
-  const detailMovieId =
-    rawMovie !== null && Number.isFinite(Number(rawMovie)) ? Number(rawMovie) : null;
+  const detailMovieId = filmParamId(params);
+  const metadata = lobbyPageMetadata(currentLobby, detailMovieId);
+  usePageMetadata(metadata);
 
-  usePageTitle(
-    detailMovieId
-      ? currentLobby?.currentMovie?.id === detailMovieId
-        ? currentLobby.currentMovie.title
-        : "Movie"
-      : currentLobby
-        ? currentLobby.stage === "winner"
-          ? "Tonight's pick"
-          : "Movie night"
-        : "Room closed",
-  );
+  const gate = roomGate({
+    lobby: currentLobby,
+    error: room.error,
+    closed: room.closed,
+  });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the top whenever the night advances
   useEffect(() => {
     window.scrollTo(0, 0);
     if (shellRef.current) shellRef.current.scrollTop = 0;
   }, [currentLobby?.stage, currentLobby?.roundNumber]);
+
+  useEffect(() => {
+    if (preloadBackdrop) {
+      preloadApplied.current = true;
+      syncLobbyBackdropPreload(preloadBackdrop);
+      return;
+    }
+    if (
+      hasLobby ||
+      preloadApplied.current ||
+      gate.kind !== "loading" ||
+      room.closed !== null ||
+      room.error !== null
+    ) {
+      syncLobbyBackdropPreload(null);
+      preloadApplied.current = false;
+    }
+  }, [preloadBackdrop, hasLobby, gate.kind, room.closed, room.error]);
+
+  useEffect(() => {
+    const claim = Symbol("lobby-preload");
+    preloadClaim.current = claim;
+    return () => {
+      queueMicrotask(() => {
+        if (preloadClaim.current === claim) clearLobbyPreload();
+      });
+    };
+  }, []);
 
   useEffect(() => {
     if (room.restartedTo) {
@@ -132,12 +169,6 @@ export function LobbyPage() {
     const ok = currentLobby.viewerIsHost ? await room.end() : await room.leave();
     if (ok) navigate("/");
   };
-
-  const gate = roomGate({
-    lobby: currentLobby,
-    error: room.error,
-    closed: room.closed,
-  });
 
   if (gate.kind === "loading") {
     return (
@@ -249,14 +280,18 @@ export function LobbyPage() {
         </div>
       </main>
 
-      <MovieDetailSheet
-        movieId={detailMovieId}
-        lobby={lobby}
-        open={detailMovieId !== null}
-        onOpenChange={(next) => {
-          if (!next) closeFilm();
-        }}
-      />
+      {detailMovieId !== null ? (
+        <Suspense fallback={null}>
+          <MovieDetailSheet
+            movieId={detailMovieId}
+            lobby={lobby}
+            open
+            onOpenChange={(next) => {
+              if (!next) closeFilm();
+            }}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

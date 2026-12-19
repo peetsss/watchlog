@@ -175,6 +175,46 @@ function stubReducedMotion(initial: boolean) {
   };
 }
 
+async function expectGreyWordTabbable(name: RegExp) {
+  const grey = await screen.findByRole("button", { name });
+  expect(grey.tabIndex).toBe(0);
+}
+
+async function expectWordCloudStill(container: HTMLElement) {
+  const positions = [...container.querySelectorAll<HTMLElement>(".word-pos")];
+  if (!positions.length) throw new Error("Words not found");
+  const before = positions.map((pos) => pos.style.transform);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect(positions.map((pos) => pos.style.transform)).toEqual(before);
+}
+
+describe("WaitingRoom heading order", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vocabulary.current = {
+      data: { genres: ["Comedy", "Horror", "Science Fiction"], decades: ["1990s", "2000s"] },
+    };
+    movieSearch.current = { data: [] };
+  });
+
+  it("puts the page H1 before any H2 and keeps the cloud label non-heading", () => {
+    const { container } = renderWithProviders(
+      roomElement(readyLobby(), vi.fn().mockResolvedValue(null)),
+    );
+
+    const h1 = screen.getByRole("heading", { level: 1, name: "What should we watch?" });
+    expect(h1).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "From the room" })).not.toBeInTheDocument();
+    expect(screen.getByText("From the room")).toBeInTheDocument();
+
+    const headings = [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+    expect(headings[0]?.tagName).toBe("H1");
+    const h1Index = headings.indexOf(h1);
+    const firstH2 = headings.findIndex((heading) => heading.tagName === "H2");
+    if (firstH2 !== -1) expect(h1Index).toBeLessThan(firstH2);
+  });
+});
+
 describe("WaitingRoom ideas", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -474,15 +514,8 @@ describe("WaitingRoom ideas", () => {
       const { container } = renderWithProviders(
         roomElement(lobby, vi.fn().mockResolvedValue(null)),
       );
-      const grey = await screen.findByRole("button", {
-        name: /Horror, genre, not in the cloud yet/,
-      });
-      expect(grey.tabIndex).toBe(0);
-      const positions = [...container.querySelectorAll<HTMLElement>(".word-pos")];
-      if (!positions.length) throw new Error("Words not found");
-      const before = positions.map((pos) => pos.style.transform);
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      expect(positions.map((pos) => pos.style.transform)).toEqual(before);
+      await expectGreyWordTabbable(/Horror, genre, not in the cloud yet/);
+      await expectWordCloudStill(container);
     } finally {
       stub.restore();
     }
@@ -756,23 +789,13 @@ describe("WaitingRoom ideas", () => {
       const { container } = renderWithProviders(
         roomElement(readyLobby(), vi.fn().mockResolvedValue(null)),
       );
-      const grey = await screen.findByRole("button", {
-        name: /Comedy, genre, not in the cloud yet/,
-      });
-      expect(grey.tabIndex).toBe(0);
+      await expectGreyWordTabbable(/Comedy, genre, not in the cloud yet/);
 
       act(() => {
         stub.setReduce(true);
       });
-      const stillGrey = await screen.findByRole("button", {
-        name: /Comedy, genre, not in the cloud yet/,
-      });
-      expect(stillGrey.tabIndex).toBe(0);
-
-      const positions = [...container.querySelectorAll<HTMLElement>(".word-pos")];
-      const before = positions.map((pos) => pos.style.transform);
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      expect(positions.map((pos) => pos.style.transform)).toEqual(before);
+      await expectGreyWordTabbable(/Comedy, genre, not in the cloud yet/);
+      await expectWordCloudStill(container);
     } finally {
       stub.restore();
     }
@@ -1217,5 +1240,398 @@ describe("WaitingRoom ideas", () => {
     await waitFor(() =>
       expect(onUpdateIdeas).toHaveBeenCalledWith([{ kind: "title", value: "Inception" }]),
     );
+  });
+});
+
+describe("WaitingRoom cloud lifecycle", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vocabulary.current = { data: { genres: ["Comedy", "Horror"], decades: ["1990s"] } };
+    movieSearch.current = { data: [] };
+  });
+
+  function cloudLobby() {
+    return readyLobby({
+      word_cloud: [{ kind: "genre", label: "Comedy", normalized: "genre:comedy", count: 2 }],
+      idea_count: 1,
+    });
+  }
+
+  function controlledAnimationFrames() {
+    let nextId = 1;
+    const callbacks = new Map<number, FrameRequestCallback>();
+    const pending = new Set<number>();
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      const id = nextId++;
+      callbacks.set(id, callback);
+      pending.add(id);
+      return id;
+    });
+    const cancelSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      pending.delete(id);
+    });
+    return {
+      rafSpy,
+      cancelSpy,
+      pending,
+      runFrame(id: number, timestamp: number) {
+        const callback = callbacks.get(id);
+        if (!callback) throw new Error(`No animation frame ${id}`);
+        callbacks.delete(id);
+        pending.delete(id);
+        act(() => {
+          callback(timestamp);
+        });
+      },
+      restore() {
+        rafSpy.mockRestore();
+        cancelSpy.mockRestore();
+      },
+    };
+  }
+
+  function stubVisibility() {
+    const original = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");
+    let visibility: DocumentVisibilityState = "visible";
+    Object.defineProperty(Document.prototype, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    return {
+      hide() {
+        visibility = "hidden";
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+      show() {
+        visibility = "visible";
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+      restore() {
+        if (original) {
+          Object.defineProperty(Document.prototype, "visibilityState", original);
+        } else {
+          delete (Document.prototype as { visibilityState?: unknown }).visibilityState;
+        }
+      },
+    };
+  }
+
+  function stubIntersectionObserver() {
+    const original = globalThis.IntersectionObserver;
+    let callback: IntersectionObserverCallback | null = null;
+    let target: Element | null = null;
+    let activeCount = 0;
+    let disconnectCount = 0;
+    class ControlledIntersectionObserver {
+      readonly root = null;
+      readonly rootMargin = "";
+      readonly thresholds: number[] = [];
+      private connected = true;
+      constructor(next: IntersectionObserverCallback) {
+        callback = next;
+        activeCount++;
+      }
+      observe(element: Element) {
+        target = element;
+      }
+      unobserve() {}
+      disconnect() {
+        if (!this.connected) return;
+        this.connected = false;
+        activeCount--;
+        disconnectCount++;
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    }
+    globalThis.IntersectionObserver =
+      ControlledIntersectionObserver as unknown as typeof IntersectionObserver;
+    return {
+      notify(isIntersecting: boolean) {
+        if (!callback || !target) throw new Error("Cloud observer missing");
+        callback(
+          [{ isIntersecting, target } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      },
+      activeCount: () => activeCount,
+      disconnectCount: () => disconnectCount,
+      restore() {
+        globalThis.IntersectionObserver = original;
+      },
+    };
+  }
+
+  function stubResizeObserver() {
+    const original = globalThis.ResizeObserver;
+    const observed: Element[] = [];
+    let callback: ResizeObserverCallback | null = null;
+    let activeCount = 0;
+    let disconnectCount = 0;
+    class ControlledResizeObserver {
+      private connected = true;
+      constructor(next: ResizeObserverCallback) {
+        callback = next;
+        activeCount++;
+      }
+      observe(element: Element) {
+        observed.push(element);
+      }
+      unobserve() {}
+      disconnect() {
+        if (!this.connected) return;
+        this.connected = false;
+        activeCount--;
+        disconnectCount++;
+      }
+    }
+    globalThis.ResizeObserver = ControlledResizeObserver as unknown as typeof ResizeObserver;
+    return {
+      observed,
+      notify() {
+        if (!callback) throw new Error("Resize observer missing");
+        callback([], {} as ResizeObserver);
+      },
+      activeCount: () => activeCount,
+      disconnectCount: () => disconnectCount,
+      restore() {
+        if (original === undefined) {
+          delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+        } else {
+          globalThis.ResizeObserver = original;
+        }
+      },
+    };
+  }
+
+  it("does not schedule the cloud animation loop while reduced motion is active", async () => {
+    const stub = stubReducedMotion(true);
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame");
+    try {
+      const { container, unmount } = renderWithProviders(
+        roomElement(cloudLobby(), vi.fn().mockResolvedValue(null)),
+      );
+      await screen.findByRole("button", { name: /Comedy×2/ });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+
+      expect(container.querySelectorAll(".word-pos").length).toBeGreaterThan(0);
+      expect(rafSpy).not.toHaveBeenCalled();
+      unmount();
+      expect(rafSpy).not.toHaveBeenCalled();
+    } finally {
+      rafSpy.mockRestore();
+      stub.restore();
+    }
+  });
+
+  it("cancels a scheduled cloud frame when reduced motion turns on and on unmount", async () => {
+    const stub = stubReducedMotion(false);
+    let nextId = 1;
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => nextId++);
+    const cancelSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    try {
+      const { unmount } = renderWithProviders(
+        roomElement(cloudLobby(), vi.fn().mockResolvedValue(null)),
+      );
+      await waitFor(() => expect(rafSpy).toHaveBeenCalledTimes(1));
+      const scheduledId = rafSpy.mock.results[0]?.value;
+
+      act(() => {
+        stub.setReduce(true);
+      });
+      await waitFor(() => expect(cancelSpy).toHaveBeenCalledWith(scheduledId));
+      const callsAfterReduce = rafSpy.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(rafSpy.mock.calls.length).toBe(callsAfterReduce);
+
+      act(() => {
+        stub.setReduce(false);
+      });
+      await waitFor(() => expect(rafSpy).toHaveBeenCalledTimes(callsAfterReduce + 1));
+      const rescheduledId = rafSpy.mock.results[callsAfterReduce]?.value;
+      unmount();
+      expect(cancelSpy).toHaveBeenCalledWith(rescheduledId);
+      expect(rafSpy).toHaveBeenCalledTimes(callsAfterReduce + 1);
+    } finally {
+      cancelSpy.mockRestore();
+      rafSpy.mockRestore();
+      stub.restore();
+    }
+  });
+
+  it("cancels a pending geometry frame when the animation starts so only one cloud frame remains", async () => {
+    const stub = stubReducedMotion(true);
+    const frames = controlledAnimationFrames();
+    try {
+      const { unmount } = renderWithProviders(
+        roomElement(cloudLobby(), vi.fn().mockResolvedValue(null)),
+      );
+      await waitFor(() => expect(document.querySelectorAll(".word-pos").length).toBeGreaterThan(0));
+      expect(frames.pending.size).toBe(0);
+
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      expect(frames.pending.size).toBe(1);
+      const geometryId = [...frames.pending][0];
+      if (geometryId === undefined) throw new Error("Geometry frame not scheduled");
+
+      act(() => {
+        stub.setReduce(false);
+      });
+      expect(frames.cancelSpy).toHaveBeenCalledWith(geometryId);
+      expect(frames.pending.size).toBe(1);
+      expect(frames.pending.has(geometryId)).toBe(false);
+      const stepId = [...frames.pending][0];
+      if (stepId === undefined) throw new Error("Animation frame not scheduled");
+
+      frames.runFrame(stepId, performance.now() + 16);
+      expect(frames.pending.size).toBe(1);
+      const pendingId = [...frames.pending][0];
+
+      unmount();
+      expect(frames.cancelSpy).toHaveBeenCalledWith(pendingId);
+      expect(frames.pending.size).toBe(0);
+    } finally {
+      frames.restore();
+      stub.restore();
+    }
+  });
+
+  it("stops scheduling cloud frames when the cloud empties and resumes for a new idea", async () => {
+    const stub = stubReducedMotion(false);
+    const frames = controlledAnimationFrames();
+    try {
+      const { container, rerender, unmount } = renderWithProviders(
+        roomElement(cloudLobby(), vi.fn().mockResolvedValue(null)),
+      );
+      await waitFor(() =>
+        expect(container.querySelectorAll(".word-pos").length).toBeGreaterThan(0),
+      );
+      await waitFor(() => expect(frames.pending.size).toBe(1));
+
+      vocabulary.current = { data: { genres: [], decades: [] } };
+      rerender(
+        roomElement(readyLobby({ word_cloud: [], idea_count: 0 }), vi.fn().mockResolvedValue(null)),
+      );
+      await waitFor(() => expect(container.querySelectorAll(".word-pos")).toHaveLength(0));
+      for (const frameId of [...frames.pending]) {
+        frames.runFrame(frameId, performance.now());
+      }
+      const callsAfterEmpty = frames.rafSpy.mock.calls.length;
+      expect(frames.pending.size).toBe(0);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(frames.rafSpy.mock.calls.length).toBe(callsAfterEmpty);
+
+      rerender(roomElement(cloudLobby(), vi.fn().mockResolvedValue(null)));
+      await waitFor(() => expect(frames.rafSpy.mock.calls.length).toBe(callsAfterEmpty + 1));
+      const resumedId = frames.rafSpy.mock.results[callsAfterEmpty]?.value as number;
+      expect(frames.pending).toEqual(new Set([resumedId]));
+      unmount();
+      expect(frames.pending.size).toBe(0);
+    } finally {
+      frames.restore();
+      stub.restore();
+    }
+  });
+
+  it("pauses the cloud loop while the page is hidden and resumes when visible", async () => {
+    const visibility = stubVisibility();
+    const frames = controlledAnimationFrames();
+    try {
+      const { unmount } = renderWithProviders(
+        roomElement(cloudLobby(), vi.fn().mockResolvedValue(null)),
+      );
+      await waitFor(() => expect(frames.rafSpy).toHaveBeenCalledTimes(1));
+      const scheduledId = frames.rafSpy.mock.results[0]?.value as number;
+      expect(frames.pending).toEqual(new Set([scheduledId]));
+
+      act(() => visibility.hide());
+      expect(frames.cancelSpy).toHaveBeenCalledWith(scheduledId);
+      expect(frames.pending.size).toBe(0);
+      frames.runFrame(scheduledId, performance.now());
+      expect(frames.rafSpy).toHaveBeenCalledTimes(1);
+
+      act(() => visibility.show());
+      await waitFor(() => expect(frames.rafSpy).toHaveBeenCalledTimes(2));
+      const resumedId = frames.rafSpy.mock.results[1]?.value as number;
+      expect(frames.pending).toEqual(new Set([resumedId]));
+      frames.runFrame(resumedId, performance.now() + 16);
+      expect(frames.rafSpy).toHaveBeenCalledTimes(3);
+      const nextId = frames.rafSpy.mock.results[2]?.value as number;
+
+      unmount();
+      expect(frames.cancelSpy).toHaveBeenCalledWith(nextId);
+      expect(frames.pending.size).toBe(0);
+      expect(frames.rafSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      frames.restore();
+      visibility.restore();
+    }
+  });
+
+  it("pauses the cloud loop while the cloud is off-screen and resumes when visible", async () => {
+    const observer = stubIntersectionObserver();
+    const frames = controlledAnimationFrames();
+    try {
+      const { unmount } = renderWithProviders(
+        roomElement(cloudLobby(), vi.fn().mockResolvedValue(null)),
+      );
+      await waitFor(() => expect(frames.rafSpy).toHaveBeenCalledTimes(1));
+      const scheduledId = frames.rafSpy.mock.results[0]?.value as number;
+
+      act(() => observer.notify(false));
+      expect(frames.cancelSpy).toHaveBeenCalledWith(scheduledId);
+      expect(frames.pending.size).toBe(0);
+      frames.runFrame(scheduledId, performance.now());
+      expect(frames.rafSpy).toHaveBeenCalledTimes(1);
+
+      act(() => observer.notify(true));
+      await waitFor(() => expect(frames.rafSpy).toHaveBeenCalledTimes(2));
+      const resumedId = frames.rafSpy.mock.results[1]?.value as number;
+      expect(frames.pending).toEqual(new Set([resumedId]));
+      frames.runFrame(resumedId, performance.now() + 16);
+      expect(frames.rafSpy).toHaveBeenCalledTimes(3);
+
+      unmount();
+      expect(frames.pending.size).toBe(0);
+      expect(observer.activeCount()).toBe(0);
+      expect(observer.disconnectCount()).toBeGreaterThan(0);
+    } finally {
+      frames.restore();
+      observer.restore();
+    }
+  });
+
+  it("observes the cloud field and room chrome with ResizeObserver and disconnects on unmount", async () => {
+    const stub = stubReducedMotion(true);
+    const observer = stubResizeObserver();
+    const frames = controlledAnimationFrames();
+    try {
+      const { container, unmount } = renderWithProviders(
+        roomElement(cloudLobby(), vi.fn().mockResolvedValue(null)),
+      );
+      await screen.findByRole("button", { name: /Comedy×2/ });
+      const field = container.querySelector(".cloud-field");
+      if (!field) throw new Error("Cloud field not found");
+      expect(observer.observed).toContain(field);
+      expect(observer.observed.length).toBeGreaterThan(1);
+      expect(observer.activeCount()).toBe(1);
+
+      act(() => observer.notify());
+      expect(frames.pending.size).toBe(1);
+      const frameId = [...frames.pending][0];
+      if (frameId === undefined) throw new Error("Resize frame not scheduled");
+      frames.runFrame(frameId, performance.now());
+
+      unmount();
+      expect(observer.activeCount()).toBe(0);
+      expect(observer.disconnectCount()).toBeGreaterThan(0);
+    } finally {
+      frames.restore();
+      observer.restore();
+      stub.restore();
+    }
   });
 });

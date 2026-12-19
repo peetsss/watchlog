@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Eye, Info, Loader2, X } from "lucide-react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import { MovieRatings } from "../../components/MovieRatings";
@@ -9,6 +9,7 @@ import { VOTE_TO_API } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
+import { tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
 import { useOverlayOpen } from "../../state/Overlay";
 import "./reel.css";
 
@@ -53,6 +54,7 @@ export function PlayingRoom({
   const autoAdvanceTimer = useRef<number | null>(null);
   const scheduledReveal = useRef<string | null>(null);
   const sendRef = useRef(send);
+  const [settledPosterId, setSettledPosterId] = useState<number | null>(null);
 
   useEffect(() => {
     sendRef.current = send;
@@ -142,14 +144,28 @@ export function PlayingRoom({
     void send("next-round");
   };
 
+  const backdropReady = Boolean(movie.backdrop) && (!movie.poster || settledPosterId === movie.id);
+
   return (
     <section className="reel-room" data-no-pull>
-      <div
-        key={movie.id}
-        className="reel-bg is-active"
-        style={movie.backdrop ? { backgroundImage: `url(${movie.backdrop})` } : undefined}
-        aria-hidden="true"
-      />
+      {movie.backdrop ? (
+        <img
+          key={movie.id}
+          className={cx("reel-bg", backdropReady && "is-active")}
+          src={tmdbImageUrl(movie.backdrop, "w1280") ?? undefined}
+          srcSet={tmdbImageSrcSet(movie.backdrop, ["w780", "w1280"])}
+          sizes="100vw"
+          alt=""
+          width={1280}
+          height={720}
+          loading="lazy"
+          fetchPriority="low"
+          decoding="async"
+          aria-hidden="true"
+        />
+      ) : (
+        <div key={movie.id} className="reel-bg is-active" aria-hidden="true" />
+      )}
       <div className="reel-scrim" aria-hidden="true" />
 
       <div className="reel-content">
@@ -167,30 +183,37 @@ export function PlayingRoom({
             <button
               type="button"
               className="reel-poster"
-              style={movie.poster ? { backgroundImage: `url(${movie.poster})` } : undefined}
               onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
               aria-label={`Open details for ${movie.title}`}
             >
               {movie.poster ? (
                 <img
-                  src={movie.poster}
+                  src={tmdbImageUrl(movie.poster, "w500") ?? undefined}
+                  srcSet={tmdbImageSrcSet(movie.poster, ["w342", "w500"])}
+                  sizes="(max-width: 760px) 42vw, 300px"
                   alt={`${movie.title} poster`}
                   width={300}
                   height={450}
+                  loading="lazy"
                   draggable={false}
                   decoding="async"
-                  fetchPriority="high"
+                  fetchPriority="low"
+                  onLoad={() => setSettledPosterId(movie.id)}
+                  onError={() => setSettledPosterId(movie.id)}
                 />
               ) : (
                 <span className="movie-poster-fallback" aria-hidden="true">
                   <Info size={24} />
                 </span>
               )}
+            </button>
+
+            <div className="reel-copy">
               {myVote && !reveal ? (
                 <span className="reel-stamp is-waiting">
                   {pendingAction === "vote" ? (
                     <>
-                      <Loader2 className="spin" size={14} /> Saving vote…
+                      <Loader2 className="spin" size={14} aria-hidden="true" /> Saving vote…
                     </>
                   ) : (
                     "Vote in — change anytime"
@@ -200,13 +223,15 @@ export function PlayingRoom({
 
               {reveal ? (
                 <span className={cx("reel-stamp", lobby.shortlisted ? "is-yes" : "is-no")}>
-                  {lobby.shortlisted ? <Check size={14} /> : <X size={14} />}
+                  {lobby.shortlisted ? (
+                    <Check size={14} aria-hidden="true" />
+                  ) : (
+                    <X size={14} aria-hidden="true" />
+                  )}
                   {lobby.shortlisted ? "On the shortlist" : "Skipped tonight"}
                 </span>
               ) : null}
-            </button>
 
-            <div className="reel-copy">
               <h2 className="display">{movie.title}</h2>
               <p className="reel-meta">
                 {[
@@ -221,12 +246,14 @@ export function PlayingRoom({
                 <p className="reel-director">Directed by {movie.director}</p>
               ) : null}
               {movie.description ? <p className="reel-synopsis">{movie.description}</p> : null}
-              {movieDetail.data ? (
-                <div className="reel-details">
-                  <MovieRatings movie={movieDetail.data} />
-                  <WhereToWatch watch={movieDetail.data.watch} compact />
-                </div>
-              ) : null}
+              <div className="reel-details">
+                {movieDetail.data ? (
+                  <>
+                    <MovieRatings movie={movieDetail.data} />
+                    <WhereToWatch watch={movieDetail.data.watch} compact />
+                  </>
+                ) : null}
+              </div>
               <p className="reel-open-hint">Tap the poster for cast, links and full details.</p>
             </div>
           </article>

@@ -40,6 +40,7 @@ function renderFinal(overrides: LobbyOverrides = {}, pendingAction: string | nul
   };
   const view = renderWithProviders(<FinalRoom lobby={finalLobby(overrides)} {...props} />);
   return {
+    container: view.container,
     send,
     rerender: (nextOverrides: LobbyOverrides) => {
       view.rerender(<FinalRoom lobby={finalLobby(nextOverrides)} {...props} />);
@@ -48,6 +49,66 @@ function renderFinal(overrides: LobbyOverrides = {}, pendingAction: string | nul
 }
 
 describe("FinalRoom", () => {
+  const finalistButton = (title: string) =>
+    screen.getByRole("button", { name: new RegExp(`Select ${title}$`) });
+
+  it("names each finalist button with its visible card text and selection action", () => {
+    const { container } = renderFinal({
+      finalists: [
+        finalistRef({ movie: movieSummary(), pick_count: 2, watch: watchAvailability() }),
+        finalistRef({
+          movie: movieSummary({
+            id: 2,
+            tmdb_id: 949,
+            title: "Heat",
+            release_date: "1995-12-15",
+            runtime: 170,
+            genres: "Crime, Drama",
+          }),
+          pick_count: 1,
+          watch: watchAvailability(),
+        }),
+      ],
+      picks_revealed: true,
+    });
+
+    const inception = screen.getByRole("button", {
+      name: /01 Inception 2010 · 148 min · Action, Science Fiction 2 picks Select Inception/,
+    });
+    const heat = screen.getByRole("button", {
+      name: /02 Heat 1995 · 170 min · Crime, Drama 1 pick Select Heat/,
+    });
+    expect(inception).toHaveAttribute("aria-pressed", "false");
+    expect(heat).toHaveAttribute("aria-pressed", "false");
+
+    const labelled = container.querySelectorAll(".premiere-select");
+    expect(labelled).toHaveLength(2);
+    const ids = Array.from(labelled).flatMap((button) =>
+      (button.getAttribute("aria-labelledby") ?? "").split(" ").filter(Boolean),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) {
+      expect(container.querySelector(`#${CSS.escape(id)}`)).not.toBeNull();
+    }
+  });
+
+  it("lazy-loads every finalist poster while the backdrop stays the LCP image", () => {
+    const { container } = renderFinal({ finalists: twoFinalists });
+
+    const backdrop = container.querySelector(".room-backdrop-image");
+    expect(backdrop?.tagName).toBe("IMG");
+    expect(backdrop).toHaveAttribute("fetchpriority", "high");
+    expect(backdrop?.getAttribute("src")).toContain("/w1280/");
+    expect(backdrop?.getAttribute("src")).not.toContain("/original/");
+
+    const posters = screen.getAllByRole("img", { name: /poster$/ });
+    expect(posters).toHaveLength(2);
+    for (const poster of posters) {
+      expect(poster).toHaveAttribute("loading", "lazy");
+      expect(poster).toHaveAttribute("fetchpriority", "low");
+    }
+  });
+
   it.each([
     {
       finalists: [finalistRef({ movie: movieSummary({ id: 1, title: "Inception" }) })],
@@ -80,8 +141,8 @@ describe("FinalRoom", () => {
   it("toggles multiple finalists and sends the whole selection in finalist order", async () => {
     const user = userEvent.setup();
     const { send } = renderFinal({ finalists: twoFinalists });
-    const inception = screen.getByRole("button", { name: "Select Inception" });
-    const dune = screen.getByRole("button", { name: "Select Dune" });
+    const inception = finalistButton("Inception");
+    const dune = finalistButton("Dune");
 
     expect(screen.getByRole("button", { name: "Lock in 0 movies" })).toBeDisabled();
     expect(screen.getByRole("status")).toHaveTextContent("Pick at least one movie to lock in.");
@@ -105,7 +166,7 @@ describe("FinalRoom", () => {
   it("deselects a finalist and disables lock-in when nothing is selected", async () => {
     const user = userEvent.setup();
     renderFinal({ finalists: twoFinalists });
-    const inception = screen.getByRole("button", { name: "Select Inception" });
+    const inception = finalistButton("Inception");
 
     await user.click(inception);
     expect(inception).toHaveAttribute("aria-pressed", "true");
@@ -122,21 +183,21 @@ describe("FinalRoom", () => {
   it("syncs with server picks and keeps local selection across unrelated updates", async () => {
     const user = userEvent.setup();
     const { rerender } = renderFinal({ finalists: twoFinalists });
-    const inception = screen.getByRole("button", { name: "Select Inception" });
+    const inception = finalistButton("Inception");
 
     await user.click(inception);
     rerender({ finalists: twoFinalists, submitted_count: 2 });
-    expect(screen.getByRole("button", { name: "Select Inception" })).toHaveAttribute(
+    expect(finalistButton("Inception")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
 
     rerender({ finalists: twoFinalists, viewer_picks: [2], submitted_count: 1 });
-    expect(screen.getByRole("button", { name: "Select Inception" })).toHaveAttribute(
+    expect(finalistButton("Inception")).toHaveAttribute(
       "aria-pressed",
       "false",
     );
-    expect(screen.getByRole("button", { name: "Select Dune" })).toHaveAttribute(
+    expect(finalistButton("Dune")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -150,8 +211,8 @@ describe("FinalRoom", () => {
       player_count: 2,
     });
 
-    const inception = screen.getByRole("button", { name: "Select Inception" });
-    const dune = screen.getByRole("button", { name: "Select Dune" });
+    const inception = finalistButton("Inception");
+    const dune = finalistButton("Dune");
 
     expect(inception).toBeDisabled();
     expect(dune).toBeDisabled();
@@ -204,8 +265,8 @@ describe("FinalRoom", () => {
   it("disables cards and lock-in while a pick is pending", () => {
     renderFinal({ finalists: twoFinalists }, "pick");
 
-    expect(screen.getByRole("button", { name: "Select Inception" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Select Dune" })).toBeDisabled();
+    expect(finalistButton("Inception")).toBeDisabled();
+    expect(finalistButton("Dune")).toBeDisabled();
     expect(screen.getByRole("button", { name: /Locking in/ })).toBeDisabled();
   });
 });

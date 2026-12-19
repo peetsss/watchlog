@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,7 +8,7 @@ vi.mock("../../lib/api-movies", () => ({
 
 import { lobbyToView } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
-import { lobbyState } from "../../test/fixtures";
+import { lobbyState, movieSummary } from "../../test/fixtures";
 import { renderWithProviders } from "../../test/render";
 import { PlayingRoom } from "./PlayingRoom";
 
@@ -19,11 +19,15 @@ function renderRoom({
   remainingCount = 2,
   send = vi.fn<Send>().mockResolvedValue(true),
   strict = false,
+  pendingAction = null,
+  movie,
 }: {
   revealed: boolean;
   remainingCount?: number;
   send?: ReturnType<typeof vi.fn<Send>>;
   strict?: boolean;
+  pendingAction?: string | null;
+  movie?: ReturnType<typeof movieSummary>;
 }) {
   const room = (
     <PlayingRoom
@@ -33,16 +37,88 @@ function renderRoom({
           shortlisted: revealed,
           remaining_count: remainingCount,
           viewer_vote: "interested",
+          ...(movie ? { current_movie: movie } : {}),
         }),
       )}
       send={send}
-      pendingAction={null}
+      pendingAction={pendingAction}
       onOpenFilm={vi.fn()}
     />
   );
   renderWithProviders(strict ? <StrictMode>{room}</StrictMode> : room);
   return send;
 }
+
+describe("PlayingRoom accessible status", () => {
+  it("keeps the vote stamp outside the poster button", () => {
+    renderRoom({ revealed: false });
+    const poster = screen.getByRole("button", { name: "Open details for Inception" });
+    expect(within(poster).queryByText(/Vote in/)).not.toBeInTheDocument();
+    const stamp = screen.getByText("Vote in — change anytime");
+    expect(poster.contains(stamp)).toBe(false);
+    expect(stamp.closest(".reel-copy")).not.toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(/You chose/);
+  });
+
+  it("keeps the reveal stamp outside the poster button", () => {
+    renderRoom({ revealed: true });
+    const poster = screen.getByRole("button", { name: "Open details for Inception" });
+    const stamp = screen.getByText("On the shortlist", { selector: ".reel-stamp" });
+    expect(poster.contains(stamp)).toBe(false);
+    expect(stamp.closest(".reel-copy")).not.toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Everyone was in.");
+  });
+});
+
+describe("PlayingRoom image delivery", () => {
+  it("lazy-loads a bounded backdrop and poster without /original/", () => {
+    renderRoom({ revealed: false });
+
+    const poster = screen.getByAltText("Inception poster");
+    expect(poster).toHaveAttribute("loading", "lazy");
+    expect(poster).toHaveAttribute("fetchpriority", "low");
+    expect(poster).toHaveAttribute("src", "https://image.tmdb.org/t/p/w500/inception.jpg");
+    const backdrop = document.querySelector("img.reel-bg");
+    expect(backdrop).toHaveAttribute("loading", "lazy");
+    expect(backdrop).toHaveAttribute("fetchpriority", "low");
+    expect(backdrop?.getAttribute("src")).toBe("https://image.tmdb.org/t/p/w1280/inception.jpg");
+    expect(backdrop?.getAttribute("srcset")).toContain(
+      "https://image.tmdb.org/t/p/w780/inception.jpg 780w",
+    );
+    expect(backdrop).not.toHaveClass("is-active");
+
+    fireEvent.load(poster);
+
+    expect(backdrop).toHaveClass("is-active");
+  });
+
+  it("activates the lazy/low backdrop when the poster fails to load", () => {
+    renderRoom({ revealed: false });
+
+    const poster = screen.getByAltText("Inception poster");
+    const backdrop = document.querySelector("img.reel-bg");
+    expect(backdrop).not.toHaveClass("is-active");
+
+    fireEvent.error(poster);
+
+    expect(backdrop).toHaveClass("is-active");
+    expect(backdrop).toHaveAttribute("loading", "lazy");
+    expect(backdrop).toHaveAttribute("fetchpriority", "low");
+  });
+
+  it("activates the lazy/low backdrop immediately when the movie has no poster", () => {
+    renderRoom({
+      revealed: false,
+      movie: movieSummary({ poster_path: null }),
+    });
+
+    expect(screen.queryByAltText("Inception poster")).not.toBeInTheDocument();
+    const backdrop = document.querySelector("img.reel-bg");
+    expect(backdrop).toHaveClass("is-active");
+    expect(backdrop).toHaveAttribute("loading", "lazy");
+    expect(backdrop).toHaveAttribute("fetchpriority", "low");
+  });
+});
 
 describe("PlayingRoom auto-advance", () => {
   beforeEach(() => {
@@ -86,6 +162,14 @@ describe("PlayingRoom auto-advance", () => {
     });
 
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("renders the skip control disabled while a skip is in flight", () => {
+    renderRoom({ revealed: false, pendingAction: "advance" });
+
+    const skip = screen.getByRole("button", { name: "Skipping…" });
+    expect(skip).toBeDisabled();
+    expect(skip).toHaveClass("text-button", "subtle");
   });
 
   it("lets the manual next button move on without a second send", () => {

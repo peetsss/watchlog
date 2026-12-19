@@ -7,6 +7,7 @@ import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { cx } from "../../lib/cx";
+import { tmdbImageUrl } from "../../lib/tmdb-image";
 import "./premiere.css";
 
 export function FinalRoom({
@@ -77,6 +78,14 @@ export function FinalRoom({
           {finalists.map((finalist, index) => {
             const movie = finalist.movie;
             const selected = selectedIds.has(movie.id);
+            const pickCount = picksRevealed ? finalist.pickCount : null;
+            const labelIds = [
+              `finalist-${movie.id}-number`,
+              `finalist-${movie.id}-title`,
+              `finalist-${movie.id}-meta`,
+              ...(pickCount !== null ? [`finalist-${movie.id}-picks`] : []),
+              `finalist-${movie.id}-action`,
+            ];
             return (
               <article
                 key={movie.id}
@@ -94,19 +103,22 @@ export function FinalRoom({
                     });
                   }}
                   aria-pressed={selected}
-                  aria-label={`Select ${movie.title}`}
+                  aria-labelledby={labelIds.join(" ")}
                   disabled={locked || pickPending}
                 >
-                  <span className="premiere-num">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="premiere-num" id={`finalist-${movie.id}-number`}>
+                    {String(index + 1).padStart(2, "0")}
+                  </span>{" "}
                   <span className="premiere-poster">
                     {movie.poster ? (
                       <img
-                        src={movie.poster}
+                        src={tmdbImageUrl(movie.poster, "w342") ?? undefined}
                         alt={`${movie.title} poster`}
                         width={300}
                         height={450}
+                        loading="lazy"
                         decoding="async"
-                        fetchPriority="high"
+                        fetchPriority="low"
                       />
                     ) : (
                       <span className="movie-poster-fallback" aria-hidden="true">
@@ -118,10 +130,10 @@ export function FinalRoom({
                         <Check size={14} strokeWidth={2.8} />
                       </span>
                     ) : null}
-                  </span>
+                  </span>{" "}
                   <span className="premiere-card-copy">
-                    <strong>{movie.title}</strong>
-                    <span className="premiere-meta">
+                    <strong id={`finalist-${movie.id}-title`}>{movie.title}</strong>{" "}
+                    <span className="premiere-meta" id={`finalist-${movie.id}-meta`}>
                       {[
                         movie.year,
                         movie.runtime ? `${movie.runtime} min` : null,
@@ -130,14 +142,21 @@ export function FinalRoom({
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
-                    {picksRevealed && finalist.pickCount !== null ? (
-                      <span
-                        className="premiere-pick-count"
-                        style={{ animationDelay: `${index * 30}ms` }}
-                      >
-                        {finalist.pickCount} {finalist.pickCount === 1 ? "pick" : "picks"}
-                      </span>
+                    {pickCount !== null ? (
+                      <>
+                        {" "}
+                        <span
+                          className="premiere-pick-count"
+                          id={`finalist-${movie.id}-picks`}
+                          style={{ animationDelay: `${index * 30}ms` }}
+                        >
+                          {pickCount} {pickCount === 1 ? "pick" : "picks"}
+                        </span>
+                      </>
                     ) : null}
+                  </span>{" "}
+                  <span className="sr-only" id={`finalist-${movie.id}-action`}>
+                    Select {movie.title}
                   </span>
                 </button>
                 <div className="premiere-actions">

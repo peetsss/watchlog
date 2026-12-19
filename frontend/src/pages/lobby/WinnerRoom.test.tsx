@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { lobbyToView } from "../../lib/adapters";
@@ -205,5 +205,42 @@ describe("WinnerRoom", () => {
     expect(screen.getByText(/Open room/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /On the watchlist/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back home" })).toBeInTheDocument();
+  });
+
+  it("lazy-loads winner posters while the single backdrop stays the LCP image", () => {
+    renderWinner({
+      winners: [winnerRef({ movie: movieSummary(), pick_count: 2, watch: watchAvailability() })],
+    });
+
+    const backdrop = document.querySelector(".room-backdrop-image");
+    expect(backdrop).toHaveAttribute("loading", "eager");
+    expect(backdrop).toHaveAttribute("fetchpriority", "high");
+    expect(backdrop?.getAttribute("src")).not.toContain("/original/");
+    const poster = screen.getByAltText("Inception poster");
+    expect(poster).toHaveAttribute("loading", "lazy");
+    expect(poster).toHaveAttribute("fetchpriority", "low");
+    expect(poster).toHaveAttribute("src", "https://image.tmdb.org/t/p/w500/inception.jpg");
+    expect(poster.getAttribute("srcset")).toContain(
+      "https://image.tmdb.org/t/p/w342/inception.jpg 342w",
+    );
+  });
+
+  it("shows the fallback when the winner has no poster", () => {
+    renderWinner({
+      winners: [
+        winnerRef({
+          movie: movieSummary({ poster_path: null }),
+          pick_count: 1,
+          watch: watchAvailability(),
+        }),
+      ],
+    });
+
+    const posterSlot = document.querySelector(".premiere-winner-poster");
+    expect(posterSlot?.querySelector("img")).toBeNull();
+    expect(posterSlot?.querySelector(".movie-poster-fallback")).toBeInTheDocument();
+    const backdrop = document.querySelector(".room-backdrop-image");
+    expect(backdrop).toHaveAttribute("loading", "eager");
+    expect(backdrop).toHaveAttribute("fetchpriority", "high");
   });
 });

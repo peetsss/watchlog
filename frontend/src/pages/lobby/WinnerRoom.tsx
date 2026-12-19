@@ -6,6 +6,7 @@ import { RoomBackdrop } from "../../components/RoomBackdrop";
 import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView } from "../../lib/adapters";
 import { cx } from "../../lib/cx";
+import { tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
 import "./premiere.css";
 
 export function WinnerRoom({
@@ -89,12 +90,15 @@ export function WinnerRoom({
                 <div className="premiere-winner-poster">
                   {film.poster ? (
                     <img
-                      src={film.poster}
+                      src={tmdbImageUrl(film.poster, "w500") ?? undefined}
+                      srcSet={tmdbImageSrcSet(film.poster, ["w342", "w500"])}
+                      sizes="(max-width: 760px) 150px, 300px"
                       alt={`${film.title} poster`}
                       width={300}
                       height={450}
+                      loading="lazy"
                       decoding="async"
-                      fetchPriority="high"
+                      fetchPriority="low"
                     />
                   ) : (
                     <span className="movie-poster-fallback" aria-hidden="true">
