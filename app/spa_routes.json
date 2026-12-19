@@ -1,0 +1,10 @@
+{
+  "lobby_shell_prefix": "lobby/",
+  "patterns": [
+    "auth|login|about|privacy|terms|verify-email|forgot-password|reset-password|start|search|account",
+    "groups(?:/[^/]+)?",
+    "lobby/[^/]+",
+    "join/group/[^/]+",
+    "join/(?!group(?:/|$))[^/]+"
+  ]
+}

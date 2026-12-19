@@ -6,9 +6,11 @@ from typing import Final
 from uuid import UUID
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__
@@ -33,13 +35,23 @@ from app.services.prefetch import prefetch_finalists as default_prefetch_finalis
 from app.services.query_embedding import QueryEmbeddingService
 from app.services.session_service import SessionService
 
-SPA_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
-    re.compile(r"auth|login|about|privacy|terms|verify-email|forgot-password|reset-password|start|search|account"),
-    re.compile(r"groups(?:/[^/]+)?"),
-    re.compile(r"lobby/[^/]+"),
-    re.compile(r"join/group/[^/]+"),
-    re.compile(r"join/(?!group(?:/|$))[^/]+"),
+SPA_ROUTES_FILE: Final[Path] = Path(__file__).with_name("spa_routes.json")
+
+
+class SpaRouteConfig(BaseModel):
+    patterns: list[str]
+    lobby_shell_prefix: str
+
+
+def _load_spa_route_config() -> SpaRouteConfig:
+    return SpaRouteConfig.model_validate_json(SPA_ROUTES_FILE.read_text(encoding="utf-8"))
+
+
+SPA_ROUTE_CONFIG: Final[SpaRouteConfig] = _load_spa_route_config()
+SPA_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
+    re.compile(pattern) for pattern in SPA_ROUTE_CONFIG.patterns
 )
+LOBBY_SHELL_PREFIX: Final[str] = SPA_ROUTE_CONFIG.lobby_shell_prefix
 
 
 def _is_spa_route(path: str) -> bool:
@@ -101,6 +113,7 @@ def create_app(
     if resolved_settings.env != "test":
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=resolved_settings.allowed_hosts)
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(RequestContextMiddleware)
 
     register_exception_handlers(app)
@@ -120,21 +133,33 @@ def create_app(
         assets_dir = frontend_dir / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="frontend-assets")
+        index_path = frontend_dir / "index.html"
+        lobby_index_path = frontend_dir / "lobby.html"
 
         @app.get("/", include_in_schema=False)
         async def frontend_root() -> FileResponse:
-            return FileResponse(frontend_dir / "index.html", headers={"Cache-Control": "no-cache"})
+            return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
 
         @app.get("/{full_path:path}", include_in_schema=False)
-        async def frontend_spa(full_path: str) -> FileResponse:
+        async def frontend_spa(full_path: str) -> Response:
             if full_path == "api" or full_path.startswith(("api/", "ws/", "health", "ready")):
                 raise HTTPException(status_code=404)
             candidate = (frontend_dir / full_path).resolve()
             if full_path and candidate.is_relative_to(frontend_dir.resolve()) and candidate.is_file():
                 return FileResponse(candidate)
             status_code = 200 if _is_spa_route(full_path) else 404
+            if (
+                status_code == 200
+                and full_path.rstrip("/").startswith(LOBBY_SHELL_PREFIX)
+                and lobby_index_path.is_file()
+            ):
+                return FileResponse(
+                    lobby_index_path,
+                    status_code=status_code,
+                    headers={"Cache-Control": "no-cache"},
+                )
             return FileResponse(
-                frontend_dir / "index.html",
+                index_path,
                 status_code=status_code,
                 headers={"Cache-Control": "no-cache"},
             )

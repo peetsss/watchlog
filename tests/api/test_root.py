@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from asgi_lifespan import LifespanManager
@@ -31,32 +32,14 @@ async def test_openapi_and_docs_are_available_in_dev(client: AsyncClient) -> Non
     assert "text/html" in docs.headers["content-type"]
 
 
-SPA_PATHS = (
-    "/auth",
-    "/login",
-    "/about",
-    "/privacy",
-    "/terms",
-    "/verify-email",
-    "/forgot-password",
-    "/reset-password",
-    "/start",
-    "/search",
-    "/account",
-    "/groups",
-    "/groups/crew",
-    "/lobby/abc",
-    "/join/group/token",
-    "/join/abc123",
-    "/about/",
+SPA_ROUTE_CASES = json.loads(
+    (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "spa-route-cases.json").read_text(
+        encoding="utf-8"
+    )
 )
-
-MISSING_PATHS = (
-    "/not-a-page",
-    "/join/group",
-    "/groups/crew/extra",
-    "/join/abc/extra",
-)
+SPA_PATHS = tuple(SPA_ROUTE_CASES["known_routes"])
+MISSING_PATHS = tuple(SPA_ROUTE_CASES["missing_routes"])
+DOUBLE_SLASH_PATHS = tuple(SPA_ROUTE_CASES["double_leading_slash_routes"])
 
 
 async def test_built_spa_is_served_when_configured(test_database: Settings, tmp_path: Path) -> None:
@@ -64,10 +47,10 @@ async def test_built_spa_is_served_when_configured(test_database: Settings, tmp_
     dist = tmp_path / "dist"
     assets = dist / "assets"
     assets.mkdir(parents=True)
-    (dist / "index.html").write_text(index_html)
-    (assets / "app.js").write_text("console.log('watchlog')")
-    (dist / "robots.txt").write_text("User-agent: *\nAllow: /\n")
-    (dist / "sitemap.xml").write_text('<?xml version="1.0"?><urlset />')
+    (dist / "index.html").write_text(index_html, encoding="utf-8")
+    (assets / "app.js").write_text("console.log('watchlog')", encoding="utf-8")
+    (dist / "robots.txt").write_text("User-agent: *\nAllow: /\n", encoding="utf-8")
+    (dist / "sitemap.xml").write_text('<?xml version="1.0"?><urlset />', encoding="utf-8")
 
     settings = test_database.model_copy(update={"frontend_dir": str(dist)})
     app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
@@ -78,6 +61,7 @@ async def test_built_spa_is_served_when_configured(test_database: Settings, tmp_
             root = await client.get("/")
             pages = {path: await client.get(path) for path in SPA_PATHS}
             missing_pages = {path: await client.get(path) for path in MISSING_PATHS}
+            double_slash_pages = {path: await client.get(f"http://testserver{path}") for path in DOUBLE_SLASH_PATHS}
             asset = await client.get("/assets/app.js")
             robots = await client.get("/robots.txt")
             sitemap = await client.get("/sitemap.xml")
@@ -95,6 +79,10 @@ async def test_built_spa_is_served_when_configured(test_database: Settings, tmp_
         assert page.status_code == 404, path
         assert page.text == index_html, path
         assert page.headers["content-type"].startswith("text/html"), path
+    for path, page in double_slash_pages.items():
+        assert page.status_code == 404, path
+        assert page.text == index_html, path
+        assert page.headers["content-type"].startswith("text/html"), path
     assert asset.status_code == 200
     assert "javascript" in asset.headers["content-type"]
     assert robots.status_code == 200
@@ -108,3 +96,135 @@ async def test_built_spa_is_served_when_configured(test_database: Settings, tmp_
     assert api_missing.headers["content-type"].startswith("application/json")
     assert health.status_code == 200
     assert health.text == "ok"
+
+
+async def test_built_spa_shell_and_text_assets_are_gzipped_for_gzip_clients(
+    test_database: Settings, tmp_path: Path
+) -> None:
+    index_html = f"<html><body>{'<div>watchlog shell</div>' * 120}</body></html>"
+    asset_js = "\n".join(f"console.log('watchlog {index}');" for index in range(120))
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text(index_html, encoding="utf-8")
+    (assets / "app.js").write_text(asset_js, encoding="utf-8")
+
+    settings = test_database.model_copy(update={"frontend_dir": str(dist)})
+    app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            root = await client.get("/", headers={"Accept-Encoding": "gzip"})
+            asset = await client.get("/assets/app.js", headers={"Accept-Encoding": "gzip"})
+
+    assert root.status_code == 200
+    assert root.headers["content-encoding"] == "gzip"
+    assert root.text == index_html
+    assert asset.status_code == 200
+    assert asset.headers["content-encoding"] == "gzip"
+    assert "javascript" in asset.headers["content-type"]
+    assert asset.text == asset_js
+
+
+async def test_lobby_routes_serve_the_lobby_variant_when_present(test_database: Settings, tmp_path: Path) -> None:
+    index_html = '<html><head><link rel="stylesheet" href="/assets/app.css"></head><body>index</body></html>'
+    lobby_html = "<html><head><style>.boot-shell{font-family:system-ui}</style></head><body>lobby</body></html>"
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(index_html, encoding="utf-8")
+    (dist / "lobby.html").write_text(lobby_html, encoding="utf-8")
+
+    settings = test_database.model_copy(update={"frontend_dir": str(dist)})
+    app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            lobby = await client.get("/lobby/abc")
+            lobby_nested = await client.get("/lobby/abc/extra")
+            home = await client.get("/")
+            group = await client.get("/groups/crew")
+
+    assert lobby.status_code == 200
+    assert lobby.text == lobby_html
+    assert lobby.headers["cache-control"] == "no-cache"
+    assert lobby_nested.status_code == 404
+    assert lobby_nested.text == index_html
+    assert home.status_code == 200
+    assert home.text == index_html
+    assert group.status_code == 200
+    assert group.text == index_html
+
+
+async def test_malformed_percent_encoded_lobby_path_serves_the_lobby_shell_safely(
+    test_database: Settings, tmp_path: Path
+) -> None:
+    index_html = "<html><body>index</body></html>"
+    lobby_html = "<html><body>lobby</body></html>"
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(index_html, encoding="utf-8")
+    (dist / "lobby.html").write_text(lobby_html, encoding="utf-8")
+
+    settings = test_database.model_copy(update={"frontend_dir": str(dist)})
+    app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            response = await client.get("/lobby/%E0%A4%A")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.text == lobby_html
+
+
+async def test_percent_encoded_slash_paths_return_404_without_server_errors(
+    test_database: Settings, tmp_path: Path
+) -> None:
+    index_html = "<html><body>index</body></html>"
+    lobby_html = "<html><body>lobby</body></html>"
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(index_html, encoding="utf-8")
+    (dist / "lobby.html").write_text(lobby_html, encoding="utf-8")
+
+    settings = test_database.model_copy(update={"frontend_dir": str(dist)})
+    app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            lobby_encoded_slash = await client.get("/lobby/a%2Fb")
+            group_encoded_slash = await client.get("/groups/a%2Fb")
+            escaped_known = await client.get("/groups/cr%65w")
+
+    for response, path in (
+        (lobby_encoded_slash, "/lobby/a%2Fb"),
+        (group_encoded_slash, "/groups/a%2Fb"),
+    ):
+        assert response.status_code == 404, path
+        assert response.headers["content-type"].startswith("text/html"), path
+        assert response.text == index_html, path
+    assert escaped_known.status_code == 200
+    assert escaped_known.headers["content-type"].startswith("text/html")
+    assert escaped_known.text == index_html
+
+
+async def test_lobby_routes_fall_back_to_index_when_variant_absent(test_database: Settings, tmp_path: Path) -> None:
+    index_html = '<html><head><link rel="stylesheet" href="/assets/app.css"></head><body>index</body></html>'
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(index_html, encoding="utf-8")
+
+    settings = test_database.model_copy(update={"frontend_dir": str(dist)})
+    app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            lobby = await client.get("/lobby/abc")
+
+    assert lobby.status_code == 200
+    assert lobby.text == index_html
