@@ -17,9 +17,26 @@ vi.mock("../state/Session", () => ({
   useSession: vi.fn(),
 }));
 
+vi.mock("../lib/stills", () => ({
+  stills: {
+    pastLives: {
+      id: "past-lives",
+      title: "Past Lives",
+      poster: "https://image.tmdb.org/t/p/original/past-lives-poster.jpg",
+      backdrop: "https://image.tmdb.org/t/p/original/past-lives-backdrop.jpg",
+    },
+  },
+}));
+
 import { ApiError } from "../lib/api";
 import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
 import { useSession } from "../state/Session";
+import {
+  canonicalHref,
+  metaContent,
+  OLD_DEFAULT_DESCRIPTION,
+  resetPageMetadata,
+} from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { JoinPage } from "./JoinPage";
 
@@ -96,7 +113,7 @@ function respondWithError(error: ApiError) {
 
 describe("JoinPage", () => {
   beforeEach(() => {
-    document.title = "";
+    resetPageMetadata("/join/lobby-1");
     useLobbyPreviewMock.mockReset();
     joinLobbyMock.mockReset();
     signInAsGuestMock.mockReset();
@@ -131,6 +148,26 @@ describe("JoinPage", () => {
     expect(await screen.findByText("This invite has expired.")).toBeInTheDocument();
   });
 
+  it("bounds the invite still images to responsive TMDB sizes", () => {
+    respondWithPreview(preview());
+
+    const { container } = renderJoin();
+
+    const backdrop = container.querySelector(".join-visual-image");
+    const poster = container.querySelector(".join-visual-poster img");
+    expect(backdrop).toHaveAttribute(
+      "src",
+      "https://image.tmdb.org/t/p/w1280/past-lives-backdrop.jpg",
+    );
+    expect(poster).toHaveAttribute("src", "https://image.tmdb.org/t/p/w342/past-lives-poster.jpg");
+    expect(backdrop?.getAttribute("src")).not.toContain("/original/");
+    expect(poster?.getAttribute("src")).not.toContain("/original/");
+    expect(backdrop).toHaveAttribute("loading", "lazy");
+    expect(backdrop).toHaveAttribute("fetchpriority", "low");
+    expect(poster).toHaveAttribute("loading", "lazy");
+    expect(poster).toHaveAttribute("fetchpriority", "low");
+  });
+
   it("gives the pending invite the public shell", () => {
     useLobbyPreviewMock.mockReturnValue({
       data: null,
@@ -153,6 +190,11 @@ describe("JoinPage", () => {
     renderJoin();
 
     expect(document.title).toBe("Join Alice's movie night · watchlog");
+    expect(metaContent("name", "description")).toBeTruthy();
+    expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
+    expect(metaContent("name", "robots")).toBe("noindex");
+    expect(metaContent("property", "og:url")).toBeNull();
+    expect(canonicalHref()).toBeNull();
     expect(document.body).not.toHaveTextContent("watchlog.app");
     const main = screen.getByRole("main");
     expect(main).toHaveAttribute("id", "main-content");

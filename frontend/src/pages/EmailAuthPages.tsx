@@ -8,7 +8,8 @@ import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { forgotPassword, resetPassword, verifyEmail } from "../lib/api-auth";
-import { usePageTitle } from "../lib/usePageTitle";
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { clearSessionCache } from "../state/Session";
 import "./auth.css";
 
@@ -71,7 +72,7 @@ function UtilityMessage({
 }
 
 export function VerifyEmailPage() {
-  usePageTitle("Confirm email");
+  usePageMetadata(ROUTE_METADATA.verifyEmail);
   const [params] = useSearchParams();
   const token = params.get("token");
   const started = useRef(false);
@@ -124,7 +125,7 @@ export function VerifyEmailPage() {
 }
 
 export function ForgotPasswordPage() {
-  usePageTitle("Reset password");
+  usePageMetadata(ROUTE_METADATA.forgotPassword);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -197,7 +198,7 @@ export function ForgotPasswordPage() {
 }
 
 export function ResetPasswordPage() {
-  usePageTitle("Choose a new password");
+  usePageMetadata(ROUTE_METADATA.resetPassword);
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const token = params.get("token");

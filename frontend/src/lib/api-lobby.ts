@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type LobbyIdeaKind,
   type LobbyIdeaView,
@@ -11,9 +11,11 @@ import {
 } from "./adapters";
 import { api, unwrap } from "./api";
 import type { components } from "./api-types";
+import { bootReady, takeBootLobby } from "./boot-data";
 import { lobbyKeys } from "./query-keys";
 import { retryUnlessDenied } from "./query-policy";
 import { requiredValue } from "./required";
+import { isParticipantSession, SESSION_QUERY_KEY, type SessionEnvelope } from "./session-cache";
 
 export type LobbyAction =
   | "ready"
@@ -57,20 +59,54 @@ async function fetchLobbyPreview(lobbyId: string): Promise<LobbyPreviewView> {
   return lobbyPreviewToView(payload.preview);
 }
 
-export function useLobbyState(lobbyId: string | undefined) {
-  const queryClient = useQueryClient();
+function keepNewerLobby(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+  next: LobbyView,
+): LobbyView {
+  const cached = queryClient.getQueryData<LobbyView>(queryKey);
+  return cached && cached.version > next.version ? cached : next;
+}
+
+async function loadLobbyState(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+  lobbyId: string,
+): Promise<LobbyView> {
+  const boot = await bootReady();
+  const bootedLobby = takeBootLobby(boot, lobbyId);
+  const cachedSession = queryClient.getQueryData<SessionEnvelope>(SESSION_QUERY_KEY);
+  const participant =
+    (cachedSession === undefined || isParticipantSession(cachedSession)) &&
+    (!boot?.session || isParticipantSession(boot.session));
+  const next =
+    bootedLobby && participant ? lobbyToView(bootedLobby) : await fetchLobbyState(lobbyId);
+  return keepNewerLobby(queryClient, queryKey, next);
+}
+
+export function lobbyStateQueryOptions(queryClient: QueryClient, lobbyId: string | undefined) {
   const queryKey = lobbyKeys.state(lobbyId);
-  return useQuery({
+  return {
     queryKey,
-    queryFn: async () => {
-      const next = await fetchLobbyState(requiredValue(lobbyId));
-      const cached = queryClient.getQueryData<LobbyView>(queryKey);
-      return cached && cached.version > next.version ? cached : next;
-    },
+    queryFn: () => loadLobbyState(queryClient, queryKey, requiredValue(lobbyId)),
     enabled: lobbyId !== undefined,
     staleTime: 30_000,
     retry: retryUnlessDenied,
-  });
+  };
+}
+
+export function prefetchLobbyState(
+  queryClient: QueryClient,
+  lobbyId: string,
+): Promise<LobbyView | undefined> {
+  return queryClient
+    .fetchQuery(lobbyStateQueryOptions(queryClient, lobbyId))
+    .catch(() => undefined);
+}
+
+export function useLobbyState(lobbyId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useQuery(lobbyStateQueryOptions(queryClient, lobbyId));
 }
 
 export function useActiveLobby(enabled = true) {

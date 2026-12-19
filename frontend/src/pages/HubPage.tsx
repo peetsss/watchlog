@@ -16,7 +16,8 @@ import { useFilmScores } from "../lib/api-groups";
 import { useHome } from "../lib/api-home";
 import { cx } from "../lib/cx";
 import { activeNightCopy } from "../lib/night-view";
-import { usePageTitle } from "../lib/usePageTitle";
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import "./hub.css";
 
 function excerpt(text: string, limit = 150): string {
@@ -30,7 +31,7 @@ function scoreLabel(score: number | null): string {
 }
 
 export function HubPage() {
-  usePageTitle("Home");
+  usePageMetadata(ROUTE_METADATA.home);
   const homeQuery = useHome();
   const [nightDetail, setNightDetail] = useState<HomeLogEntryView | null>(null);
   const [startOpen, setStartOpen] = useState(false);
@@ -243,11 +244,7 @@ export function HubPage() {
               onClick={() => setNightDetail(featureNight)}
             >
               <span className="hub-log-feature-poster">
-                <MoviePoster
-                  src={featureNight.movie.poster}
-                  title={featureNight.movie.title}
-                  priority
-                />
+                <MoviePoster src={featureNight.movie.poster} title={featureNight.movie.title} />
               </span>
               <span className="hub-log-feature-copy">
                 <span className="hub-log-feature-top">

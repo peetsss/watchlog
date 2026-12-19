@@ -1,4 +1,12 @@
+export function loadHubPage() {
+  return import("../pages/HubPage");
+}
+
+export function loadAppShell() {
+  return import("../components/AppShell");
+}
+
 export function prefetchHome() {
-  void import("../pages/HubPage").catch(() => undefined);
-  void import("../components/AppShell").catch(() => undefined);
+  void loadHubPage().catch(() => undefined);
+  void loadAppShell().catch(() => undefined);
 }

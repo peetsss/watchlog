@@ -1,0 +1,35 @@
+{
+  "known_routes": [
+    "/",
+    "/auth",
+    "/login",
+    "/about",
+    "/about/",
+    "/privacy",
+    "/terms",
+    "/verify-email",
+    "/forgot-password",
+    "/reset-password",
+    "/start",
+    "/search",
+    "/account",
+    "/groups",
+    "/groups/crew",
+    "/groups/cr%65w",
+    "/lobby/abc",
+    "/join/group/token",
+    "/join/abc123"
+  ],
+  "missing_routes": [
+    "/not-a-page",
+    "/join/group",
+    "/groups/crew/extra",
+    "/join/abc/extra",
+    "/lobby/a%2Fb",
+    "/groups/a%2Fb",
+    "/foo.html",
+    "/missing.js",
+    "/nope.txt"
+  ],
+  "double_leading_slash_routes": ["//about", "//lobby/abc"]
+}

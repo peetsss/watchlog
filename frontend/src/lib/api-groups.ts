@@ -88,14 +88,18 @@ export function useGroupList() {
   });
 }
 
-export function useGroup(groupId: string | undefined) {
-  return useQuery({
+export function groupQueryOptions(groupId: string | undefined) {
+  return {
     queryKey: groupKeys.detail(groupId),
     queryFn: () => fetchGroup(requiredValue(groupId)),
     enabled: groupId !== undefined,
     staleTime: 30_000,
     retry: retryUnlessDenied,
-  });
+  };
+}
+
+export function useGroup(groupId: string | undefined) {
+  return useQuery(groupQueryOptions(groupId));
 }
 
 export function useGroupWatchlist(groupId: string | undefined) {

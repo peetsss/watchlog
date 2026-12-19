@@ -124,6 +124,35 @@ describe("SessionProvider", () => {
   beforeEach(() => {
     get.mockReset();
     post.mockReset();
+    delete (window as Window & { __watchlogBoot?: unknown }).__watchlogBoot;
+    delete (window as Window & { __watchlogBootSuperseded?: boolean }).__watchlogBootSuperseded;
+  });
+
+  it("reuses a pending boot session without fetching", async () => {
+    let resolveReady: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const boot = {
+      lobbyId: "lobby-1",
+      lobby: null,
+      session: null as SessionEnvelope | null,
+      ready,
+    };
+    (window as Window & { __watchlogBoot?: unknown }).__watchlogBoot = boot;
+    const { result } = renderSession();
+
+    expect(result.current.status).toBe("loading");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(get).not.toHaveBeenCalled();
+
+    boot.session = member;
+    resolveReady();
+
+    await waitFor(() => expect(result.current.status).toBe("member"));
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("starts in loading", () => {
@@ -329,6 +358,35 @@ describe("SessionProvider", () => {
     });
 
     expect(screen.getByTestId("location")).toHaveTextContent("/auth");
+  });
+
+  it("keeps signing out gated until a clean /auth redirect after non-home sign-out", async () => {
+    get.mockResolvedValue(response(member) as never);
+    let resolveLogout: (value: unknown) => void = () => {};
+    post.mockReturnValue(
+      new Promise((resolve) => {
+        resolveLogout = resolve;
+      }) as never,
+    );
+
+    const { result } = renderSession("/account?tab=security");
+    await waitFor(() => expect(result.current.status).toBe("member"));
+
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.signOut();
+    });
+    await waitFor(() => expect(result.current.signingOut).toBe(true));
+    expect(screen.getByTestId("location")).toHaveTextContent("/account?tab=security");
+
+    await act(async () => {
+      resolveLogout(response(null));
+      await pending;
+    });
+
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/auth"));
+    await waitFor(() => expect(result.current.signingOut).toBe(false));
+    expect(screen.getByTestId("location").textContent).toBe("/auth");
   });
 
   it("stays on the landing page when signing out from the root", async () => {

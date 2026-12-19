@@ -26,7 +26,8 @@ import { cx } from "../../lib/cx";
 import type { GroupSort } from "../../lib/group-view";
 import { groupFilmProvenance } from "../../lib/model/group";
 import { nightAction } from "../../lib/night-view";
-import { usePageTitle } from "../../lib/usePageTitle";
+import { groupPageMetadata } from "../../lib/page-metadata";
+import { usePageMetadata } from "../../lib/usePageMetadata";
 import { useToast } from "../../state/Toast";
 import { GroupFilmSheet } from "./GroupFilmSheet";
 import { GroupScoreDialog } from "./GroupScoreDialog";
@@ -56,7 +57,8 @@ export function GroupPage() {
     sort,
     setSort,
   } = screen;
-  usePageTitle(group?.name ?? "Group");
+  const metadata = groupPageMetadata(group?.name ?? null);
+  usePageMetadata(metadata);
 
   const sheetFilm = films.find((film) => film.id === sheetId) ?? null;
   const scoreFilm = films.find((film) => film.id === scoreId) ?? null;
@@ -248,7 +250,7 @@ export function GroupPage() {
       {visible.length ? (
         <>
           <div className="watch-grid">
-            {visible.map((film, index) => {
+            {visible.map((film) => {
               const movie = film.movie;
               const watched = film.status === "watched";
               const average = film.clubScore;
@@ -264,7 +266,7 @@ export function GroupPage() {
                     }, ${film.scoreCount} ${film.scoreCount === 1 ? "score" : "scores"}`}
                   />
                   <div className="watch-card-poster">
-                    <MoviePoster src={movie.poster} title={movie.title} priority={index < 3} />
+                    <MoviePoster src={movie.poster} title={movie.title} />
                     <span className={cx("watch-card-status", `is-${film.status}`)}>
                       {watched ? "Watched" : "Up next"}
                     </span>

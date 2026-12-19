@@ -1,37 +1,29 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-
-function preloadAppChunks() {
-  return {
-    name: "preload-app-chunks",
-    apply: "build" as const,
-    enforce: "post" as const,
-    generateBundle(
-      _options: unknown,
-      bundle: Record<string, { type: string; source?: string | Uint8Array }>,
-    ) {
-      const html = bundle["index.html"];
-      if (html?.type !== "asset" || html.source == null) return;
-      const appAssets = Object.keys(bundle).filter((file) =>
-        /^assets\/(AppShell|HubPage|GroupsPage|GroupPage|GroupJoinPage|SearchPage|AccountPage|LobbyPage|JoinDialog|StartNightDialog|MovieDetailSheet)-[^/]+\.(js|css)$/.test(
-          file,
-        ),
-      );
-      if (!appAssets.length) return;
-      const tags = appAssets
-        .map((file) =>
-          file.endsWith(".css")
-            ? `<link rel="preload" as="style" href="/${file}">`
-            : `<link rel="modulepreload" crossorigin href="/${file}">`,
-        )
-        .join("");
-      html.source = String(html.source).replace("</head>", `${tags}</head>`);
-    },
-  };
-}
+import { lobbyShellPlugin } from "./vite-plugin-lobby-shell.js";
+import { spaDevStatus } from "./vite-plugin-spa-dev.js";
 
 export default defineConfig({
-  plugins: [react(), preloadAppChunks()],
+  plugins: [react(), spaDevStatus(), lobbyShellPlugin()],
+  build: {
+    rolldownOptions: {
+      preserveEntrySignatures: false,
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor",
+              test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|@tanstack|openapi-fetch|sonner|lucide-react)[\\/]/,
+              includeDependenciesRecursively: false,
+            },
+          ],
+          experimentalInlineCommonChunks: {
+            maxSize: 64 * 1024,
+          },
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     host: "127.0.0.1",

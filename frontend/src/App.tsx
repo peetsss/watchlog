@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Film } from "lucide-react";
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { buttonClass } from "./components/Button";
 import { EmptyState } from "./components/EmptyState";
@@ -9,40 +9,16 @@ import { OfflineBanner } from "./components/OfflineBanner";
 import { PublicFrame } from "./components/PublicFrame";
 import { PullToRefresh } from "./components/PullToRefresh";
 import { RequireMember, RequirePlayer, SessionLoading } from "./components/RequireMember";
+import { APP_ROUTE_PATHS } from "./lib/app-routes";
+import { ROUTE_METADATA } from "./lib/page-metadata";
 import { queryClient } from "./lib/query";
-import { usePageTitle } from "./lib/usePageTitle";
+import { ROUTE_COMPONENTS } from "./lib/route-loaders";
+import { usePageMetadata } from "./lib/usePageMetadata";
 import { AppEntry } from "./pages/AppEntry";
-import { AuthPage } from "./pages/AuthPage";
-import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./pages/EmailAuthPages";
-import { GuestStartPage } from "./pages/GuestStartPage";
-import { JoinPage } from "./pages/JoinPage";
-import { AboutPage, PrivacyPage, TermsPage } from "./pages/LegalPage";
 import { OverlayProvider } from "./state/Overlay";
 import { SessionProvider } from "./state/Session";
 import { ToastProvider } from "./state/Toast";
 import "./mobile.css";
-
-const AccountPage = lazy(() =>
-  import("./pages/AccountPage").then((module) => ({ default: module.AccountPage })),
-);
-const GroupPage = lazy(() =>
-  import("./pages/group/GroupPage").then((module) => ({ default: module.GroupPage })),
-);
-const GroupJoinPage = lazy(() =>
-  import("./pages/GroupJoinPage").then((module) => ({ default: module.GroupJoinPage })),
-);
-const GroupsPage = lazy(() =>
-  import("./pages/GroupsPage").then((module) => ({ default: module.GroupsPage })),
-);
-const HubPage = lazy(() =>
-  import("./pages/HubPage").then((module) => ({ default: module.HubPage })),
-);
-const LobbyPage = lazy(() =>
-  import("./pages/lobby/LobbyPage").then((module) => ({ default: module.LobbyPage })),
-);
-const SearchPage = lazy(() =>
-  import("./pages/SearchPage").then((module) => ({ default: module.SearchPage })),
-);
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -55,7 +31,7 @@ function ScrollToTop() {
 }
 
 export function NotFoundPage() {
-  usePageTitle("Page not found", undefined, { canonical: false });
+  usePageMetadata(ROUTE_METADATA.notFound);
   return (
     <PublicFrame>
       <EmptyState
@@ -94,40 +70,67 @@ export function App() {
               <RootBoundary>
                 <Suspense fallback={<SessionLoading label="Loading…" />}>
                   <Routes>
-                    <Route path="/auth" element={<AuthPage />} />
-                    <Route path="/login" element={<Navigate to="/auth" replace />} />
-                    <Route path="/about" element={<AboutPage />} />
-                    <Route path="/privacy" element={<PrivacyPage />} />
-                    <Route path="/terms" element={<TermsPage />} />
-                    <Route path="/verify-email" element={<VerifyEmailPage />} />
-                    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                    <Route path="/reset-password" element={<ResetPasswordPage />} />
-                    <Route path="/start" element={<GuestStartPage />} />
+                    <Route path={APP_ROUTE_PATHS.auth} element={<ROUTE_COMPONENTS.AuthPage />} />
+                    <Route path={APP_ROUTE_PATHS.login} element={<Navigate to="/auth" replace />} />
+                    <Route path={APP_ROUTE_PATHS.about} element={<ROUTE_COMPONENTS.AboutPage />} />
+                    <Route
+                      path={APP_ROUTE_PATHS.privacy}
+                      element={<ROUTE_COMPONENTS.PrivacyPage />}
+                    />
+                    <Route path={APP_ROUTE_PATHS.terms} element={<ROUTE_COMPONENTS.TermsPage />} />
+                    <Route
+                      path={APP_ROUTE_PATHS.verifyEmail}
+                      element={<ROUTE_COMPONENTS.VerifyEmailPage />}
+                    />
+                    <Route
+                      path={APP_ROUTE_PATHS.forgotPassword}
+                      element={<ROUTE_COMPONENTS.ForgotPasswordPage />}
+                    />
+                    <Route
+                      path={APP_ROUTE_PATHS.resetPassword}
+                      element={<ROUTE_COMPONENTS.ResetPasswordPage />}
+                    />
+                    <Route
+                      path={APP_ROUTE_PATHS.start}
+                      element={<ROUTE_COMPONENTS.GuestStartPage />}
+                    />
                     <Route element={<AppEntry />}>
-                      <Route path="/" element={<HubPage />} />
-                      <Route path="/groups" element={<GroupsPage />} />
-                      <Route path="/groups/:id" element={<GroupPage />} />
-                      <Route path="/search" element={<SearchPage />} />
-                      <Route path="/account" element={<AccountPage />} />
+                      <Route path={APP_ROUTE_PATHS.home} element={<ROUTE_COMPONENTS.HubPage />} />
+                      <Route
+                        path={APP_ROUTE_PATHS.groups}
+                        element={<ROUTE_COMPONENTS.GroupsPage />}
+                      />
+                      <Route
+                        path={APP_ROUTE_PATHS.group}
+                        element={<ROUTE_COMPONENTS.GroupPage />}
+                      />
+                      <Route
+                        path={APP_ROUTE_PATHS.search}
+                        element={<ROUTE_COMPONENTS.SearchPage />}
+                      />
+                      <Route
+                        path={APP_ROUTE_PATHS.account}
+                        element={<ROUTE_COMPONENTS.AccountPage />}
+                      />
                     </Route>
                     <Route
-                      path="/lobby/:id"
+                      path={APP_ROUTE_PATHS.lobby}
                       element={
                         <RequirePlayer>
-                          <LobbyPage />
+                          <ROUTE_COMPONENTS.LobbyPage />
                         </RequirePlayer>
                       }
                     />
                     <Route
-                      path="/join/group/:token"
+                      path={APP_ROUTE_PATHS.groupJoin}
                       element={
                         <RequireMember>
-                          <GroupJoinPage />
+                          <ROUTE_COMPONENTS.GroupJoinPage />
                         </RequireMember>
                       }
                     />
-                    <Route path="/join/:lobbyId" element={<JoinPage />} />
-                    <Route path="*" element={<NotFoundPage />} />
+                    <Route path={APP_ROUTE_PATHS.join} element={<ROUTE_COMPONENTS.JoinPage />} />
+                    <Route path={APP_ROUTE_PATHS.notFound} element={<NotFoundPage />} />
                   </Routes>
                 </Suspense>
               </RootBoundary>

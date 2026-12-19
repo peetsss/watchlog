@@ -131,6 +131,7 @@ vi.mock("../state/Toast", () => ({
 }));
 
 import { ApiError } from "../lib/api";
+import { canonicalHref, metaContent, resetPageMetadata } from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { SearchPage } from "./SearchPage";
 
@@ -146,6 +147,18 @@ describe("SearchPage", () => {
     recordSearchEventMock.mockReset();
     recordSearchEventMock.mockResolvedValue(undefined);
     searchState.current = defaultSearch();
+  });
+
+  it("sets route-specific indexable search metadata", () => {
+    resetPageMetadata("/search");
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+
+    expect(document.title).toBe("Search · watchlog");
+    expect(metaContent("name", "description")).toMatch(/search movies and series/i);
+    expect(metaContent("name", "description")).not.toContain("lobby-first movie club");
+    expect(metaContent("name", "robots")).toBeNull();
+    expect(canonicalHref()).toBe("https://watchlog.org/search");
+    resetPageMetadata();
   });
 
   it("distinguishes a movie and a series with the same TMDB id", async () => {

@@ -11,13 +11,14 @@ import {
   resendVerification,
   useAccount,
 } from "../lib/api-account";
-import { usePageTitle } from "../lib/usePageTitle";
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { useSession } from "../state/Session";
 import { useToast } from "../state/Toast";
 import "./account.css";
 
 export function AccountPage() {
-  usePageTitle("Account");
+  usePageMetadata(ROUTE_METADATA.account);
   const accountQuery = useAccount();
   const { signOut } = useSession();
   const { showToast } = useToast();

@@ -8,15 +8,13 @@ import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { ApiError } from "../lib/api";
 import { createLobby, useActiveLobby } from "../lib/api-lobby";
-import { usePageTitle } from "../lib/usePageTitle";
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { useSession } from "../state/Session";
 import "./auth.css";
 
 export function GuestStartPage() {
-  usePageTitle(
-    "Start a movie night",
-    "Open a movie-night room, share one link and let everyone vote. No account needed.",
-  );
+  usePageMetadata(ROUTE_METADATA.start);
   const { status, person, signInAsGuest } = useSession();
   const activeLobby = useActiveLobby(status === "guest");
   const navigate = useNavigate();
