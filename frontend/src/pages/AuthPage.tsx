@@ -9,9 +9,11 @@ import { Wordmark } from "../components/Wordmark";
 import { authMessage } from "../lib/auth-messages";
 import { validateAuth } from "../lib/auth-validation";
 import { cx } from "../lib/cx";
+import { ROUTE_METADATA } from "../lib/page-metadata";
 import { readNext } from "../lib/redirect";
 import { stills } from "../lib/stills";
-import { usePageTitle } from "../lib/usePageTitle";
+import { tmdbImageUrl } from "../lib/tmdb-image";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { useSession } from "../state/Session";
 import { useToast } from "../state/Toast";
 import "./auth.css";
@@ -19,7 +21,7 @@ import "./auth.css";
 type Mode = "signin" | "register";
 
 export function AuthPage() {
-  usePageTitle("Sign in", "Sign in to your clubs, watchlists and tonight's pick.");
+  usePageMetadata(ROUTE_METADATA.auth);
   const { status, signIn, register, signingOut } = useSession();
   const { showToast } = useToast();
   const [params] = useSearchParams();
@@ -289,7 +291,7 @@ export function AuthPage() {
           <aside className="auth-visual" aria-hidden="true">
             <img
               className="auth-visual-image"
-              src={stills.pastLives.backdrop}
+              src={tmdbImageUrl(stills.pastLives.backdrop, "w1280") ?? undefined}
               alt=""
               width={1600}
               height={900}
@@ -312,7 +314,15 @@ export function AuthPage() {
               </span>
             </div>
             <div className="auth-visual-poster">
-              <img src={stills.pastLives.poster} alt="" width={96} height={144} />
+              <img
+                src={tmdbImageUrl(stills.pastLives.poster, "w342") ?? undefined}
+                alt=""
+                width={96}
+                height={144}
+                loading="lazy"
+                decoding="async"
+                fetchPriority="low"
+              />
               <span className="auth-visual-poster-caption">Past Lives · 2023</span>
             </div>
           </aside>

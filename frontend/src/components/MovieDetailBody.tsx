@@ -2,6 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Loader2, X } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import type { MovieDetailView, MovieSummaryView } from "../lib/adapters";
+import { tmdbImageUrl } from "../lib/tmdb-image";
 import { useSheetSwipe } from "../lib/useSheetSwipe";
 import { useOverlayRegistration } from "../state/Overlay";
 import { MoviePoster } from "./MoviePoster";
@@ -60,7 +61,11 @@ export function MovieDetailBody({
           <div className="detail-hero" {...swipe}>
             <div
               className="detail-backdrop"
-              style={movie.backdrop ? { backgroundImage: `url(${movie.backdrop})` } : undefined}
+              style={
+                movie.backdrop
+                  ? { backgroundImage: `url(${tmdbImageUrl(movie.backdrop, "w780")})` }
+                  : undefined
+              }
               aria-hidden="true"
             />
             <div className="detail-hero-scrim" />

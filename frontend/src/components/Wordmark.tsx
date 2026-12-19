@@ -23,8 +23,22 @@ export function Wordmark({
         if (pathname === "/") window.scrollTo(0, 0);
       }}
     >
-      <img className="wordmark-icon" src="/brand/watchlog-icon.svg?v=3" alt="" />
-      <img className="wordmark-text" src="/brand/watchlog-wordmark.svg?v=3" alt="" />
+      <img
+        className="wordmark-icon"
+        src="/brand/watchlog-icon.svg?v=3"
+        alt=""
+        loading="lazy"
+        decoding="async"
+        fetchPriority="low"
+      />
+      <img
+        className="wordmark-text"
+        src="/brand/watchlog-wordmark.svg?v=3"
+        alt=""
+        loading="lazy"
+        decoding="async"
+        fetchPriority="low"
+      />
     </Link>
   );
 }

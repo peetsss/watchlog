@@ -46,6 +46,35 @@ describe("movieDetailToView", () => {
   it("keeps a missing watch availability null", () => {
     expect(movieDetailToView(movieDetail({ watch: null })).watch).toBeNull();
   });
+
+  it("rewrites TMDB posters and backdrops to bounded widths", () => {
+    const view = movieDetailToView(
+      movieDetail({
+        poster_path: "https://image.tmdb.org/t/p/w500/inception.jpg",
+        backdrop_path: "https://image.tmdb.org/t/p/original/inception.jpg",
+      }),
+    );
+
+    expect(view.poster).toBe("https://image.tmdb.org/t/p/w342/inception.jpg");
+    expect(view.backdrop).toBe("https://image.tmdb.org/t/p/w780/inception.jpg");
+  });
+
+  it("keeps non-TMDB image paths unchanged", () => {
+    const view = movieDetailToView(
+      movieDetail({ poster_path: "/media/posters/past-lives.jpg", backdrop_path: null }),
+    );
+
+    expect(view.poster).toBe("/media/posters/past-lives.jpg");
+    expect(view.backdrop).toBeNull();
+  });
+
+  it("rewrites search result posters to a card-sized width", () => {
+    const view = movieSearchToView(
+      movieSearchResult({ poster_url: "https://image.tmdb.org/t/p/original/dune.jpg" }),
+    );
+
+    expect(view.poster).toBe("https://image.tmdb.org/t/p/w342/dune.jpg");
+  });
 });
 
 describe("lobbyToView", () => {

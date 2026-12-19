@@ -32,7 +32,7 @@ function ProviderChip({ provider }: { provider: WatchProviderView }) {
   return (
     <span className="watch-provider" title={provider.name}>
       {provider.logoUrl ? (
-        <img src={provider.logoUrl} alt="" loading="lazy" />
+        <img src={provider.logoUrl} alt="" loading="lazy" fetchPriority="low" />
       ) : (
         <span className="watch-provider-fallback" aria-hidden="true">
           {provider.name.slice(0, 1)}

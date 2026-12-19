@@ -24,20 +24,23 @@ describe("MoviePoster", () => {
     );
   });
 
-  it("reserves dimensions and lazy-loads by default", () => {
+  it("reserves dimensions and lazy-loads at low priority", () => {
     render(<MoviePoster src="/poster.jpg" title="Inception" />);
 
     const image = screen.getByAltText("Inception poster");
     expect(image).toHaveAttribute("width", "300");
     expect(image).toHaveAttribute("height", "450");
     expect(image).toHaveAttribute("loading", "lazy");
+    expect(image).toHaveAttribute("fetchpriority", "low");
   });
 
-  it("prioritises an above-fold poster", () => {
-    render(<MoviePoster src="/poster.jpg" title="Inception" priority />);
+  it("bounds TMDB poster URLs to the card width", () => {
+    const tmdb = "https://image.tmdb.org/t/p/w500/inception.jpg";
+    render(<MoviePoster src={tmdb} title="Inception" />);
 
-    const image = screen.getByAltText("Inception poster");
-    expect(image).toHaveAttribute("loading", "eager");
-    expect(image).toHaveAttribute("fetchpriority", "high");
+    expect(screen.getByAltText("Inception poster")).toHaveAttribute(
+      "src",
+      "https://image.tmdb.org/t/p/w342/inception.jpg",
+    );
   });
 });

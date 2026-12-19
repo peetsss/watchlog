@@ -2,6 +2,7 @@ import { Link2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { stills } from "../lib/stills";
+import { tmdbImageUrl } from "../lib/tmdb-image";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 import { PublicFooter } from "./PublicFooter";
@@ -91,12 +92,13 @@ function ReadyInvite({ card, aside }: { card: ReactNode; aside: InviteAside }) {
           <aside className="join-visual" aria-hidden="true">
             <img
               className="join-visual-image"
-              src={stills.pastLives.backdrop}
+              src={tmdbImageUrl(stills.pastLives.backdrop, "w1280") ?? undefined}
               alt=""
               width={1600}
               height={900}
               loading="lazy"
               decoding="async"
+              fetchPriority="low"
             />
             <div className="join-visual-scrim" />
             <div className="join-visual-copy">
@@ -107,7 +109,15 @@ function ReadyInvite({ card, aside }: { card: ReactNode; aside: InviteAside }) {
               </span>
             </div>
             <div className="join-visual-poster">
-              <img src={stills.pastLives.poster} alt="" width={84} height={126} />
+              <img
+                src={tmdbImageUrl(stills.pastLives.poster, "w342") ?? undefined}
+                alt=""
+                width={84}
+                height={126}
+                loading="lazy"
+                decoding="async"
+                fetchPriority="low"
+              />
             </div>
           </aside>
         </div>

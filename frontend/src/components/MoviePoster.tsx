@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { cx } from "../lib/cx";
+import { tmdbImageUrl } from "../lib/tmdb-image";
 
 const TONES = ["amber", "sage", "rose", "blue"] as const;
 
@@ -13,20 +14,19 @@ export function MoviePoster({
   src,
   title,
   className,
-  priority = false,
 }: {
   src: string | null | undefined;
   title: string;
   className?: string;
-  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(!src);
+  const imageSrc = tmdbImageUrl(src, "w342");
 
   useEffect(() => {
     setFailed(!src);
   }, [src]);
 
-  if (failed || !src) {
+  if (failed || !imageSrc) {
     return (
       <span
         className={cx("movie-poster-fallback", "is-typographic", `is-${toneFor(title)}`, className)}
@@ -41,12 +41,12 @@ export function MoviePoster({
   return (
     <img
       className={cx("movie-poster", className)}
-      src={src}
+      src={imageSrc}
       alt={`${title} poster`}
       width={300}
       height={450}
-      loading={priority ? "eager" : "lazy"}
-      fetchPriority={priority ? "high" : undefined}
+      loading="lazy"
+      fetchPriority="low"
       decoding="async"
       onError={() => setFailed(true)}
     />

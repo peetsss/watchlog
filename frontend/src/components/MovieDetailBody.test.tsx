@@ -90,4 +90,19 @@ describe("MovieDetailBody", () => {
 
     expect(screen.getByText("Loading credits…")).toBeInTheDocument();
   });
+
+  it("bounds the detail backdrop TMDB image", () => {
+    renderBody({
+      movie: {
+        ...movie,
+        backdrop: "https://image.tmdb.org/t/p/original/inception.jpg",
+      },
+    });
+
+    const backdrop = document.querySelector(".detail-backdrop");
+    expect(backdrop?.getAttribute("style")).toContain(
+      "https://image.tmdb.org/t/p/w780/inception.jpg",
+    );
+    expect(backdrop?.getAttribute("style")).not.toContain("/original/");
+  });
 });
