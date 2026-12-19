@@ -98,6 +98,7 @@ export function PullToRefresh() {
       style={{
         transform: `translate(-50%, ${Math.max(0, distance - 42)}px)`,
         opacity: visible ? Math.min(1, distance / 52) : 0,
+        visibility: visible ? "visible" : "hidden",
       }}
       aria-hidden={!visible}
     >

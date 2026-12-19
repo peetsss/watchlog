@@ -19,6 +19,15 @@ function pullElement() {
 }
 
 describe("PullToRefresh", () => {
+  it("keeps the idle indicator hidden from view and assistive tech", () => {
+    renderPullToRefresh();
+
+    const element = pullElement();
+    expect(element.style.visibility).toBe("hidden");
+    expect(element.style.opacity).toBe("0");
+    expect(element).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("adds the settling class on release and clears it on the next touch", async () => {
     renderPullToRefresh();
 
