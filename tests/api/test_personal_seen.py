@@ -91,10 +91,10 @@ async def test_member_seen_it_ensures_personal_entry(
 ) -> None:
     await register_member(client)
     movie_id = movie_factory(tmdb_id=7001, title="Reel Seen")
+    lobby, current = await start_solo_lobby(client, app, [movie_id])
     existing_id = None
     if initial_status is not None:
         existing_id = (await put_entry(client, movie_id, initial_status, initial_score))["id"]
-    lobby, current = await start_solo_lobby(client, app, [movie_id])
 
     revealed = await lobby_action(
         client,

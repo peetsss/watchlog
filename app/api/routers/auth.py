@@ -36,6 +36,7 @@ from app.services import account as account_service
 from app.services.auth import authenticate, create_user, ensure_session, rotate_session, start_member_session
 from app.services.guest import claim_guest_for_session, create_guest
 from app.services.lobby_unit import LobbyUnit
+from app.services.recommendations import pool_options_from_settings
 from app.services.request_session import request_session
 from app.services.session_service import SessionRevocation, SessionService
 from app.services.viewer import anonymous_session_envelope, guest_session_envelope, session_envelope
@@ -95,11 +96,19 @@ async def _claim_request_guest(
     unit: LobbyUnit,
     request: Request,
     user: User,
+    settings: Settings,
 ) -> None:
     guest_id = _guest_id_from_request(request)
     if guest_id is None:
         return
-    _, outcomes = await claim_guest_for_session(db, guest_id, user)
+    _, outcomes = await claim_guest_for_session(
+        db,
+        guest_id,
+        user,
+        embedding_model=settings.embedding_model,
+        embedding_model_digest=settings.embedding_model_digest,
+        pool_options=pool_options_from_settings(settings),
+    )
     for outcome in outcomes:
         unit.record(outcome)
 
@@ -215,7 +224,7 @@ async def register(
     async with unit.transaction():
         user = await create_user(db, payload.username, str(payload.email), payload.password)
         await account_service.queue_verification_email(db, settings, user)
-        await _claim_request_guest(db, unit, request, user)
+        await _claim_request_guest(db, unit, request, user, settings)
     return await _finish_member_sign_in(
         request,
         settings,
@@ -246,7 +255,7 @@ async def login(
     if guest_id is not None:
         unit = LobbyUnit(db, hub.publish)
         async with unit.transaction():
-            await _claim_request_guest(db, unit, request, user)
+            await _claim_request_guest(db, unit, request, user, settings)
     return await _finish_member_sign_in(
         request,
         settings,

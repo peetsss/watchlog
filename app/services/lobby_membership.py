@@ -8,9 +8,18 @@ from app.services import group_access
 from app.services.identity import Viewer
 from app.services.lobby_lock import LockedLobby
 from app.services.lobby_store import SaveOutcome, add_participant, find_participant
+from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
 
 
-async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> SaveOutcome:
+async def join_lobby(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    *,
+    embedding_model: str | None = None,
+    embedding_model_digest: str | None = None,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+) -> SaveOutcome:
     locked = await LockedLobby.open(db, lobby_id, viewer)
     lobby = locked.lobby
     current_participants = locked.participants
@@ -28,4 +37,11 @@ async def join_lobby(db: AsyncSession, lobby_id: UUID, viewer: Viewer) -> SaveOu
     ):
         raise NotJoinableError("That display name is taken in this room")
 
-    return await add_participant(db, lobby, viewer)
+    return await add_participant(
+        db,
+        lobby,
+        viewer,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )

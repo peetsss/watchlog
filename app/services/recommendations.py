@@ -22,6 +22,7 @@ from app.services.vector_index import configure_hnsw, embedding_matches
 
 MIN_TASTE_SCORE: Final[int] = 7
 GROUP_TASTE_WEIGHT: Final[float] = 2.0 / 3.0
+OPEN_EXCLUDED_STATUSES: Final[tuple[str, ...]] = ("seen", "watched")
 HNSW_MIN_DEPTH: Final[int] = 100
 HNSW_DEPTH_MULTIPLIER: Final[int] = 4
 POPULAR_CANDIDATE_MULTIPLIER: Final[int] = 8
@@ -192,6 +193,29 @@ async def active_group_member_ids(db: AsyncSession, group_id: UUID) -> list[int]
         .distinct()
     )
     return sorted(set(user_ids))
+
+
+async def active_user_ids(db: AsyncSession, user_ids: Collection[int]) -> list[int]:
+    unique_ids = sorted(set(user_ids))
+    if not unique_ids:
+        return []
+    active = await db.scalars(select(User.id).where(User.id.in_(unique_ids), User.is_active.is_(True)))
+    return sorted(set(active))
+
+
+async def open_excluded_movie_ids(db: AsyncSession, user_ids: Sequence[int]) -> set[int]:
+    member_ids = sorted(set(user_ids))
+    if not member_ids:
+        return set()
+    excluded = await db.scalars(
+        select(PersonalEntry.movie_id)
+        .where(
+            PersonalEntry.user_id.in_(member_ids),
+            PersonalEntry.status.in_(OPEN_EXCLUDED_STATUSES),
+        )
+        .distinct()
+    )
+    return {int(movie_id) for movie_id in excluded}
 
 
 async def member_average_vector(

@@ -74,7 +74,14 @@ async def join_lobby(
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
     async with unit.transaction():
-        outcome = await lobby_membership.join_lobby(db, lobby_id, viewer)
+        outcome = await lobby_membership.join_lobby(
+            db,
+            lobby_id,
+            viewer,
+            embedding_model=settings.embedding_model,
+            embedding_model_digest=settings.embedding_model_digest,
+            pool_options=pool_options_from_settings(settings),
+        )
         unit.record(outcome)
         await unit.flush_changes()
         return await lobby_projection.get_state(db, outcome.lobby.id, viewer, settings)
@@ -108,6 +115,8 @@ async def execute_action(
             outcome = await lobby_actions.start_lobby(db, lobby_id, viewer, payload, settings=settings)
         elif action == action_specs.TASTE.name:
             outcome = await lobby_actions.taste_lobby(db, lobby_id, viewer, payload, settings=settings)
+        elif action == action_specs.LEAVE.name:
+            outcome = await lobby_actions.leave_lobby(db, lobby_id, viewer, payload, settings=settings)
         else:
             outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
         unit.record(outcome)

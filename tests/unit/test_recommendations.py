@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -5,12 +7,13 @@ from app.core.config import Settings
 from app.domain.lobby import rules
 from app.models.embedding import MovieEmbedding
 from app.models.group import Group, GroupMembership, GroupMovie
+from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant
 from app.models.movie import Movie
-from app.models.personal import PersonalEntry
+from app.models.personal import GuestSeenEntry, PersonalEntry
 from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
-from app.services.lobby_pool import select_idea_pool, select_normal_pool
+from app.services.lobby_pool import seated_user_ids, select_idea_pool, select_lobby_pool, select_normal_pool
 from app.services.recommendations import (
     TIER_POOL_OPTIONS,
     PoolOptions,
@@ -1320,3 +1323,432 @@ async def test_group_idea_fill_uses_current_taste_switches(
     assert popular.movie_ids[0] == idea_movie.id
     assert popular.movie_ids[1] == up_next.id
     assert popular.strategy == rules.POOL_POPULAR
+
+
+async def _open_pool_fixture(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> dict[str, User | Movie | Guest]:
+    alice = User(username="alice", password_hash="unused")
+    bob = User(username="bob", password_hash="unused")
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
+    guest = Guest(display_name="Riley")
+    movies = {
+        name: Movie(tmdb_id=3000 + index, title=name, media_type="movie")
+        for index, name in enumerate(
+            [
+                "alice one",
+                "alice two",
+                "bob film",
+                "inactive film",
+                "near alice",
+                "equal center",
+                "popular alice",
+                "popular bob",
+                "watched signal",
+                "seen movie",
+                "wanted movie",
+                "guest seen",
+                "inactive direction",
+            ]
+        )
+    }
+    db_session.add_all([alice, bob, inactive, guest, *movies.values()])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            PersonalEntry(user_id=alice.id, movie_id=movies["alice one"].id, status="watched", score=8),
+            PersonalEntry(user_id=alice.id, movie_id=movies["alice two"].id, status="watched", score=9),
+            PersonalEntry(user_id=bob.id, movie_id=movies["bob film"].id, status="watched", score=7),
+            PersonalEntry(user_id=inactive.id, movie_id=movies["inactive film"].id, status="watched", score=10),
+            _embedding(movies["alice one"].id, _vector(1.0, 0.0), test_settings),
+            _embedding(movies["alice two"].id, _vector(1.0, 0.0), test_settings),
+            _embedding(movies["bob film"].id, _vector(0.0, 1.0), test_settings),
+            _embedding(movies["inactive film"].id, _vector(0.0, 1.0), test_settings),
+            _embedding(movies["near alice"].id, _vector(0.9397, 0.3420), test_settings),
+            _embedding(movies["equal center"].id, _vector(0.7071, 0.7071), test_settings),
+            _embedding(movies["inactive direction"].id, _vector(0.447, 0.894), test_settings),
+        ]
+    )
+    await db_session.flush()
+    return {
+        "alice": alice,
+        "bob": bob,
+        "inactive": inactive,
+        "guest": guest,
+        **movies,
+    }
+
+
+async def test_open_pool_weights_seated_members_equally(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    fixture = await _open_pool_fixture(db_session, test_settings)
+    alice = fixture["alice"]
+    bob = fixture["bob"]
+    inactive = fixture["inactive"]
+    assert isinstance(alice, User) and isinstance(bob, User) and isinstance(inactive, User)
+
+    selection = await select_normal_pool(
+        db_session,
+        seated_member_ids=[alice.id, bob.id, inactive.id],
+        size=2,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_member_taste=True,
+    )
+
+    assert selection.strategy == rules.POOL_TASTE
+    assert selection.movie_ids[0] == fixture["equal center"].id
+
+
+async def test_open_pool_falls_back_to_popular_without_signals_or_switched_off(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    fixture = await _open_pool_fixture(db_session, test_settings)
+    alice = fixture["alice"]
+    bob = fixture["bob"]
+    guest = fixture["guest"]
+    assert isinstance(alice, User) and isinstance(bob, User) and isinstance(guest, Guest)
+    near_alice = fixture["near alice"]
+    equal_center = fixture["equal center"]
+    assert isinstance(near_alice, Movie) and isinstance(equal_center, Movie)
+    near_alice.popularity = 100.0
+    near_alice.genres_arr = ["Drama"]
+    equal_center.popularity = 90.0
+    equal_center.genres_arr = ["Comedy"]
+    await db_session.flush()
+
+    switched_off = await select_normal_pool(
+        db_session,
+        seated_member_ids=[alice.id, bob.id],
+        size=2,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_member_taste=False,
+    )
+    guest_only = await select_normal_pool(
+        db_session,
+        seated_member_ids=seated_user_ids(
+            [
+                LobbyParticipant(lobby_id=uuid4(), guest_id=guest.id, display_name=guest.display_name),
+            ]
+        ),
+        size=2,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_member_taste=True,
+    )
+
+    assert switched_off.strategy == rules.POOL_POPULAR
+    assert switched_off.movie_ids[0] == near_alice.id
+    assert guest_only.strategy == rules.POOL_POPULAR
+    assert guest_only.movie_ids[0] == near_alice.id
+
+
+async def test_open_pool_always_excludes_seen_and_watched_but_keeps_want_to_watch(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    fixture = await _open_pool_fixture(db_session, test_settings)
+    alice = fixture["alice"]
+    assert isinstance(alice, User)
+    watched_signal = fixture["watched signal"]
+    seen_movie = fixture["seen movie"]
+    wanted_movie = fixture["wanted movie"]
+    near_alice = fixture["near alice"]
+    assert isinstance(watched_signal, Movie)
+    assert isinstance(seen_movie, Movie)
+    assert isinstance(wanted_movie, Movie)
+    assert isinstance(near_alice, Movie)
+    watched_signal.popularity = 1000.0
+    seen_movie.popularity = 900.0
+    wanted_movie.popularity = 800.0
+    near_alice.popularity = 1.0
+    for movie in (watched_signal, seen_movie, wanted_movie, near_alice):
+        movie.genres_arr = [movie.title]
+    db_session.add_all(
+        [
+            PersonalEntry(user_id=alice.id, movie_id=watched_signal.id, status="watched", score=8),
+            PersonalEntry(user_id=alice.id, movie_id=seen_movie.id, status="seen", score=None),
+            PersonalEntry(user_id=alice.id, movie_id=wanted_movie.id, status="want_to_watch", score=None),
+            _embedding(watched_signal.id, _vector(1.0, 0.0), test_settings),
+            _embedding(seen_movie.id, _vector(1.0, 0.0), test_settings),
+        ]
+    )
+    await db_session.flush()
+
+    taste_on = await select_normal_pool(
+        db_session,
+        seated_member_ids=[alice.id],
+        size=3,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_member_taste=True,
+    )
+    taste_off = await select_normal_pool(
+        db_session,
+        seated_member_ids=[alice.id],
+        size=3,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_member_taste=False,
+    )
+
+    assert taste_on.strategy == rules.POOL_TASTE
+    assert watched_signal.id not in taste_on.movie_ids
+    assert seen_movie.id not in taste_on.movie_ids
+    assert wanted_movie.id in taste_on.movie_ids
+    assert taste_off.strategy == rules.POOL_POPULAR
+    assert watched_signal.id not in taste_off.movie_ids
+    assert seen_movie.id not in taste_off.movie_ids
+    assert wanted_movie.id in taste_off.movie_ids
+
+
+async def test_open_pool_ignores_guest_seen_entries(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    fixture = await _open_pool_fixture(db_session, test_settings)
+    alice = fixture["alice"]
+    guest = fixture["guest"]
+    guest_seen = fixture["guest seen"]
+    assert isinstance(alice, User) and isinstance(guest, Guest) and isinstance(guest_seen, Movie)
+    guest_seen.popularity = 1000.0
+    guest_seen.genres_arr = ["Guest"]
+    await db_session.flush()
+    lobby = Lobby(
+        type="open",
+        status="ready",
+        pool=[],
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    member_seat = LobbyParticipant(lobby_id=lobby.id, user_id=alice.id, display_name=alice.username)
+    guest_seat = LobbyParticipant(lobby_id=lobby.id, guest_id=guest.id, display_name=guest.display_name)
+    db_session.add_all([member_seat, guest_seat])
+    await db_session.flush()
+    lobby.host_participant_id = member_seat.id
+    db_session.add(GuestSeenEntry(guest_id=guest.id, movie_id=guest_seen.id))
+    await db_session.flush()
+
+    selection = await select_lobby_pool(
+        db_session,
+        lobby,
+        participants=[member_seat, guest_seat],
+        size=3,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert guest_seen.id in selection.movie_ids
+    assert seated_user_ids([member_seat, guest_seat]) == [alice.id]
+
+
+async def test_open_pool_falls_back_when_embeddings_are_missing(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    member = User(username="alice", password_hash="unused")
+    liked = Movie(tmdb_id=3100, title="Liked", media_type="movie", popularity=1.0)
+    candidate = Movie(tmdb_id=3101, title="Candidate", media_type="movie", popularity=50.0)
+    db_session.add_all([member, liked, candidate])
+    await db_session.flush()
+    db_session.add(PersonalEntry(user_id=member.id, movie_id=liked.id, status="watched", score=9))
+    await db_session.flush()
+
+    selection = await select_normal_pool(
+        db_session,
+        seated_member_ids=[member.id],
+        size=1,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_member_taste=True,
+    )
+
+    assert selection.strategy == rules.POOL_POPULAR
+    assert selection.movie_ids == [candidate.id]
+
+
+async def test_open_idea_fill_uses_open_switch_exclusions_and_fallback(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    alice = User(username="alice", password_hash="unused")
+    idea_movie = Movie(tmdb_id=3200, title="Idea Movie", media_type="movie", popularity=1.0)
+    seen_movie = Movie(tmdb_id=3201, title="Seen Movie", media_type="movie", popularity=999.0)
+    tasted = Movie(tmdb_id=3202, title="Tasted", media_type="movie", popularity=1.0)
+    popular = Movie(tmdb_id=3203, title="Popular", media_type="movie", popularity=1000.0)
+    wanted = Movie(tmdb_id=3204, title="Wanted", media_type="movie", popularity=500.0)
+    liked = Movie(tmdb_id=3205, title="Liked", media_type="movie", popularity=1.0)
+    db_session.add_all([alice, idea_movie, seen_movie, tasted, popular, wanted, liked])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            PersonalEntry(user_id=alice.id, movie_id=seen_movie.id, status="seen", score=None),
+            PersonalEntry(user_id=alice.id, movie_id=wanted.id, status="want_to_watch", score=None),
+            PersonalEntry(user_id=alice.id, movie_id=liked.id, status="watched", score=8),
+            _embedding(tasted.id, _vector(0.95, 0.05), test_settings),
+            _embedding(popular.id, _vector(0.0, 1.0), test_settings),
+            _embedding(liked.id, _vector(1.0, 0.0), test_settings),
+        ]
+    )
+    await db_session.flush()
+    lobby = Lobby(
+        type="open",
+        status="ready",
+        pool=[],
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=alice.id, display_name=alice.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    db_session.add_all(
+        [
+            LobbyIdea(
+                lobby_id=lobby.id,
+                participant_id=seat.id,
+                kind="title",
+                value="Idea Movie",
+                normalized_value="title:idea movie",
+                position=0,
+            ),
+            LobbyIdea(
+                lobby_id=lobby.id,
+                participant_id=seat.id,
+                kind="title",
+                value="Seen Movie",
+                normalized_value="title:seen movie",
+                position=1,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    taste_on = await select_idea_pool(
+        db_session,
+        lobby,
+        size=7,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+    assert taste_on is not None
+    assert taste_on.movie_ids[0] == idea_movie.id
+    assert seen_movie.id not in taste_on.movie_ids
+    assert wanted.id in taste_on.movie_ids
+    assert taste_on.strategy == rules.POOL_TASTE
+    assert tasted.id in taste_on.movie_ids
+
+    lobby.use_member_taste = False
+    taste_off = await select_idea_pool(
+        db_session,
+        lobby,
+        size=7,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+    assert taste_off is not None
+    assert taste_off.movie_ids[0] == idea_movie.id
+    assert seen_movie.id not in taste_off.movie_ids
+    assert wanted.id in taste_off.movie_ids
+    assert taste_off.strategy == rules.POOL_POPULAR
+    assert taste_off.movie_ids[1] == popular.id
+
+
+async def test_open_idea_filter_matches_exclude_seen_and_watched(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    alice = User(username="alice", password_hash="unused")
+    watched = Movie(
+        tmdb_id=3300,
+        title="Watched Drama",
+        media_type="movie",
+        genres="Drama",
+        genres_arr=["Drama"],
+        popularity=100.0,
+    )
+    seen = Movie(
+        tmdb_id=3301,
+        title="Seen Drama",
+        media_type="movie",
+        genres="Drama",
+        genres_arr=["Drama"],
+        popularity=90.0,
+    )
+    eligible = Movie(
+        tmdb_id=3302,
+        title="Eligible Drama",
+        media_type="movie",
+        genres="Drama",
+        genres_arr=["Drama"],
+        popularity=1.0,
+    )
+    filler = Movie(
+        tmdb_id=3303,
+        title="Filler",
+        media_type="movie",
+        genres="Comedy",
+        genres_arr=["Comedy"],
+        popularity=80.0,
+    )
+    db_session.add_all([alice, watched, seen, eligible, filler])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            PersonalEntry(user_id=alice.id, movie_id=watched.id, status="watched", score=8),
+            PersonalEntry(user_id=alice.id, movie_id=seen.id, status="seen", score=None),
+        ]
+    )
+    lobby = Lobby(
+        type="open",
+        status="ready",
+        pool=[],
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=alice.id, display_name=alice.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    db_session.add(
+        LobbyIdea(
+            lobby_id=lobby.id,
+            participant_id=seat.id,
+            kind="genre",
+            value="Drama",
+            normalized_value="genre:drama",
+            position=0,
+        )
+    )
+    await db_session.flush()
+
+    selection = await select_idea_pool(
+        db_session,
+        lobby,
+        size=6,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert selection is not None
+    assert watched.id not in selection.movie_ids
+    assert seen.id not in selection.movie_ids
+    assert selection.movie_ids[0] == eligible.id
+    assert filler.id in selection.movie_ids

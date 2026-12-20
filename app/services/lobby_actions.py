@@ -45,7 +45,7 @@ from app.services.lobby_store import (
     participant_for_viewer,
     participants,
 )
-from app.services.recommendations import pool_options_from_settings
+from app.services.recommendations import DEFAULT_POOL_OPTIONS, pool_options_from_settings
 
 Payload = Mapping[str, object]
 ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[SaveOutcome]]
@@ -161,6 +161,7 @@ async def _prepare_start(
         if participant.id not in participating_ids:
             await db.delete(participant)
     await db.flush()
+    remaining = await participants(db, lobby.id)
     selection = await lobby_pool.select_idea_pool(
         db,
         lobby,
@@ -168,10 +169,19 @@ async def _prepare_start(
         model_digest=settings.embedding_model_digest,
         pool_options=pool_options_from_settings(settings),
     )
+    if selection is None and lobby.type == rules.OPEN_LOBBY:
+        selection = await lobby_pool.select_lobby_pool(
+            db,
+            lobby,
+            participants=remaining,
+            model=settings.embedding_model,
+            model_digest=settings.embedding_model_digest,
+            pool_options=pool_options_from_settings(settings),
+        )
     if selection is not None:
         lobby.pool = selection.movie_ids
         lobby.pool_strategy = selection.strategy
-    return await participants(db, lobby.id)
+    return remaining
 
 
 async def start_lobby(
@@ -217,6 +227,17 @@ async def taste_lobby(
             model_digest=settings.embedding_model_digest,
             use_group_taste=use_group_taste,
             use_member_taste=use_member_taste,
+            pool_options=pool_options_from_settings(settings),
+        )
+        lobby.pool = selection.movie_ids
+        lobby.pool_strategy = selection.strategy
+    else:
+        selection = await lobby_pool.select_lobby_pool(
+            db,
+            lobby,
+            participants=locked.participants,
+            model=settings.embedding_model,
+            model_digest=settings.embedding_model_digest,
             pool_options=pool_options_from_settings(settings),
         )
         lobby.pool = selection.movie_ids
@@ -359,6 +380,8 @@ async def leave_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
+    *,
+    settings: Settings | None = None,
 ) -> SaveOutcome:
     return await perform_removal(
         db,
@@ -366,6 +389,9 @@ async def leave_lobby(
         viewer,
         spec=action_specs.LEAVE,
         reason="leave",
+        embedding_model=settings.embedding_model if settings is not None else None,
+        embedding_model_digest=settings.embedding_model_digest if settings is not None else None,
+        pool_options=pool_options_from_settings(settings) if settings is not None else DEFAULT_POOL_OPTIONS,
     )
 
 

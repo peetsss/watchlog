@@ -86,9 +86,35 @@ async def create_lobby(
         use_group_taste,
         use_member_taste,
     )
+    if participants_override is not None:
+        candidate_viewers = list(participants_override)
+    elif group is not None:
+        users = list(
+            await db.scalars(
+                select(User)
+                .join(GroupMembership, GroupMembership.user_id == User.id)
+                .where(GroupMembership.group_id == group.id, User.is_active.is_(True))
+                .order_by(User.username)
+            )
+        )
+        candidate_viewers = [Viewer.for_user(user) for user in users]
+    else:
+        candidate_viewers = [host]
+
+    viewers: list[Viewer] = []
+    seen: set[str] = set()
+    for viewer in candidate_viewers:
+        if viewer.identity_key in seen:
+            continue
+        viewers.append(viewer)
+        seen.add(viewer.identity_key)
+
     selection = await select_normal_pool(
         db,
         group_id=group.id if group is not None else None,
+        seated_member_ids=(
+            sorted({viewer.user_id for viewer in viewers if viewer.user_id is not None}) if group is None else ()
+        ),
         model=embedding_model,
         model_digest=embedding_model_digest,
         use_group_taste=resolved_group_taste,
@@ -117,29 +143,6 @@ async def create_lobby(
         if group is not None:
             raise AlreadyActiveLobbyError("This group already has an active room.") from exc
         raise
-
-    if participants_override is not None:
-        candidate_viewers = list(participants_override)
-    elif group is not None:
-        users = list(
-            await db.scalars(
-                select(User)
-                .join(GroupMembership, GroupMembership.user_id == User.id)
-                .where(GroupMembership.group_id == group.id, User.is_active.is_(True))
-                .order_by(User.username)
-            )
-        )
-        candidate_viewers = [Viewer.for_user(user) for user in users]
-    else:
-        candidate_viewers = [host]
-
-    viewers: list[Viewer] = []
-    seen: set[str] = set()
-    for viewer in candidate_viewers:
-        if viewer.identity_key in seen:
-            continue
-        viewers.append(viewer)
-        seen.add(viewer.identity_key)
 
     lobby_participants: list[LobbyParticipant] = []
     for viewer in viewers:
@@ -236,6 +239,8 @@ async def restart_lobby(
             db,
             viewer,
             participants_override=tuple(viewers),
+            embedding_model=embedding_model,
+            embedding_model_digest=embedding_model_digest,
             pool_options=pool_options,
             use_group_taste=False,
             use_member_taste=lobby.use_member_taste,

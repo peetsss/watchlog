@@ -13,9 +13,11 @@ from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
 from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyEvent
+from app.services import lobby_pool
 from app.services.identity import Viewer
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner_sync
 from app.services.lobby_state import prepare_update
+from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
 
 
 def now() -> datetime:
@@ -362,6 +364,10 @@ async def add_participant(
     db: AsyncSession,
     lobby: Lobby,
     viewer: Viewer,
+    *,
+    embedding_model: str | None = None,
+    embedding_model_digest: str | None = None,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> SaveOutcome:
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
@@ -375,6 +381,14 @@ async def add_participant(
     )
     await db.flush()
     after_participants = await participants(db, lobby.id)
+    await lobby_pool.rebuild_open_lobby_pool(
+        db,
+        lobby,
+        after_participants,
+        model=embedding_model,
+        model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     after = engine.reconcile(await load_game(db, lobby, after_participants))
     outcome = await save_game(
         db,
@@ -411,6 +425,9 @@ async def remove_participants(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
+    embedding_model: str | None = None,
+    embedding_model_digest: str | None = None,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> SaveOutcome:
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
@@ -422,6 +439,14 @@ async def remove_participants(
             await db.delete(participant)
     await db.flush()
     after_participants = await participants(db, lobby.id)
+    await lobby_pool.rebuild_open_lobby_pool(
+        db,
+        lobby,
+        after_participants,
+        model=embedding_model,
+        model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     after = engine.reconcile(await load_game(db, lobby, after_participants))
     return await save_game(
         db,
