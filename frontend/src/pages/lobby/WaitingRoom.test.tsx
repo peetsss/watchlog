@@ -73,7 +73,7 @@ function readyLobby(overrides: Parameters<typeof lobbyState>[0] = {}) {
 function roomElement(
   lobby: LobbyView,
   onUpdateIdeas: (ideas: LobbyIdeaInput[]) => Promise<string | null>,
-  onTasteChange?: (flags: { use_group_taste: boolean; use_member_taste: boolean }) => void,
+  onTasteChange: (flags: { use_group_taste: boolean; use_member_taste: boolean }) => void = vi.fn(),
 ) {
   return (
     <WaitingRoom
@@ -1103,6 +1103,7 @@ describe("WaitingRoom ideas", () => {
           onUnready={onUnready}
           onStart={vi.fn()}
           onUpdateIdeas={vi.fn().mockResolvedValue(null)}
+          onTasteChange={vi.fn()}
           pendingAction={null}
         />,
       );

@@ -147,7 +147,7 @@ describe("query policy", () => {
     const client = queryClient();
     vi.spyOn(client, "invalidateQueries");
 
-    invalidateGroupFilmScored(client, "group-1", 7);
+    invalidateGroupFilmScored(client);
 
     expect(invalidatedKeys(client)).toEqual([
       personalKeys.list(),

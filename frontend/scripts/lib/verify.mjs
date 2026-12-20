@@ -537,7 +537,6 @@ const VERIFY_EMBEDDING_MODEL_DIGEST = "harrier-0.6b-f16";
 const VERIFY_EMBEDDING_SOURCE_DIGEST = "verify-personal-list";
 const EMBEDDING_DIMENSIONS = 1024;
 
-/** Seed one verify-only embedding; values fill components from index 0 and the rest stay zero. */
 export function seedMovieEmbedding(movieId, values = [1]) {
   if (!Number.isInteger(movieId) || movieId <= 0) {
     throw new TypeError(`movieId must be a positive integer, got ${movieId}`);
@@ -563,7 +562,6 @@ export function seedMovieEmbedding(movieId, values = [1]) {
   );
 }
 
-/** Remove every embedding seeded by seedMovieEmbedding; call from a finally block. */
 export function deleteVerifyMovieEmbeddings() {
   databaseSql(
     `DELETE FROM movie_embeddings WHERE source_digest='${VERIFY_EMBEDDING_SOURCE_DIGEST}'`,

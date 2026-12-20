@@ -18,7 +18,7 @@ export function TasteSwitches({
   useMemberTaste: boolean;
   canChange: boolean;
   disabled?: boolean;
-  onChange?: (next: TasteSwitchFlags) => void;
+  onChange: (next: TasteSwitchFlags) => void;
 }) {
   const isOpen = roomType === "open";
   const title = isOpen ? "Taste source" : "Taste sources";
@@ -63,7 +63,7 @@ export function TasteSwitches({
             className={cx("taste-switch", useMemberTaste && "is-on")}
             disabled={disabled}
             onClick={() =>
-              onChange?.({
+              onChange({
                 use_group_taste: false,
                 use_member_taste: !useMemberTaste,
               })
@@ -87,7 +87,7 @@ export function TasteSwitches({
               className={cx("taste-switch", useGroupTaste && "is-on")}
               disabled={disabled}
               onClick={() =>
-                onChange?.({
+                onChange({
                   use_group_taste: !useGroupTaste,
                   use_member_taste: useMemberTaste,
                 })
@@ -109,7 +109,7 @@ export function TasteSwitches({
               className={cx("taste-switch", useMemberTaste && "is-on")}
               disabled={disabled}
               onClick={() =>
-                onChange?.({
+                onChange({
                   use_group_taste: useGroupTaste,
                   use_member_taste: !useMemberTaste,
                 })

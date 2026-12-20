@@ -59,7 +59,7 @@ export function WaitingRoom({
   onUnready: () => void;
   onStart: () => void;
   onUpdateIdeas: (ideas: LobbyIdeaInput[]) => Promise<string | null>;
-  onTasteChange?: (flags: TasteSwitchFlags) => void;
+  onTasteChange: (flags: TasteSwitchFlags) => void;
   pendingAction: string | null;
 }) {
   const { showToast } = useToast();

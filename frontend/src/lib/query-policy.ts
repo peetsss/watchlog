@@ -79,11 +79,7 @@ export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: stri
   }
 }
 
-export function invalidateGroupFilmScored(
-  queryClient: QueryClient,
-  _groupId: string,
-  _filmId: number,
-): void {
+export function invalidateGroupFilmScored(queryClient: QueryClient): void {
   invalidatePersonalList(queryClient);
 }
 
