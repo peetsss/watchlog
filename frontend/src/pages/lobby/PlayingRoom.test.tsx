@@ -344,6 +344,7 @@ describe("PlayingRoom Seen it score strip", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /I'm in/ }));
     await screen.findByText(/You chose “I'm in”/);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Seen it/ })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
     await screen.findByText(/You chose “Seen it”/);
 
