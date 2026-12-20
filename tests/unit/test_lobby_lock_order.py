@@ -3,6 +3,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.domain.lobby import rules
 from app.models.group import Group, GroupMembership
 from app.models.guest import Guest
@@ -123,6 +124,7 @@ async def test_join_locks_group_before_lobby(
 async def test_leave_locks_only_the_lobby(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    test_settings: Settings,
 ) -> None:
     host = User(username="host", password_hash="unused")
     leaver = User(username="leaver", password_hash="unused")
@@ -139,7 +141,7 @@ async def test_leave_locks_only_the_lobby(
     await db_session.commit()
     order = record_locks(db_session, monkeypatch)
 
-    await perform_action(db_session, lobby.id, Viewer.for_user(leaver), "leave", {})
+    await perform_action(db_session, lobby.id, Viewer.for_user(leaver), "leave", {}, settings=test_settings)
 
     assert order == ["lobby"]
 

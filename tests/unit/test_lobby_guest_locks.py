@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import Settings
 from app.domain.lobby.exceptions import NotJoinableError
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
@@ -235,7 +236,7 @@ async def test_claimed_guest_cannot_act(db_session: AsyncSession) -> None:
         await perform_action(db_session, lobby.id, viewer, "ready", {})
 
 
-async def test_expired_guest_cannot_leave(db_session: AsyncSession) -> None:
+async def test_expired_guest_cannot_leave(db_session: AsyncSession, test_settings: Settings) -> None:
     host = User(username="host", password_hash="unused")
     guest = _guest("Riley")
     db_session.add_all([host, guest])
@@ -255,7 +256,7 @@ async def test_expired_guest_cannot_leave(db_session: AsyncSession) -> None:
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await perform_action(db_session, lobby.id, viewer, "leave", {})
+        await perform_action(db_session, lobby.id, viewer, "leave", {}, settings=test_settings)
 
 
 async def test_expired_guest_cannot_restart(db_session: AsyncSession) -> None:

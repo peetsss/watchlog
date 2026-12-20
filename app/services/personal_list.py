@@ -265,10 +265,6 @@ async def ensure_want_to_watch(db: AsyncSession, user: User, movie_id: int) -> P
     return await _insert_entry(db, user.id, movie_id, "want_to_watch", None, now)
 
 
-async def ensure_seen(db: AsyncSession, user: User, movie_id: int) -> PersonalEntryRecord:
-    return await ensure_seen_entry(db, user.id, movie_id)
-
-
 async def upsert_watched_score(
     db: AsyncSession,
     user: User,

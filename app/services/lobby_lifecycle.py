@@ -7,12 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.domain.lobby import actions as action_specs
 from app.domain.lobby import rules
+from app.domain.lobby import taste as taste_rules
 from app.domain.lobby.exceptions import (
     AlreadyActiveLobbyError,
     LobbyNotFoundError,
     NotAMemberError,
     NotJoinableError,
 )
+from app.domain.lobby.taste import TasteSwitchError
 from app.models.group import Group, GroupMembership
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
@@ -33,14 +35,10 @@ def resolve_taste_switches(
     use_group_taste: bool | None,
     use_member_taste: bool | None,
 ) -> tuple[bool, bool]:
-    if lobby_type == rules.GROUP_LOBBY:
-        return (
-            True if use_group_taste is None else use_group_taste,
-            True if use_member_taste is None else use_member_taste,
-        )
-    if use_group_taste:
-        raise AppError("Open rooms cannot enable group taste.", code="invalid_request", status_code=422)
-    return False, True if use_member_taste is None else use_member_taste
+    try:
+        return taste_rules.resolve_taste_switches(lobby_type, use_group_taste, use_member_taste)
+    except TasteSwitchError as exc:
+        raise AppError(str(exc), code="invalid_request", status_code=422) from exc
 
 
 async def create_lobby(

@@ -5,7 +5,6 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.domain.lobby import actions as action_specs
 from app.models.group import Group
 from app.schemas.lobby import LobbyIdeasRequest, LobbyState
 from app.services import lobby_actions, lobby_events, lobby_ideas, lobby_membership, lobby_projection
@@ -111,14 +110,8 @@ async def execute_action(
                 embedding_model_digest=settings.embedding_model_digest,
                 pool_options=pool_options_from_settings(settings),
             )
-        elif action == action_specs.START.name:
-            outcome = await lobby_actions.start_lobby(db, lobby_id, viewer, payload, settings=settings)
-        elif action == action_specs.TASTE.name:
-            outcome = await lobby_actions.taste_lobby(db, lobby_id, viewer, payload, settings=settings)
-        elif action == action_specs.LEAVE.name:
-            outcome = await lobby_actions.leave_lobby(db, lobby_id, viewer, payload, settings=settings)
         else:
-            outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
+            outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload, settings=settings)
         unit.record(outcome)
         if lobby_actions.should_prefetch(outcome.lobby, action):
             unit.record_prefetch(outcome.lobby.id)

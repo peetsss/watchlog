@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.domain.lobby import actions as action_specs
 from app.domain.lobby import engine, rules
+from app.domain.lobby import taste as taste_rules
 from app.domain.lobby.actions import (
     ADVANCE,
     END,
@@ -32,6 +33,7 @@ from app.domain.lobby.exceptions import (
     InvalidStateError,
     NotHostError,
 )
+from app.domain.lobby.taste import TasteSwitchError
 from app.models.lobby import Lobby, LobbyParticipant
 from app.realtime.events import LobbyChanged
 from app.services import lobby_pool, personal_list
@@ -45,10 +47,11 @@ from app.services.lobby_store import (
     participant_for_viewer,
     participants,
 )
-from app.services.recommendations import DEFAULT_POOL_OPTIONS, pool_options_from_settings
+from app.services.recommendations import pool_options_from_settings
 
 Payload = Mapping[str, object]
 ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[SaveOutcome]]
+SettingsActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload, Settings], Awaitable[SaveOutcome]]
 
 __all__ = [
     "LOBBY_COMMANDS",
@@ -91,26 +94,16 @@ def _choice(payload: Payload) -> str:
     return raw
 
 
-def _bool_flag(payload: Payload, key: str) -> bool:
-    raw = payload[key]
-    if not isinstance(raw, bool):
-        raise InvalidChoiceError(f"{key} must be a boolean")
-    return raw
-
-
 def _taste_switches(lobby: Lobby, payload: Payload) -> tuple[bool, bool]:
-    keys = set(payload) - {"action"}
-    if not keys:
-        raise InvalidChoiceError("Provide use_group_taste or use_member_taste")
-    if keys - {"use_group_taste", "use_member_taste"}:
-        raise InvalidChoiceError("Unknown taste setting")
-    use_group_taste = _bool_flag(payload, "use_group_taste") if "use_group_taste" in keys else lobby.use_group_taste
-    use_member_taste = _bool_flag(payload, "use_member_taste") if "use_member_taste" in keys else lobby.use_member_taste
-    if lobby.type != rules.GROUP_LOBBY:
-        if use_group_taste:
-            raise InvalidChoiceError("Open rooms cannot enable group taste")
-        use_group_taste = False
-    return use_group_taste, use_member_taste
+    try:
+        return taste_rules.parse_taste_action(
+            lobby.type,
+            lobby.use_group_taste,
+            lobby.use_member_taste,
+            payload,
+        )
+    except TasteSwitchError as exc:
+        raise InvalidChoiceError(str(exc)) from exc
 
 
 async def mark_ready(
@@ -189,7 +182,6 @@ async def start_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
-    *,
     settings: Settings,
 ) -> SaveOutcome:
     return await perform_game_action(
@@ -208,7 +200,6 @@ async def taste_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
-    *,
     settings: Settings,
 ) -> SaveOutcome:
     locked = await LockedLobby.open(db, lobby_id, viewer)
@@ -381,8 +372,7 @@ async def leave_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
-    *,
-    settings: Settings | None = None,
+    settings: Settings,
 ) -> SaveOutcome:
     return await perform_removal(
         db,
@@ -390,9 +380,9 @@ async def leave_lobby(
         viewer,
         spec=action_specs.LEAVE,
         reason="leave",
-        embedding_model=settings.embedding_model if settings is not None else None,
-        embedding_model_digest=settings.embedding_model_digest if settings is not None else None,
-        pool_options=pool_options_from_settings(settings) if settings is not None else DEFAULT_POOL_OPTIONS,
+        embedding_model=settings.embedding_model,
+        embedding_model_digest=settings.embedding_model_digest,
+        pool_options=pool_options_from_settings(settings),
     )
 
 
@@ -416,47 +406,38 @@ async def end_lobby(
 class LobbyCommand:
     spec: LobbyActionSpec
     handler: ActionHandler | None = None
+    settings_handler: SettingsActionHandler | None = None
+
+    async def perform(
+        self,
+        db: AsyncSession,
+        lobby_id: UUID,
+        viewer: Viewer,
+        payload: Payload,
+        *,
+        settings: Settings | None = None,
+    ) -> SaveOutcome:
+        if self.settings_handler is not None:
+            if settings is None:
+                raise RuntimeError(f"Lobby action {self.spec.name!r} requires settings")
+            return await self.settings_handler(db, lobby_id, viewer, payload, settings)
+        if self.handler is None:
+            raise InvalidActionError(f"No handler for lobby action: {self.spec.name!r}")
+        return await self.handler(db, lobby_id, viewer, payload)
 
 
 LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
-    LobbyCommand(
-        READY,
-        mark_ready,
-    ),
-    LobbyCommand(
-        UNREADY,
-        unready,
-    ),
-    LobbyCommand(START),
-    LobbyCommand(TASTE),
-    LobbyCommand(
-        VOTE,
-        vote,
-    ),
-    LobbyCommand(
-        PICK,
-        pick,
-    ),
-    LobbyCommand(
-        ADVANCE,
-        advance,
-    ),
-    LobbyCommand(
-        NEXT_ROUND,
-        next_round,
-    ),
-    LobbyCommand(
-        FINALIZE,
-        finalize_lobby,
-    ),
-    LobbyCommand(
-        LEAVE,
-        leave_lobby,
-    ),
-    LobbyCommand(
-        END,
-        end_lobby,
-    ),
+    LobbyCommand(READY, handler=mark_ready),
+    LobbyCommand(UNREADY, handler=unready),
+    LobbyCommand(START, settings_handler=start_lobby),
+    LobbyCommand(TASTE, settings_handler=taste_lobby),
+    LobbyCommand(VOTE, handler=vote),
+    LobbyCommand(PICK, handler=pick),
+    LobbyCommand(ADVANCE, handler=advance),
+    LobbyCommand(NEXT_ROUND, handler=next_round),
+    LobbyCommand(FINALIZE, handler=finalize_lobby),
+    LobbyCommand(LEAVE, settings_handler=leave_lobby),
+    LobbyCommand(END, handler=end_lobby),
     LobbyCommand(RESTART),
 )
 
@@ -486,10 +467,10 @@ async def perform_command(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
+    *,
+    settings: Settings | None = None,
 ) -> SaveOutcome:
-    if command.handler is None:
-        raise InvalidActionError(f"No handler for lobby action: {command.spec.name!r}")
-    return await command.handler(db, lobby_id, viewer, payload)
+    return await command.perform(db, lobby_id, viewer, payload, settings=settings)
 
 
 async def perform_action(
@@ -498,8 +479,10 @@ async def perform_action(
     viewer: Viewer,
     action: str,
     payload: Payload,
+    *,
+    settings: Settings | None = None,
 ) -> SaveOutcome:
-    return await perform_command(command_for(action), db, lobby_id, viewer, payload)
+    return await perform_command(command_for(action), db, lobby_id, viewer, payload, settings=settings)
 
 
 def should_prefetch(lobby: Lobby, action_name: str) -> bool:

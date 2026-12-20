@@ -160,16 +160,6 @@ async def group_taste_vector(
     )
 
 
-async def taste_centroid(
-    db: AsyncSession,
-    group_id: UUID,
-    *,
-    model: str,
-    model_digest: str,
-) -> list[float] | None:
-    return await group_taste_vector(db, group_id, model=model, model_digest=model_digest)
-
-
 async def personal_taste_vector(
     db: AsyncSession,
     user_id: int,

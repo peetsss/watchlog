@@ -21,12 +21,12 @@ from app.services.recommendations import (
     blend_taste_vectors,
     diverse_popular_pool,
     genre_diversity,
+    group_taste_vector,
     member_average_vector,
     personal_taste_vector,
     popular_pool,
     random_pool,
     rank_by_centroid,
-    taste_centroid,
     taste_movie_ids,
     watched_movie_ids,
 )
@@ -154,7 +154,7 @@ async def test_taste_movie_ids_include_every_finished_lobby_winner(
     assert await taste_movie_ids(db_session, group.id) == [movie.id for movie in winners]
 
 
-async def test_taste_centroid_averages_active_embeddings(
+async def test_group_taste_vector_averages_active_embeddings(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -185,7 +185,7 @@ async def test_taste_centroid_averages_active_embeddings(
     )
     await db_session.flush()
 
-    centroid = await taste_centroid(
+    centroid = await group_taste_vector(
         db_session,
         group.id,
         model=test_settings.embedding_model,
@@ -499,7 +499,7 @@ async def test_taste_signals_include_the_score_boundary(db_session: AsyncSession
     assert await taste_movie_ids(db_session, group.id) == [boundary.id]
 
 
-async def test_centroid_ignores_wrong_model_digest_and_dimensions(
+async def test_group_taste_vector_ignores_wrong_model_digest_and_dimensions(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -548,7 +548,7 @@ async def test_centroid_ignores_wrong_model_digest_and_dimensions(
     )
     await db_session.flush()
 
-    centroid = await taste_centroid(
+    centroid = await group_taste_vector(
         db_session,
         group.id,
         model=test_settings.embedding_model,
