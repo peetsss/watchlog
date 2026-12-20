@@ -1,7 +1,7 @@
 """guest seen log
 
 Revision ID: 000q_guest_seen_log
-Revises: 000o_personal_list
+Revises: 000p_group_comments
 Create Date: 2026-12-20
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "000q_guest_seen_log"
-down_revision: str | None = "000o_personal_list"
+down_revision: str | None = "000p_group_comments"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
