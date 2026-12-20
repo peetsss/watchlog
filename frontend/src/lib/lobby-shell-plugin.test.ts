@@ -18,6 +18,7 @@ const INDEX_HTML = `<!doctype html>
       type="font/woff2"
       crossorigin
     />
+    <link rel="canonical" href="https://watchlog.org/" />
     <link rel="stylesheet" href="/assets/frontend.css">
   </head>
   <body><div id="root"></div></body>
@@ -94,5 +95,7 @@ describe("lobby shell build plugin", () => {
     ).not.toBeNull();
     expect(lobbySource).toMatch(/font-family:\s*[^;}]*system-ui/);
     expect(lobbySource).toContain("sans-serif");
+    expect(lobby.querySelector('link[rel="canonical"]')).toBeNull();
+    expect(lobby.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex");
   });
 });

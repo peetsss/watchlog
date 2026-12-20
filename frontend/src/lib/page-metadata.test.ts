@@ -31,7 +31,7 @@ describe("lobbyPageMetadata", () => {
   it("uses route-specific fallback metadata before the room loads", () => {
     const metadata = lobbyPageMetadata(null, null);
 
-    expect(metadata.title).toBe("Room closed");
+    expect(metadata.title).toBe("Movie night");
     expect(metadata.description).toMatch(/movie-night room/i);
     expect(metadata.noindex).toBe(true);
   });
@@ -140,7 +140,7 @@ describe("routeFallbackMetadata", () => {
       group: "Group",
       search: "Search",
       account: "Account",
-      lobby: "Room closed",
+      lobby: "Movie night",
       groupJoin: "Join a group",
       join: "Join a movie night",
       auth: "Sign in",
@@ -193,7 +193,7 @@ describe("routeFallbackMetadata", () => {
   it("ignores a blank lobby film query", () => {
     const metadata = routeFallbackMetadata("/lobby/room-1", "?film=");
 
-    expect(metadata.title).toBe("Room closed");
+    expect(metadata.title).toBe("Movie night");
     expect(metadata.description).toMatch(/movie-night room/i);
     expect(metadata.noindex).toBe(true);
   });
@@ -201,7 +201,7 @@ describe("routeFallbackMetadata", () => {
   it("ignores a non-decimal lobby film query", () => {
     const metadata = routeFallbackMetadata("/lobby/room-1", "?film=0x10");
 
-    expect(metadata.title).toBe("Room closed");
+    expect(metadata.title).toBe("Movie night");
     expect(metadata.description).toMatch(/movie-night room/i);
     expect(metadata.noindex).toBe(true);
   });

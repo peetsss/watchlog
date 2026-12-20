@@ -150,7 +150,7 @@ describe("LobbyPage frames", () => {
   it("marks the lobby noindex and drops canonical tags while waiting for the room", () => {
     renderLobby();
 
-    expect(document.title).toBe("Room closed · watchlog");
+    expect(document.title).toBe("Movie night · watchlog");
     expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
     expect(metaContent("name", "description")).toMatch(/movie-night room/i);
     expect(metaContent("name", "robots")).toBe("noindex");

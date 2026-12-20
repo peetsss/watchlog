@@ -147,7 +147,7 @@ describe("route guards", () => {
   it.each([
     {
       path: "/lobby/room-1",
-      title: "Room closed · watchlog",
+      title: "Movie night · watchlog",
       description: /movie-night room/i,
     },
     {
@@ -185,7 +185,7 @@ describe("route guards", () => {
     },
     {
       path: "/lobby/room-1",
-      title: "Room closed · watchlog",
+      title: "Movie night · watchlog",
       description: /movie-night room/i,
     },
     {

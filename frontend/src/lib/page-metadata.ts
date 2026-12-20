@@ -1,3 +1,4 @@
+import routeMetadata from "../../../app/page_metadata.json" with { type: "json" };
 import type { AppRouteName } from "./app-routes";
 import { matchAppRoute } from "./app-routes";
 import type { LobbyView } from "./model";
@@ -8,94 +9,10 @@ export type PageMetadata = {
   noindex?: boolean;
 };
 
-export const ROUTE_METADATA = {
-  home: {
-    title: "Home",
-    description:
-      "Your watchlog home: jump into tonight's room, start a movie night and catch up on your clubs' latest picks.",
-  },
-  groups: {
-    title: "Groups",
-    description:
-      "Your watchlog crews, their shared watchlists and the movie nights you've settled together.",
-  },
-  search: {
-    title: "Search",
-    description:
-      "Search movies and series on watchlog, check ratings and add a title to a group's watchlist.",
-  },
-  account: {
-    title: "Account",
-    description:
-      "Manage your watchlog account: email address, password, verification status and a download of your data.",
-    noindex: true,
-  },
-  auth: {
-    title: "Sign in",
-    description: "Sign in to your clubs, watchlists and tonight's pick.",
-  },
-  about: {
-    title: "About & credits",
-    description: "What watchlog is, how a movie night works, and the data and credits behind it.",
-  },
-  privacy: {
-    title: "Privacy",
-    description: "What watchlog keeps, why it keeps it, and the choices you have.",
-  },
-  terms: {
-    title: "Terms",
-    description: "The house rules for using watchlog.",
-  },
-  verifyEmail: {
-    title: "Confirm email",
-    description:
-      "Confirm your watchlog email address to unlock groups, invitations and movie nights.",
-    noindex: true,
-  },
-  forgotPassword: {
-    title: "Reset password",
-    description: "Request a password reset link for your watchlog account.",
-    noindex: true,
-  },
-  resetPassword: {
-    title: "Choose a new password",
-    description:
-      "Choose a new password for your watchlog account to get back to your clubs and watchlists.",
-    noindex: true,
-  },
-  start: {
-    title: "Start a movie night",
-    description:
-      "Open a movie-night room, share one link and let everyone vote. No account needed.",
-  },
-  groupJoin: {
-    title: "Join a group",
-    description:
-      "You're invited to a watchlog group. Open the link to see the crew and its watchlist.",
-    noindex: true,
-  },
-  join: {
-    title: "Join a movie night",
-    description:
-      "You have a seat in a watchlog movie night. Open the link, pick a name and join the room.",
-    noindex: true,
-  },
-  notFound: {
-    title: "Page not found",
-    description:
-      "This page isn't in the log. Head home, start a movie night or search for a film on watchlog.",
-    noindex: true,
-  },
-} as const satisfies Record<string, PageMetadata>;
+export const ROUTE_METADATA = routeMetadata.routes satisfies Record<string, PageMetadata>;
 
 export function groupPageMetadata(groupName: string | null): PageMetadata {
-  if (!groupName) {
-    return {
-      title: "Group",
-      description:
-        "A watchlog group: its shared watchlist, club scores and movie nights, all in one place.",
-    };
-  }
+  if (!groupName) return ROUTE_METADATA.group;
   return {
     title: groupName,
     description: `${groupName} on watchlog: the crew's shared watchlist, club scores and movie nights.`,
@@ -151,11 +68,7 @@ function lobbyMetadataContent(
           description:
             "Movie details for a watchlog movie-night room: synopsis, ratings and where to watch.",
         }
-      : {
-          title: "Room closed",
-          description:
-            "A watchlog movie-night room for readying up, voting on films and settling tonight's pick together.",
-        };
+      : ROUTE_METADATA.lobby;
   }
   const room = lobbyRoomPhrase(lobby);
   if (detailMovieId !== null) {

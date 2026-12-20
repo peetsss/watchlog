@@ -1,14 +1,21 @@
 const FONT_PRELOAD_PATTERN =
   /<link\b(?=[^>]*\srel=["']preload["'])(?=[^>]*\sas=["']font["'])[^>]*>\s*/gi;
+const CANONICAL_PATTERN = /<link\b(?=[^>]*\srel=["']canonical["'])[^>]*>\s*/gi;
+const ROBOTS_PATTERN = /<meta\b(?=[^>]*\sname=["']robots["'])[^>]*>\s*/gi;
 
 export const LOBBY_FONT_OVERRIDE =
   "<style>" +
   '.boot-shell,.boot-shell *{font-family:system-ui,-apple-system,"Segoe UI",sans-serif!important}' +
   'body:has(#root > .boot-shell){font-family:system-ui,-apple-system,"Segoe UI",sans-serif!important}' +
-  "</style>";
+  "</style>" +
+  '<meta name="robots" content="noindex" />';
 
 export function buildLobbyHtml(html) {
-  return html.replace(FONT_PRELOAD_PATTERN, "").replace("</head>", `${LOBBY_FONT_OVERRIDE}</head>`);
+  return html
+    .replace(FONT_PRELOAD_PATTERN, "")
+    .replace(CANONICAL_PATTERN, "")
+    .replace(ROBOTS_PATTERN, "")
+    .replace("</head>", `${LOBBY_FONT_OVERRIDE}</head>`);
 }
 
 function lobbyPreloadTags(bundle) {

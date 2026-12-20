@@ -98,6 +98,63 @@ async def test_built_spa_is_served_when_configured(test_database: Settings, tmp_
     assert health.text == "ok"
 
 
+async def test_spa_shells_render_route_metadata_before_javascript(test_database: Settings, tmp_path: Path) -> None:
+    shell_html = """<!doctype html>
+<html>
+  <head>
+    <title>Movie nights · watchlog</title>
+    <meta name="description" content="Default description" />
+    <meta property="og:title" content="Movie nights · watchlog" />
+    <meta property="og:description" content="Default description" />
+    <meta name="twitter:title" content="Movie nights · watchlog" />
+    <meta name="twitter:description" content="Default description" />
+    <link rel="canonical" href="https://watchlog.org/" />
+  </head>
+  <body><div id="root"></div></body>
+</html>"""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(shell_html, encoding="utf-8")
+    (dist / "lobby.html").write_text(shell_html, encoding="utf-8")
+
+    settings = test_database.model_copy(update={"frontend_dir": str(dist)})
+    app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            root = await client.get("/")
+            about = await client.get("/about")
+            account = await client.get("/account")
+            lobby = await client.get("/lobby/abc")
+            missing = await client.get("/not-a-page")
+
+    assert root.status_code == 200
+    assert root.text == shell_html
+    assert about.status_code == 200
+    assert "<title>About &amp; credits · watchlog</title>" in about.text
+    assert (
+        '<meta name="description" content="What watchlog is, how a movie night works, '
+        'and the data and credits behind it." />' in about.text
+    )
+    assert '<link rel="canonical" href="https://watchlog.org/about" />' in about.text
+    assert '<meta property="og:url" content="https://watchlog.org/about" />' in about.text
+    assert 'name="robots"' not in about.text
+    assert account.status_code == 200
+    assert "<title>Account · watchlog</title>" in account.text
+    assert '<meta name="robots" content="noindex" />' in account.text
+    assert 'rel="canonical"' not in account.text
+    assert 'property="og:url"' not in account.text
+    assert lobby.status_code == 200
+    assert "<title>Movie night · watchlog</title>" in lobby.text
+    assert '<meta name="robots" content="noindex" />' in lobby.text
+    assert 'rel="canonical"' not in lobby.text
+    assert missing.status_code == 404
+    assert "<title>Page not found · watchlog</title>" in missing.text
+    assert '<meta name="robots" content="noindex" />' in missing.text
+    assert 'rel="canonical"' not in missing.text
+
+
 async def test_built_spa_shell_and_text_assets_are_gzipped_for_gzip_clients(
     test_database: Settings, tmp_path: Path
 ) -> None:
@@ -147,14 +204,20 @@ async def test_lobby_routes_serve_the_lobby_variant_when_present(test_database: 
             group = await client.get("/groups/crew")
 
     assert lobby.status_code == 200
-    assert lobby.text == lobby_html
+    assert "<title>Movie night · watchlog</title>" in lobby.text
+    assert '<meta name="robots" content="noindex" />' in lobby.text
+    assert 'rel="canonical"' not in lobby.text
     assert lobby.headers["cache-control"] == "no-cache"
     assert lobby_nested.status_code == 404
-    assert lobby_nested.text == index_html
+    assert "<title>Page not found · watchlog</title>" in lobby_nested.text
+    assert '<meta name="robots" content="noindex" />' in lobby_nested.text
+    assert 'rel="canonical"' not in lobby_nested.text
     assert home.status_code == 200
     assert home.text == index_html
     assert group.status_code == 200
-    assert group.text == index_html
+    assert "<title>Group · watchlog</title>" in group.text
+    assert '<link rel="canonical" href="https://watchlog.org/groups/crew" />' in group.text
+    assert 'name="robots"' not in group.text
 
 
 async def test_malformed_percent_encoded_lobby_path_serves_the_lobby_shell_safely(
@@ -227,4 +290,6 @@ async def test_lobby_routes_fall_back_to_index_when_variant_absent(test_database
             lobby = await client.get("/lobby/abc")
 
     assert lobby.status_code == 200
-    assert lobby.text == index_html
+    assert "<title>Movie night · watchlog</title>" in lobby.text
+    assert '<meta name="robots" content="noindex" />' in lobby.text
+    assert 'rel="canonical"' not in lobby.text

@@ -1,13 +1,14 @@
 import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from html import escape
 from pathlib import Path
 from typing import Final
 from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, HTTPException, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.gzip import GZipMiddleware
@@ -36,6 +37,7 @@ from app.services.query_embedding import QueryEmbeddingService
 from app.services.session_service import SessionService
 
 SPA_ROUTES_FILE: Final[Path] = Path(__file__).with_name("spa_routes.json")
+PAGE_METADATA_FILE: Final[Path] = Path(__file__).with_name("page_metadata.json")
 
 
 class SpaRouteConfig(BaseModel):
@@ -43,8 +45,23 @@ class SpaRouteConfig(BaseModel):
     lobby_shell_prefix: str
 
 
+class PageShellMetadata(BaseModel):
+    title: str
+    description: str
+    noindex: bool = False
+
+
+class PageMetadataConfig(BaseModel):
+    site_url: str
+    routes: dict[str, PageShellMetadata]
+
+
 def _load_spa_route_config() -> SpaRouteConfig:
     return SpaRouteConfig.model_validate_json(SPA_ROUTES_FILE.read_text(encoding="utf-8"))
+
+
+def _load_page_metadata_config() -> PageMetadataConfig:
+    return PageMetadataConfig.model_validate_json(PAGE_METADATA_FILE.read_text(encoding="utf-8"))
 
 
 SPA_ROUTE_CONFIG: Final[SpaRouteConfig] = _load_spa_route_config()
@@ -52,11 +69,111 @@ SPA_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(pattern) for pattern in SPA_ROUTE_CONFIG.patterns
 )
 LOBBY_SHELL_PREFIX: Final[str] = SPA_ROUTE_CONFIG.lobby_shell_prefix
+PAGE_METADATA_CONFIG: Final[PageMetadataConfig] = _load_page_metadata_config()
+STATIC_SHELL_ROUTES: Final[dict[str, str]] = {
+    "auth": "auth",
+    "login": "auth",
+    "about": "about",
+    "privacy": "privacy",
+    "terms": "terms",
+    "verify-email": "verifyEmail",
+    "forgot-password": "forgotPassword",
+    "reset-password": "resetPassword",
+    "start": "start",
+    "search": "search",
+    "account": "account",
+    "groups": "groups",
+    "join/group": "groupJoin",
+}
 
 
 def _is_spa_route(path: str) -> bool:
     normalized = path.rstrip("/")
     return bool(normalized) and any(pattern.fullmatch(normalized) for pattern in SPA_ROUTE_PATTERNS)
+
+
+def _shell_metadata_key(path: str) -> str:
+    normalized = path.rstrip("/")
+    if normalized in STATIC_SHELL_ROUTES:
+        return STATIC_SHELL_ROUTES[normalized]
+    if re.fullmatch(r"groups/[^/]+", normalized):
+        return "group"
+    if re.fullmatch(r"lobby/[^/]+", normalized):
+        return "lobby"
+    if re.fullmatch(r"join/group/[^/]+", normalized):
+        return "groupJoin"
+    if re.fullmatch(r"join/(?!group(?:/|$))[^/]+", normalized):
+        return "join"
+    return "notFound"
+
+
+def _replace_meta_tag(
+    html_text: str,
+    attribute: str,
+    key: str,
+    content: str | None,
+) -> str:
+    pattern = re.compile(
+        rf"<meta\b(?=[^>]*\b{attribute}=[\"']{re.escape(key)}[\"'])[^>]*>",
+        re.IGNORECASE | re.DOTALL,
+    )
+    if content is None:
+        return pattern.sub("", html_text)
+    tag = f'<meta {attribute}="{key}" content="{escape(content, quote=True)}" />'
+    if pattern.search(html_text):
+        return pattern.sub(lambda _match: tag, html_text, count=1)
+    return html_text.replace("</head>", f"    {tag}\n  </head>", 1)
+
+
+def _apply_shell_metadata(html_text: str, metadata: PageShellMetadata, canonical_url: str) -> str:
+    if "</head>" not in html_text:
+        return html_text
+    page_title = f"{metadata.title} · watchlog"
+    rendered = re.sub(
+        r"<title>.*?</title>",
+        lambda _match: f"<title>{escape(page_title)}</title>",
+        html_text,
+        count=1,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if rendered == html_text and "<title>" not in rendered:
+        rendered = rendered.replace("</head>", f"    <title>{escape(page_title)}</title>\n  </head>", 1)
+    rendered = _replace_meta_tag(rendered, "name", "description", metadata.description)
+    rendered = _replace_meta_tag(rendered, "property", "og:title", page_title)
+    rendered = _replace_meta_tag(rendered, "property", "og:description", metadata.description)
+    rendered = _replace_meta_tag(rendered, "name", "twitter:title", page_title)
+    rendered = _replace_meta_tag(rendered, "name", "twitter:description", metadata.description)
+    rendered = _replace_meta_tag(rendered, "name", "robots", "noindex" if metadata.noindex else None)
+    rendered = _replace_meta_tag(rendered, "property", "og:url", None if metadata.noindex else canonical_url)
+    canonical_pattern = re.compile(
+        r"<link\b(?=[^>]*\brel=[\"']canonical[\"'])[^>]*>",
+        re.IGNORECASE | re.DOTALL,
+    )
+    if metadata.noindex:
+        rendered = canonical_pattern.sub("", rendered)
+    else:
+        canonical_tag = f'<link rel="canonical" href="{escape(canonical_url, quote=True)}" />'
+        if canonical_pattern.search(rendered):
+            rendered = canonical_pattern.sub(lambda _match: canonical_tag, rendered, count=1)
+        else:
+            rendered = rendered.replace("</head>", f"    {canonical_tag}\n  </head>", 1)
+    return rendered
+
+
+def _spa_shell_response(
+    shell_path: Path,
+    full_path: str,
+    status_code: int,
+) -> HTMLResponse:
+    metadata_key = _shell_metadata_key(full_path) if status_code == 200 else "notFound"
+    metadata = PAGE_METADATA_CONFIG.routes[metadata_key]
+    canonical_url = f"{PAGE_METADATA_CONFIG.site_url}/{full_path}"
+    rendered = _apply_shell_metadata(
+        shell_path.read_text(encoding="utf-8"),
+        metadata,
+        canonical_url,
+    )
+    return HTMLResponse(rendered, status_code=status_code, headers={"Cache-Control": "no-cache"})
 
 
 def create_app(
@@ -148,21 +265,14 @@ def create_app(
             if full_path and candidate.is_relative_to(frontend_dir.resolve()) and candidate.is_file():
                 return FileResponse(candidate)
             status_code = 200 if _is_spa_route(full_path) else 404
-            if (
-                status_code == 200
+            shell_path = (
+                lobby_index_path
+                if status_code == 200
                 and full_path.rstrip("/").startswith(LOBBY_SHELL_PREFIX)
                 and lobby_index_path.is_file()
-            ):
-                return FileResponse(
-                    lobby_index_path,
-                    status_code=status_code,
-                    headers={"Cache-Control": "no-cache"},
-                )
-            return FileResponse(
-                index_path,
-                status_code=status_code,
-                headers={"Cache-Control": "no-cache"},
+                else index_path
             )
+            return _spa_shell_response(shell_path, full_path, status_code)
     else:
         app.include_router(root.router)
 
