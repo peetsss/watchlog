@@ -111,7 +111,7 @@ class LobbyState(BaseModel):
     finalists: list[FinalistRef]
     picks_revealed: bool
     tie: bool
-    viewer_pick: int | None
+    viewer_picks: list[int]
     winner: MovieSummary | None
     winner_watch: WatchAvailability | None = None
     capabilities: Capabilities
@@ -124,6 +124,7 @@ class LobbyStateEnvelope(BaseModel):
 
 class LobbyActionRequest(BaseModel):
     movie_id: int | None = None
+    movie_ids: list[int] | None = None
     choice: str | None = None
 
 

@@ -1518,16 +1518,12 @@
             "title": "Viewer Is Host",
             "type": "boolean"
           },
-          "viewer_pick": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Viewer Pick"
+          "viewer_picks": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Viewer Picks",
+            "type": "array"
           },
           "viewer_ready": {
             "title": "Viewer Ready",
@@ -1617,7 +1613,7 @@
           "finalists",
           "picks_revealed",
           "tie",
-          "viewer_pick",
+          "viewer_picks",
           "winner",
           "capabilities"
         ],
@@ -4617,6 +4613,20 @@
                       }
                     ],
                     "title": "Movie Id"
+                  },
+                  "movie_ids": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Movie Ids"
                   }
                 },
                 "title": "LobbyActionRequest",

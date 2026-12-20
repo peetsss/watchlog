@@ -99,11 +99,12 @@ def _game_from_rows(
         if participant_id in player_ids:
             votes_by_movie.setdefault(vote.movie_id, {})[participant_id] = vote.choice
 
-    picks_by_player: dict[str, int] = {}
+    picked_movies: dict[str, set[int]] = {}
     for pick in picks:
         participant_id = str(pick.participant_id)
         if participant_id in player_ids:
-            picks_by_player[participant_id] = pick.movie_id
+            picked_movies.setdefault(participant_id, set()).add(pick.movie_id)
+    picks_by_player = {participant_id: frozenset(movies) for participant_id, movies in picked_movies.items()}
 
     return engine.Game(
         status=lobby.status,
@@ -185,7 +186,8 @@ def _pick_rows(lobby_id: UUID, after: engine.Game) -> list[LobbyPick]:
             participant_id=UUID(participant_id),
             movie_id=movie_id,
         )
-        for participant_id, movie_id in after.picks.items()
+        for participant_id, movie_ids in after.picks.items()
+        for movie_id in sorted(movie_ids)
     ]
 
 
@@ -311,11 +313,12 @@ async def merge_participant(db: AsyncSession, lobby: Lobby, source: LobbyPartici
         if existing_vote is None:
             vote.participant_id = target.id
 
-    source_pick = await db.scalar(select(LobbyPick).where(LobbyPick.participant_id == source.id))
-    if source_pick is not None:
-        existing_pick = await db.scalar(select(LobbyPick).where(LobbyPick.participant_id == target.id))
-        if existing_pick is None:
+    source_picks = list(await db.scalars(select(LobbyPick).where(LobbyPick.participant_id == source.id)))
+    target_movie_ids = set(await db.scalars(select(LobbyPick.movie_id).where(LobbyPick.participant_id == target.id)))
+    for source_pick in source_picks:
+        if source_pick.movie_id not in target_movie_ids:
             source_pick.participant_id = target.id
+            target_movie_ids.add(source_pick.movie_id)
 
     source_ideas = list(
         await db.scalars(

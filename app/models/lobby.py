@@ -199,5 +199,5 @@ class LobbyPick(Base):
     movie_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("movies.id", ondelete="RESTRICT"),
-        nullable=False,
+        primary_key=True,
     )

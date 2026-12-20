@@ -1275,8 +1275,8 @@ export interface components {
             viewer_ideas: components["schemas"]["LobbyIdeaRef"][];
             /** Viewer Is Host */
             viewer_is_host: boolean;
-            /** Viewer Pick */
-            viewer_pick: number | null;
+            /** Viewer Picks */
+            viewer_picks: number[];
             /** Viewer Ready */
             viewer_ready: boolean;
             /** Viewer Vote */
@@ -2847,6 +2847,8 @@ export interface operations {
                     choice?: string | null;
                     /** Movie Id */
                     movie_id?: number | null;
+                    /** Movie Ids */
+                    movie_ids?: number[] | null;
                 };
             };
         };

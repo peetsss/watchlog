@@ -37,6 +37,7 @@ from app.schemas.lobby import (
     IdeaVocabulary,
     JoinPreview,
     JoinPreviewEnvelope,
+    LobbyActionRequest,
     LobbyIdeaIn,
     LobbyIdeaRef,
     LobbyIdeasRequest,
@@ -244,6 +245,7 @@ def test_lobby_contract_fields() -> None:
     assert _fields(LobbyIdeasRequest) == {"ideas"}
     assert _fields(IdeaVocabulary) == {"genres", "decades"}
     assert _fields(FinalistRef) == {"movie", "pick_count", "viewer_picked", "watch"}
+    assert _fields(LobbyActionRequest) == {"movie_id", "movie_ids", "choice"}
     assert _fields(Capabilities) == {
         "can_start",
         "can_unready",
@@ -289,7 +291,7 @@ def test_lobby_contract_fields() -> None:
         "finalists",
         "picks_revealed",
         "tie",
-        "viewer_pick",
+        "viewer_picks",
         "winner",
         "winner_watch",
         "capabilities",

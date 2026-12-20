@@ -236,6 +236,9 @@ class LobbySnapshot:
             )
         ]
         pick_counts = _pick_counts(lobby, picks)
+        viewer_participant_id = str(viewer_participant.id)
+        viewer_pick_set = picks.get(viewer_participant_id, frozenset())
+        viewer_picks = [movie_id for movie_id in finalist_ids if movie_id in viewer_pick_set]
         finalists = _finalist_refs(
             lobby,
             finalist_ids,
@@ -243,7 +246,7 @@ class LobbySnapshot:
             watch_by_movie,
             picks,
             pick_counts,
-            str(viewer_participant.id),
+            viewer_participant_id,
         )
         total_votes, vote_tally, ballot = _vote_section(lobby, ordered, current_id, current_votes)
         submitted_count = _submitted_count(lobby, current_id, total_votes, picks)
@@ -291,7 +294,7 @@ class LobbySnapshot:
             finalists=finalists,
             picks_revealed=lobby.picks_revealed,
             tie=tie,
-            viewer_pick=picks.get(str(viewer_participant.id)),
+            viewer_picks=viewer_picks,
             winner=_movie_ref(movies.get(lobby.winner_movie_id)) if lobby.winner_movie_id is not None else None,
             winner_watch=watch_by_movie.get(lobby.winner_movie_id) if lobby.winner_movie_id is not None else None,
             capabilities=capabilities(lobby, viewer_is_host, viewer_participant.is_ready),
@@ -420,9 +423,13 @@ def _player_refs(lobby: Lobby, ordered: list[LobbyParticipant]) -> list[PlayerRe
     ]
 
 
-def _pick_map(participants: list[LobbyParticipant], picks: list[LobbyPick]) -> dict[str, int]:
+def _pick_map(participants: list[LobbyParticipant], picks: list[LobbyPick]) -> dict[str, frozenset[int]]:
     participant_ids = {participant.id for participant in participants}
-    return {str(pick.participant_id): pick.movie_id for pick in picks if pick.participant_id in participant_ids}
+    picked_movies: dict[str, set[int]] = {}
+    for pick in picks:
+        if pick.participant_id in participant_ids:
+            picked_movies.setdefault(str(pick.participant_id), set()).add(pick.movie_id)
+    return {participant_id: frozenset(movie_ids) for participant_id, movie_ids in picked_movies.items()}
 
 
 def _vote_map(participants: list[LobbyParticipant], votes: list[LobbyVote]) -> dict[int, dict[str, str]]:
@@ -435,12 +442,13 @@ def _vote_map(participants: list[LobbyParticipant], votes: list[LobbyVote]) -> d
     return result
 
 
-def _pick_counts(lobby: Lobby, picks: dict[str, int]) -> dict[int, int] | None:
+def _pick_counts(lobby: Lobby, picks: Mapping[str, frozenset[int]]) -> dict[int, int] | None:
     if not lobby.picks_revealed:
         return None
     counts: dict[int, int] = {}
-    for movie_id in picks.values():
-        counts[movie_id] = counts.get(movie_id, 0) + 1
+    for movie_ids in picks.values():
+        for movie_id in movie_ids:
+            counts[movie_id] = counts.get(movie_id, 0) + 1
     return counts
 
 
@@ -482,11 +490,12 @@ def _finalist_refs(
     finalist_ids: tuple[int, ...],
     movies: Mapping[int, Movie],
     watch_by_movie: Mapping[int, WatchAvailability],
-    picks: Mapping[str, int],
+    picks: Mapping[str, frozenset[int]],
     pick_counts: dict[int, int] | None,
     viewer_participant_id: str,
 ) -> list[FinalistRef]:
     finalists: list[FinalistRef] = []
+    viewer_picks = picks.get(viewer_participant_id, frozenset())
     for movie_id in finalist_ids:
         movie = movies.get(movie_id)
         if movie is None:
@@ -495,18 +504,23 @@ def _finalist_refs(
             FinalistRef(
                 movie=MovieSummary.model_validate(movie),
                 pick_count=pick_counts.get(movie_id, 0) if pick_counts is not None else None,
-                viewer_picked=picks.get(viewer_participant_id) == movie_id,
+                viewer_picked=movie_id in viewer_picks,
                 watch=watch_by_movie.get(movie_id),
             )
         )
     return finalists
 
 
-def _submitted_count(lobby: Lobby, current_id: int | None, total_votes: int, picks: dict[str, int]) -> int:
+def _submitted_count(
+    lobby: Lobby,
+    current_id: int | None,
+    total_votes: int,
+    picks: Mapping[str, frozenset[int]],
+) -> int:
     if lobby.status == rules.PLAYING and current_id is not None:
         return total_votes
     if lobby.status == rules.FINAL_ROUND:
-        return len(picks)
+        return sum(1 for movie_ids in picks.values() if movie_ids)
     return 0
 
 

@@ -77,18 +77,22 @@ def test_tie_requires_two_positive_equal_pick_counts(
 def test_pick_and_vote_maps_drop_rows_from_removed_participants() -> None:
     kept, removed = uuid4(), uuid4()
     participants = [SimpleNamespace(id=kept)]
-    picks = [SimpleNamespace(participant_id=kept, movie_id=7), SimpleNamespace(participant_id=removed, movie_id=8)]
+    picks = [
+        SimpleNamespace(participant_id=kept, movie_id=7),
+        SimpleNamespace(participant_id=kept, movie_id=8),
+        SimpleNamespace(participant_id=removed, movie_id=9),
+    ]
     votes = [
         SimpleNamespace(participant_id=kept, movie_id=7, choice="interested"),
         SimpleNamespace(participant_id=removed, movie_id=7, choice="watched"),
     ]
 
-    assert _pick_map(participants, picks) == {str(kept): 7}
+    assert _pick_map(participants, picks) == {str(kept): frozenset({7, 8})}
     assert _vote_map(participants, votes) == {7: {str(kept): "interested"}}
 
 
 def test_pick_counts_only_exist_after_reveal() -> None:
-    picks = {"a": 7, "b": 7, "c": 8}
+    picks = {"a": frozenset({7}), "b": frozenset({7}), "c": frozenset({8})}
 
     assert _pick_counts(SimpleNamespace(picks_revealed=False), picks) is None
     assert _pick_counts(SimpleNamespace(picks_revealed=True), picks) == {7: 2, 8: 1}
@@ -114,11 +118,19 @@ def test_vote_section_counts_only_revealed_current_votes() -> None:
     assert [(entry.participant_id, entry.choice) for entry in ballot] == [(str(participant.id), "interested")]
 
 
-def test_submitted_count_follows_the_phase() -> None:
-    assert _submitted_count(SimpleNamespace(status=rules.PLAYING), 7, 3, {"a": 7}) == 3
-    assert _submitted_count(SimpleNamespace(status=rules.PLAYING), None, 3, {"a": 7}) == 0
-    assert _submitted_count(SimpleNamespace(status=rules.FINAL_ROUND), None, 3, {"a": 7}) == 1
-    assert _submitted_count(SimpleNamespace(status=rules.READY), None, 3, {"a": 7}) == 0
+def test_submitted_count_follows_the_phase_and_counts_non_empty_pick_sets() -> None:
+    assert _submitted_count(SimpleNamespace(status=rules.PLAYING), 7, 3, {"a": frozenset({7})}) == 3
+    assert _submitted_count(SimpleNamespace(status=rules.PLAYING), None, 3, {"a": frozenset({7})}) == 0
+    assert (
+        _submitted_count(
+            SimpleNamespace(status=rules.FINAL_ROUND),
+            None,
+            3,
+            {"a": frozenset({7}), "b": frozenset()},
+        )
+        == 1
+    )
+    assert _submitted_count(SimpleNamespace(status=rules.READY), None, 3, {"a": frozenset({7})}) == 0
 
 
 async def test_load_many_batches_watch_availability_and_slices_per_lobby(
