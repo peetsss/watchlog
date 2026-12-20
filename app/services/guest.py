@@ -52,14 +52,26 @@ async def claim_guest(
     if guest.expires_at is not None and guest.expires_at <= now:
         return None, []
 
-    await personal_list.merge_guest_seen_entries(db, guest.id, user.id)
     participants = list(await db.scalars(select(LobbyParticipant).where(LobbyParticipant.guest_id == guest.id)))
     lobby_ids = sorted({participant.lobby_id for participant in participants}, key=str)
+    lobbies = (
+        list(
+            await db.scalars(
+                select(Lobby)
+                .where(Lobby.id.in_(lobby_ids))
+                .order_by(Lobby.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        if lobby_ids
+        else []
+    )
+    lobbies_by_id = {lobby.id: lobby for lobby in lobbies}
+    await personal_list.merge_guest_seen_entries(db, guest.id, user.id)
     outcomes: list[lobby_store.SaveOutcome] = []
     for lobby_id in lobby_ids:
-        lobby = await db.scalar(
-            select(Lobby).where(Lobby.id == lobby_id).with_for_update().execution_options(populate_existing=True)
-        )
+        lobby = lobbies_by_id.get(lobby_id)
         if lobby is None:
             continue
         participant = await db.scalar(

@@ -284,6 +284,7 @@ async def vote(
         apply=apply,
         reason="vote",
         precondition=precondition,
+        lock_group=True,
     )
     if accepted and choice == rules.WATCHED:
         if viewer.user_id is not None:

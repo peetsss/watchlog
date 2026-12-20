@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.tmdb import AsyncMovieClient
 from app.core.errors import AppError
-from app.models.group import GroupMembership, GroupMovie
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.movie import Movie
 from app.models.personal import GuestSeenEntry
 from app.models.personal import PersonalEntry as PersonalEntryRecord
@@ -104,10 +104,9 @@ async def _write_entry(
     db: AsyncSession,
     user_id: int,
     movie_id: int,
-    status: str,
-    score: float | None,
+    normalized_status: PersonalStatus,
+    score_value: Decimal | None,
 ) -> PersonalEntryRecord:
-    normalized_status, score_value = normalize_entry_state(status, score)
     now = datetime.now(UTC)
     entry = await _find_entry(db, user_id, movie_id, lock=True)
     if entry is not None:
@@ -169,34 +168,36 @@ async def merge_guest_seen_entries(db: AsyncSession, guest_id: UUID, user_id: in
             select(GuestSeenEntry)
             .where(GuestSeenEntry.guest_id == guest_id)
             .order_by(GuestSeenEntry.movie_id, GuestSeenEntry.id)
-            .with_for_update()
         )
     )
     for row in rows:
         await ensure_seen_entry(db, user_id, row.movie_id)
+        await db.execute(select(GuestSeenEntry.id).where(GuestSeenEntry.id == row.id).with_for_update())
         await db.delete(row)
     if rows:
         await db.flush()
 
 
-async def _affected_group_ids(db: AsyncSession, user_id: int, movie_id: int) -> list[UUID]:
+async def _lock_affected_groups(db: AsyncSession, user_id: int, movie_id: int) -> list[UUID]:
     rows = await db.scalars(
-        select(GroupMembership.group_id)
-        .join(GroupMovie, GroupMovie.group_id == GroupMembership.group_id)
+        select(Group.id)
+        .join(GroupMembership, GroupMembership.group_id == Group.id)
+        .join(GroupMovie, GroupMovie.group_id == Group.id)
         .join(User, User.id == GroupMembership.user_id)
         .where(
             GroupMembership.user_id == user_id,
             GroupMovie.movie_id == movie_id,
             User.is_active.is_(True),
         )
-        .distinct()
+        .order_by(Group.id)
+        .with_for_update(of=Group)
     )
-    return sorted(set(rows))
+    return list(rows)
 
 
-async def _recompute_groups_for_movie(db: AsyncSession, user_id: int, movie_id: int) -> None:
-    for group_id in await _affected_group_ids(db, user_id, movie_id):
-        await recompute_watched_statuses(db, group_id)
+async def _recompute_groups(db: AsyncSession, group_ids: list[UUID]) -> None:
+    for group_id in sorted(group_ids):
+        await recompute_watched_statuses(db, group_id, lock_group=False)
     await db.flush()
 
 
@@ -217,12 +218,13 @@ async def set_personal_entry(
     status: str,
     score: float | None,
 ) -> PersonalEntry:
-    normalize_entry_state(status, score)
+    normalized_status, score_value = normalize_entry_state(status, score)
     movie = await db.get(Movie, movie_id)
     if movie is None:
         raise AppError("Movie not found.", code="not_found", status_code=404)
-    entry = await _write_entry(db, user.id, movie.id, status, score)
-    await _recompute_groups_for_movie(db, user.id, movie.id)
+    group_ids = await _lock_affected_groups(db, user.id, movie.id)
+    entry = await _write_entry(db, user.id, movie.id, normalized_status, score_value)
+    await _recompute_groups(db, group_ids)
     return _entry_schema(entry, movie)
 
 
@@ -235,22 +237,24 @@ async def set_personal_entry_by_tmdb(
     score: float | None,
     client: AsyncMovieClient,
 ) -> PersonalEntry:
-    normalize_entry_state(status, score)
+    normalized_status, score_value = normalize_entry_state(status, score)
     if media_type not in MEDIA_TYPES:
         raise AppError("Unsupported media type.", code="invalid_request", status_code=422)
     movie = await get_or_create_movie(db, tmdb_id, media_type, client)
-    entry = await _write_entry(db, user.id, movie.id, status, score)
-    await _recompute_groups_for_movie(db, user.id, movie.id)
+    group_ids = await _lock_affected_groups(db, user.id, movie.id)
+    entry = await _write_entry(db, user.id, movie.id, normalized_status, score_value)
+    await _recompute_groups(db, group_ids)
     return _entry_schema(entry, movie)
 
 
 async def delete_personal_entry(db: AsyncSession, user: User, movie_id: int) -> None:
+    group_ids = await _lock_affected_groups(db, user.id, movie_id)
     entry = await _find_entry(db, user.id, movie_id, lock=True)
     if entry is None:
         return
     await db.delete(entry)
     await db.flush()
-    await _recompute_groups_for_movie(db, user.id, movie_id)
+    await _recompute_groups(db, group_ids)
 
 
 async def ensure_want_to_watch(db: AsyncSession, user: User, movie_id: int) -> PersonalEntryRecord:
@@ -271,6 +275,8 @@ async def upsert_watched_score(
     movie_id: int,
     score: float,
 ) -> PersonalEntryRecord:
-    entry = await _write_entry(db, user.id, movie_id, "watched", score)
-    await _recompute_groups_for_movie(db, user.id, movie_id)
+    normalized_status, score_value = normalize_entry_state("watched", score)
+    group_ids = await _lock_affected_groups(db, user.id, movie_id)
+    entry = await _write_entry(db, user.id, movie_id, normalized_status, score_value)
+    await _recompute_groups(db, group_ids)
     return entry

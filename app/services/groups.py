@@ -107,6 +107,7 @@ async def add_film(
     group_id = group.id
     user_id = user.id
     movie = await get_or_create_movie(db, tmdb_id, media_type, client)
+    await group_access.lock(db, group_id)
     existing = await db.scalar(
         select(GroupMovie.id).where(GroupMovie.group_id == group_id, GroupMovie.movie_id == movie.id)
     )
@@ -119,7 +120,7 @@ async def add_film(
     await db.flush()
     await personal_list.ensure_want_to_watch(db, user, movie.id)
     if existing is None:
-        await recompute_watched_statuses(db, group_id)
+        await recompute_watched_statuses(db, group_id, lock_group=False)
         await db.flush()
     return await _build_film(db, group_movie, user_id)
 

@@ -28,6 +28,8 @@ class AccountDeletion:
         group_ids = tuple(
             sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
         )
+        if group_ids:
+            session.execute(select(Group.id).where(Group.id.in_(group_ids)).order_by(Group.id).with_for_update())
         for group_id in group_ids:
             remaining = session.scalar(
                 select(func.count())
@@ -51,7 +53,7 @@ class AccountDeletion:
         session.execute(delete(GroupMembership).where(GroupMembership.user_id == user_id))
         session.execute(delete(SearchEvent).where(SearchEvent.viewer_key == f"member:{user_id}"))
         for group_id in group_ids:
-            recompute_watched_statuses_sync(session, group_id)
+            recompute_watched_statuses_sync(session, group_id, lock_group=False)
         session.delete(user)
         session.flush()
         return cls(user_id=user_id, group_ids=group_ids, events=events)
