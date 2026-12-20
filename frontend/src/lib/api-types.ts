@@ -1579,7 +1579,6 @@ export interface components {
              * @enum {string}
              */
             mode: "member" | "guest" | "anonymous";
-            stats: components["schemas"]["ViewerStats"] | null;
             viewer: components["schemas"]["SessionViewer"] | null;
         };
         /** SessionViewer */
@@ -1622,13 +1621,6 @@ export interface components {
         VerifyEmailRequest: {
             /** Token */
             token: string;
-        };
-        /** ViewerStats */
-        ViewerStats: {
-            /** Average Score */
-            average_score: number | null;
-            /** Titles Watched */
-            titles_watched: number;
         };
         /** VoteTally */
         VoteTally: {

@@ -56,7 +56,6 @@ function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
   return {
     status: "anonymous" as const,
     viewer: null,
-    stats: null,
     email: null,
     emailVerified: false,
     person: null,

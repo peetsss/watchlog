@@ -34,14 +34,12 @@ type SessionEnvelope = {
     email_verified: boolean;
     mode: "member" | "guest";
   };
-  stats: null | { titles_watched: number; average_score: number | null };
   email: null | string;
 };
 
 const anonymous: SessionEnvelope = {
   mode: "anonymous",
   viewer: null,
-  stats: null,
   email: null,
 };
 
@@ -56,7 +54,6 @@ const member: SessionEnvelope = {
     email_verified: true,
     mode: "member",
   },
-  stats: { titles_watched: 3, average_score: 8.2 },
   email: "alice@example.com",
 };
 
@@ -71,7 +68,6 @@ const guest: SessionEnvelope = {
     email_verified: false,
     mode: "guest",
   },
-  stats: null,
   email: null,
 };
 
@@ -187,7 +183,7 @@ describe("SessionProvider", () => {
     });
     expect(result.current.email).toBe("alice@example.com");
     expect(result.current.emailVerified).toBe(true);
-    expect(result.current.stats).toEqual({ titles_watched: 3, average_score: 8.2 });
+    expect(result.current).not.toHaveProperty("stats");
   });
 
   it("maps a guest session", async () => {
@@ -322,6 +318,7 @@ describe("SessionProvider", () => {
     });
     expectUserQueriesCleared(queryClient);
     expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(member);
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).not.toHaveProperty("stats");
     await waitFor(() => expect(result.current.person?.name).toBe("alice"));
   });
 
@@ -632,6 +629,7 @@ describe("SessionProvider", () => {
     clearSessionCache(queryClient);
 
     expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toEqual(anonymous);
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).not.toHaveProperty("stats");
     expectUserQueriesCleared(queryClient);
     await waitFor(() =>
       expect(queryClient.getQueryState(SESSION_QUERY_KEY)?.isInvalidated).toBe(true),

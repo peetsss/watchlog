@@ -10,7 +10,6 @@ from app.schemas.auth import (
     RegisterRequest,
     SessionEnvelope,
     SessionViewer,
-    ViewerStats,
 )
 from app.schemas.groups import (
     AddFilmRequest,
@@ -127,6 +126,15 @@ def test_openapi_carries_no_external_score_fields() -> None:
         assert forbidden not in document
 
 
+def test_openapi_has_no_session_stats() -> None:
+    from app.main import app
+
+    schemas = app.openapi()["components"]["schemas"]
+
+    assert "ViewerStats" not in schemas
+    assert set(schemas["SessionEnvelope"]["properties"]) == {"mode", "viewer", "email"}
+
+
 def test_auth_contract_fields() -> None:
     assert _fields(SessionViewer) == {
         "mode",
@@ -137,8 +145,7 @@ def test_auth_contract_fields() -> None:
         "is_guest",
         "email_verified",
     }
-    assert _fields(ViewerStats) == {"titles_watched", "average_score"}
-    assert _fields(SessionEnvelope) == {"mode", "viewer", "stats", "email"}
+    assert _fields(SessionEnvelope) == {"mode", "viewer", "email"}
     assert _fields(AccountExport) == {"exported_at", "profile", "groups", "film_scores"}
     assert _fields(CSRFResponse) == {"csrf_token"}
     assert CSRFResponse.model_fields["csrf_token"].serialization_alias == "csrfToken"

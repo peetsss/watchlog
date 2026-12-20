@@ -99,11 +99,6 @@ class ChangeEmailRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-class ViewerStats(BaseModel):
-    titles_watched: int
-    average_score: float | None
-
-
 class SessionViewer(BaseModel):
     mode: Literal["member", "guest"]
     id: str
@@ -117,7 +112,6 @@ class SessionViewer(BaseModel):
 class SessionEnvelope(BaseModel):
     mode: Literal["member", "guest", "anonymous"]
     viewer: SessionViewer | None
-    stats: ViewerStats | None
     email: str | None
 
 

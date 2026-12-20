@@ -2738,16 +2738,6 @@
             "title": "Mode",
             "type": "string"
           },
-          "stats": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ViewerStats"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "viewer": {
             "anyOf": [
               {
@@ -2762,7 +2752,6 @@
         "required": [
           "mode",
           "viewer",
-          "stats",
           "email"
         ],
         "title": "SessionEnvelope",
@@ -2868,31 +2857,6 @@
           "token"
         ],
         "title": "VerifyEmailRequest",
-        "type": "object"
-      },
-      "ViewerStats": {
-        "properties": {
-          "average_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Average Score"
-          },
-          "titles_watched": {
-            "title": "Titles Watched",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "titles_watched",
-          "average_score"
-        ],
-        "title": "ViewerStats",
         "type": "object"
       },
       "VoteTally": {

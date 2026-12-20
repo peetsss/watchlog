@@ -105,7 +105,6 @@ async def _claim_request_guest(
 
 
 async def _finish_member_sign_in(
-    db: AsyncSession,
     request: Request,
     settings: Settings,
     store: SessionStore,
@@ -121,7 +120,7 @@ async def _finish_member_sign_in(
         session_epoch=session_epoch,
     )
     request_session(request).issue(session_id, data)
-    return await session_envelope(db, user)
+    return session_envelope(user)
 
 
 @router.get(
@@ -153,7 +152,7 @@ async def session(
     response.headers["Cache-Control"] = "no-store"
     user = await resolve_member(db, data)
     if user is not None:
-        return await session_envelope(db, user)
+        return session_envelope(user)
     guest = await resolve_guest(db, data, settings, touch=False)
     if guest is not None:
         return guest_session_envelope(guest)
@@ -218,7 +217,6 @@ async def register(
         await account_service.queue_verification_email(db, settings, user)
         await _claim_request_guest(db, unit, request, user)
     return await _finish_member_sign_in(
-        db,
         request,
         settings,
         store,
@@ -250,7 +248,6 @@ async def login(
         async with unit.transaction():
             await _claim_request_guest(db, unit, request, user)
     return await _finish_member_sign_in(
-        db,
         request,
         settings,
         store,

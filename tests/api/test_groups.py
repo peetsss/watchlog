@@ -620,33 +620,7 @@ async def test_scores_and_the_watched_rule(
         assert reset["status"] == "up_next"
 
         me = await client.get("/api/me")
-        assert me.json()["stats"] == {"titles_watched": 0, "average_score": None}
-
-
-async def test_viewer_stats_count_group_watched_titles(
-    client: AsyncClient,
-    movie_factory: Callable[..., int],
-) -> None:
-    await register_member(client)
-    first = await create_group(client, "First Club")
-    second = await create_group(client, "Second Club")
-    movie_factory(tmdb_id=27205, title="Inception")
-    movie_factory(tmdb_id=157336, title="Interstellar")
-
-    first_film = await add_film(client, first["id"], 27205)
-    second_film = await add_film(client, second["id"], 27205)
-    other_film = await add_film(client, first["id"], 157336)
-    await score_film(client, first["id"], first_film["id"], 8.0)
-    await score_film(client, second["id"], second_film["id"], 6.0)
-    await score_film(client, first["id"], other_film["id"], 4.0)
-
-    me = await client.get("/api/me")
-
-    assert me.status_code == 200
-    assert me.json()["stats"] == {"titles_watched": 2, "average_score": 5.5}
-    session = await client.get("/api/auth/session")
-    assert session.status_code == 200
-    assert session.json()["stats"] == {"titles_watched": 2, "average_score": 5.5}
+        assert "stats" not in me.json()
 
 
 async def test_club_score_rounds_half_up(
