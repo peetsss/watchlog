@@ -168,7 +168,7 @@ try {
   await page.getByRole("button", { name: /Finish the reel/ }).click();
   await page.getByRole("heading", { name: /1 movie. One stage./ }).waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: "Select Inception" }).click();
-  await page.getByRole("button", { name: /Lock in Inception/ }).click();
+  await page.getByRole("button", { name: "Lock in 1 movie" }).click();
   await page.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: /Roll the pick/ }).click();
   await page.locator(".premiere-winner").waitFor({ timeout: 10_000 });

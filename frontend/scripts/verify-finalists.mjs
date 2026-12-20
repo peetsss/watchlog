@@ -86,13 +86,13 @@ function fixture(count, classic) {
           <header class="premiere-final-head">
             <p class="eyebrow">Final round · Friday Film Club</p>
             <h1 class="display">${count} movies. <em>One stage.</em></h1>
-            <p class="lede">${count} movies made it through. Choose the one you want to see; the room will do the rest.</p>
+            <p class="lede">${count} ${count === 1 ? "movie" : "movies"} made it through. Pick every movie you'd watch — a movie needs everyone's pick to win.</p>
           </header>
           <div class="premiere-lineup">${cards}</div>
         </div>
         <div class="premiere-bar">
-          <div class="premiere-status">Pick a movie to begin.</div>
-          <button type="button" class="btn btn-primary btn-md">Lock in your movie</button>
+          <div class="premiere-status">Pick at least one movie to lock in.</div>
+          <button type="button" class="btn btn-primary btn-md" disabled>Lock in 0 movies</button>
         </div>
       </section>
     </div>
