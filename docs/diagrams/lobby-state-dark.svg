@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 960 620" width="960" height="620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="lobby-state-dark-title lobby-state-dark-desc" id="lobby-state-dark-root">
         <title id="lobby-state-dark-title">watchlog lobby state machine</title>
-        <desc id="lobby-state-dark-desc">A lobby moves from ready to playing, then to the final round or finished. The host starts, advances, ends and restarts; any player can call next round after a reveal; finalize is host-only until every pick is in, then any player may trigger it. The pool is 25 movies, finalists cap at 10, and ties go to the lower movie id.</desc>
+        <desc id="lobby-state-dark-desc">A lobby moves from ready to playing, then to the final round or finished. The host starts, advances, ends and restarts; any player can call next round after a reveal; finalize is host-only before picks are revealed, then any player may trigger it. Finalists are picked as any non-empty subset and picks stay hidden until every player locks in; every finalist picked by every submitted player becomes a winner (possibly none). The pool is 25 movies and finalists cap at 10.</desc>
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
       #lobby-state-dark-root { --color-paper:   #2d3142;
@@ -49,7 +49,7 @@
         <text x="595" y="132" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">10 finalists</text>
 
         <rect x="708" y="54" width="90" height="14" rx="2" fill="#2d3142"/>
-        <text x="753" y="64" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">pick · reveal</text>
+        <text x="753" y="64" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">lock in · reveal</text>
 
         <rect x="696" y="252" width="108" height="14" rx="2" fill="#2d3142"/>
         <text x="750" y="262" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">finalize</text>
@@ -85,7 +85,7 @@
         <rect x="650" y="108" width="64" height="12" rx="2" fill="none" stroke="#f08a59" stroke-width="0.8" stroke-opacity="0.50"/>
         <text x="682" y="117" fill="#f08a59" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FINAL</text>
         <text x="745" y="148" fill="#f5f5f5" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Final round</text>
-        <text x="745" y="166" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">one pick per player</text>
+        <text x="745" y="166" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">multi-select · lock in</text>
 
         <!-- Node: finished -->
         <rect x="640" y="390" width="210" height="80" rx="6" fill="#2d3142"/>
@@ -93,7 +93,7 @@
         <rect x="650" y="398" width="56" height="12" rx="2" fill="none" stroke="#f5f5f5" stroke-width="0.8" stroke-opacity="0.40"/>
         <text x="678" y="407" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DONE</text>
         <text x="745" y="438" fill="#f5f5f5" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Finished</text>
-        <text x="745" y="456" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">winner · group watchlist</text>
+        <text x="745" y="456" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">winners · group watchlist</text>
 
         <!-- Rules callout -->
         <rect x="60" y="250" width="306" height="120" rx="6" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="0.8" fill-opacity="0.03" stroke-opacity="0.16"/>
@@ -101,8 +101,8 @@
         <text x="78" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">25 non-adult; watched group films excluded.</text>
         <text x="78" y="310" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Taste or random; popular fallback.</text>
         <text x="78" y="328" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Unanimous interested → finalist, cap 10.</text>
-        <text x="78" y="346" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Votes and picks hide until everyone acts.</text>
-        <text x="78" y="364" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Ties go to the lower movie id.</text>
+        <text x="78" y="346" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Votes hide until all vote; picks until all lock.</text>
+        <text x="78" y="364" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Every finalist all submitted players pick wins.</text>
 
         <!-- Who callout -->
         <rect x="390" y="250" width="230" height="120" rx="6" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="0.8" fill-opacity="0.03" stroke-opacity="0.16"/>
@@ -111,7 +111,7 @@
         <text x="408" y="308" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace">host</text>
         <text x="408" y="326" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">next-round after reveal</text>
         <text x="408" y="342" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace">any player</text>
-        <text x="408" y="360" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">finalize: host → any player</text>
+        <text x="408" y="360" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">finalize: host early; any after reveal</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="576" x2="920" y2="576" stroke="#f5f5f5" stroke-width="0.8" stroke-opacity="0.10"/>

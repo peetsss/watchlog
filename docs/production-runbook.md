@@ -207,7 +207,7 @@ docker compose exec api python scripts/backfill_credits.py --scope missing --lim
 - Watch availability comes from TMDB’s `/watch/providers`, powered by JustWatch.
   Snapshots live in `movie_watch_regions` and `movie_watch_providers`; the daily
   task refreshes group-watchlist providers and the worker prefetches active
-  finalists.
+  finalists and lobby winners.
 - `embed_movies.py` fills `movie_embeddings` for the configured model and
   digest. Dense retrieval is live; query-time hybrid is opt-in and defaults off.
   Compose defaults `WATCHLOG_OLLAMA_URL` to `host.docker.internal:11434`; the
