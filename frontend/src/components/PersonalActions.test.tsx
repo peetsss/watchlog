@@ -4,11 +4,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   entries: { current: [] as unknown[] },
+  listError: { current: null as Error | null },
+  listPending: { current: false },
+  refetch: vi.fn(),
   setEntry: vi.fn(),
 }));
 
 vi.mock("../lib/api-personal", () => ({
-  usePersonalList: () => ({ data: mocks.entries.current, isPending: false, isError: false }),
+  usePersonalList: () => ({
+    data: mocks.entries.current,
+    isPending: mocks.listPending.current,
+    isError: mocks.listError.current !== null,
+    error: mocks.listError.current,
+    refetch: mocks.refetch,
+  }),
   useSetPersonalEntry: () => ({ mutateAsync: mocks.setEntry, isPending: false }),
   useDeletePersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
@@ -32,6 +41,9 @@ function view(overrides: Parameters<typeof personalEntry>[0] = {}): PersonalEntr
 describe("PersonalActions", () => {
   beforeEach(() => {
     mocks.entries.current = [];
+    mocks.listError.current = null;
+    mocks.listPending.current = false;
+    mocks.refetch.mockReset();
     mocks.setEntry.mockReset();
     mocks.setEntry.mockResolvedValue(undefined);
   });
@@ -47,6 +59,23 @@ describe("PersonalActions", () => {
       target: { movieId: 1 },
       status: "want_to_watch",
     });
+  });
+
+  it("disables actions and shows the list error when the list query fails", async () => {
+    mocks.listError.current = new Error("Your list is unavailable.");
+    render(<PersonalActions movie={movie} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Your list is unavailable.");
+    for (const name of [
+      "Add Inception to Want to watch",
+      "Mark Inception as seen",
+      "Score Inception",
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.refetch).toHaveBeenCalledOnce();
+    expect(mocks.setEntry).not.toHaveBeenCalled();
   });
 
   it("renders the current state as pressed and disabled", () => {

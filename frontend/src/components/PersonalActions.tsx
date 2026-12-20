@@ -25,12 +25,15 @@ export function PersonalActions({
   const entry = findPersonalEntry(listQuery.data, movie);
   const target = personalEntryTarget(movie);
   const pending = setEntry.isPending;
-  const unavailable = pending || listQuery.isPending || target === null;
+  const listError = listQuery.isError
+    ? listQuery.error?.message || "Couldn't load your list. Try again."
+    : null;
+  const unavailable = pending || listQuery.isPending || listQuery.isError || target === null;
   const status = entry?.status ?? null;
   const watchedScore = status === "watched" ? (entry?.score ?? null) : null;
 
   const applyState = async (nextStatus: "want_to_watch" | "seen") => {
-    if (!target) return;
+    if (!target || unavailable) return;
     setError(null);
     try {
       await setEntry.mutateAsync({ target, status: nextStatus });
@@ -46,6 +49,9 @@ export function PersonalActions({
 
   const saveScore = async (score: number) => {
     if (!target) throw new Error("This movie is missing an identity.");
+    if (listQuery.isPending || listQuery.isError) {
+      throw new Error("Your list is unavailable.");
+    }
     setError(null);
     await setEntry.mutateAsync({ target, status: "watched", score });
     setEditingScore(false);
@@ -106,7 +112,18 @@ export function PersonalActions({
           <span>{watchedScore !== null ? watchedScore.toFixed(1) : "Score"}</span>
         </button>
       </fieldset>
-      {error ? (
+      {listError ? (
+        <div className="personal-actions-error" role="alert">
+          <p className="field-error">{listError}</p>
+          <button
+            type="button"
+            className="text-button subtle"
+            onClick={() => void listQuery.refetch()}
+          >
+            Try again
+          </button>
+        </div>
+      ) : error ? (
         <p className="field-error personal-actions-error" role="alert">
           {error}
         </p>
