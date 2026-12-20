@@ -5,17 +5,21 @@ from app.core.config import Settings
 from app.domain.lobby import rules
 from app.models.embedding import MovieEmbedding
 from app.models.group import Group, GroupMembership, GroupMovie
-from app.models.lobby import Lobby
+from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant
 from app.models.movie import Movie
 from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
-from app.services.lobby_pool import select_normal_pool
+from app.services.lobby_pool import select_idea_pool, select_normal_pool
 from app.services.recommendations import (
     TIER_POOL_OPTIONS,
     PoolOptions,
+    active_group_member_ids,
+    blend_taste_vectors,
     diverse_popular_pool,
     genre_diversity,
+    member_average_vector,
+    personal_taste_vector,
     popular_pool,
     random_pool,
     rank_by_centroid,
@@ -847,3 +851,472 @@ async def test_external_blend_weight_outside_range_is_rejected(db_session: Async
             size=2,
             pool_options=PoolOptions(deck_tier_enabled=True, external_blend_weight=weight),
         )
+
+
+async def test_personal_taste_vector_uses_watched_scores_at_or_above_seven(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    boundary = Movie(tmdb_id=2001, title="Boundary", media_type="movie")
+    below = Movie(tmdb_id=2002, title="Below", media_type="movie")
+    seen = Movie(tmdb_id=2003, title="Seen", media_type="movie")
+    wanted = Movie(tmdb_id=2004, title="Wanted", media_type="movie")
+    db_session.add_all([user, boundary, below, seen, wanted])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            PersonalEntry(user_id=user.id, movie_id=boundary.id, status="watched", score=7),
+            PersonalEntry(user_id=user.id, movie_id=below.id, status="watched", score=6),
+            PersonalEntry(user_id=user.id, movie_id=seen.id, status="seen", score=None),
+            PersonalEntry(user_id=user.id, movie_id=wanted.id, status="want_to_watch", score=None),
+            _embedding(boundary.id, _vector(1.0, 0.0), test_settings),
+            _embedding(below.id, _vector(0.0, 1.0), test_settings),
+            _embedding(seen.id, _vector(0.0, 0.0, 1.0), test_settings),
+            _embedding(wanted.id, _vector(0.0, 0.0, 0.0, 1.0), test_settings),
+        ]
+    )
+    await db_session.flush()
+
+    vector = await personal_taste_vector(
+        db_session,
+        user.id,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert vector is not None
+    assert vector[:4] == pytest.approx([1.0, 0.0, 0.0, 0.0])
+
+
+async def test_personal_taste_vector_skips_missing_and_mismatched_embeddings(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    matched = Movie(tmdb_id=2011, title="Matched", media_type="movie")
+    missing = Movie(tmdb_id=2012, title="Missing", media_type="movie")
+    wrong_digest = Movie(tmdb_id=2013, title="Wrong digest", media_type="movie")
+    wrong_model = Movie(tmdb_id=2014, title="Wrong model", media_type="movie")
+    db_session.add_all([user, matched, missing, wrong_digest, wrong_model])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            PersonalEntry(user_id=user.id, movie_id=matched.id, status="watched", score=8),
+            PersonalEntry(user_id=user.id, movie_id=missing.id, status="watched", score=8),
+            PersonalEntry(user_id=user.id, movie_id=wrong_digest.id, status="watched", score=8),
+            PersonalEntry(user_id=user.id, movie_id=wrong_model.id, status="watched", score=8),
+            _embedding(matched.id, _vector(0.6, 0.8), test_settings),
+            MovieEmbedding(
+                movie_id=wrong_digest.id,
+                model=test_settings.embedding_model,
+                model_digest="other-digest",
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=wrong_model.id,
+                model="other-model",
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.0, 1.0),
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    vector = await personal_taste_vector(
+        db_session,
+        user.id,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+    missing_only = User(username="bob", password_hash="unused")
+    db_session.add(missing_only)
+    await db_session.flush()
+    db_session.add(PersonalEntry(user_id=missing_only.id, movie_id=missing.id, status="watched", score=9))
+    await db_session.flush()
+
+    assert vector is not None
+    assert vector[:3] == pytest.approx([0.6, 0.8, 0.0])
+    assert (
+        await personal_taste_vector(
+            db_session,
+            missing_only.id,
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        )
+        is None
+    )
+
+
+async def test_member_average_weights_members_equally(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    alice = User(username="alice", password_hash="unused")
+    bob = User(username="bob", password_hash="unused")
+    carol = User(username="carol", password_hash="unused")
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
+    db_session.add_all([group, alice, bob, carol, inactive])
+    await db_session.flush()
+    for user in (alice, bob, carol, inactive):
+        await _join(db_session, group, user)
+    first = Movie(tmdb_id=2021, title="Alice one", media_type="movie")
+    second = Movie(tmdb_id=2022, title="Alice two", media_type="movie")
+    third = Movie(tmdb_id=2023, title="Bob", media_type="movie")
+    fourth = Movie(tmdb_id=2024, title="Inactive", media_type="movie")
+    unseen = Movie(tmdb_id=2025, title="Carol seen", media_type="movie")
+    db_session.add_all([first, second, third, fourth, unseen])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            PersonalEntry(user_id=alice.id, movie_id=first.id, status="watched", score=8),
+            PersonalEntry(user_id=alice.id, movie_id=second.id, status="watched", score=9),
+            PersonalEntry(user_id=bob.id, movie_id=third.id, status="watched", score=7),
+            PersonalEntry(user_id=carol.id, movie_id=unseen.id, status="seen", score=None),
+            PersonalEntry(user_id=inactive.id, movie_id=fourth.id, status="watched", score=10),
+            _embedding(first.id, _vector(1.0, 0.0), test_settings),
+            _embedding(second.id, _vector(1.0, 0.0), test_settings),
+            _embedding(third.id, _vector(0.0, 1.0), test_settings),
+            _embedding(fourth.id, _vector(0.0, 0.0, 1.0), test_settings),
+            _embedding(unseen.id, _vector(0.0, 0.0, 0.0, 1.0), test_settings),
+        ]
+    )
+    await db_session.flush()
+
+    member_ids = await active_group_member_ids(db_session, group.id)
+    vector = await member_average_vector(
+        db_session,
+        member_ids,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert member_ids == sorted([alice.id, bob.id, carol.id])
+    assert vector is not None
+    assert vector[:4] == pytest.approx([0.5, 0.5, 0.0, 0.0])
+
+
+def test_blend_taste_vectors_covers_switches_and_fallbacks() -> None:
+    group = [1.0, 0.0]
+    member = [0.0, 1.0]
+
+    both = blend_taste_vectors(group, member, use_group_taste=True, use_member_taste=True)
+    group_only = blend_taste_vectors(group, member, use_group_taste=True, use_member_taste=False)
+    member_only = blend_taste_vectors(group, member, use_group_taste=False, use_member_taste=True)
+    neither = blend_taste_vectors(group, member, use_group_taste=False, use_member_taste=False)
+    member_fallback = blend_taste_vectors(None, member, use_group_taste=True, use_member_taste=True)
+    group_fallback = blend_taste_vectors(group, None, use_group_taste=True, use_member_taste=True)
+
+    assert both is not None
+    assert both == pytest.approx([2 / 3, 1 / 3])
+    assert group_only == group
+    assert member_only == member
+    assert neither is None
+    assert member_fallback == member
+    assert group_fallback == group
+
+
+async def _switch_group_fixture(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    *,
+    with_group_signal: bool = True,
+    with_member_signal: bool = True,
+) -> tuple[Group, Movie, Movie, Movie, Movie, Movie, Movie, Movie]:
+    group = Group(name="Friday Film Club")
+    alice = User(username="alice", password_hash="unused")
+    db_session.add_all([group, alice])
+    await db_session.flush()
+    await _join(db_session, group, alice)
+    winner = Movie(tmdb_id=2101, title="Winner", media_type="movie", adult=False)
+    personal = Movie(tmdb_id=2102, title="Personal", media_type="movie", adult=True)
+    group_close = Movie(
+        tmdb_id=2103,
+        title="Group close",
+        media_type="movie",
+        adult=False,
+        popularity=10,
+    )
+    member_close = Movie(
+        tmdb_id=2104,
+        title="Member close",
+        media_type="movie",
+        adult=False,
+        popularity=20,
+    )
+    blend_close = Movie(
+        tmdb_id=2105,
+        title="Blend close",
+        media_type="movie",
+        adult=False,
+        popularity=30,
+    )
+    up_next = Movie(
+        tmdb_id=2106,
+        title="Up next",
+        media_type="movie",
+        adult=False,
+        popularity=40,
+    )
+    db_session.add_all([winner, personal, group_close, member_close, blend_close, up_next])
+    await db_session.flush()
+    if with_group_signal:
+        db_session.add_all(
+            [
+                GroupMovie(group_id=group.id, movie_id=winner.id, status="watched"),
+                Lobby(
+                    type="group",
+                    group_id=group.id,
+                    status="finished",
+                    pool=[],
+                    finalists=[],
+                    version=0,
+                    winner_movie_id=winner.id,
+                ),
+                _embedding(winner.id, _vector(1.0, 0.0), test_settings),
+            ]
+        )
+    if with_member_signal:
+        db_session.add_all(
+            [
+                PersonalEntry(user_id=alice.id, movie_id=personal.id, status="watched", score=8),
+                _embedding(personal.id, _vector(0.0, 1.0), test_settings),
+            ]
+        )
+    db_session.add_all(
+        [
+            GroupMovie(group_id=group.id, movie_id=up_next.id, status="up_next"),
+            _embedding(group_close.id, _vector(1.0, 0.0), test_settings),
+            _embedding(member_close.id, _vector(0.0, 1.0), test_settings),
+            _embedding(blend_close.id, _vector(2 / 3, 1 / 3), test_settings),
+        ]
+    )
+    await db_session.flush()
+    return group, winner, personal, group_close, member_close, blend_close, up_next, alice
+
+
+@pytest.mark.parametrize(
+    ("use_group_taste", "use_member_taste", "expected_first"),
+    [
+        (True, True, "blend"),
+        (True, False, "group"),
+        (False, True, "member"),
+    ],
+)
+async def test_group_pool_applies_switch_combinations(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    use_group_taste: bool,
+    use_member_taste: bool,
+    expected_first: str,
+) -> None:
+    group, _winner, _personal, group_close, member_close, blend_close, _up_next, _alice = await _switch_group_fixture(
+        db_session, test_settings
+    )
+
+    selection = await select_normal_pool(
+        db_session,
+        group_id=group.id,
+        size=2,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_group_taste=use_group_taste,
+        use_member_taste=use_member_taste,
+    )
+
+    expected = {"blend": blend_close, "group": group_close, "member": member_close}[expected_first]
+    assert selection.strategy == rules.POOL_TASTE
+    assert selection.movie_ids[0] == expected.id
+
+
+async def test_group_pool_both_switches_off_uses_diverse_popular_and_exclusions(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group, winner, _personal, _group_close, _member_close, _blend_close, up_next, _alice = await _switch_group_fixture(
+        db_session, test_settings
+    )
+
+    selection = await select_normal_pool(
+        db_session,
+        group_id=group.id,
+        size=2,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_group_taste=False,
+        use_member_taste=False,
+    )
+
+    assert selection.strategy == rules.POOL_POPULAR
+    assert selection.movie_ids[0] == up_next.id
+    assert winner.id not in selection.movie_ids
+
+
+@pytest.mark.parametrize(
+    ("with_group_signal", "with_member_signal", "expected_first", "expected_strategy"),
+    [
+        (True, False, "group", rules.POOL_TASTE),
+        (False, True, "member", rules.POOL_TASTE),
+        (False, False, "up_next", rules.POOL_POPULAR),
+    ],
+)
+async def test_group_pool_uses_one_usable_vector_or_falls_back_to_popular(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    with_group_signal: bool,
+    with_member_signal: bool,
+    expected_first: str,
+    expected_strategy: str,
+) -> None:
+    group, _winner, _personal, group_close, member_close, _blend_close, up_next, _alice = await _switch_group_fixture(
+        db_session,
+        test_settings,
+        with_group_signal=with_group_signal,
+        with_member_signal=with_member_signal,
+    )
+
+    selection = await select_normal_pool(
+        db_session,
+        group_id=group.id,
+        size=2,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_group_taste=True,
+        use_member_taste=True,
+    )
+
+    expected = {"group": group_close, "member": member_close, "up_next": up_next}[expected_first]
+    assert selection.strategy == expected_strategy
+    assert selection.movie_ids[0] == expected.id
+
+
+async def test_group_pool_falls_back_when_embeddings_are_missing_or_mismatched(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    alice = User(username="alice", password_hash="unused")
+    winner = Movie(tmdb_id=2111, title="Winner", media_type="movie", adult=False)
+    personal = Movie(tmdb_id=2112, title="Personal", media_type="movie", adult=False)
+    candidate = Movie(tmdb_id=2113, title="Candidate", media_type="movie", adult=False, popularity=5)
+    db_session.add_all([group, alice, winner, personal, candidate])
+    await db_session.flush()
+    await _join(db_session, group, alice)
+    db_session.add_all(
+        [
+            Lobby(
+                type="group",
+                group_id=group.id,
+                status="finished",
+                pool=[],
+                finalists=[],
+                version=0,
+                winner_movie_id=winner.id,
+            ),
+            PersonalEntry(user_id=alice.id, movie_id=personal.id, status="watched", score=9),
+            MovieEmbedding(
+                movie_id=winner.id,
+                model=test_settings.embedding_model,
+                model_digest="other-digest",
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            _embedding(candidate.id, _vector(1.0, 0.0), test_settings),
+        ]
+    )
+    await db_session.flush()
+
+    selection = await select_normal_pool(
+        db_session,
+        group_id=group.id,
+        size=1,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert selection.strategy == rules.POOL_POPULAR
+    assert selection.movie_ids == [candidate.id]
+
+
+async def test_group_idea_fill_uses_current_taste_switches(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group, _winner, _personal, group_close, member_close, blend_close, up_next, alice = await _switch_group_fixture(
+        db_session, test_settings
+    )
+    idea_movie = Movie(tmdb_id=2150, title="Idea Movie", media_type="movie", adult=False, popularity=1)
+    db_session.add(idea_movie)
+    await db_session.flush()
+    lobby = Lobby(
+        type="group",
+        group_id=group.id,
+        status="ready",
+        pool=[],
+        finalists=[],
+        version=0,
+        use_group_taste=True,
+        use_member_taste=True,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=alice.id, display_name=alice.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    db_session.add(
+        LobbyIdea(
+            lobby_id=lobby.id,
+            participant_id=seat.id,
+            kind="title",
+            value="Idea Movie",
+            normalized_value="title:idea movie",
+            position=0,
+        )
+    )
+    await db_session.flush()
+
+    both = await select_idea_pool(
+        db_session,
+        lobby,
+        size=6,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+    assert both is not None
+    assert both.movie_ids[0] == idea_movie.id
+    assert both.movie_ids[1] == blend_close.id
+    assert both.strategy == rules.POOL_TASTE
+
+    lobby.use_member_taste = False
+    group_only = await select_idea_pool(
+        db_session,
+        lobby,
+        size=6,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+    assert group_only is not None
+    assert group_only.movie_ids[0] == idea_movie.id
+    assert group_only.movie_ids[1] == group_close.id
+    assert group_only.strategy == rules.POOL_TASTE
+
+    lobby.use_group_taste = False
+    lobby.use_member_taste = False
+    popular = await select_idea_pool(
+        db_session,
+        lobby,
+        size=6,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+    assert popular is not None
+    assert popular.movie_ids[0] == idea_movie.id
+    assert popular.movie_ids[1] == up_next.id
+    assert popular.strategy == rules.POOL_POPULAR

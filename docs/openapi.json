@@ -302,6 +302,10 @@
             "title": "Can Advance",
             "type": "boolean"
           },
+          "can_change_taste": {
+            "title": "Can Change Taste",
+            "type": "boolean"
+          },
           "can_end": {
             "title": "Can End",
             "type": "boolean"
@@ -339,7 +343,8 @@
           "can_finalize",
           "can_end",
           "can_leave",
-          "can_restart"
+          "can_restart",
+          "can_change_taste"
         ],
         "title": "Capabilities",
         "type": "object"
@@ -426,6 +431,28 @@
               }
             ],
             "title": "Group Uuid"
+          },
+          "use_group_taste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Group Taste"
+          },
+          "use_member_taste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Member Taste"
           }
         },
         "title": "CreateLobbyRequest",
@@ -1538,6 +1565,14 @@
             "title": "Type",
             "type": "string"
           },
+          "use_group_taste": {
+            "title": "Use Group Taste",
+            "type": "boolean"
+          },
+          "use_member_taste": {
+            "title": "Use Member Taste",
+            "type": "boolean"
+          },
           "uuid": {
             "format": "uuid",
             "title": "Uuid",
@@ -1627,6 +1662,8 @@
           "player_count",
           "ready_count",
           "pool_strategy",
+          "use_group_taste",
+          "use_member_taste",
           "viewer_ideas",
           "word_cloud",
           "idea_count",
@@ -1760,6 +1797,34 @@
           "created_at"
         ],
         "title": "LobbySummary",
+        "type": "object"
+      },
+      "LobbyTasteFlagsRequest": {
+        "properties": {
+          "use_group_taste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Group Taste"
+          },
+          "use_member_taste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Member Taste"
+          }
+        },
+        "title": "LobbyTasteFlagsRequest",
         "type": "object"
       },
       "LoginRequest": {
@@ -4196,6 +4261,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LobbyTasteFlagsRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {
@@ -4746,6 +4828,28 @@
                       }
                     ],
                     "title": "Movie Ids"
+                  },
+                  "use_group_taste": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Use Group Taste"
+                  },
+                  "use_member_taste": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Use Member Taste"
                   }
                 },
                 "title": "LobbyActionRequest",

@@ -297,6 +297,7 @@ def test_lobby_contract_fields() -> None:
         "can_end",
         "can_leave",
         "can_restart",
+        "can_change_taste",
     }
     assert _fields(LobbyState) == {
         "uuid",
@@ -316,6 +317,8 @@ def test_lobby_contract_fields() -> None:
         "player_count",
         "ready_count",
         "pool_strategy",
+        "use_group_taste",
+        "use_member_taste",
         "viewer_ideas",
         "word_cloud",
         "idea_count",
@@ -362,7 +365,7 @@ def test_lobby_contract_fields() -> None:
         "created_at",
     }
     assert _fields(ActiveEnvelope) == {"active"}
-    assert _fields(CreateLobbyRequest) == {"group_uuid"}
+    assert _fields(CreateLobbyRequest) == {"group_uuid", "use_group_taste", "use_member_taste"}
 
 
 def test_personal_list_contract_fields() -> None:

@@ -101,6 +101,8 @@ async def create(
         viewer,
         settings,
         group=group,
+        use_group_taste=payload.use_group_taste if payload is not None else None,
+        use_member_taste=payload.use_member_taste if payload is not None else None,
         publisher=hub.publish,
     )
     return _state_response(lobby, status_code=status.HTTP_201_CREATED)

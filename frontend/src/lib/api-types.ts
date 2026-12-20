@@ -904,6 +904,8 @@ export interface components {
         Capabilities: {
             /** Can Advance */
             can_advance: boolean;
+            /** Can Change Taste */
+            can_change_taste: boolean;
             /** Can End */
             can_end: boolean;
             /** Can Finalize */
@@ -947,6 +949,10 @@ export interface components {
         CreateLobbyRequest: {
             /** Group Uuid */
             group_uuid?: string | null;
+            /** Use Group Taste */
+            use_group_taste?: boolean | null;
+            /** Use Member Taste */
+            use_member_taste?: boolean | null;
         };
         /** EmailRequest */
         EmailRequest: {
@@ -1336,6 +1342,10 @@ export interface components {
             submitted_count: number;
             /** Type */
             type: string;
+            /** Use Group Taste */
+            use_group_taste: boolean;
+            /** Use Member Taste */
+            use_member_taste: boolean;
             /**
              * Uuid
              * Format: uuid
@@ -1396,6 +1406,13 @@ export interface components {
              * Format: uuid
              */
             uuid: string;
+        };
+        /** LobbyTasteFlagsRequest */
+        LobbyTasteFlagsRequest: {
+            /** Use Group Taste */
+            use_group_taste?: boolean | null;
+            /** Use Member Taste */
+            use_member_taste?: boolean | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -2576,7 +2593,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LobbyTasteFlagsRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {
@@ -2960,6 +2981,10 @@ export interface operations {
                     movie_id?: number | null;
                     /** Movie Ids */
                     movie_ids?: number[] | null;
+                    /** Use Group Taste */
+                    use_group_taste?: boolean | null;
+                    /** Use Member Taste */
+                    use_member_taste?: boolean | null;
                 };
             };
         };

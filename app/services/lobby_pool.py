@@ -38,6 +38,8 @@ async def select_normal_pool(
     model: str | None = None,
     model_digest: str | None = None,
     exclude_movie_ids: Collection[int] = (),
+    use_group_taste: bool = True,
+    use_member_taste: bool = True,
     pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> recommendations.PoolSelection:
     if size < 1:
@@ -46,15 +48,77 @@ async def select_normal_pool(
     if group_id is not None:
         excluded |= await recommendations.watched_movie_ids(db, group_id)
     if group_id is None or model is None or model_digest is None:
-        return await _popular_selection(db, excluded, size, pool_options=pool_options)
+        return await select_popular_pool(db, excluded, size, pool_options=pool_options)
 
-    centroid = await recommendations.taste_centroid(db, group_id, model=model, model_digest=model_digest)
-    if centroid is None:
-        return await _popular_selection(db, excluded, size, pool_options=pool_options)
+    taste_vector = await _group_room_taste_vector(
+        db,
+        group_id,
+        model=model,
+        model_digest=model_digest,
+        use_group_taste=use_group_taste,
+        use_member_taste=use_member_taste,
+    )
+    selection = await select_taste_pool(
+        db,
+        taste_vector,
+        exclude_movie_ids=excluded,
+        size=size,
+        model=model,
+        model_digest=model_digest,
+        pool_options=pool_options,
+    )
+    if selection is not None:
+        return selection
+    return await select_popular_pool(db, excluded, size, pool_options=pool_options)
 
+
+async def _group_room_taste_vector(
+    db: AsyncSession,
+    group_id: UUID,
+    *,
+    model: str,
+    model_digest: str,
+    use_group_taste: bool,
+    use_member_taste: bool,
+) -> list[float] | None:
+    group_vector = (
+        await recommendations.group_taste_vector(db, group_id, model=model, model_digest=model_digest)
+        if use_group_taste
+        else None
+    )
+    member_vector = None
+    if use_member_taste:
+        member_ids = await recommendations.active_group_member_ids(db, group_id)
+        member_vector = await recommendations.member_average_vector(
+            db,
+            member_ids,
+            model=model,
+            model_digest=model_digest,
+        )
+    return recommendations.blend_taste_vectors(
+        group_vector,
+        member_vector,
+        use_group_taste=use_group_taste,
+        use_member_taste=use_member_taste,
+    )
+
+
+async def select_taste_pool(
+    db: AsyncSession,
+    taste_vector: Sequence[float] | None,
+    *,
+    exclude_movie_ids: Collection[int],
+    size: int,
+    model: str,
+    model_digest: str,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
+) -> recommendations.PoolSelection | None:
+    if taste_vector is None:
+        return None
+    excluded = set(exclude_movie_ids)
     taste = await recommendations.rank_by_centroid(
         db,
-        centroid,
+        taste_vector,
         exclude_movie_ids=excluded,
         size=(size + 1) // 2,
         model=model,
@@ -62,15 +126,17 @@ async def select_normal_pool(
         pool_options=pool_options,
     )
     if not taste:
-        return await _popular_selection(db, excluded, size, pool_options=pool_options)
+        return None
     diverse = await recommendations.diverse_popular_pool(
         db,
         exclude_movie_ids=excluded | set(taste),
         size=size,
         pool_options=pool_options,
     )
-    movie_ids = interleave(taste, diverse)[:size]
-    return recommendations.PoolSelection(movie_ids=movie_ids, strategy=rules.POOL_TASTE)
+    return recommendations.PoolSelection(
+        movie_ids=interleave(taste, diverse)[:size],
+        strategy=rules.POOL_TASTE,
+    )
 
 
 async def select_idea_pool(
@@ -132,6 +198,8 @@ async def select_idea_pool(
             model=model,
             model_digest=model_digest,
             exclude_movie_ids=excluded | set(selected),
+            use_group_taste=lobby.use_group_taste,
+            use_member_taste=lobby.use_member_taste,
             pool_options=pool_options,
         )
         strategy = fill.strategy
@@ -425,7 +493,7 @@ def _empty_fill_strategy(lobby: Lobby) -> str:
     return rules.POOL_TASTE if lobby.pool_strategy == rules.POOL_TASTE else rules.POOL_POPULAR
 
 
-async def _popular_selection(
+async def select_popular_pool(
     db: AsyncSession,
     excluded: Collection[int],
     size: int,

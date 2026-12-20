@@ -45,6 +45,8 @@ async def create_lobby(
     settings: Settings,
     *,
     group: Group | None = None,
+    use_group_taste: bool | None = None,
+    use_member_taste: bool | None = None,
     publisher: Publisher,
 ) -> LobbyState:
     unit = LobbyUnit(db, publisher)
@@ -56,6 +58,8 @@ async def create_lobby(
             embedding_model=settings.embedding_model,
             embedding_model_digest=settings.embedding_model_digest,
             pool_options=pool_options_from_settings(settings),
+            use_group_taste=use_group_taste,
+            use_member_taste=use_member_taste,
         )
         await unit.flush_changes()
         return await lobby_projection.get_state(db, lobby.id, host, settings)
@@ -102,6 +106,8 @@ async def execute_action(
             )
         elif action == action_specs.START.name:
             outcome = await lobby_actions.start_lobby(db, lobby_id, viewer, payload, settings=settings)
+        elif action == action_specs.TASTE.name:
+            outcome = await lobby_actions.taste_lobby(db, lobby_id, viewer, payload, settings=settings)
         else:
             outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload)
         unit.record(outcome)

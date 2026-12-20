@@ -19,6 +19,7 @@ from app.domain.lobby.actions import (
     READY,
     RESTART,
     START,
+    TASTE,
     UNREADY,
     VOTE,
     ActionEffect,
@@ -32,10 +33,18 @@ from app.domain.lobby.exceptions import (
     NotHostError,
 )
 from app.models.lobby import Lobby, LobbyParticipant
+from app.realtime.events import LobbyChanged
 from app.services import lobby_pool, personal_list
 from app.services.identity import Viewer
-from app.services.lobby_pipeline import perform_game_action, perform_removal
-from app.services.lobby_store import SaveOutcome, host_participant, load_game, participants
+from app.services.lobby_lock import LockedLobby
+from app.services.lobby_pipeline import perform_game_action, perform_removal, require_host, require_status
+from app.services.lobby_store import (
+    SaveOutcome,
+    host_participant,
+    load_game,
+    participant_for_viewer,
+    participants,
+)
 from app.services.recommendations import pool_options_from_settings
 
 Payload = Mapping[str, object]
@@ -80,6 +89,28 @@ def _choice(payload: Payload) -> str:
     if not isinstance(raw, str):
         raise InvalidChoiceError("choice must be a string")
     return raw
+
+
+def _bool_flag(payload: Payload, key: str) -> bool:
+    raw = payload[key]
+    if not isinstance(raw, bool):
+        raise InvalidChoiceError(f"{key} must be a boolean")
+    return raw
+
+
+def _taste_switches(lobby: Lobby, payload: Payload) -> tuple[bool, bool]:
+    keys = set(payload) - {"action"}
+    if not keys:
+        raise InvalidChoiceError("Provide use_group_taste or use_member_taste")
+    if keys - {"use_group_taste", "use_member_taste"}:
+        raise InvalidChoiceError("Unknown taste setting")
+    use_group_taste = _bool_flag(payload, "use_group_taste") if "use_group_taste" in keys else lobby.use_group_taste
+    use_member_taste = _bool_flag(payload, "use_member_taste") if "use_member_taste" in keys else lobby.use_member_taste
+    if lobby.type != rules.GROUP_LOBBY:
+        if use_group_taste:
+            raise InvalidChoiceError("Open rooms cannot enable group taste")
+        use_group_taste = False
+    return use_group_taste, use_member_taste
 
 
 async def mark_ready(
@@ -159,6 +190,43 @@ async def start_lobby(
         prepare=lambda db, lobby, current: _prepare_start(db, lobby, current, settings),
         apply=lambda game, participant: engine.start(game, game.ready | {str(participant.id)}),
         reason="start",
+    )
+
+
+async def taste_lobby(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+    *,
+    settings: Settings,
+) -> SaveOutcome:
+    locked = await LockedLobby.open(db, lobby_id, viewer)
+    lobby = locked.lobby
+    participant_for_viewer(locked.participants, viewer)
+    require_host(locked.participants, lobby, viewer)
+    require_status(lobby, *action_specs.TASTE.statuses)
+    use_group_taste, use_member_taste = _taste_switches(lobby, payload)
+    lobby.use_group_taste = use_group_taste
+    lobby.use_member_taste = use_member_taste
+    if lobby.type == rules.GROUP_LOBBY and lobby.group_id is not None:
+        selection = await lobby_pool.select_normal_pool(
+            db,
+            group_id=lobby.group_id,
+            model=settings.embedding_model,
+            model_digest=settings.embedding_model_digest,
+            use_group_taste=use_group_taste,
+            use_member_taste=use_member_taste,
+            pool_options=pool_options_from_settings(settings),
+        )
+        lobby.pool = selection.movie_ids
+        lobby.pool_strategy = selection.strategy
+    lobby.version += 1
+    await db.flush()
+    return SaveOutcome(
+        lobby=lobby,
+        changed=True,
+        event=LobbyChanged.changed(lobby.id, lobby.version, "taste"),
     )
 
 
@@ -333,6 +401,7 @@ LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
         unready,
     ),
     LobbyCommand(START),
+    LobbyCommand(TASTE),
     LobbyCommand(
         VOTE,
         vote,

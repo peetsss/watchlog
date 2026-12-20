@@ -12,13 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.domain.lobby import rules
 from app.models.embedding import EMBED_DIMENSIONS, MovieEmbedding
-from app.models.group import GroupMovie
+from app.models.group import GroupMembership, GroupMovie
 from app.models.lobby import Lobby
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
+from app.models.user import User
 from app.services import group_status
 from app.services.vector_index import configure_hnsw, embedding_matches
 
 MIN_TASTE_SCORE: Final[int] = 7
+GROUP_TASTE_WEIGHT: Final[float] = 2.0 / 3.0
 HNSW_MIN_DEPTH: Final[int] = 100
 HNSW_DEPTH_MULTIPLIER: Final[int] = 4
 POPULAR_CANDIDATE_MULTIPLIER: Final[int] = 8
@@ -135,7 +138,7 @@ async def taste_movie_ids(db: AsyncSession, group_id: UUID) -> list[int]:
     return sorted(movie_ids)
 
 
-async def taste_centroid(
+async def group_taste_vector(
     db: AsyncSession,
     group_id: UUID,
     *,
@@ -148,6 +151,81 @@ async def taste_centroid(
         model=model,
         model_digest=model_digest,
     )
+
+
+async def taste_centroid(
+    db: AsyncSession,
+    group_id: UUID,
+    *,
+    model: str,
+    model_digest: str,
+) -> list[float] | None:
+    return await group_taste_vector(db, group_id, model=model, model_digest=model_digest)
+
+
+async def personal_taste_vector(
+    db: AsyncSession,
+    user_id: int,
+    *,
+    model: str,
+    model_digest: str,
+) -> list[float] | None:
+    embeddings = await db.scalars(
+        select(MovieEmbedding.embedding)
+        .join(PersonalEntry, PersonalEntry.movie_id == MovieEmbedding.movie_id)
+        .where(
+            PersonalEntry.user_id == user_id,
+            PersonalEntry.status == "watched",
+            PersonalEntry.score.is_not(None),
+            PersonalEntry.score >= MIN_TASTE_SCORE,
+            *embedding_matches(model, model_digest, EMBED_DIMENSIONS),
+        )
+    )
+    return _mean_vectors(list(embeddings))
+
+
+async def active_group_member_ids(db: AsyncSession, group_id: UUID) -> list[int]:
+    user_ids = await db.scalars(
+        select(GroupMembership.user_id)
+        .join(User, User.id == GroupMembership.user_id)
+        .where(GroupMembership.group_id == group_id, User.is_active.is_(True))
+        .distinct()
+    )
+    return sorted(set(user_ids))
+
+
+async def member_average_vector(
+    db: AsyncSession,
+    user_ids: Sequence[int],
+    *,
+    model: str,
+    model_digest: str,
+) -> list[float] | None:
+    vectors: list[list[float]] = []
+    for user_id in sorted(set(user_ids)):
+        vector = await personal_taste_vector(db, user_id, model=model, model_digest=model_digest)
+        if vector is not None:
+            vectors.append(vector)
+    return _mean_vectors(vectors)
+
+
+def blend_taste_vectors(
+    group_vector: Sequence[float] | None,
+    member_vector: Sequence[float] | None,
+    *,
+    use_group_taste: bool,
+    use_member_taste: bool,
+) -> list[float] | None:
+    group = list(group_vector) if use_group_taste and group_vector is not None else None
+    member = list(member_vector) if use_member_taste and member_vector is not None else None
+    if group is not None and member is not None:
+        return [
+            GROUP_TASTE_WEIGHT * group_value + (1.0 - GROUP_TASTE_WEIGHT) * member_value
+            for group_value, member_value in zip(group, member, strict=True)
+        ]
+    if group is not None:
+        return group
+    return member
 
 
 async def centroid_for_movie_ids(
@@ -167,6 +245,10 @@ async def centroid_for_movie_ids(
             )
         )
     )
+    return _mean_vectors(embeddings)
+
+
+def _mean_vectors(embeddings: Sequence[Sequence[float]]) -> list[float] | None:
     if not embeddings:
         return None
     vectors = [[float(value) for value in embedding] for embedding in embeddings]

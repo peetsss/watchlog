@@ -29,7 +29,7 @@ from app.schemas.groups import (
     InviteLinkResponse,
     ScoreRequest,
 )
-from app.schemas.lobby import LobbyStateEnvelope
+from app.schemas.lobby import LobbyStateEnvelope, LobbyTasteFlagsRequest
 from app.services import groups as group_service
 from app.services import invites as invite_service
 from app.services import lobby_intents
@@ -79,6 +79,7 @@ async def create_group_lobby(
     db: SessionDep,
     settings: SettingsDep,
     hub: LobbyHubDep,
+    payload: LobbyTasteFlagsRequest | None = None,
 ) -> LobbyStateEnvelope:
     viewer = Viewer.for_user(context.user)
     state = await lobby_intents.create_lobby(
@@ -86,6 +87,8 @@ async def create_group_lobby(
         viewer,
         settings,
         group=context.group,
+        use_group_taste=payload.use_group_taste if payload is not None else None,
+        use_member_taste=payload.use_member_taste if payload is not None else None,
         publisher=hub.publish,
     )
     return LobbyStateEnvelope(lobby=state)

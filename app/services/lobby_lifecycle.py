@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.domain.lobby import actions as action_specs
 from app.domain.lobby import rules
 from app.domain.lobby.exceptions import (
@@ -27,6 +28,21 @@ from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
 from app.services.viewer_session import guest_is_active, lock_active_guest
 
 
+def resolve_taste_switches(
+    lobby_type: str,
+    use_group_taste: bool | None,
+    use_member_taste: bool | None,
+) -> tuple[bool, bool]:
+    if lobby_type == rules.GROUP_LOBBY:
+        return (
+            True if use_group_taste is None else use_group_taste,
+            True if use_member_taste is None else use_member_taste,
+        )
+    if use_group_taste:
+        raise AppError("Open rooms cannot enable group taste.", code="invalid_request", status_code=422)
+    return False, True if use_member_taste is None else use_member_taste
+
+
 async def create_lobby(
     db: AsyncSession,
     host: Viewer,
@@ -36,6 +52,8 @@ async def create_lobby(
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
     pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    use_group_taste: bool | None = None,
+    use_member_taste: bool | None = None,
 ) -> Lobby:
     guest_ids = set()
     if host.guest_id is not None:
@@ -63,11 +81,18 @@ async def create_lobby(
             raise AlreadyActiveLobbyError("This group already has an active room.")
 
     lobby_type = rules.GROUP_LOBBY if group is not None else rules.OPEN_LOBBY
+    resolved_group_taste, resolved_member_taste = resolve_taste_switches(
+        lobby_type,
+        use_group_taste,
+        use_member_taste,
+    )
     selection = await select_normal_pool(
         db,
         group_id=group.id if group is not None else None,
         model=embedding_model,
         model_digest=embedding_model_digest,
+        use_group_taste=resolved_group_taste,
+        use_member_taste=resolved_member_taste,
         pool_options=pool_options,
     )
     lobby = Lobby(
@@ -75,6 +100,8 @@ async def create_lobby(
         group_id=group.id if group is not None else None,
         status=rules.READY,
         pool_strategy=selection.strategy,
+        use_group_taste=resolved_group_taste,
+        use_member_taste=resolved_member_taste,
         pool=selection.movie_ids,
         pool_index=0,
         finalists=[],
@@ -178,6 +205,8 @@ async def restart_lobby(
             embedding_model=embedding_model,
             embedding_model_digest=embedding_model_digest,
             pool_options=pool_options,
+            use_group_taste=lobby.use_group_taste,
+            use_member_taste=lobby.use_member_taste,
         )
     else:
         user_ids = {participant.user_id for participant in current_participants if participant.user_id is not None}
@@ -208,6 +237,8 @@ async def restart_lobby(
             viewer,
             participants_override=tuple(viewers),
             pool_options=pool_options,
+            use_group_taste=False,
+            use_member_taste=lobby.use_member_taste,
         )
     return SaveOutcome(
         lobby=new_lobby,
