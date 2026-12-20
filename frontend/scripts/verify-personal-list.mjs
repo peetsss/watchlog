@@ -124,10 +124,6 @@ try {
   await register(page, username);
   await page.waitForLoadState("networkidle");
 
-  const group = await createGroupFromApi(context, `Verify List ${Date.now()}`);
-  groups.push(group);
-  await addFilmFromApi(context, group.id, 157336);
-
   const listResponse = await page.goto(`${base}/list`, { waitUntil: "networkidle" });
   check(
     "the /list route serves the SPA",
@@ -179,6 +175,18 @@ try {
   await assertNoOverflow(page, "empty My list has no horizontal overflow on mobile");
   await assertTargets(page, "mobile bottom nav targets are 44px", [".bottom-nav-link"]);
   await page.setViewportSize({ width: 1440, height: 1000 });
+
+  const group = await createGroupFromApi(context, `Verify List ${Date.now()}`);
+  groups.push(group);
+  await addFilmFromApi(context, group.id, 157336);
+  await page.goto(`${base}/list`, { waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "My list", level: 1 }).waitFor({ timeout: 10_000 });
+  check(
+    "adding a film to a group adds it to My list as Want to watch",
+    (await wantSection.locator(".list-section-count").innerText()).trim() === "1" &&
+      (await wantSection.locator(".personal-card").innerText()).includes("Interstellar") &&
+      (await wantSection.locator(".personal-card").innerText()).includes("Want to watch"),
+  );
 
   await page.goto(`${base}/search`, { waitUntil: "networkidle" });
   await page.getByLabel("Search movies and series by title").fill("Inception");
@@ -233,15 +241,14 @@ try {
     "movie detail sheet shows the My list section",
     await detailDialog.getByRole("heading", { name: "My list" }).isVisible(),
   );
-  const addInterstellar = detailDialog.getByRole("button", {
-    name: "Add Interstellar to Want to watch",
+  const interstellarWant = detailDialog.getByRole("button", {
+    name: "Interstellar is in Want to watch",
   });
-  const addInterstellarResponse = waitForListWrite(page, "PUT");
-  await addInterstellar.click();
-  await addInterstellarResponse;
-  await detailDialog
-    .getByRole("button", { name: "Interstellar is in Want to watch" })
-    .waitFor({ timeout: 10_000 });
+  await interstellarWant.waitFor({ timeout: 10_000 });
+  check(
+    "movie detail sheet shows the group-added Interstellar entry in my list",
+    await interstellarWant.isDisabled(),
+  );
 
   await detailDialog.getByRole("button", { name: "Score Interstellar" }).click();
   const detailScoreRange = detailDialog.getByLabel("Score for Interstellar");
@@ -344,6 +351,57 @@ try {
     (await watchedInceptionCard.locator(".personal-card-score").innerText()).includes("7.5"),
   );
 
+  await addFilmFromApi(context, group.id, 27205);
+  await page.goto(`${base}/groups/${group.id}`, { waitUntil: "networkidle" });
+  await page
+    .getByRole("button", { name: /About Inception, club average 7\.5, 1 score/ })
+    .waitFor({ timeout: 10_000 });
+  check(
+    "a score edited on My list appears in the group club score",
+    await page
+      .getByRole("button", { name: /About Inception, club average 7\.5, 1 score/ })
+      .isVisible(),
+  );
+
+  const interstellarCard = page.locator(".watch-card").filter({ hasText: "Interstellar" });
+  await interstellarCard.getByRole("button", { name: /About Interstellar/ }).click();
+  const groupInterstellarDialog = page.getByRole("dialog");
+  await groupInterstellarDialog.getByRole("button", { name: "Update your score" }).click();
+  const groupScoreDialog = page.getByRole("dialog").last();
+  const groupScoreRange = groupScoreDialog.getByLabel("Score for Interstellar");
+  await groupScoreRange.waitFor({ timeout: 10_000 });
+  await setRangeValue(groupScoreRange, "8.0");
+  const groupScoreResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes(`/api/groups/${group.id}/films/`) &&
+      response.url().endsWith("/score") &&
+      response.request().method() === "PUT" &&
+      response.ok(),
+    { timeout: 10_000 },
+  );
+  await groupScoreDialog.getByRole("button", { name: "Save score" }).click();
+  await groupScoreResponse;
+  await page
+    .getByRole("button", { name: /About Interstellar, club average 8\.0, 1 score/ })
+    .waitFor({ timeout: 10_000 });
+  check(
+    "scoring a group film updates its club score",
+    await page
+      .getByRole("button", { name: /About Interstellar, club average 8\.0, 1 score/ })
+      .isVisible(),
+  );
+
+  await page.goto(`${base}/list`, { waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "My list", level: 1 }).waitFor({ timeout: 10_000 });
+  const watchedInterstellarCard = watchedSection
+    .locator(".personal-card")
+    .filter({ hasText: "Interstellar" });
+  await watchedInterstellarCard.waitFor({ timeout: 10_000 });
+  check(
+    "a score saved on the group page appears in My list",
+    (await watchedInterstellarCard.locator(".personal-card-score").innerText()).includes("8.0"),
+  );
+
   const clearScoreResponse = waitForListWrite(page, "PUT");
   await watchedInceptionCard
     .getByRole("button", { name: "Clear score for Inception and mark seen" })
@@ -404,7 +462,7 @@ try {
     (await wantSection.locator(".list-section-count").innerText()).trim() === "1" &&
       (await seenSection.locator(".list-section-count").innerText()).trim() === "1" &&
       (await watchedSection.locator(".list-section-count").innerText()).trim() === "1" &&
-      (await watchedSection.locator(".personal-card").innerText()).includes("9.0"),
+      (await watchedSection.locator(".personal-card").innerText()).includes("8.0"),
   );
 
   await page.setViewportSize({ width: 390, height: 844 });

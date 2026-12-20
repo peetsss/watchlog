@@ -97,13 +97,19 @@ describe("query policy", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.me() });
   });
 
-  it("invalidates the personal list key", () => {
+  it("invalidates the personal list and group score views", () => {
     const client = queryClient();
     vi.spyOn(client, "invalidateQueries");
 
     invalidatePersonalList(client);
 
-    expect(invalidatedKeys(client)).toEqual([personalKeys.list()]);
+    expect(invalidatedKeys(client)).toEqual([
+      personalKeys.list(),
+      groupKeys.list(),
+      groupKeys.allWatchlists(),
+      groupKeys.allScores(),
+      homeKeys.all,
+    ]);
   });
 
   it("invalidates the personal list and movie detail surfaces", () => {
@@ -126,18 +132,21 @@ describe("query policy", () => {
       groupKeys.watchlist("group-1"),
       groupKeys.list(),
       homeKeys.all,
+      personalKeys.list(),
     ]);
   });
 
-  it("invalidates the full group film-scored key set", () => {
+  it("invalidates personal and group score views after scoring a group film", () => {
     const client = queryClient();
     vi.spyOn(client, "invalidateQueries");
 
     invalidateGroupFilmScored(client, "group-1", 7);
 
     expect(invalidatedKeys(client)).toEqual([
-      groupKeys.watchlist("group-1"),
-      groupKeys.scores("group-1", 7),
+      personalKeys.list(),
+      groupKeys.list(),
+      groupKeys.allWatchlists(),
+      groupKeys.allScores(),
       homeKeys.all,
     ]);
   });

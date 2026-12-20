@@ -2,11 +2,13 @@ export const groupKeys = {
   all: ["groups"] as const,
   list: () => [...groupKeys.all, "list"] as const,
   detail: (groupId: string | undefined) => [...groupKeys.all, "detail", groupId] as const,
-  watchlist: (groupId: string | undefined) => [...groupKeys.all, "watchlist", groupId] as const,
+  allWatchlists: () => [...groupKeys.all, "watchlist"] as const,
+  watchlist: (groupId: string | undefined) => [...groupKeys.allWatchlists(), groupId] as const,
   preview: (groupId: string | undefined) => [...groupKeys.all, "preview", groupId] as const,
   invite: (groupId: string | undefined) => [...groupKeys.all, "invite", groupId] as const,
+  allScores: () => [...groupKeys.all, "scores"] as const,
   scores: (groupId: string | undefined, filmId: number | null) =>
-    [...groupKeys.all, "scores", groupId, filmId] as const,
+    [...groupKeys.allScores(), groupId, filmId] as const,
 };
 
 export const movieKeys = {

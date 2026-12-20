@@ -51,7 +51,15 @@ export function invalidateSession(queryClient: QueryClient): Promise<void> {
 }
 
 export function invalidatePersonalList(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({ queryKey: personalKeys.list() });
+  for (const queryKey of [
+    personalKeys.list(),
+    groupKeys.list(),
+    groupKeys.allWatchlists(),
+    groupKeys.allScores(),
+    homeKeys.all,
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
 }
 
 export function invalidatePersonalSurfaces(queryClient: QueryClient, movieId: number): void {
@@ -65,6 +73,7 @@ export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: stri
     groupKeys.watchlist(groupId),
     groupKeys.list(),
     homeKeys.all,
+    personalKeys.list(),
   ]) {
     void queryClient.invalidateQueries({ queryKey });
   }
@@ -72,16 +81,10 @@ export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: stri
 
 export function invalidateGroupFilmScored(
   queryClient: QueryClient,
-  groupId: string,
-  filmId: number,
+  _groupId: string,
+  _filmId: number,
 ): void {
-  for (const queryKey of [
-    groupKeys.watchlist(groupId),
-    groupKeys.scores(groupId, filmId),
-    homeKeys.all,
-  ]) {
-    void queryClient.invalidateQueries({ queryKey });
-  }
+  invalidatePersonalList(queryClient);
 }
 
 function invalidateGroupList(queryClient: QueryClient): void {

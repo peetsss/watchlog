@@ -20,7 +20,7 @@ import { createTestQueryClient } from "../test/render";
 import { api } from "./api";
 import { useDeletePersonalEntry, usePersonalList, useSetPersonalEntry } from "./api-personal";
 import { personalEntryToView } from "./model/personal";
-import { personalKeys } from "./query-keys";
+import { groupKeys, personalKeys } from "./query-keys";
 
 const get = vi.mocked(api.GET);
 const put = vi.mocked(api.PUT);
@@ -142,6 +142,7 @@ describe("useSetPersonalEntry", () => {
     } as never);
     const client = createTestQueryClient();
     client.setQueryData(personalKeys.list(), [existing]);
+    client.setQueryData(groupKeys.watchlist("group-1"), { films: [], averageScore: null });
     const wrapperWithClient = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
@@ -157,6 +158,7 @@ describe("useSetPersonalEntry", () => {
 
     expect(client.getQueryData(personalKeys.list())).toEqual([updated, existing]);
     expect(client.getQueryState(personalKeys.list())?.isInvalidated).toBe(true);
+    expect(client.getQueryState(groupKeys.watchlist("group-1"))?.isInvalidated).toBe(true);
   });
 });
 

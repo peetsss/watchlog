@@ -10,6 +10,7 @@ vi.mock("./api", async (importOriginal) => {
     api: {
       GET: vi.fn(),
       POST: vi.fn(),
+      PUT: vi.fn(),
     },
   };
 });
@@ -17,11 +18,12 @@ vi.mock("./api", async (importOriginal) => {
 import { groupFilm } from "../test/fixtures";
 import { createTestQueryClient } from "../test/render";
 import { api } from "./api";
-import { getGroupInviteLink, useAddFilm, useGroupWatchlist } from "./api-groups";
-import { groupKeys, homeKeys } from "./query-keys";
+import { getGroupInviteLink, useAddFilm, useGroupWatchlist, useSetFilmScore } from "./api-groups";
+import { groupKeys, homeKeys, personalKeys } from "./query-keys";
 
 const get = vi.mocked(api.GET);
 const post = vi.mocked(api.POST);
+const put = vi.mocked(api.PUT);
 
 describe("getGroupInviteLink", () => {
   beforeEach(() => {
@@ -61,6 +63,7 @@ describe("useAddFilm", () => {
       groupKeys.watchlist("group-1"),
       groupKeys.list(),
       homeKeys.all,
+      personalKeys.list(),
     ]) {
       client.setQueryData(queryKey, {});
     }
@@ -76,6 +79,48 @@ describe("useAddFilm", () => {
     for (const queryKey of [
       groupKeys.detail("group-1"),
       groupKeys.watchlist("group-1"),
+      groupKeys.list(),
+      homeKeys.all,
+      personalKeys.list(),
+    ]) {
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true);
+    }
+  });
+});
+
+describe("useSetFilmScore", () => {
+  beforeEach(() => {
+    put.mockReset();
+  });
+
+  it("invalidates My list and the group score views after scoring", async () => {
+    put.mockResolvedValue({
+      data: { id: 1 },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const client = createTestQueryClient();
+    for (const queryKey of [
+      personalKeys.list(),
+      groupKeys.watchlist("group-1"),
+      groupKeys.scores("group-1", 7),
+      groupKeys.list(),
+      homeKeys.all,
+    ]) {
+      client.setQueryData(queryKey, {});
+    }
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useSetFilmScore(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({ groupId: "group-1", filmId: 7, score: 8.5 });
+    });
+
+    for (const queryKey of [
+      personalKeys.list(),
+      groupKeys.watchlist("group-1"),
+      groupKeys.scores("group-1", 7),
       groupKeys.list(),
       homeKeys.all,
     ]) {
