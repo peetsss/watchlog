@@ -263,7 +263,7 @@ export function SearchPage() {
           </div>
 
           <div className="search-grid">
-            {filtered.map((movie) => {
+            {filtered.map((movie, index) => {
               const added = isAdded(movie);
               const pending = pendingKey === movie.key;
               const position = results.findIndex((result) => result.key === movie.key);
@@ -281,7 +281,7 @@ export function SearchPage() {
                     aria-label={`Details for ${movie.title}`}
                   />
                   <div className="search-poster">
-                    <MoviePoster src={movie.poster} title={movie.title} />
+                    <MoviePoster src={movie.poster} title={movie.title} priority={index < 6} />
                   </div>
                   <div className="search-card-body">
                     <h2 className="display">{movie.title}</h2>

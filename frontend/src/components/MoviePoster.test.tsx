@@ -34,6 +34,14 @@ describe("MoviePoster", () => {
     expect(image).toHaveAttribute("fetchpriority", "low");
   });
 
+  it("prioritises an above-fold poster", () => {
+    render(<MoviePoster src="/poster.jpg" title="Inception" priority />);
+
+    const image = screen.getByAltText("Inception poster");
+    expect(image).toHaveAttribute("loading", "eager");
+    expect(image).toHaveAttribute("fetchpriority", "high");
+  });
+
   it("bounds TMDB poster URLs to the card width", () => {
     const tmdb = "https://image.tmdb.org/t/p/w500/inception.jpg";
     render(<MoviePoster src={tmdb} title="Inception" />);

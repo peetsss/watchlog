@@ -16,6 +16,7 @@ import {
   syncLobbyBackdropPreload,
 } from "../../lib/lobby-preload";
 import { CLOSED_ROOM_COPY, roomGate } from "../../lib/lobby-session";
+import { loadMovieDetailSheet } from "../../lib/movie-detail-loader";
 import { filmParamId, lobbyPageMetadata } from "../../lib/page-metadata";
 import { prefetchHome } from "../../lib/prefetch";
 import { invalidateSession } from "../../lib/query-policy";
@@ -29,7 +30,7 @@ import { WaitingRoom } from "./WaitingRoom";
 import { WinnerRoom } from "./WinnerRoom";
 
 const MovieDetailSheet = lazy(() =>
-  import("../../components/MovieDetailSheet").then((module) => ({
+  loadMovieDetailSheet().then((module) => ({
     default: module.MovieDetailSheet,
   })),
 );
@@ -281,7 +282,7 @@ export function LobbyPage() {
       </main>
 
       {detailMovieId !== null ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<div className="detail-overlay" aria-hidden="true" />}>
           <MovieDetailSheet
             movieId={detailMovieId}
             lobby={lobby}

@@ -92,7 +92,7 @@ describe("FinalRoom", () => {
     }
   });
 
-  it("lazy-loads every finalist poster while the backdrop stays the LCP image", () => {
+  it("prioritises the first finalist posters while keeping the backdrop high priority", () => {
     const { container } = renderFinal({ finalists: twoFinalists });
 
     const backdrop = container.querySelector(".room-backdrop-image");
@@ -104,8 +104,8 @@ describe("FinalRoom", () => {
     const posters = screen.getAllByRole("img", { name: /poster$/ });
     expect(posters).toHaveLength(2);
     for (const poster of posters) {
-      expect(poster).toHaveAttribute("loading", "lazy");
-      expect(poster).toHaveAttribute("fetchpriority", "low");
+      expect(poster).toHaveAttribute("loading", "eager");
+      expect(poster).toHaveAttribute("fetchpriority", "high");
     }
   });
 

@@ -6,6 +6,7 @@ import { RoomBackdrop } from "../../components/RoomBackdrop";
 import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView } from "../../lib/adapters";
 import { cx } from "../../lib/cx";
+import { prefetchMovieDetailSheet } from "../../lib/movie-detail-loader";
 import { tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
 import "./premiere.css";
 
@@ -83,7 +84,7 @@ export function WinnerRoom({
         </header>
 
         <div className="premiere-winners-list">
-          {winners.map((winner) => {
+          {winners.map((winner, index) => {
             const film = winner.movie;
             return (
               <article className="premiere-winner-entry" key={film.id}>
@@ -96,9 +97,9 @@ export function WinnerRoom({
                       alt={`${film.title} poster`}
                       width={300}
                       height={450}
-                      loading="lazy"
+                      loading={index === 0 ? "eager" : "lazy"}
                       decoding="async"
-                      fetchPriority="low"
+                      fetchPriority={index === 0 ? "high" : "low"}
                     />
                   ) : (
                     <span className="movie-poster-fallback" aria-hidden="true">
@@ -130,6 +131,8 @@ export function WinnerRoom({
                     type="button"
                     className="text-button premiere-about-film"
                     onClick={(event) => onOpenFilm(film.id, event.currentTarget)}
+                    onPointerEnter={prefetchMovieDetailSheet}
+                    onFocus={prefetchMovieDetailSheet}
                   >
                     <Info size={14} /> About the movie
                   </button>

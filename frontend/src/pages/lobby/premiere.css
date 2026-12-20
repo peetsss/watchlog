@@ -99,6 +99,10 @@
   opacity: 0.55;
 }
 
+.premiere-card.is-selected .premiere-select:disabled {
+  opacity: 1;
+}
+
 .premiere-num {
   color: var(--muted-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

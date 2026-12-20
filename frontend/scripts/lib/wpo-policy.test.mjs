@@ -426,6 +426,30 @@ describe("eagerImagePolicyResult", () => {
       offLcpEager: [nullSrc],
     });
   });
+
+  it("allows explicit eager/high content posters off the LCP path", () => {
+    const poster = {
+      context: "movie-poster",
+      loading: "eager",
+      fetchPriority: "high",
+      src: "https://image.tmdb.org/t/p/w342/poster.jpg",
+    };
+    const headingLcp = { tag: "H1", src: null };
+    expect(eagerImagePolicyResult({ lcpEntry: headingLcp, eagerImages: [poster] })).toEqual({
+      ok: true,
+      lcpImageSrc: null,
+      offLcpEager: [],
+    });
+    const nonPoster = {
+      context: "watch-provider",
+      loading: "eager",
+      fetchPriority: "high",
+      src: "https://example.com/logo.jpg",
+    };
+    expect(
+      eagerImagePolicyResult({ lcpEntry: headingLcp, eagerImages: [nonPoster] }),
+    ).toMatchObject({ ok: false, offLcpEager: [nonPoster] });
+  });
 });
 
 describe("imagePriorityPolicyResult", () => {
@@ -462,6 +486,26 @@ describe("imagePriorityPolicyResult", () => {
     });
     expect(home).toMatchObject({ ok: true, disallowedPriority: [] });
     expect(home.posterImages).toHaveLength(posterContexts.length);
+  });
+
+  it("allows explicit eager/high above-fold poster contexts", () => {
+    const priorityPoster = {
+      context: "movie-poster",
+      loading: "eager",
+      fetchPriority: "high",
+    };
+    const result = imagePriorityPolicyResult({
+      routeKey: "home",
+      images: [priorityPoster, lazyLow("movie-poster")],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.disallowedPriority).toEqual([]);
+    const decorative = {
+      context: "reel-bg",
+      loading: "eager",
+      fetchPriority: "high",
+    };
+    expect(imagePriorityPolicyResult({ routeKey: "home", images: [decorative] }).ok).toBe(false);
   });
 
   it("rejects non-backdrop eager or high images on every route", () => {

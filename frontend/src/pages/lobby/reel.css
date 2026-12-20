@@ -20,14 +20,11 @@
   height: 100%;
   object-fit: cover;
   object-position: center;
+  pointer-events: none;
   filter: blur(3px) brightness(0.32) saturate(0.9);
   opacity: 0;
   transform: scale(1.04);
   transition: opacity 0.5s ease;
-}
-
-img.reel-bg:not(.is-active) {
-  display: none;
 }
 
 .reel-bg.is-active {

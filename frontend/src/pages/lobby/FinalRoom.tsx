@@ -7,6 +7,7 @@ import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { cx } from "../../lib/cx";
+import { prefetchMovieDetailSheet } from "../../lib/movie-detail-loader";
 import { tmdbImageUrl } from "../../lib/tmdb-image";
 import "./premiere.css";
 
@@ -116,9 +117,9 @@ export function FinalRoom({
                         alt={`${movie.title} poster`}
                         width={300}
                         height={450}
-                        loading="lazy"
+                        loading={index < 3 ? "eager" : "lazy"}
                         decoding="async"
-                        fetchPriority="low"
+                        fetchPriority={index < 3 ? "high" : "low"}
                       />
                     ) : (
                       <span className="movie-poster-fallback" aria-hidden="true">
@@ -164,6 +165,8 @@ export function FinalRoom({
                     type="button"
                     className="premiere-about"
                     onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
+                    onPointerEnter={prefetchMovieDetailSheet}
+                    onFocus={prefetchMovieDetailSheet}
                     aria-label={`About ${movie.title}`}
                   >
                     <Info size={15} /> About

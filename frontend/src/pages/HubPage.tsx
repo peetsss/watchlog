@@ -244,7 +244,11 @@ export function HubPage() {
               onClick={() => setNightDetail(featureNight)}
             >
               <span className="hub-log-feature-poster">
-                <MoviePoster src={featureNight.movie.poster} title={featureNight.movie.title} />
+                <MoviePoster
+                  src={featureNight.movie.poster}
+                  title={featureNight.movie.title}
+                  priority
+                />
               </span>
               <span className="hub-log-feature-copy">
                 <span className="hub-log-feature-top">

@@ -75,7 +75,7 @@ export function buildRouteChecks({ profileName, route, measured, attempts }) {
     images: measured.images,
   });
   checks.push({
-    name: `${profileName} ${route.key} non-backdrop images are lazy and low priority`,
+    name: `${profileName} ${route.key} non-backdrop images respect the image priority policy`,
     ok: priorityPolicy.ok,
     detail: JSON.stringify({
       lcp: measured.lcpEntry,

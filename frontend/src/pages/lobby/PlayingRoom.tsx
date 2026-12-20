@@ -9,6 +9,7 @@ import { VOTE_TO_API } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
+import { prefetchMovieDetailSheet } from "../../lib/movie-detail-loader";
 import { tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
 import { useOverlayOpen } from "../../state/Overlay";
 import "./reel.css";
@@ -54,7 +55,7 @@ export function PlayingRoom({
   const autoAdvanceTimer = useRef<number | null>(null);
   const scheduledReveal = useRef<string | null>(null);
   const sendRef = useRef(send);
-  const [settledPosterId, setSettledPosterId] = useState<number | null>(null);
+  const [backdropLoadedId, setBackdropLoadedId] = useState<number | null>(null);
 
   useEffect(() => {
     sendRef.current = send;
@@ -144,7 +145,7 @@ export function PlayingRoom({
     void send("next-round");
   };
 
-  const backdropReady = Boolean(movie.backdrop) && (!movie.poster || settledPosterId === movie.id);
+  const backdropReady = backdropLoadedId === movie.id;
 
   return (
     <section className="reel-room" data-no-pull>
@@ -162,6 +163,8 @@ export function PlayingRoom({
           fetchPriority="low"
           decoding="async"
           aria-hidden="true"
+          onLoad={() => setBackdropLoadedId(movie.id)}
+          onError={() => setBackdropLoadedId(movie.id)}
         />
       ) : (
         <div key={movie.id} className="reel-bg is-active" aria-hidden="true" />
@@ -184,6 +187,8 @@ export function PlayingRoom({
               type="button"
               className="reel-poster"
               onClick={(event) => onOpenFilm(movie.id, event.currentTarget)}
+              onPointerEnter={prefetchMovieDetailSheet}
+              onFocus={prefetchMovieDetailSheet}
               aria-label={`Open details for ${movie.title}`}
             >
               {movie.poster ? (
@@ -194,12 +199,10 @@ export function PlayingRoom({
                   alt={`${movie.title} poster`}
                   width={300}
                   height={450}
-                  loading="lazy"
+                  loading="eager"
                   draggable={false}
                   decoding="async"
-                  fetchPriority="low"
-                  onLoad={() => setSettledPosterId(movie.id)}
-                  onError={() => setSettledPosterId(movie.id)}
+                  fetchPriority="high"
                 />
               ) : (
                 <span className="movie-poster-fallback" aria-hidden="true">

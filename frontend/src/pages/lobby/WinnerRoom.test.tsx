@@ -207,22 +207,37 @@ describe("WinnerRoom", () => {
     expect(screen.getByRole("button", { name: "Back home" })).toBeInTheDocument();
   });
 
-  it("lazy-loads winner posters while the single backdrop stays the LCP image", () => {
+  it("prioritises the first winner poster while later posters stay lazy and the backdrop stays the LCP image", () => {
     renderWinner({
-      winners: [winnerRef({ movie: movieSummary(), pick_count: 2, watch: watchAvailability() })],
+      winners: [
+        winnerRef({ movie: movieSummary(), pick_count: 2, watch: watchAvailability() }),
+        winnerRef({
+          movie: movieSummary({
+            id: 8,
+            title: "Arrival",
+            poster_path: "https://image.tmdb.org/t/p/w500/arrival.jpg",
+          }),
+          pick_count: 2,
+          watch: watchAvailability(),
+        }),
+      ],
     });
 
     const backdrop = document.querySelector(".room-backdrop-image");
     expect(backdrop).toHaveAttribute("loading", "eager");
     expect(backdrop).toHaveAttribute("fetchpriority", "high");
     expect(backdrop?.getAttribute("src")).not.toContain("/original/");
-    const poster = screen.getByAltText("Inception poster");
-    expect(poster).toHaveAttribute("loading", "lazy");
-    expect(poster).toHaveAttribute("fetchpriority", "low");
-    expect(poster).toHaveAttribute("src", "https://image.tmdb.org/t/p/w500/inception.jpg");
-    expect(poster.getAttribute("srcset")).toContain(
+    const posters = screen.getAllByRole("img", { name: /poster$/ });
+    expect(posters).toHaveLength(2);
+    expect(posters[0]).toHaveAttribute("loading", "eager");
+    expect(posters[0]).toHaveAttribute("fetchpriority", "high");
+    expect(posters[0]).toHaveAttribute("src", "https://image.tmdb.org/t/p/w500/inception.jpg");
+    expect(posters[0]?.getAttribute("srcset")).toContain(
       "https://image.tmdb.org/t/p/w342/inception.jpg 342w",
     );
+    expect(posters[1]).toHaveAttribute("loading", "lazy");
+    expect(posters[1]).toHaveAttribute("fetchpriority", "low");
+    expect(posters[1]?.getAttribute("src")).not.toContain("/original/");
   });
 
   it("shows the fallback when the winner has no poster", () => {

@@ -14,10 +14,12 @@ export function MoviePoster({
   src,
   title,
   className,
+  priority = false,
 }: {
   src: string | null | undefined;
   title: string;
   className?: string;
+  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(!src);
   const imageSrc = tmdbImageUrl(src, "w342");
@@ -45,8 +47,8 @@ export function MoviePoster({
       alt={`${title} poster`}
       width={300}
       height={450}
-      loading="lazy"
-      fetchPriority="low"
+      loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : "low"}
       decoding="async"
       onError={() => setFailed(true)}
     />

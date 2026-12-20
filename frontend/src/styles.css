@@ -204,16 +204,9 @@ button {
   position: relative;
 }
 
-.text-link::after,
-.text-button:not(.premiere-again)::after,
 .group-open-link::after,
 .group-crumbs a::after,
-.hub-board-crews::after,
-.finalist-about::after,
-.verify-banner-copy a::after,
-.watch-attribution a::after,
-.watch-source-link::after,
-.room-guest-bar a::after {
+.hub-board-crews::after {
   content: "";
   position: absolute;
   right: 0;
@@ -259,10 +252,6 @@ button {
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .text-link:hover::after {
-    transform: scaleX(1);
-  }
-
   .text-link:hover svg.lucide-arrow-right {
     transform: translateX(2px);
   }
@@ -302,12 +291,6 @@ button {
     text-decoration: underline;
     text-decoration-thickness: 2px;
     text-underline-offset: 3px;
-  }
-}
-
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .text-button:not(.premiere-again):not(:disabled):hover::after {
-    transform: scaleX(1);
   }
 }
 
@@ -2884,10 +2867,6 @@ body.has-open-overlay .toast {
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .verify-banner-copy a:hover::after {
-    transform: scaleX(1);
-  }
-
   .verify-banner-action:not(:disabled):hover {
     transform: translateY(-1px);
   }
@@ -3023,12 +3002,6 @@ body.has-open-overlay .toast {
     border-radius: 4px;
     background: rgba(231, 180, 90, 0.14);
     text-decoration-thickness: 2px;
-  }
-}
-
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .room-guest-bar a:hover::after {
-    transform: scaleX(1);
   }
 }
 
@@ -5226,12 +5199,6 @@ body.has-open-overlay .toast {
   }
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .finalist-about:hover::after {
-    transform: scaleX(1);
-  }
-}
-
 .detail-overlay {
   position: fixed;
   inset: 0;
@@ -5777,13 +5744,6 @@ body.has-open-overlay .toast {
     text-decoration: underline;
     text-decoration-thickness: 1.5px;
     text-underline-offset: 2px;
-  }
-}
-
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .watch-attribution a:hover::after,
-  .watch-source-link:hover::after {
-    transform: scaleX(1);
   }
 }
 

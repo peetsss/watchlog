@@ -71,12 +71,12 @@ describe("PlayingRoom accessible status", () => {
 });
 
 describe("PlayingRoom image delivery", () => {
-  it("lazy-loads a bounded backdrop and poster without /original/", () => {
+  it("loads a bounded poster eagerly at high priority and a lazy/low backdrop", () => {
     renderRoom({ revealed: false });
 
     const poster = screen.getByAltText("Inception poster");
-    expect(poster).toHaveAttribute("loading", "lazy");
-    expect(poster).toHaveAttribute("fetchpriority", "low");
+    expect(poster).toHaveAttribute("loading", "eager");
+    expect(poster).toHaveAttribute("fetchpriority", "high");
     expect(poster).toHaveAttribute("src", "https://image.tmdb.org/t/p/w500/inception.jpg");
     const backdrop = document.querySelector("img.reel-bg");
     expect(backdrop).toHaveAttribute("loading", "lazy");
@@ -87,26 +87,27 @@ describe("PlayingRoom image delivery", () => {
     );
     expect(backdrop).not.toHaveClass("is-active");
 
-    fireEvent.load(poster);
+    if (backdrop) fireEvent.load(backdrop);
 
     expect(backdrop).toHaveClass("is-active");
   });
 
-  it("activates the lazy/low backdrop when the poster fails to load", () => {
+  it("activates the backdrop when it fails independently of the poster", () => {
     renderRoom({ revealed: false });
 
     const poster = screen.getByAltText("Inception poster");
     const backdrop = document.querySelector("img.reel-bg");
+    fireEvent.error(poster);
     expect(backdrop).not.toHaveClass("is-active");
 
-    fireEvent.error(poster);
+    if (backdrop) fireEvent.error(backdrop);
 
     expect(backdrop).toHaveClass("is-active");
     expect(backdrop).toHaveAttribute("loading", "lazy");
     expect(backdrop).toHaveAttribute("fetchpriority", "low");
   });
 
-  it("activates the lazy/low backdrop immediately when the movie has no poster", () => {
+  it("activates the backdrop only after its own load when the movie has no poster", () => {
     renderRoom({
       revealed: false,
       movie: movieSummary({ poster_path: null }),
@@ -114,9 +115,13 @@ describe("PlayingRoom image delivery", () => {
 
     expect(screen.queryByAltText("Inception poster")).not.toBeInTheDocument();
     const backdrop = document.querySelector("img.reel-bg");
-    expect(backdrop).toHaveClass("is-active");
+    expect(backdrop).not.toHaveClass("is-active");
     expect(backdrop).toHaveAttribute("loading", "lazy");
     expect(backdrop).toHaveAttribute("fetchpriority", "low");
+
+    if (backdrop) fireEvent.load(backdrop);
+
+    expect(backdrop).toHaveClass("is-active");
   });
 });
 

@@ -125,6 +125,20 @@ const POSTER_CONTEXTS = new Set([
   "premiere-poster",
   "premiere-winner-poster",
 ]);
+const PRIORITY_POSTER_CONTEXTS = new Set([
+  "movie-poster",
+  "reel-poster",
+  "premiere-poster",
+  "premiere-winner-poster",
+]);
+
+function isPriorityPosterImage(image) {
+  return (
+    PRIORITY_POSTER_CONTEXTS.has(image?.context) &&
+    image.loading === "eager" &&
+    image.fetchPriority === "high"
+  );
+}
 
 export function allowsBackdropPreload(routeKey) {
   return routeKey === "lobby-final" || routeKey === "lobby-winner";
@@ -160,7 +174,9 @@ export function preloadPolicyResult({
 
 export function eagerImagePolicyResult({ lcpEntry = null, eagerImages = [] } = {}) {
   const lcpImageSrc = lcpEntry?.tag === "IMG" ? lcpEntry.src : null;
-  const offLcpEager = eagerImages.filter((image) => !lcpImageSrc || image.src !== lcpImageSrc);
+  const offLcpEager = eagerImages.filter(
+    (image) => !isPriorityPosterImage(image) && (!lcpImageSrc || image.src !== lcpImageSrc),
+  );
   return { ok: offLcpEager.length === 0, lcpImageSrc, offLcpEager };
 }
 
@@ -169,7 +185,9 @@ export function imagePriorityPolicyResult({ routeKey, images = [] } = {}) {
     allowsBackdropPreload(routeKey) && image.context === "room-backdrop-image";
   const disallowedPriority = images.filter(
     (image) =>
-      !allowedBackdrop(image) && (image.loading !== "lazy" || image.fetchPriority !== "low"),
+      !allowedBackdrop(image) &&
+      !isPriorityPosterImage(image) &&
+      (image.loading !== "lazy" || image.fetchPriority !== "low"),
   );
   const posterImages = images.filter((image) => POSTER_CONTEXTS.has(image.context));
   return { ok: disallowedPriority.length === 0, disallowedPriority, posterImages };
