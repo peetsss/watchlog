@@ -4,7 +4,8 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, Review
+from app.models.group import Group, GroupComment, GroupMembership
+from app.models.personal import PersonalEntry
 from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.realtime.events import LobbyChanged
@@ -45,7 +46,8 @@ class AccountDeletion:
 
         user_id = user.id
         events = tuple(remove_user_from_lobbies_sync(session, user_id, reason="account_deleted"))
-        session.execute(delete(Review).where(Review.user_id == user_id))
+        session.execute(delete(PersonalEntry).where(PersonalEntry.user_id == user_id))
+        session.execute(delete(GroupComment).where(GroupComment.user_id == user_id))
         session.execute(delete(GroupMembership).where(GroupMembership.user_id == user_id))
         session.execute(delete(SearchEvent).where(SearchEvent.viewer_key == f"member:{user_id}"))
         for group_id in group_ids:

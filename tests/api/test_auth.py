@@ -1083,7 +1083,8 @@ async def test_account_export_returns_profile_and_attachment(
             "joined_at": payload["groups"][0]["joined_at"],
         }
     ]
-    assert payload["film_scores"] == []
+    assert payload["personal_entries"] == []
+    assert payload["group_comments"] == []
 
 
 async def test_session_endpoint_describes_a_member(client: AsyncClient) -> None:

@@ -2,8 +2,9 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from scripts.seed_dev_data import (
     MOVIE_FIXTURES,
@@ -148,7 +149,7 @@ def test_seed_is_idempotent(sync_session: Session) -> None:
     assert _count(sync_session, GroupMembership) == 3
     assert _count(sync_session, Movie) == len(MOVIE_FIXTURES)
     assert _count(sync_session, GroupMovie) == len(MOVIE_FIXTURES)
-    assert _count(sync_session, Review) == sum(len(scores) for scores in SCORES.values())
+    assert _count(sync_session, PersonalEntry) == sum(len(scores) for scores in SCORES.values())
 
 
 def test_demo_dataset_contract() -> None:

@@ -5,6 +5,8 @@ from app.core.errors import ErrorBody, ErrorEnvelope
 from app.schemas.auth import (
     AccountExport,
     AccountExportGroup,
+    AccountExportGroupComment,
+    AccountExportPersonalEntry,
     CSRFResponse,
     LoginRequest,
     RegisterRequest,
@@ -150,7 +152,13 @@ def test_auth_contract_fields() -> None:
         "email_verified",
     }
     assert _fields(SessionEnvelope) == {"mode", "viewer", "email"}
-    assert _fields(AccountExport) == {"exported_at", "profile", "groups", "film_scores"}
+    assert _fields(AccountExport) == {
+        "exported_at",
+        "profile",
+        "groups",
+        "personal_entries",
+        "group_comments",
+    }
     assert _fields(CSRFResponse) == {"csrf_token"}
     assert CSRFResponse.model_fields["csrf_token"].serialization_alias == "csrfToken"
     assert _fields(RegisterRequest) == {"username", "email", "password"}
@@ -159,6 +167,27 @@ def test_auth_contract_fields() -> None:
 
 def test_account_export_group_has_no_role() -> None:
     assert _fields(AccountExportGroup) == {"id", "name", "joined_at"}
+
+
+def test_account_export_personal_and_comment_fields() -> None:
+    assert _fields(AccountExportPersonalEntry) == {
+        "movie_id",
+        "movie_title",
+        "status",
+        "score",
+        "created_at",
+        "updated_at",
+    }
+    assert _fields(AccountExportGroupComment) == {
+        "group_id",
+        "group_name",
+        "film_id",
+        "movie_title",
+        "comment",
+        "contains_spoilers",
+        "created_at",
+        "updated_at",
+    }
 
 
 def test_group_contract_fields() -> None:

@@ -7,9 +7,10 @@ from sqlalchemy import and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.lobby import rules
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.schemas.groups import (
     GroupCard,
@@ -22,7 +23,7 @@ from app.schemas.groups import (
     MovieSummary,
     PersonRef,
 )
-from app.services.group_status import active_review_rows
+from app.services.group_status import WATCHED, active_score_rows
 from app.services.identity import Viewer
 from app.services.lobby_projection import get_join_previews
 from app.services.scores import round_score
@@ -30,7 +31,7 @@ from app.services.viewer import color_for, initials_for
 
 
 @dataclass(frozen=True)
-class ReviewSummary:
+class ScoreSummary:
     average: float | None
     count: int
 
@@ -248,18 +249,18 @@ class GroupSnapshot:
         return (await cls.load_many(db, [group], user))[group.id]
 
 
-async def review_summaries(db: AsyncSession, group_movie_ids: list[int]) -> dict[int, ReviewSummary]:
+async def score_summaries(db: AsyncSession, group_movie_ids: list[int]) -> dict[int, ScoreSummary]:
     if not group_movie_ids:
         return {}
-    active_reviews = active_review_rows(group_movie_ids=group_movie_ids).subquery()
+    active_scores = active_score_rows(group_movie_ids=group_movie_ids).subquery()
     rows = await db.execute(
         select(
-            active_reviews.c.group_movie_id,
-            func.avg(active_reviews.c.score),
-            func.count(active_reviews.c.id),
-        ).group_by(active_reviews.c.group_movie_id)
+            active_scores.c.group_movie_id,
+            func.avg(active_scores.c.score),
+            func.count(active_scores.c.personal_entry_id),
+        ).group_by(active_scores.c.group_movie_id)
     )
-    return {int(movie_id): ReviewSummary(average=average, count=int(count)) for movie_id, average, count in rows}
+    return {int(movie_id): ScoreSummary(average=average, count=int(count)) for movie_id, average, count in rows}
 
 
 def person_ref(user: User | None) -> PersonRef | None:
@@ -286,14 +287,16 @@ async def build_films(
     group_movie_ids = [group_movie.id for group_movie in group_movies]
     if movies is None:
         movies = {movie.id: movie for movie in await db.scalars(select(Movie).where(Movie.id.in_(movie_ids)))}
-    stats = await review_summaries(db, group_movie_ids)
+    stats = await score_summaries(db, group_movie_ids)
     groups_by_movie = groups_by_movie or await groups_with_movie(db, viewer_id, list(movie_ids))
     your_scores = dict(
         (
             await db.execute(
-                select(Review.group_movie_id, Review.score).where(
-                    Review.group_movie_id.in_(group_movie_ids),
-                    Review.user_id == viewer_id,
+                select(PersonalEntry.movie_id, PersonalEntry.score).where(
+                    PersonalEntry.movie_id.in_(movie_ids),
+                    PersonalEntry.user_id == viewer_id,
+                    PersonalEntry.status == WATCHED,
+                    PersonalEntry.score.is_not(None),
                 )
             )
         ).all()
@@ -308,8 +311,8 @@ async def build_films(
         movie = movies.get(group_movie.movie_id)
         if movie is None:
             continue
-        summary = stats.get(group_movie.id, ReviewSummary(average=None, count=0))
-        your_score = your_scores.get(group_movie.id)
+        summary = stats.get(group_movie.id, ScoreSummary(average=None, count=0))
+        your_score = your_scores.get(group_movie.movie_id)
         films.append(
             GroupFilm(
                 id=group_movie.id,

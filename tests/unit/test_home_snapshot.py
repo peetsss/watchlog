@@ -3,8 +3,9 @@ from datetime import date
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services.home import HomeSnapshot
 
@@ -19,7 +20,7 @@ async def test_home_snapshot_projects_without_querying(db_session: AsyncSession)
     group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
     db_session.add(group_movie)
     await db_session.flush()
-    db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=8))
+    db_session.add(PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=8))
     await db_session.commit()
 
     snapshot = await HomeSnapshot.load(db_session, user)

@@ -267,13 +267,13 @@ async def load_group_member_metrics(
     settings: Settings,
     group_id: UUID,
 ) -> GroupMemberMetrics | None:
-    active_reviews = group_status.active_review_rows(group_id=group_id).subquery()
+    active_scores = group_status.active_score_rows(group_id=group_id).subquery()
     rows = await session.execute(
-        select(active_reviews.c.user_id, MovieEmbedding.embedding)
-        .join(GroupMovie, GroupMovie.id == active_reviews.c.group_movie_id)
+        select(active_scores.c.user_id, MovieEmbedding.embedding)
+        .join(GroupMovie, GroupMovie.id == active_scores.c.group_movie_id)
         .join(MovieEmbedding, MovieEmbedding.movie_id == GroupMovie.movie_id)
         .where(
-            active_reviews.c.score >= MIN_TASTE_SCORE,
+            active_scores.c.score >= MIN_TASTE_SCORE,
             *embedding_matches(settings.embedding_model, settings.embedding_model_digest, EMBED_DIMENSIONS),
         )
     )

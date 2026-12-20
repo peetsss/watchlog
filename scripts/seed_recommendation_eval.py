@@ -17,8 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.core.config import Settings  # noqa: E402
 from app.core.db import create_engine, create_sessionmaker  # noqa: E402
 from app.models.embedding import MovieEmbedding  # noqa: E402
-from app.models.group import Group, GroupMembership, GroupMovie, Review  # noqa: E402
+from app.models.group import Group, GroupMembership, GroupMovie  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
+from app.models.personal import PersonalEntry  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.services.embeddings import EMBED_DIMENSIONS  # noqa: E402
 
@@ -125,9 +126,10 @@ async def _seed(session: AsyncSession, settings: Settings) -> None:
                 session.add(group_movie)
                 await session.flush()
                 session.add(
-                    Review(
-                        group_movie_id=group_movie.id,
+                    PersonalEntry(
                         user_id=user.id,
+                        movie_id=movie.id,
+                        status="watched",
                         score=Decimal(str(rng.choice((8, 9, 10)))),
                     )
                 )

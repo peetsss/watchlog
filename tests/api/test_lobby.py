@@ -56,14 +56,14 @@ async def seed_taste_signal(
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
     with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
-        group_movie_id = connection.execute(
-            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'watched') RETURNING id",
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'watched')",
             (group["id"], liked),
-        ).fetchone()[0]
+        )
         user_id = connection.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()[0]
         connection.execute(
-            "INSERT INTO reviews (group_movie_id, user_id, score) VALUES (%s, %s, 8)",
-            (group_movie_id, user_id),
+            "INSERT INTO personal_entries (user_id, movie_id, status, score) VALUES (%s, %s, 'watched', 8)",
+            (user_id, liked),
         )
     async with app.state.sessionmaker() as session:
         session.add_all(

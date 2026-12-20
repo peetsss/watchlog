@@ -2,9 +2,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupComment, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.services.account_deletion import AccountDeletion, AccountDeletionBlockedError
@@ -20,7 +21,8 @@ def _account_with_group(session: Session, *, with_member: bool) -> tuple[User, U
     group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
     session.add(group_movie)
     session.flush()
-    session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=8))
+    session.add(PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=8))
+    session.add(GroupComment(group_movie_id=group_movie.id, user_id=user.id, comment="Loved it"))
     lobby = Lobby(type="group", group_id=group.id, status="ready", pool=[], finalists=[], version=0)
     session.add(lobby)
     session.flush()
@@ -43,6 +45,8 @@ def test_deletes_an_account_and_hands_the_host_seat_on(sync_session: Session) ->
     user, other, lobby = _account_with_group(sync_session, with_member=True)
     assert other is not None
     user_id, other_id, lobby_id = user.id, other.id, lobby.id
+    film_id = sync_session.scalar(select(GroupMovie.id))
+    assert film_id is not None
     sync_session.add_all(
         [
             SearchEvent(viewer_key=f"member:{user_id}", event_type="search", query="Dune"),
@@ -56,7 +60,10 @@ def test_deletes_an_account_and_hands_the_host_seat_on(sync_session: Session) ->
 
     assert sync_session.get(User, user_id) is None
     assert sync_session.scalar(select(GroupMembership).where(GroupMembership.user_id == user_id)) is None
-    assert sync_session.scalar(select(Review).where(Review.user_id == user_id)) is None
+    assert sync_session.scalar(select(PersonalEntry).where(PersonalEntry.user_id == user_id)) is None
+    assert sync_session.scalar(select(GroupComment).where(GroupComment.user_id == user_id)) is None
+    stored_film = sync_session.get(GroupMovie, film_id)
+    assert stored_film is not None and stored_film.status == "up_next"
     assert sync_session.scalar(select(SearchEvent).where(SearchEvent.viewer_key == f"member:{user_id}")) is None
     assert sync_session.scalar(select(SearchEvent).where(SearchEvent.viewer_key == f"member:{other_id}")) is not None
     assert sync_session.get(User, other_id) is not None

@@ -6,9 +6,10 @@ from app.core.config import Settings
 from app.domain.lobby import rules
 from app.domain.lobby.exceptions import InvalidStateError, NotHostError
 from app.models.embedding import MovieEmbedding
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services import lobby_lifecycle
 from app.services.embeddings import EMBED_DIMENSIONS
@@ -96,7 +97,7 @@ async def test_restart_reevaluates_popular_with_taste_signals(
     group_movie = GroupMovie(group_id=group.id, movie_id=liked.id, status="watched")
     db_session.add(group_movie)
     await db_session.flush()
-    db_session.add(Review(group_movie_id=group_movie.id, user_id=host.id, score=9))
+    db_session.add(PersonalEntry(user_id=host.id, movie_id=liked.id, status="watched", score=9))
     db_session.add_all(
         [
             MovieEmbedding(

@@ -129,13 +129,21 @@ class AccountExportGroup(BaseModel):
     joined_at: datetime
 
 
-class AccountExportScore(BaseModel):
-    film_id: int
+class AccountExportPersonalEntry(BaseModel):
+    movie_id: int
+    movie_title: str
+    status: Literal["want_to_watch", "seen", "watched"]
+    score: float | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AccountExportGroupComment(BaseModel):
     group_id: UUID
     group_name: str
+    film_id: int
     movie_title: str
-    score: float
-    comment: str | None
+    comment: str
     contains_spoilers: bool
     created_at: datetime
     updated_at: datetime
@@ -149,7 +157,8 @@ class AccountExport(BaseModel):
     exported_at: datetime
     profile: ExportProfile
     groups: list[AccountExportGroup]
-    film_scores: list[AccountExportScore]
+    personal_entries: list[AccountExportPersonalEntry]
+    group_comments: list[AccountExportGroupComment]
 
 
 class CSRFResponse(BaseModel):

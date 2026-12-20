@@ -12,8 +12,9 @@ from sqlalchemy import create_engine, select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.config import Settings  # noqa: E402
-from app.models.group import Group, GroupMembership, GroupMovie, Review  # noqa: E402
+from app.models.group import Group, GroupMembership, GroupMovie  # noqa: E402
 from app.models.movie import Movie  # noqa: E402
+from app.models.personal import PersonalEntry  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
 
@@ -331,18 +332,26 @@ def _get_or_create_group_movie(session: Session, group: Group, movie: Movie, sug
     return group_movie
 
 
-def _upsert_review(session: Session, group_movie: GroupMovie, user: User, score: float) -> None:
-    review = session.scalar(
-        select(Review).where(
-            Review.group_movie_id == group_movie.id,
-            Review.user_id == user.id,
+def _upsert_personal_score(session: Session, movie: Movie, user: User, score: float) -> None:
+    entry = session.scalar(
+        select(PersonalEntry).where(
+            PersonalEntry.user_id == user.id,
+            PersonalEntry.movie_id == movie.id,
         )
     )
     value = Decimal(str(score))
-    if review is None:
-        session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=value))
+    if entry is None:
+        session.add(
+            PersonalEntry(
+                user_id=user.id,
+                movie_id=movie.id,
+                status="watched",
+                score=value,
+            )
+        )
     else:
-        review.score = value
+        entry.status = "watched"
+        entry.score = value
 
 
 def _refresh_statuses(session: Session, group: Group) -> None:
@@ -360,10 +369,10 @@ def seed(session: Session, *, quiet: bool = False) -> None:
     movies = [_get_or_create_movie(session, fixture) for fixture in MOVIE_FIXTURES]
 
     for movie in movies:
-        group_movie = _get_or_create_group_movie(session, group, movie, users[0])
+        _get_or_create_group_movie(session, group, movie, users[0])
         for username, score in SCORES.get(movie.tmdb_id or 0, {}).items():
             user = next(candidate for candidate in users if candidate.username == username)
-            _upsert_review(session, group_movie, user, score)
+            _upsert_personal_score(session, movie, user, score)
 
     session.flush()
     _refresh_statuses(session, group)

@@ -796,10 +796,12 @@ export interface components {
              * Format: date-time
              */
             exported_at: string;
-            /** Film Scores */
-            film_scores: components["schemas"]["AccountExportScore"][];
+            /** Group Comments */
+            group_comments: components["schemas"]["AccountExportGroupComment"][];
             /** Groups */
             groups: components["schemas"]["AccountExportGroup"][];
+            /** Personal Entries */
+            personal_entries: components["schemas"]["AccountExportPersonalEntry"][];
             profile: components["schemas"]["ExportProfile"];
         };
         /** AccountExportGroup */
@@ -817,10 +819,10 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** AccountExportScore */
-        AccountExportScore: {
+        /** AccountExportGroupComment */
+        AccountExportGroupComment: {
             /** Comment */
-            comment: string | null;
+            comment: string;
             /** Contains Spoilers */
             contains_spoilers: boolean;
             /**
@@ -839,8 +841,30 @@ export interface components {
             group_name: string;
             /** Movie Title */
             movie_title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AccountExportPersonalEntry */
+        AccountExportPersonalEntry: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Movie Id */
+            movie_id: number;
+            /** Movie Title */
+            movie_title: string;
             /** Score */
-            score: number;
+            score: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "want_to_watch" | "seen" | "watched";
             /**
              * Updated At
              * Format: date-time

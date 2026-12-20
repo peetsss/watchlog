@@ -106,7 +106,7 @@ async def test_home_carries_media_type_for_movies_and_series(
     assert payload["featured_group"]["up_next"][0]["media_type"] == "movie"
 
 
-async def test_home_ignores_inactive_review_timestamps(
+async def test_home_ignores_inactive_personal_score_timestamps(
     client: AsyncClient,
     test_database: Settings,
     movie_factory,
@@ -122,12 +122,12 @@ async def test_home_ignores_inactive_review_timestamps(
 
     with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
         connection.execute(
-            "UPDATE reviews SET updated_at = %s WHERE group_movie_id = %s AND user_id = %s",
-            (datetime(2026, 1, 1, tzinfo=UTC), older["id"], int(viewer["id"])),
+            "UPDATE personal_entries SET updated_at = %s WHERE user_id = %s AND movie_id = %s",
+            (datetime(2026, 1, 1, tzinfo=UTC), int(viewer["id"]), older["movie"]["id"]),
         )
         connection.execute(
-            "UPDATE reviews SET updated_at = %s WHERE group_movie_id = %s AND user_id = %s",
-            (datetime(2026, 1, 2, tzinfo=UTC), newer["id"], int(viewer["id"])),
+            "UPDATE personal_entries SET updated_at = %s WHERE user_id = %s AND movie_id = %s",
+            (datetime(2026, 1, 2, tzinfo=UTC), int(viewer["id"]), newer["movie"]["id"]),
         )
         inactive_id = connection.execute(
             "INSERT INTO users (username, password_hash, is_active) VALUES ('inactive', 'unused', false) RETURNING id"
@@ -137,8 +137,9 @@ async def test_home_ignores_inactive_review_timestamps(
             (group["id"], inactive_id),
         )
         connection.execute(
-            "INSERT INTO reviews (group_movie_id, user_id, score, updated_at) VALUES (%s, %s, %s, %s)",
-            (older["id"], inactive_id, 10, datetime(2026, 2, 1, tzinfo=UTC)),
+            "INSERT INTO personal_entries (user_id, movie_id, status, score, updated_at) "
+            "VALUES (%s, %s, 'watched', %s, %s)",
+            (inactive_id, older["movie"]["id"], 10, datetime(2026, 2, 1, tzinfo=UTC)),
         )
 
     response = await client.get("/api/home")

@@ -4,9 +4,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.domain.lobby import rules
 from app.models.embedding import MovieEmbedding
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.lobby_pool import select_normal_pool
@@ -55,8 +56,8 @@ async def _group_movie(
     return row
 
 
-async def _review(db: AsyncSession, group_movie: GroupMovie, user: User, score: int) -> None:
-    db.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=score))
+async def _score(db: AsyncSession, group_movie: GroupMovie, user: User, score: int) -> None:
+    db.add(PersonalEntry(user_id=user.id, movie_id=group_movie.movie_id, status="watched", score=score))
     await db.flush()
 
 
@@ -82,9 +83,9 @@ async def test_taste_signals_include_high_scores_and_winners(db_session: AsyncSe
     co_winner = Movie(tmdb_id=7, title="Co-winner", media_type="movie")
     db_session.add_all([liked, weak, winner, elsewhere, other_winner, unfinished_winner, co_winner])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
-    await _review(db_session, await _group_movie(db_session, group, weak), user, 6)
-    await _review(db_session, await _group_movie(db_session, other_group, elsewhere), user, 9)
+    await _score(db_session, await _group_movie(db_session, group, liked), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, weak), user, 6)
+    await _score(db_session, await _group_movie(db_session, other_group, elsewhere), user, 9)
     db_session.add_all(
         [
             Lobby(
@@ -163,10 +164,10 @@ async def test_taste_centroid_averages_active_embeddings(
     elsewhere = Movie(tmdb_id=13, title="Elsewhere", media_type="movie")
     db_session.add_all([first, second, weak, elsewhere])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, first), user, 8)
-    await _review(db_session, await _group_movie(db_session, group, second), user, 9)
-    await _review(db_session, await _group_movie(db_session, group, weak), user, 5)
-    await _review(db_session, await _group_movie(db_session, other_group, elsewhere), user, 9)
+    await _score(db_session, await _group_movie(db_session, group, first), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, second), user, 9)
+    await _score(db_session, await _group_movie(db_session, group, weak), user, 5)
+    await _score(db_session, await _group_movie(db_session, other_group, elsewhere), user, 9)
     db_session.add_all(
         [
             _embedding(first.id, _vector(1.0, 0.0), test_settings),
@@ -208,7 +209,7 @@ async def test_taste_pool_excludes_watched_and_keeps_up_next(
     wrong_dimensions = Movie(tmdb_id=28, title="Wrong dimensions", media_type="movie")
     db_session.add_all([liked, up_next, close, far, watched, adult, wrong_model, wrong_digest, wrong_dimensions])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, liked), user, 8)
     await _group_movie(db_session, group, up_next, status="up_next")
     await _group_movie(db_session, group, watched)
     db_session.add_all(
@@ -363,7 +364,7 @@ async def test_tier_group_pool_taste_half_skips_ineligible_candidates(
     )
     db_session.add_all([liked, posterless, close, far])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, liked), user, 8)
     db_session.add_all(
         [
             _embedding(liked.id, _vector(1.0, 0.0), test_settings),
@@ -433,7 +434,7 @@ async def test_taste_pool_tops_up_with_diverse_popular_picks(
     also_popular = Movie(tmdb_id=45, title="Also popular", media_type="movie", popularity=40, genres="Comedy")
     db_session.add_all([liked, close, same_genre, popular, other_genre, also_popular])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, liked), user, 8)
     db_session.add_all(
         [
             _embedding(liked.id, _vector(1.0, 0.0), test_settings),
@@ -465,7 +466,7 @@ async def test_taste_signals_require_active_membership(db_session: AsyncSession)
     movie = Movie(tmdb_id=60, title="Liked", media_type="movie")
     db_session.add(movie)
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, movie), user, 9)
+    await _score(db_session, await _group_movie(db_session, group, movie), user, 9)
 
     assert await taste_movie_ids(db_session, group.id) == [movie.id]
 
@@ -485,8 +486,8 @@ async def test_taste_signals_include_the_score_boundary(db_session: AsyncSession
     below = Movie(tmdb_id=62, title="Below", media_type="movie")
     db_session.add_all([boundary, below])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, boundary), user, 7)
-    await _review(db_session, await _group_movie(db_session, group, below), user, 6)
+    await _score(db_session, await _group_movie(db_session, group, boundary), user, 7)
+    await _score(db_session, await _group_movie(db_session, group, below), user, 6)
 
     assert await taste_movie_ids(db_session, group.id) == [boundary.id]
 
@@ -505,9 +506,9 @@ async def test_centroid_ignores_wrong_model_digest_and_dimensions(
     wrong_dimensions = Movie(tmdb_id=65, title="Wrong dimensions", media_type="movie")
     db_session.add_all([first, second, wrong_dimensions])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, first), user, 8)
-    await _review(db_session, await _group_movie(db_session, group, second), user, 8)
-    await _review(db_session, await _group_movie(db_session, group, wrong_dimensions), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, first), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, second), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, wrong_dimensions), user, 8)
     db_session.add_all(
         [
             _embedding(first.id, _vector(1.0, 0.0), test_settings),
@@ -564,7 +565,7 @@ async def test_taste_pool_falls_back_when_signals_have_no_embeddings(
     candidate = Movie(tmdb_id=67, title="Candidate", media_type="movie", popularity=50, genres="Drama")
     db_session.add_all([liked, candidate])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, liked), user, 8)
 
     selection = await select_normal_pool(
         db_session,
@@ -590,7 +591,7 @@ async def test_taste_pool_uses_the_default_size(
     liked = Movie(tmdb_id=68, title="Liked", media_type="movie")
     db_session.add(liked)
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, liked), user, 8)
     db_session.add(_embedding(liked.id, _vector(1.0, 0.0), test_settings))
     for index in range(30):
         candidate = Movie(tmdb_id=800 + index, title=f"Candidate {index}", media_type="movie")
@@ -623,7 +624,7 @@ async def test_group_pool_uses_taste_history_by_default(
     candidate = Movie(tmdb_id=74, title="Candidate", media_type="movie")
     db_session.add_all([liked, candidate])
     await db_session.flush()
-    await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
+    await _score(db_session, await _group_movie(db_session, group, liked), user, 8)
     db_session.add_all(
         [
             _embedding(liked.id, _vector(1.0, 0.0), test_settings),

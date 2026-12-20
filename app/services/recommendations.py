@@ -116,11 +116,11 @@ def pool_options_from_settings(settings: Settings) -> PoolOptions:
 
 
 async def taste_movie_ids(db: AsyncSession, group_id: UUID) -> list[int]:
-    active_reviews = group_status.active_review_rows(group_id=group_id).subquery()
-    reviewed = (
+    active_scores = group_status.active_score_rows(group_id=group_id).subquery()
+    scored = (
         select(GroupMovie.movie_id)
-        .join(active_reviews, active_reviews.c.group_movie_id == GroupMovie.id)
-        .where(active_reviews.c.score >= MIN_TASTE_SCORE)
+        .join(active_scores, active_scores.c.group_movie_id == GroupMovie.id)
+        .where(active_scores.c.score >= MIN_TASTE_SCORE)
         .distinct()
     )
     winners = await db.scalars(
@@ -129,7 +129,7 @@ async def taste_movie_ids(db: AsyncSession, group_id: UUID) -> list[int]:
             Lobby.status == rules.FINISHED,
         )
     )
-    movie_ids = set(await db.scalars(reviewed))
+    movie_ids = set(await db.scalars(scored))
     for winner_ids in winners:
         movie_ids.update(int(movie_id) for movie_id in winner_ids or [])
     return sorted(movie_ids)

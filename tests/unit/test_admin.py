@@ -3,9 +3,10 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from scripts import admin
@@ -74,8 +75,8 @@ def test_admin_disable_and_enable_recompute_watched_statuses(
     sync_session.flush()
     sync_session.add_all(
         [
-            Review(group_movie_id=group_movie.id, user_id=reviewer.id, score=8),
-            Review(group_movie_id=group_movie.id, user_id=other_reviewer.id, score=9),
+            PersonalEntry(user_id=reviewer.id, movie_id=movie.id, status="watched", score=8),
+            PersonalEntry(user_id=other_reviewer.id, movie_id=movie.id, status="watched", score=9),
         ]
     )
     sync_session.commit()

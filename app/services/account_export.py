@@ -3,10 +3,17 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupComment, GroupMembership, GroupMovie
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
-from app.schemas.auth import AccountExport, AccountExportGroup, AccountExportScore, ExportProfile
+from app.schemas.auth import (
+    AccountExport,
+    AccountExportGroup,
+    AccountExportGroupComment,
+    AccountExportPersonalEntry,
+    ExportProfile,
+)
 
 
 async def build_export(db: AsyncSession, user: User) -> AccountExport:
@@ -18,14 +25,22 @@ async def build_export(db: AsyncSession, user: User) -> AccountExport:
             .order_by(Group.name)
         )
     )
-    scores = list(
+    entries = list(
         await db.execute(
-            select(Review, GroupMovie, Group, Movie)
-            .join(GroupMovie, GroupMovie.id == Review.group_movie_id)
+            select(PersonalEntry, Movie)
+            .join(Movie, Movie.id == PersonalEntry.movie_id)
+            .where(PersonalEntry.user_id == user.id)
+            .order_by(PersonalEntry.created_at, PersonalEntry.id)
+        )
+    )
+    comments = list(
+        await db.execute(
+            select(GroupComment, GroupMovie, Group, Movie)
+            .join(GroupMovie, GroupMovie.id == GroupComment.group_movie_id)
             .join(Group, Group.id == GroupMovie.group_id)
             .join(Movie, Movie.id == GroupMovie.movie_id)
-            .where(Review.user_id == user.id)
-            .order_by(Review.created_at)
+            .where(GroupComment.user_id == user.id)
+            .order_by(GroupComment.created_at, GroupComment.id)
         )
     )
     return AccountExport(
@@ -46,18 +61,28 @@ async def build_export(db: AsyncSession, user: User) -> AccountExport:
             )
             for group, membership in memberships
         ],
-        film_scores=[
-            AccountExportScore(
-                film_id=group_movie.id,
+        personal_entries=[
+            AccountExportPersonalEntry(
+                movie_id=entry.movie_id,
+                movie_title=movie.title,
+                status=entry.status,
+                score=float(entry.score) if entry.score is not None else None,
+                created_at=entry.created_at,
+                updated_at=entry.updated_at,
+            )
+            for entry, movie in entries
+        ],
+        group_comments=[
+            AccountExportGroupComment(
                 group_id=group.id,
                 group_name=group.name,
+                film_id=group_movie.id,
                 movie_title=movie.title,
-                score=float(review.score),
-                comment=review.comment,
-                contains_spoilers=review.contains_spoilers,
-                created_at=review.created_at,
-                updated_at=review.updated_at,
+                comment=comment.comment,
+                contains_spoilers=comment.contains_spoilers,
+                created_at=comment.created_at,
+                updated_at=comment.updated_at,
             )
-            for review, group_movie, group, movie in scores
+            for comment, group_movie, group, movie in comments
         ],
     )

@@ -11,8 +11,8 @@ from app.schemas.groups import GroupDetail, MovieSummary
 from app.schemas.home import HomeCrews, HomeFeaturedGroup, HomeLogEntry, HomeResponse
 from app.schemas.lobby import LobbySummary
 from app.services import lobby_projection
-from app.services.group_reads import GroupSnapshot, ReviewSummary, load_groups, review_summaries
-from app.services.group_status import active_review_rows
+from app.services.group_reads import GroupSnapshot, ScoreSummary, load_groups, score_summaries
+from app.services.group_status import active_score_rows
 from app.services.identity import Viewer
 from app.services.scores import round_score
 
@@ -27,34 +27,34 @@ async def _log_entries(
     if not group_ids:
         return []
 
-    active_reviews = active_review_rows(group_ids=group_ids).subquery()
-    last_review = func.max(active_reviews.c.updated_at)
+    active_scores = active_score_rows(group_ids=group_ids).subquery()
+    last_score = func.max(active_scores.c.updated_at)
     statement = (
-        select(GroupMovie, Group.name, Movie, last_review.label("last_review"))
+        select(GroupMovie, Group.name, Movie, last_score.label("last_score"))
         .join(Group, Group.id == GroupMovie.group_id)
         .join(Movie, Movie.id == GroupMovie.movie_id)
-        .outerjoin(active_reviews, active_reviews.c.group_movie_id == GroupMovie.id)
+        .outerjoin(active_scores, active_scores.c.group_movie_id == GroupMovie.id)
         .where(GroupMovie.status == "watched")
         .where(GroupMovie.group_id.in_(group_ids))
         .group_by(GroupMovie.id, Group.name, Movie.id)
-        .order_by(func.coalesce(last_review, GroupMovie.added_at).desc(), GroupMovie.id.desc())
+        .order_by(func.coalesce(last_score, GroupMovie.added_at).desc(), GroupMovie.id.desc())
         .limit(limit)
     )
     if group_id is not None:
         statement = statement.where(GroupMovie.group_id == group_id)
 
     rows = (await db.execute(statement)).all()
-    stats = await review_summaries(db, [group_movie.id for group_movie, _, _, _ in rows])
+    stats = await score_summaries(db, [group_movie.id for group_movie, _, _, _ in rows])
     entries: list[HomeLogEntry] = []
-    for group_movie, group_name, movie, last_review_at in rows:
-        summary = stats.get(group_movie.id, ReviewSummary(average=None, count=0))
+    for group_movie, group_name, movie, last_score_at in rows:
+        summary = stats.get(group_movie.id, ScoreSummary(average=None, count=0))
         entries.append(
             HomeLogEntry(
                 film_id=group_movie.id,
                 group_id=group_movie.group_id,
                 group_name=group_name,
                 movie=MovieSummary.model_validate(movie),
-                watched_at=last_review_at or group_movie.added_at,
+                watched_at=last_score_at or group_movie.added_at,
                 club_score=round_score(summary.average),
                 score_count=summary.count,
             )
