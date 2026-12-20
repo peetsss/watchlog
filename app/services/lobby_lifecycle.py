@@ -141,6 +141,19 @@ async def _create_lobby_locked(
     return lobby
 
 
+async def _require_group_room_admission(db: AsyncSession, group_id: UUID, user_id: int) -> None:
+    if not await group_access.is_member(db, group_id, user_id):
+        raise NotAMemberError("You are not a member of this group.")
+    active = await db.scalar(
+        select(Lobby.id).where(
+            Lobby.group_id == group_id,
+            Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
+        )
+    )
+    if active is not None:
+        raise AlreadyActiveLobbyError("This group already has an active room.")
+
+
 async def create_lobby(
     db: AsyncSession,
     host: Viewer,
@@ -168,16 +181,7 @@ async def create_lobby(
         if host_user is None:
             raise NotAMemberError("Guests cannot create group rooms.")
         await group_access.lock(db, group.id)
-        if not await group_access.is_member(db, group.id, host_user.id):
-            raise NotAMemberError("You are not a member of this group.")
-        active = await db.scalar(
-            select(Lobby.id).where(
-                Lobby.group_id == group.id,
-                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
-            )
-        )
-        if active is not None:
-            raise AlreadyActiveLobbyError("This group already has an active room.")
+        await _require_group_room_admission(db, group.id, host_user.id)
 
     config = coerce_pool_config(
         pool_config,
@@ -240,16 +244,7 @@ async def restart_lobby(
         host_user = viewer.user
         if host_user is None:
             raise NotAMemberError("Guests cannot create group rooms.")
-        if not await group_access.is_member(db, lobby.group_id, host_user.id):
-            raise NotAMemberError("You are not a member of this group.")
-        active = await db.scalar(
-            select(Lobby.id).where(
-                Lobby.group_id == lobby.group_id,
-                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
-            )
-        )
-        if active is not None:
-            raise AlreadyActiveLobbyError("This group already has an active room.")
+        await _require_group_room_admission(db, lobby.group_id, host_user.id)
         new_lobby = await _create_lobby_locked(
             db,
             viewer,
