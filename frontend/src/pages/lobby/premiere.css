@@ -405,10 +405,10 @@
 
 .premiere-winner.is-multiple .premiere-winner-inner {
   justify-content: center;
-  gap: clamp(16px, 2.2vh, 28px);
-  width: min(1280px, 100%);
+  gap: clamp(14px, 2.2vh, 26px);
+  width: min(1320px, 100%);
   min-height: calc(100dvh - 44px);
-  padding: clamp(64px, 8vh, 88px) clamp(20px, 4vw, 56px) clamp(20px, 3vh, 32px);
+  padding: clamp(58px, 8vh, 84px) clamp(20px, 4vw, 56px) clamp(18px, 3vh, 30px);
 }
 
 .premiere-winner.is-multiple .premiere-winners-head {
@@ -430,78 +430,98 @@
 }
 
 .premiere-winner.is-multiple .premiere-winners-list {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
-  gap: clamp(16px, 2vw, 24px);
-  align-items: stretch;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: clamp(24px, 4vw, 56px);
+  align-items: start;
 }
 
 .premiere-winner.is-multiple
   .premiere-winners-list
   > .premiere-winner-entry:last-child:nth-child(odd):not(:first-child) {
   grid-column: 1 / -1;
-  width: min(100%, 620px);
   justify-self: center;
+  max-width: 460px;
 }
 
 .premiere-winner.is-multiple .premiere-winner-entry {
-  grid-template-columns: clamp(116px, 12vw, 176px) minmax(0, 1fr);
-  align-items: start;
-  gap: clamp(16px, 1.8vw, 26px);
-  padding: clamp(18px, 2.4vh, 26px);
-  border: 1px solid rgba(244, 239, 230, 0.14);
-  border-radius: 18px;
-  background: linear-gradient(180deg, rgba(29, 30, 34, 0.86), rgba(20, 21, 24, 0.78));
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(12px, 1.8vh, 18px);
+  width: 100%;
+  max-width: 460px;
+  justify-self: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: center;
 }
 
 .premiere-winner.is-multiple .premiere-winner-poster {
+  width: clamp(152px, 13vw, 210px);
   max-width: none;
 }
 
 .premiere-winner.is-multiple .premiere-winner-poster img {
-  border-radius: 10px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  border-radius: 12px;
+  box-shadow: 0 32px 70px rgba(0, 0, 0, 0.55);
+}
+
+.premiere-winner.is-multiple .premiere-winner-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
 }
 
 .premiere-winner.is-multiple .premiere-title {
   max-width: none;
-  margin: 0 0 8px;
-  font-size: clamp(26px, 2.4vw, 38px);
-  line-height: 0.94;
+  margin: 0;
+  font-size: clamp(30px, 2.8vw, 42px);
+  line-height: 0.95;
 }
 
 .premiere-winner.is-multiple .premiere-meta {
-  margin-bottom: 10px;
+  margin: 8px 0 0;
   font-size: 11px;
 }
 
 .premiere-winner.is-multiple .premiere-synopsis {
+  max-width: 46ch;
+  margin: 10px 0 0;
   font-size: 12.5px;
   line-height: 1.52;
 }
 
+.premiere-winner.is-multiple .watch-compact {
+  justify-content: center;
+  max-width: 100%;
+  margin-top: 12px;
+}
+
+.premiere-winner.is-multiple .watch-compact .watch-source-link {
+  justify-content: center;
+}
+
 .premiere-winner.is-multiple .premiere-about-film {
-  margin-top: 6px;
-  min-height: 32px;
+  justify-content: center;
+  margin-top: 8px;
+  min-height: 34px;
 }
 
 .premiere-winner.is-multiple .premiere-picked {
-  margin-top: 8px;
+  justify-content: center;
+  margin-top: 2px;
   font-size: 11px;
   gap: 8px;
 }
 
-.premiere-winner.is-multiple .premiere-winner-tally {
-  justify-content: center;
-}
-
-.premiere-winner.is-multiple .premiere-winner-tally .premiere-chip {
-  padding: 6px 11px;
-  font-size: 10.5px;
-}
-
 .premiere-winner.is-multiple .premiere-winners-footer {
   justify-content: center;
+  width: 100%;
 }
 
 .premiere-winners-footer {
@@ -656,6 +676,61 @@
   }
 }
 
+@media (min-width: 761px) and (max-height: 940px) {
+  .premiere-winner.is-multiple .premiere-winner-inner {
+    gap: 12px;
+    padding-top: clamp(46px, 7vh, 64px);
+    padding-bottom: clamp(10px, 2vh, 18px);
+  }
+
+  .premiere-winner.is-multiple .premiere-winners-head {
+    gap: 4px;
+  }
+
+  .premiere-winner.is-multiple .premiere-winners-title {
+    font-size: clamp(28px, 3.2vw, 42px);
+  }
+
+  .premiere-winner.is-multiple .premiere-winner-entry {
+    gap: 10px;
+  }
+
+  .premiere-winner.is-multiple .premiere-winner-poster {
+    width: clamp(136px, 12vw, 176px);
+  }
+
+  .premiere-winner.is-multiple .premiere-title {
+    font-size: clamp(26px, 2.4vw, 34px);
+  }
+
+  .premiere-winner.is-multiple .premiere-meta {
+    margin-top: 5px;
+  }
+
+  .premiere-winner.is-multiple .premiere-synopsis {
+    margin-top: 7px;
+    font-size: 12px;
+    line-height: 1.48;
+  }
+
+  .premiere-winner.is-multiple .watch-compact {
+    margin-top: 8px;
+  }
+
+  .premiere-winner.is-multiple .premiere-about-film {
+    margin-top: 5px;
+    min-height: 30px;
+  }
+
+  .premiere-winner.is-multiple .premiere-picked {
+    margin-top: 0;
+  }
+
+  .premiere-winner.is-multiple .premiere-credit {
+    padding-bottom: 16px;
+  }
+}
+
 @media (min-width: 761px) and (max-height: 820px) {
   .premiere-card {
     max-width: min(200px, 24vw);
@@ -663,6 +738,84 @@
 
   .premiere-final-inner {
     padding-top: 56px;
+  }
+
+  .premiere-winner.is-multiple .premiere-winner-inner {
+    gap: 8px;
+    padding-top: 46px;
+    padding-bottom: 8px;
+  }
+
+  .premiere-winner.is-multiple .premiere-winners-title {
+    font-size: clamp(24px, 2.6vw, 32px);
+  }
+
+  .premiere-winner.is-multiple .premiere-winner-entry {
+    gap: 8px;
+  }
+
+  .premiere-winner.is-multiple .premiere-winner-poster {
+    width: clamp(116px, 10.5vw, 144px);
+  }
+
+  .premiere-winner.is-multiple .premiere-title {
+    font-size: clamp(22px, 2vw, 28px);
+  }
+
+  .premiere-winner.is-multiple .premiere-meta {
+    margin-top: 3px;
+  }
+
+  .premiere-winner.is-multiple .premiere-synopsis {
+    margin-top: 5px;
+    font-size: 11.5px;
+    line-height: 1.42;
+  }
+
+  .premiere-winner.is-multiple .watch-compact {
+    margin-top: 6px;
+  }
+
+  .premiere-winner.is-multiple .premiere-about-film {
+    margin-top: 3px;
+    min-height: 28px;
+  }
+
+  .premiere-winner.is-multiple .premiere-picked {
+    font-size: 10.5px;
+  }
+
+  .premiere-winner.is-multiple .premiere-credit {
+    padding-bottom: 12px;
+  }
+}
+
+@media (min-width: 761px) and (max-height: 700px) {
+  .premiere-winner.is-multiple .premiere-winner-inner {
+    gap: 6px;
+    padding-top: 38px;
+    padding-bottom: 6px;
+  }
+
+  .premiere-winner.is-multiple .premiere-winners-title {
+    font-size: clamp(22px, 2.2vw, 28px);
+  }
+
+  .premiere-winner.is-multiple .premiere-winner-poster {
+    width: clamp(104px, 9vw, 124px);
+  }
+
+  .premiere-winner.is-multiple .premiere-title {
+    font-size: 22px;
+  }
+
+  .premiere-winner.is-multiple .premiere-synopsis {
+    font-size: 11px;
+    line-height: 1.38;
+  }
+
+  .premiere-winner.is-multiple .premiere-credit {
+    padding-bottom: 8px;
   }
 }
 
@@ -700,15 +853,23 @@
     justify-self: center;
   }
 
+  .premiere-winner.is-multiple .premiere-winner-inner {
+    gap: 14px;
+    padding-top: 64px;
+    padding-bottom: 18px;
+  }
+
+  .premiere-winner.is-multiple .premiere-winners-list {
+    gap: 26px;
+  }
+
   .premiere-winner.is-multiple .premiere-winner-entry {
-    grid-template-columns: minmax(76px, 96px) minmax(0, 1fr);
-    gap: 12px 14px;
+    gap: 12px;
   }
 
   .premiere-winner.is-multiple .premiere-winner-poster {
-    width: 100%;
-    max-width: 96px;
-    justify-self: start;
+    width: clamp(140px, 32vw, 180px);
+    max-width: 180px;
   }
 
   .premiere-title {
@@ -716,7 +877,7 @@
   }
 
   .premiere-winner.is-multiple .premiere-title {
-    font-size: clamp(24px, 4.4vw, 36px);
+    font-size: clamp(26px, 5vw, 36px);
   }
 }
 
@@ -779,7 +940,7 @@
   }
 
   .premiere-winner.is-multiple .premiere-winner-inner {
-    gap: 14px;
+    gap: 10px;
     padding: 64px 16px 18px;
   }
 
@@ -789,7 +950,7 @@
   }
 
   .premiere-winner.is-multiple .premiere-winner-entry {
-    padding: 14px;
+    gap: 12px;
   }
 
   .premiere-title {
@@ -797,7 +958,7 @@
   }
 
   .premiere-winner.is-multiple .premiere-title {
-    font-size: clamp(22px, 6vw, 32px);
+    font-size: clamp(24px, 7vw, 32px);
   }
 
   .premiere-winner-actions {
@@ -872,7 +1033,7 @@
   }
 
   .premiere-winner.is-multiple .premiere-title {
-    font-size: 22px;
+    font-size: 24px;
   }
 
   .premiere-winner-actions .btn {

@@ -143,7 +143,7 @@ export function WinnerRoom({
           })}
         </div>
 
-        {lobby.finalists.length ? (
+        {single && lobby.finalists.length ? (
           <div className="premiere-winner-tally">
             {lobby.finalists.map((finalist) => (
               <span

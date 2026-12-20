@@ -117,6 +117,9 @@ describe("WinnerRoom", () => {
     expect(screen.getByText("Where to watch")).toBeInTheDocument();
     expect(screen.getByText("Netflix")).toBeInTheDocument();
     expect(screen.getByText("3 of 3 picked it")).toBeInTheDocument();
+    const winningChips = document.querySelectorAll(".premiere-chip.is-winner");
+    expect(winningChips).toHaveLength(1);
+    expect(winningChips[0]?.textContent).toContain("Dune");
 
     const about = screen.getByRole("button", { name: "About the movie" });
     await user.click(about);
@@ -146,7 +149,6 @@ describe("WinnerRoom", () => {
       genres: "Drama",
       description: "A linguist meets visitors.",
     });
-    const other = movieSummary({ id: 9, title: "Other contender" });
     const props = renderWinner({
       player_count: 4,
       winners: [
@@ -156,7 +158,6 @@ describe("WinnerRoom", () => {
       finalists: [
         finalistRef({ movie: dune, pick_count: 4 }),
         finalistRef({ movie: arrival, pick_count: 4 }),
-        finalistRef({ movie: other, pick_count: 1 }),
       ],
     });
 
@@ -188,11 +189,7 @@ describe("WinnerRoom", () => {
     await user.click(arrivalAbout);
     expect(props.onOpenFilm).toHaveBeenCalledWith(8, arrivalAbout);
 
-    const winningChips = document.querySelectorAll(".premiere-chip.is-winner");
-    expect(winningChips).toHaveLength(2);
-    expect(winningChips[0]?.textContent).toContain("Dune");
-    expect(winningChips[1]?.textContent).toContain("Arrival");
-
+    expect(document.querySelector(".premiere-winner-tally")).toBeNull();
     expect(screen.getAllByRole("link", { name: /On the watchlist/ })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Back home" })).toHaveLength(1);
     expect(screen.queryByText(/tie/i)).not.toBeInTheDocument();
