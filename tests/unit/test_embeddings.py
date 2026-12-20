@@ -473,7 +473,7 @@ def test_tier_gated_backfill_embeds_only_tier_two(sync_session: Session, monkeyp
                 pool_strategy="popular",
                 pool=[],
                 finalists=[],
-                winner_movie_id=winner.id,
+                winner_movie_ids=[winner.id],
             ),
             Lobby(
                 type="open",
@@ -481,7 +481,7 @@ def test_tier_gated_backfill_embeds_only_tier_two(sync_session: Session, monkeyp
                 pool_strategy="popular",
                 pool=[],
                 finalists=[],
-                winner_movie_id=ignored.id,
+                winner_movie_ids=[ignored.id],
             ),
         ]
     )
@@ -493,6 +493,47 @@ def test_tier_gated_backfill_embeds_only_tier_two(sync_session: Session, monkeyp
     assert stats == {"scanned": 4, "stale": 4, "embedded": 4, "unchanged": 0, "failed": 0}
     embedded_ids = set(sync_session.scalars(select(MovieEmbedding.movie_id)))
     assert embedded_ids == {tier_one.id, group_film.id, watched_group_film.id, winner.id}
+
+
+@pytest.mark.parametrize("winner_count", [0, 1, 3])
+def test_tier_gated_backfill_embeds_every_finished_lobby_winner(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    winner_count: int,
+) -> None:
+    winners = [
+        _tier_movie(index, title=f"Winner {index}", vote_count=5, tmdb_score=4.0)
+        for index in range(1, winner_count + 1)
+    ]
+    control = _tier_movie(100, title="Control", vote_count=5, tmdb_score=4.0)
+    group = Group(name="Friday Film Club")
+    sync_session.add_all([*winners, control, group])
+    sync_session.flush()
+    sync_session.add(
+        Lobby(
+            type="group",
+            group_id=group.id,
+            status="finished",
+            pool_strategy="popular",
+            pool=[],
+            finalists=[movie.id for movie in winners],
+            winner_movie_ids=[movie.id for movie in winners],
+            version=0,
+        )
+    )
+    sync_session.commit()
+    monkeypatch.setattr("app.services.embeddings.request_embeddings", _fake_request)
+
+    stats = backfill_embeddings(sync_session, FakeClient({}), tier_enabled=True)
+
+    assert stats == {
+        "scanned": winner_count,
+        "stale": winner_count,
+        "embedded": winner_count,
+        "unchanged": 0,
+        "failed": 0,
+    }
+    assert set(sync_session.scalars(select(MovieEmbedding.movie_id))) == {movie.id for movie in winners}
 
 
 def test_tier_gated_backfill_orders_by_votes_descending(sync_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:

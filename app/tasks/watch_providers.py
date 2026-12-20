@@ -83,8 +83,7 @@ def prefetch_finalist_watch_providers(lobby_id: str, force: bool = False) -> int
         if lobby is None:
             return 0
         movie_ids = {int(movie_id) for movie_id in (lobby.finalists or [])}
-        if lobby.winner_movie_id is not None:
-            movie_ids.add(lobby.winner_movie_id)
+        movie_ids.update(int(movie_id) for movie_id in (lobby.winner_movie_ids or []))
         user_ids = {
             int(participant.user_id)
             for participant in session.scalars(

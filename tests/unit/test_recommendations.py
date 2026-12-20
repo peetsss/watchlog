@@ -79,7 +79,8 @@ async def test_taste_signals_include_high_scores_and_winners(db_session: AsyncSe
     elsewhere = Movie(tmdb_id=4, title="Elsewhere", media_type="movie")
     other_winner = Movie(tmdb_id=5, title="Other winner", media_type="movie")
     unfinished_winner = Movie(tmdb_id=6, title="Unfinished winner", media_type="movie")
-    db_session.add_all([liked, weak, winner, elsewhere, other_winner, unfinished_winner])
+    co_winner = Movie(tmdb_id=7, title="Co-winner", media_type="movie")
+    db_session.add_all([liked, weak, winner, elsewhere, other_winner, unfinished_winner, co_winner])
     await db_session.flush()
     await _review(db_session, await _group_movie(db_session, group, liked), user, 8)
     await _review(db_session, await _group_movie(db_session, group, weak), user, 6)
@@ -93,7 +94,7 @@ async def test_taste_signals_include_high_scores_and_winners(db_session: AsyncSe
                 pool=[],
                 finalists=[],
                 version=0,
-                winner_movie_id=winner.id,
+                winner_movie_ids=[winner.id, co_winner.id],
             ),
             Lobby(
                 type="group",
@@ -102,7 +103,7 @@ async def test_taste_signals_include_high_scores_and_winners(db_session: AsyncSe
                 pool=[],
                 finalists=[],
                 version=0,
-                winner_movie_id=other_winner.id,
+                winner_movie_ids=[other_winner.id],
             ),
             Lobby(
                 type="group",
@@ -111,13 +112,38 @@ async def test_taste_signals_include_high_scores_and_winners(db_session: AsyncSe
                 pool=[],
                 finalists=[],
                 version=0,
-                winner_movie_id=unfinished_winner.id,
+                winner_movie_ids=[unfinished_winner.id],
             ),
         ]
     )
     await db_session.flush()
 
-    assert await taste_movie_ids(db_session, group.id) == [liked.id, winner.id]
+    assert await taste_movie_ids(db_session, group.id) == sorted([liked.id, winner.id, co_winner.id])
+
+
+@pytest.mark.parametrize("winner_count", [0, 1, 3])
+async def test_taste_movie_ids_include_every_finished_lobby_winner(
+    db_session: AsyncSession,
+    winner_count: int,
+) -> None:
+    group = Group(name="Friday Film Club")
+    winners = [Movie(tmdb_id=200 + index, title=f"Winner {index}", media_type="movie") for index in range(winner_count)]
+    db_session.add_all([group, *winners])
+    await db_session.flush()
+    db_session.add(
+        Lobby(
+            type="group",
+            group_id=group.id,
+            status="finished",
+            pool=[],
+            finalists=[movie.id for movie in winners],
+            winner_movie_ids=[movie.id for movie in winners],
+            version=0,
+        )
+    )
+    await db_session.flush()
+
+    assert await taste_movie_ids(db_session, group.id) == [movie.id for movie in winners]
 
 
 async def test_taste_centroid_averages_active_embeddings(

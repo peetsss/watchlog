@@ -127,6 +127,92 @@ def test_prefetch_finalists_enqueues_each_movie(
     assert enqueued == [(movie.id, "PL", True)]
 
 
+@pytest.mark.parametrize("winner_count", [0, 1, 3])
+def test_prefetch_finalists_enqueues_every_winner(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    winner_count: int,
+) -> None:
+    finalist = _movie(sync_session, tmdb_id=800)
+    winners = [_movie(sync_session, tmdb_id=810 + index) for index in range(winner_count)]
+    lobby = Lobby(
+        type="open",
+        status="finished",
+        pool=[],
+        finalists=[finalist.id],
+        winner_movie_ids=[movie.id for movie in winners],
+        version=0,
+    )
+    sync_session.add(lobby)
+    sync_session.commit()
+    enqueued: list[tuple[int, str, bool]] = []
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.refresh_movie_watch_providers.delay",
+        lambda movie_id, region, force=False: enqueued.append((movie_id, region, force)),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = prefetch_finalist_watch_providers.apply(args=[str(lobby.id), True]).get()
+    finally:
+        dispose_worker_runtime()
+
+    expected_movie_ids = {finalist.id, *(movie.id for movie in winners)}
+    assert result == winner_count + 1
+    assert set(enqueued) == {(movie_id, "PL", True) for movie_id in expected_movie_ids}
+
+
+def test_prefetch_deduplicates_movies_and_participant_regions(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finalist_a = _movie(sync_session, tmdb_id=901)
+    finalist_b = _movie(sync_session, tmdb_id=902)
+    winner = _movie(sync_session, tmdb_id=903)
+    alice = User(username="alice", password_hash="unused", region="GB")
+    bob = User(username="bob", password_hash="unused", region="GB")
+    carol = User(username="carol", password_hash="unused", region="US")
+    sync_session.add_all([alice, bob, carol])
+    sync_session.flush()
+    lobby = Lobby(
+        type="open",
+        status="finished",
+        pool=[],
+        finalists=[finalist_a.id, finalist_b.id],
+        winner_movie_ids=[finalist_a.id, winner.id, finalist_b.id, winner.id],
+        version=0,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            LobbyParticipant(lobby_id=lobby.id, user_id=alice.id, display_name=alice.username),
+            LobbyParticipant(lobby_id=lobby.id, user_id=bob.id, display_name=bob.username),
+            LobbyParticipant(lobby_id=lobby.id, user_id=carol.id, display_name=carol.username),
+        ]
+    )
+    sync_session.commit()
+    enqueued: list[tuple[int, str]] = []
+    monkeypatch.setattr(
+        "app.tasks.watch_providers.refresh_movie_watch_providers.delay",
+        lambda movie_id, region, force=False: enqueued.append((movie_id, region)),
+    )
+    init_worker_runtime(test_settings)
+
+    try:
+        result = prefetch_finalist_watch_providers.apply(args=[str(lobby.id)]).get()
+    finally:
+        dispose_worker_runtime()
+
+    movie_ids = {finalist_a.id, finalist_b.id, winner.id}
+    regions = {"PL", "GB", "US"}
+    assert result == len(movie_ids) * len(regions)
+    assert len(enqueued) == result
+    assert set(enqueued) == {(movie_id, region) for movie_id in movie_ids for region in regions}
+
+
 def test_prefetch_warms_each_participant_region(
     sync_session: Session,
     test_settings: Settings,
