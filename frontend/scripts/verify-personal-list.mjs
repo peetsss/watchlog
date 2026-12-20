@@ -484,6 +484,17 @@ try {
   await page.screenshot({ path: `${out}/04-list-mobile.png`, fullPage: true });
 
   await page.setViewportSize({ width: 1440, height: 1000 });
+  const moveInceptionResponse = waitForListWrite(page, "PUT");
+  await seenSection
+    .locator(".personal-card")
+    .filter({ hasText: "Inception" })
+    .getByRole("button", { name: "Move Inception to Want to watch" })
+    .click();
+  await moveInceptionResponse;
+  await wantSection
+    .locator(".personal-card")
+    .filter({ hasText: "Inception" })
+    .waitFor({ timeout: 10_000 });
   const memberLobbyId = await startOpenNight(page);
   lobbyIds.push(memberLobbyId);
   setLobbyPool(memberLobbyId, [inceptionId, darkKnightId]);
@@ -851,7 +862,8 @@ try {
   await guestPage.getByRole("button", { name: /Start the night|Start with/i }).click();
   await guestPage.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
 
-  for (const [index, title] of ["Inception", "The Dark Knight", "Interstellar"].entries()) {
+  const guestTitles = ["Inception", "Interstellar", "The Dark Knight"];
+  for (const [index, title] of guestTitles.entries()) {
     await guestPage.getByRole("heading", { name: title, exact: true }).waitFor({ timeout: 10_000 });
     await guestPage.locator(".reel-choice", { hasText: "Seen it" }).click();
     await guestPage.getByText("Not everyone was in.").waitFor({ timeout: 10_000 });
@@ -860,8 +872,8 @@ try {
       (await guestPage.locator(".reel-score-strip").count()) === 0 &&
         (await guestPage.getByLabel(`Score for ${title}`).count()) === 0,
     );
-    if (index < 2) {
-      const nextTitle = ["Inception", "The Dark Knight", "Interstellar"][index + 1];
+    if (index < guestTitles.length - 1) {
+      const nextTitle = guestTitles[index + 1];
       await guestPage
         .getByRole("heading", { name: nextTitle, exact: true })
         .waitFor({ timeout: 10_000 });
