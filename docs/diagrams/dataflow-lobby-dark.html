@@ -76,7 +76,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dataflow-lobby-dark-title dataflow-lobby-dark-desc">
         <title id="dataflow-lobby-dark-title">watchlog lobby action and realtime fan-out</title>
-        <desc id="dataflow-lobby-dark-desc">A player's vote travels from the SPA to an API process and the lobby service, which locks the room row in PostgreSQL, applies a pure Game transition, saves the result with a version bump, and in the same transaction records a member Seen it vote as a personal seen entry or a guest vote in the guest seen log; it commits, publishes a LobbyChanged event to Redis, and every API process then projects a personalised lobby.state back to its WebSocket clients.</desc>
+        <desc id="dataflow-lobby-dark-desc">A player's vote travels from the SPA to an API process and the lobby service, which locks the room row in PostgreSQL, applies a pure Game transition, saves the result with a version bump, and in the same transaction records a member Seen it vote as a personal seen entry or a guest vote in the guest seen log; it commits, publishes a LobbyChanged event to Redis, and every API process then projects a personalised lobby.state back to its WebSocket clients. Ready open rooms also rebuild their deck pool in the same transaction when seated participants or Players' taste change, and at start recompute once from the final remaining players before the deck freezes.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -241,6 +241,7 @@
 
         <line x1="500" y1="716" x2="528" y2="716" stroke="#f08a59" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
         <text x="538" y="719" fill="#bfc0c0" font-size="8.5" font-family="'Geist', sans-serif">Headline state</text>
+      <text x="480" y="748" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READY OPEN ROOM · SEAT CHANGE OR PLAYERS' TASTE → REBUILD POOL · START → RECOMPUTE ONCE, FREEZE</text>
       </svg>
     </div>
 

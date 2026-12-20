@@ -67,7 +67,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="lobby-state-dark-title lobby-state-dark-desc">
         <title id="lobby-state-dark-title">watchlog lobby state machine</title>
-        <desc id="lobby-state-dark-desc">A lobby moves from ready to playing, then to the final round or finished. The host toggles taste switches while ready, starts, advances, ends and restarts; any player can call next round after a reveal; finalize is host-only before picks are revealed, then any player may trigger it. Finalists are picked as any non-empty subset and picks stay hidden until every player locks in; every finalist picked by every submitted player becomes a winner (possibly none). The pool is 25 movies, finalists cap at 10, and ties go to the lower movie id.</desc>
+        <desc id="lobby-state-dark-desc">A lobby moves from ready to playing, then to the final round or finished. The host toggles taste switches while ready, starts, advances, ends and restarts; any player can call next round after a reveal; finalize is host-only before picks are revealed, then any player may trigger it. Finalists are picked as any non-empty subset and picks stay hidden until every player locks in; every finalist picked by every submitted player becomes a winner (possibly none). Open rooms rebuild their pool while ready when seated participants or Players' taste change; at start the open pool recomputes once from the final remaining players and freezes. The pool is 25 non-adult movies, finalists cap at 10, and ties go to the lower movie id.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -122,7 +122,7 @@
         <rect x="80" y="108" width="40" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.55)" stroke-width="0.8"/>
         <text x="100" y="117" fill="#739fdf" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">READY</text>
         <text x="155" y="148" fill="#f5f5f5" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Ready</text>
-        <text x="155" y="166" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">seats · ready flags</text>
+        <text x="155" y="166" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">seats · ready · taste</text>
 
         <!-- Node: playing -->
         <rect x="340" y="100" width="210" height="80" rx="6" fill="#2d3142"/>
@@ -151,11 +151,11 @@
         <!-- Rules callout -->
         <rect x="60" y="250" width="306" height="120" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.16)" stroke-width="0.8"/>
         <text x="78" y="272" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">RULES</text>
-        <text x="78" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">25 non-adult; watched group films excluded.</text>
-        <text x="78" y="310" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Group/member switches; popular fallback.</text>
-        <text x="78" y="328" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Unanimous interested → finalist, cap 10.</text>
-        <text x="78" y="346" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Votes hide until all vote; picks until all lock.</text>
-        <text x="78" y="364" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Every finalist all submitted players pick wins.</text>
+        <text x="78" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">25 non-adult; group watched / open seen+watched out.</text>
+        <text x="78" y="310" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Group/member switches; open Players' taste; fallback.</text>
+        <text x="78" y="328" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Open pool rebuilds on seat/switch; start recomputes, freezes.</text>
+        <text x="78" y="346" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Unanimous interested → finalist, cap 10; all-picked wins.</text>
+        <text x="78" y="364" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Votes/picks hidden until all act; ties → lower id.</text>
 
         <!-- Who callout -->
         <rect x="390" y="250" width="230" height="120" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.16)" stroke-width="0.8"/>

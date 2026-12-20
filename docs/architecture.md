@@ -103,7 +103,8 @@ A guest is a `guests` row with an expiry. Active play extends it; expired guests
 cannot be claimed. Registration or login claims automatically:
 
 - seats become member seats; ready flags, votes and pick sets merge, with
-  duplicates dropped;
+  duplicates dropped; ready open rooms rebuild their pool from the updated
+  seated signed-in members;
 - guest seen log rows merge into the member's personal entries in the same
   transaction: an absent entry or `want_to_watch` becomes `seen`, existing
   `seen`/`watched` entries and scores stay untouched, and the guest rows are
@@ -179,9 +180,16 @@ votes, reveals or winners.
 
 - `group` rooms are members-only; `open` rooms allow guests. Group rooms seat
   every active member; members may rejoin while `ready`, then seats lock.
-- The creation-time pool is the normal deck: 25 non-adult movies, excluding
-  only group films with status `watched`; `up_next` watchlist films stay
-  eligible and personal entries never exclude candidates. Group rooms compute
+- The normal deck is 25 non-adult movies. Group rooms compute their pool at
+  creation and restart from active members, excluding only group films with
+  status `watched`; `up_next` watchlist films stay eligible and personal entries
+  never exclude candidates. Open rooms compute and rebuild their pool from
+  seated signed-in participants with active accounts (guests and members without
+  usable vectors contribute nothing), always excluding every movie that any
+  seated signed-in member has in personal status `seen` or `watched` —
+  `want_to_watch` stays eligible and guest preferences or `guest_seen_entries`
+  never exclude. Exclusions apply to both the taste-ranked and popular halves
+  and to open-room idea matches and fill/top-up. Group and open rooms compute
   on-demand taste vectors with no persisted vector table or cache:
   **group taste** averages embeddings of distinct group films scored 7 or more
   by active members plus past finished group-night winners (winners stay in
@@ -192,13 +200,28 @@ votes, reveals or winners.
   embeddings are skipped. With both `use_group_taste` and `use_member_taste`
   on, group rooms blend two-thirds group taste with one-third member average;
   if only one enabled vector is usable they use that vector alone, and
-  otherwise fall back to the diverse popular deck. The taste half
-  `(size + 1) // 2` interleaves with the diverse popular half; the resolved
-  strategy is stored on `lobbies.pool_strategy` (`taste` when a taste half is
-  applied, otherwise `popular`; `random` remains only on legacy rows). Open
-  rooms use diverse popular; `lobbies` keeps `use_group_taste` false for open
-  rooms (DB check and request validation) while `use_member_taste` defaults on.
+  otherwise fall back to the diverse popular deck. Open rooms keep
+  `use_group_taste` false (DB check and request validation) while
+  `use_member_taste` (the Players' taste switch) defaults on: when on, the deck
+  uses the equal-weight member average of seated signed-in members alone; when
+  off or with no usable vector it falls back to the diverse popular deck. The
+  taste half `(size + 1) // 2` interleaves with the diverse popular half; the
+  resolved strategy is stored on `lobbies.pool_strategy` (`taste` when a taste
+  half is applied, otherwise `popular`; `random` remains only on legacy rows).
   Group defaults are both switches on.
+- Building and rebuilding keep the deck stable during play. Group rooms build
+  at creation/restart and rebuild when the host changes switches while `ready`.
+  Open rooms rebuild while `ready` whenever seated participants change (join,
+  non-host leave, guest-claim conversion or seat merge) or the host changes
+  Players' taste; restart carries the previous switch and seats and computes a
+  fresh pool. Personal-list edits made outside the room do not trigger a live
+  rebuild; they are picked up by the next rebuild or start. At start, an open
+  room recomputes its pool once from the final remaining players (after unready
+  non-hosts are removed) with the current switch and exclusions, then freezes;
+  a group room keeps its creation-time pool without ideas. With ideas, matching
+  titles and filters lead the deck and their fill/top-up uses the room's current
+  switches, exclusions and fallback rules for both room types. No pool ever
+  shifts during `playing` or `final_round`.
 - With `WATCHLOG_DECK_TIER_ENABLED` on, every deck fill (popular, taste,
   genre/decade matches) is restricted to the deck-eligible tier — movies with a
   `Released` status, at least 500 TMDB votes, a score of at least 6.0 and a
@@ -219,9 +242,12 @@ votes, reveals or winners.
 - On start, exact titles resolve through local retrieval and lead the deck.
   Idea matches fill up to 20 of the 25 deck slots, leaving at least the last
   five for the normal mix (a deck of five or fewer uses only normal fill);
-  short decks top up from the normal pool using the room's current group/member
-  switch blend and group-watched exclusions, and with no ideas the creation-time
-  pool is kept. Titles resolve first and consume the
+  short decks top up from the normal pool using the room's current switches,
+  exclusions and fallback (group/member blend and group-watched exclusions for
+  group rooms; Players' taste and seated seen/watched exclusions for open
+  rooms). With no ideas, open rooms set a freshly computed pool and strategy
+  from the final remaining players, while group rooms keep their creation-time
+  pool. Titles resolve first and consume the
   20-film idea block; extra titles are skipped. Genre/decade ideas are weighted
   by distinct people; each matching idea gets a guaranteed seat (top-weighted
   ideas when there are more ideas than seats), and remaining seats split by
@@ -237,9 +263,11 @@ votes, reveals or winners.
   (`POST /api/lobby/{uuid}/taste/` or the WebSocket action) accepts one or both
   boolean flags, rejects non-booleans, unknown keys and open rooms enabling
   group taste with 400, rejects non-hosts with 403 `not_host` and non-ready
-  rooms with 409 `invalid_state`, persists the switches, rebuilds a group pool
-  from current active members and switches, bumps `version`, and broadcasts
-  full lobby state with reason `taste`. Switches freeze when the night starts.
+  rooms with 409 `invalid_state`, persists the switches, rebuilds the pool from
+  current seated participants and switches (group blend for group rooms, open
+  Players' taste and exclusions for open rooms, including guest hosts), bumps
+  `version`, and broadcasts full lobby state with reason `taste`. Switches,
+  seats and deck freeze when the night starts.
 - Ready players are the players; unready non-host members are removed on start.
   The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
@@ -287,9 +315,11 @@ votes, reveals or winners.
 
 - `end` finishes an active lobby with no winners and clears its pick-reveal
   state; `restart` makes a new lobby and carries the previous room's taste
-  switches into it (open rooms keep group taste off), while the old room stays
-  finished with its winners intact. Each state change bumps `version`; REST
-  returns `ETag: "v<version>"` and honours `If-None-Match`.
+  switches into it (open rooms keep group taste off) and for open rooms carries
+  the current seats and computes a fresh pool from those participants and the
+  carried switch; the old room stays finished with its winners intact. Each
+  state change bumps `version`; REST returns `ETag: "v<version>"` and honours
+  `If-None-Match`.
 - Group `watched` means more than half of active members have a personal score
   for the movie; `seen` and `want_to_watch` entries never count. Inactive
   members keep membership but do not count toward threshold, seating or reads.
@@ -568,7 +598,11 @@ one Redis; WebSockets are best-effort with REST recovery.
   both default on for group rooms, both usable vectors blend two-thirds group
   with one-third member, a single enabled usable vector is used alone, and
   neither falls back to the **popular deck** (diverse popular picks). Open
-  rooms keep group taste off and default member taste on; their decks remain
-  diverse popular.
-- **Popular deck** — the diverse popular fallback deck, excluding only watched
-  group films in group rooms; it backs `pool_strategy = popular`.
+  rooms keep group taste off and default Players' taste (`use_member_taste`)
+  on: when on they rank the taste half from the equal-weight average of seated
+  signed-in members' personal taste vectors, otherwise fall back to the popular
+  deck, always excluding movies any seated signed-in member has seen or
+  watched.
+- **Popular deck** — the diverse popular fallback deck, excluding watched group
+  films in group rooms and seated signed-in members' seen/watched movies in
+  open rooms; it backs `pool_strategy = popular`.
