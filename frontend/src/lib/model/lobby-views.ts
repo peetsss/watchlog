@@ -94,7 +94,7 @@ export type LobbyView = {
   ballot: LobbyBallotEntryView[];
   finalists: LobbyFinalistView[];
   picksRevealed: boolean;
-  viewerPick: number | null;
+  viewerPicks: number[];
   winner: MovieSummaryView | null;
   winnerWatch: WatchAvailabilityView | null;
   shortlisted: boolean;
@@ -238,7 +238,7 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     ballot,
     finalists,
     picksRevealed: state.picks_revealed,
-    viewerPick: state.viewer_pick,
+    viewerPicks: state.viewer_picks,
     winner: state.winner ? movieSummaryToView(state.winner) : null,
     winnerWatch: watchToView(state.winner_watch),
     shortlisted: state.shortlisted,

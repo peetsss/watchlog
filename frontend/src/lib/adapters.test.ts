@@ -132,6 +132,24 @@ describe("lobbyToView", () => {
     expect(view.tie).toBe(false);
   });
 
+  it("maps viewer picks and finalist pick state", () => {
+    const view = lobbyToView(
+      lobbyState({
+        viewer_picks: [8, 7],
+        finalists: [
+          finalistRef({
+            movie: movieSummary({ id: 8 }),
+            pick_count: 2,
+            viewer_picked: true,
+          }),
+        ],
+      }),
+    );
+
+    expect(view.viewerPicks).toEqual([8, 7]);
+    expect(view.finalists[0]).toMatchObject({ pickCount: 2, viewerPicked: true });
+  });
+
   it("maps winner watch availability and capabilities", () => {
     const view = lobbyToView(
       lobbyState({

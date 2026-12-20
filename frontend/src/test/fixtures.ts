@@ -176,7 +176,7 @@ export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
     finalists: [finalistRef()],
     picks_revealed: false,
     tie: false,
-    viewer_pick: null,
+    viewer_picks: [],
     winner: null,
     winner_watch: null,
     capabilities: {

@@ -144,6 +144,7 @@ export async function joinLobby(lobbyId: string): Promise<LobbyView> {
 
 export type LobbyActionPayload = {
   movie_id?: number | null;
+  movie_ids?: number[] | null;
   choice?: string | null;
 };
 
