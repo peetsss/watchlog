@@ -1,5 +1,11 @@
 import type { LobbyView } from "./adapters";
-import { clearPreloadImage, preloadImage, tmdbImageSrcSet, tmdbImageUrl } from "./tmdb-image";
+import {
+  clearPreloadImage,
+  preloadImage,
+  ROOM_BACKDROP_SIZES,
+  tmdbImageSrcSet,
+  tmdbImageUrl,
+} from "./tmdb-image";
 
 export const LOBBY_PRELOAD_OWNER = "lobby";
 
@@ -12,7 +18,7 @@ export function lobbyPreloadBackdrop(lobby: LobbyView | null): string | null {
 
 function preloadBackdrop(backdrop: string): void {
   preloadImage(tmdbImageUrl(backdrop, "w1280"), {
-    srcSet: tmdbImageSrcSet(backdrop, ["w780", "w1280"]),
+    srcSet: tmdbImageSrcSet(backdrop, ROOM_BACKDROP_SIZES),
     sizes: "100vw",
     owner: LOBBY_PRELOAD_OWNER,
   });

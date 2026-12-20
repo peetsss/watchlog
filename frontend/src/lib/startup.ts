@@ -3,17 +3,21 @@ import { accountQueryOptions } from "./api-account";
 import { groupQueryOptions, groupWatchlistQueryOptions } from "./api-groups";
 import { homeQueryOptions } from "./api-home";
 import { prefetchLobbyState } from "./api-lobby";
-import { matchAppRoute, routeChunksFor } from "./app-routes";
+import { homeChunksForSession, matchAppRoute, routeChunksFor } from "./app-routes";
 import { preloadLobbyImage } from "./lobby-preload";
-import { ROUTE_LOADERS } from "./route-loaders";
+import { ROUTE_LOADERS, type RouteChunk } from "./route-loaders";
 import { isParticipantSession } from "./session-cache";
 import { prefetchSession } from "./session-query";
 import { decodePath, isSpaRoute, routePath } from "./spa-routes";
 
-function prefetchRouteChunks(pathname: string): void {
-  for (const chunk of routeChunksFor(pathname)) {
+function prefetchChunks(chunks: readonly RouteChunk[]): void {
+  for (const chunk of chunks) {
     void ROUTE_LOADERS[chunk]().catch(() => undefined);
   }
+}
+
+function prefetchRouteChunks(pathname: string): void {
+  prefetchChunks(routeChunksFor(pathname));
 }
 
 function isPrefetchableRoute(path: string): boolean {
@@ -52,6 +56,7 @@ function prefetchSessionRoute(queryClient: QueryClient, path: string): void {
 
   if (route.prefetch === "home") {
     void session.then((envelope) => {
+      prefetchChunks(homeChunksForSession(envelope?.mode));
       if (envelope?.mode === "member") void queryClient.prefetchQuery(homeQueryOptions());
     });
     return;

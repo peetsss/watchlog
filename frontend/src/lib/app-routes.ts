@@ -18,7 +18,7 @@ const ROUTE_DEFINITIONS = [
   { name: "forgotPassword", path: "/forgot-password", chunks: ["EmailAuthPages"], prefetch: null },
   { name: "resetPassword", path: "/reset-password", chunks: ["EmailAuthPages"], prefetch: null },
   { name: "start", path: "/start", chunks: ["GuestStartPage"], prefetch: null },
-  { name: "home", path: "/", chunks: ["AppShell", "HubPage", "LandingPage"], prefetch: "home" },
+  { name: "home", path: "/", chunks: [], prefetch: "home" },
   { name: "groups", path: "/groups", chunks: ["AppShell", "GroupsPage"], prefetch: null },
   { name: "group", path: "/groups/:id", chunks: ["AppShell", "GroupPage"], prefetch: "group" },
   { name: "search", path: "/search", chunks: ["AppShell", "SearchPage"], prefetch: null },
@@ -82,4 +82,9 @@ export function matchAppRoute(pathname: string): AppRouteMatch | null {
 export function routeChunksFor(pathname: string): RouteChunk[] {
   const match = matchAppRoute(pathname);
   return match ? chunksForName(match.name) : [];
+}
+
+export function homeChunksForSession(mode: string | null | undefined): RouteChunk[] {
+  if (!mode) return [];
+  return mode === "member" ? ["AppShell", "HubPage"] : ["LandingPage"];
 }

@@ -6,26 +6,37 @@
     markDone();
     return;
   }
-  const locationPath = () => {
+  const script = document.currentScript;
+  const rawConfig = script && script.dataset ? script.dataset.watchlogBootConfig : null;
+  let config = null;
+  try {
+    config = rawConfig ? JSON.parse(rawConfig) : null;
+  } catch {
+    config = null;
+  }
+  if (!config) {
+    markDone();
+    return;
+  }
+  const routePatterns = config.spaPatterns.map((pattern) => new RegExp(`^(?:${pattern})$`));
+  const lobbyIdFromPath = (pathname) => {
+    let decoded = null;
     try {
-      return decodeURIComponent(window.location.pathname)
-        .replace(/^\//, "")
-        .replace(/\/+$/, "");
+      decoded = decodeURIComponent(pathname);
     } catch {
       return null;
     }
+    const normalized = decoded.replace(/^\//, "").replace(/\/+$/, "");
+    if (!normalized.startsWith(config.lobbyShellPrefix)) return null;
+    const candidate = normalized.slice(config.lobbyShellPrefix.length);
+    if (!candidate || candidate.includes("/")) return null;
+    return routePatterns.some((pattern) => pattern.test(normalized)) ? candidate : null;
   };
-  const path = locationPath();
-  if (path === null) {
+  const lobbyId = lobbyIdFromPath(window.location.pathname);
+  if (!lobbyId) {
     markDone();
     return;
   }
-  const match = /^lobby\/([^/]+)$/.exec(path);
-  if (!match) {
-    markDone();
-    return;
-  }
-  const lobbyId = match[1];
   const boot = { lobbyId, lobby: null, session: null, ready: null };
   window.__watchlogBoot = boot;
 
@@ -70,14 +81,15 @@
       if (window.__watchlogBootSuperseded) return null;
       const lobby = envelope && envelope.lobby ? envelope.lobby : null;
       boot.lobby = lobby;
-      if (lobby && locationPath() === path) preloadLobbyImages(lobby);
+      if (lobby && lobbyIdFromPath(window.location.pathname) === lobbyId) preloadLobbyImages(lobby);
       return lobby;
     });
   });
 
   boot.ready = Promise.all([sessionReady, lobbyReady]).then(() => boot);
 
-  const TMDB_IMAGE_URL = /^(https?:\/\/image\.tmdb\.org\/t\/p\/)([^/]+)(\/.+)$/;
+  const TMDB_IMAGE_URL = new RegExp(config.tmdbImagePattern, config.tmdbImageFlags);
+  const backdropSizes = config.backdropSizes;
 
   function sizedImage(url, size) {
     if (!url) return null;
@@ -87,10 +99,8 @@
   }
 
   function srcSetFor(url, sizes) {
-    if (!url || !/^https?:\/\/image\.tmdb\.org\/t\/p\//.test(url) || !sizes.length) return "";
-    return sizes
-      .map((size) => `${sizedImage(url, size)} ${Number(size.slice(1))}w`)
-      .join(", ");
+    if (!url || !TMDB_IMAGE_URL.test(url) || !sizes.length) return "";
+    return sizes.map((size) => `${sizedImage(url, size)} ${Number(size.slice(1))}w`).join(", ");
   }
 
   function addPreload(url, sizes, srcSet) {
@@ -118,7 +128,11 @@
 
   function preloadImage(path, sizes, imageSizes) {
     if (!path) return;
-    addPreload(sizedImage(path, imageSizes[imageSizes.length - 1]), sizes, srcSetFor(path, imageSizes));
+    addPreload(
+      sizedImage(path, imageSizes[imageSizes.length - 1]),
+      sizes,
+      srcSetFor(path, imageSizes),
+    );
   }
 
   function preloadLobbyImages(lobby) {
@@ -127,11 +141,11 @@
         lobby.finalists && lobby.finalists[0] && lobby.finalists[0].movie
           ? lobby.finalists[0].movie
           : null;
-      preloadImage(movie && movie.backdrop_path, "100vw", ["w780", "w1280"]);
+      preloadImage(movie && movie.backdrop_path, "100vw", backdropSizes);
       return;
     }
     if (lobby.status === "finished" && lobby.winner) {
-      preloadImage(lobby.winner.backdrop_path, "100vw", ["w780", "w1280"]);
+      preloadImage(lobby.winner.backdrop_path, "100vw", backdropSizes);
     }
   }
 

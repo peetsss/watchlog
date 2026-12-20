@@ -1,6 +1,8 @@
 export type TmdbImageSize = "w342" | "w500" | "w780" | "w1280";
 
-const TMDB_IMAGE_URL = /^(https?:\/\/image\.tmdb\.org\/t\/p\/)([^/]+)(\/.+)$/;
+export const TMDB_IMAGE_URL = /^(https?:\/\/image\.tmdb\.org\/t\/p\/)([^/]+)(\/.+)$/;
+
+export const ROOM_BACKDROP_SIZES = ["w780", "w1280"] as const satisfies readonly TmdbImageSize[];
 
 const TMDB_WIDTHS: Record<TmdbImageSize, number> = {
   w342: 342,

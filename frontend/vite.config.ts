@@ -1,10 +1,11 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { bootConfigPlugin } from "./vite-plugin-boot-config.js";
 import { lobbyShellPlugin } from "./vite-plugin-lobby-shell.js";
 import { spaDevStatus } from "./vite-plugin-spa-dev.js";
 
 export default defineConfig({
-  plugins: [react(), spaDevStatus(), lobbyShellPlugin()],
+  plugins: [react(), bootConfigPlugin(), spaDevStatus(), lobbyShellPlugin()],
   build: {
     rolldownOptions: {
       preserveEntrySignatures: false,

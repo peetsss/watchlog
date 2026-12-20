@@ -289,16 +289,24 @@ route heading, main content or canonical until JS runs.
 
 - **Routes and metadata.** `app-routes.ts` owns paths, chunks and prefetch
   policy; `route-loaders.ts` owns chunk loaders and lazy components via
-  `lazyRoute`. `page-metadata.ts` maps every route exhaustively to fallback
-  metadata; pages apply it with `usePageMetadata` (low-level canonical/noindex:
-  `useDocumentMetadata`). Lobby metadata is noindex and `filmParamId` accepts
+  `lazyRoute`. `page-metadata.ts` imports the shared route copy from
+  `app/page_metadata.json`, maps every route exhaustively to fallback metadata
+  and applies it with `usePageMetadata` (low-level canonical/noindex:
+  `useDocumentMetadata`). FastAPI renders the same fallback title,
+  description, noindex robots meta and canonical/og:url into the served shell
+  before JavaScript runs. Lobby metadata is noindex and `filmParamId` accepts
   only positive safe-integer decimal `?film=` values.
-- **Boot and media.** `boot-preload.js` runs before React, fetches session then
-  lobby data for members/guests, and preloads only the final/winner backdrop;
+- **Boot and media.** `boot-preload.js` runs before React, reads the shared
+  lobby-route, TMDB sizing and backdrop-size policy from the boot config
+  attribute injected by the Vite plugin, fetches session then lobby data for
+  members/guests, and preloads only the final/winner backdrop;
   `startup.ts`/`SessionProvider` share those queries single-flight with bounded
-  timeouts and late-result supersession. Lobby preloads are owner-scoped and
-  cleaned by `LobbyPage`. `tmdb-image.ts` bounds TMDB URLs; only final/winner
-  `.room-backdrop-image` is eager/high/preloaded, all other imagery is lazy/low.
+  timeouts and late-result supersession, and home chunk prefetch waits for the
+  session mode so only the landing or app chunks load. Lobby preloads are
+  owner-scoped and cleaned by `LobbyPage`. `tmdb-image.ts` bounds TMDB URLs;
+  final/winner `.room-backdrop-image` is eager/high/preloaded, above-fold
+  content posters may be eager/high, and below-fold, decorative and logo
+  imagery is lazy/low.
 - **Waiting cloud and motion.** `WordCloud.tsx` keeps geometry reads separate
   from DOM writes and runs one coalesced rAF over pure `word-cloud.ts` physics:
   at most one transform write per word per rendering frame with reads before

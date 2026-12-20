@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeChunksFor } from "./app-routes";
+import { homeChunksForSession, routeChunksFor } from "./app-routes";
 import { ROUTE_COMPONENTS, ROUTE_LOADERS, type RouteChunk } from "./route-loaders";
 import spaRouteCases from "./spa-route-cases.json";
 
@@ -22,7 +22,11 @@ const COMPONENT_EXPORTS = {
 
 describe("route loaders", () => {
   it("provides a shared loader for every chunk referenced by the route table", () => {
-    const chunks = new Set(spaRouteCases.known_routes.flatMap((path) => routeChunksFor(path)));
+    const chunks = new Set([
+      ...spaRouteCases.known_routes.flatMap((path) => routeChunksFor(path)),
+      ...homeChunksForSession("member"),
+      ...homeChunksForSession("anonymous"),
+    ]);
     expect(chunks.size).toBeGreaterThan(0);
     for (const chunk of chunks) {
       expect(ROUTE_LOADERS[chunk], chunk).toBeTypeOf("function");

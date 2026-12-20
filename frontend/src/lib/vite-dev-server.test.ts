@@ -75,6 +75,15 @@ describe("Vite dev server SPA status parity", () => {
     expect(await escapedKnown.text()).toContain('<div id="root">');
   });
 
+  it("injects the boot config attribute into the dev SPA shell", async () => {
+    const response = await fetch(`${baseUrl}/`);
+
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('src="/boot-preload.js"');
+    expect(html).toMatch(/data-watchlog-boot-config="[^"]+"/);
+  });
+
   it("returns the SPA shell with 404 for raw curl-style requests", async () => {
     const response = await fetch(`${baseUrl}/not-a-page`, { headers: { Accept: "*/*" } });
 

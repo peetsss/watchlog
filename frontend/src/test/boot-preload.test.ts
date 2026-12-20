@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import bootPreloadSource from "../../public/boot-preload.js?raw";
+import { BOOT_CONFIG } from "../lib/boot-config";
 import spaRouteCases from "../lib/spa-route-cases.json";
 import { lobbyIdFromPath } from "../lib/spa-routes";
 import { tmdbImageSrcSet, tmdbImageUrl } from "../lib/tmdb-image";
@@ -16,6 +17,20 @@ type BootWindow = Window & {
   __watchlogBootDone?: boolean;
   __watchlogBootSuperseded?: boolean;
 };
+
+function withBootConfig(run: () => void) {
+  const original = Object.getOwnPropertyDescriptor(document, "currentScript");
+  Object.defineProperty(document, "currentScript", {
+    configurable: true,
+    value: { dataset: { watchlogBootConfig: JSON.stringify(BOOT_CONFIG) } },
+  });
+  try {
+    run();
+  } finally {
+    if (original) Object.defineProperty(document, "currentScript", original);
+    else Reflect.deleteProperty(document, "currentScript");
+  }
+}
 
 const anonymousSession = {
   mode: "anonymous",
@@ -92,7 +107,7 @@ function runBootPreload(path: string, fetchMock: unknown = vi.fn()) {
     targetDocument: Document,
     targetFetch: typeof fetch,
   ) => void;
-  run(window, document, fetchMock as typeof fetch);
+  withBootConfig(() => run(window, document, fetchMock as typeof fetch));
 }
 
 function jsonResponse(payload: unknown) {
@@ -272,7 +287,7 @@ describe("boot-preload", () => {
       targetDocument: Document,
       targetFetch: typeof fetch,
     ) => void;
-    run(fakeWindow, document, fetchMock as typeof fetch);
+    withBootConfig(() => run(fakeWindow, document, fetchMock as typeof fetch));
 
     expect(fakeWindow.__watchlogBoot).toBeUndefined();
     expect(fakeWindow.__watchlogBootDone).toBe(true);

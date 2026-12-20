@@ -1,7 +1,7 @@
 import { matchPath } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import spaRoutes from "../../../app/spa_routes.json";
-import { APP_ROUTE_PATHS, matchAppRoute, routeChunksFor } from "./app-routes";
+import { APP_ROUTE_PATHS, homeChunksForSession, matchAppRoute, routeChunksFor } from "./app-routes";
 import spaRouteCases from "./spa-route-cases.json";
 import { isSpaRoute } from "./spa-routes";
 
@@ -15,7 +15,9 @@ describe("app route parity with the shared SPA policy", () => {
         appPatterns.some((pattern) => matchPath(pattern, path) !== null),
         known,
       ).toBe(true);
-      expect(routeChunksFor(known).length, known).toBeGreaterThan(0);
+      const chunks = routeChunksFor(known);
+      if (known === "/") expect(chunks, known).toEqual([]);
+      else expect(chunks.length, known).toBeGreaterThan(0);
     }
   });
 
@@ -23,8 +25,17 @@ describe("app route parity with the shared SPA policy", () => {
     for (const pattern of appPatterns) {
       const sample = pattern.replace(/:[^/]+/g, "sample");
       if (sample !== "/") expect(isSpaRoute(sample), pattern).toBe(true);
-      expect(routeChunksFor(sample).length, pattern).toBeGreaterThan(0);
+      if (sample === "/") expect(routeChunksFor(sample), pattern).toEqual([]);
+      else expect(routeChunksFor(sample).length, pattern).toBeGreaterThan(0);
     }
+  });
+
+  it("selects home chunks from the session mode instead of downloading both pages", () => {
+    expect(homeChunksForSession(undefined)).toEqual([]);
+    expect(homeChunksForSession(null)).toEqual([]);
+    expect(homeChunksForSession("member")).toEqual(["AppShell", "HubPage"]);
+    expect(homeChunksForSession("guest")).toEqual(["LandingPage"]);
+    expect(homeChunksForSession("anonymous")).toEqual(["LandingPage"]);
   });
 
   it("maps every app route to its prefetch policy and params", () => {
@@ -55,7 +66,7 @@ describe("app route parity with the shared SPA policy", () => {
 
   it("maps every app route path to its exact prefetch chunks", () => {
     const expected: [string, string[]][] = [
-      ["/", ["AppShell", "HubPage", "LandingPage"]],
+      ["/", []],
       ["/auth", ["AuthPage"]],
       ["/login", ["AuthPage"]],
       ["/about", ["LegalPage"]],
