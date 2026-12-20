@@ -1,4 +1,4 @@
-import { Bookmark, Eye, Film, Loader2, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { Bookmark, Eye, Loader2, Lock, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../components/Button";
 import { MoviePoster } from "../components/MoviePoster";
@@ -69,9 +69,20 @@ function PersonalEntryCard({
     <article className="personal-card" aria-labelledby={`personal-title-${entry.id}`}>
       <div className="personal-card-poster">
         <MoviePoster src={entry.movie.poster} title={title} />
+        <button
+          type="button"
+          className="personal-card-remove"
+          disabled={disabled}
+          aria-label={`Remove ${title} from My list`}
+          title="Remove from My list"
+          onClick={onRemove}
+        >
+          <Trash2 size={15} aria-hidden="true" />
+        </button>
       </div>
+
       <div className="personal-card-body">
-        <div>
+        <div className="personal-card-copy">
           <h3 className="display personal-card-title" id={`personal-title-${entry.id}`}>
             {title}
           </h3>
@@ -79,11 +90,16 @@ function PersonalEntryCard({
         </div>
 
         {watched && score !== null ? (
-          <p className="personal-card-score">
-            <Star size={14} fill="currentColor" aria-hidden="true" />
-            <strong>{score.toFixed(1)}</strong>
-            <span>Your score</span>
-          </p>
+          <div className="personal-card-score">
+            <div className="personal-card-score-row">
+              <Star size={14} fill="currentColor" aria-hidden="true" />
+              <strong>{score.toFixed(1)}</strong>
+              <span>Your score</span>
+            </div>
+            <div className="personal-card-score-track" aria-hidden="true">
+              <span style={{ left: `${score * 10}%` }} />
+            </div>
+          </div>
         ) : null}
 
         <div className="personal-card-actions">
@@ -122,7 +138,7 @@ function PersonalEntryCard({
               </Button>
               <Button
                 size="sm"
-                variant="secondary"
+                variant="ghost"
                 disabled={disabled}
                 aria-label={`Clear score for ${title} and mark seen`}
                 onClick={() => onSetStatus("seen")}
@@ -150,34 +166,26 @@ function PersonalEntryCard({
               <Star size={14} aria-hidden="true" /> Score
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="personal-card-remove"
-            disabled={disabled}
-            aria-label={`Remove ${title} from My list`}
-            onClick={onRemove}
-          >
-            <Trash2 size={14} aria-hidden="true" /> Remove
-          </Button>
         </div>
-
-        {editingScore ? (
-          <PersonalScoreEditor
-            movieTitle={title}
-            initialScore={score ?? 8}
-            onSave={onSaveScore}
-            onCancel={onCancelScore}
-          />
-        ) : null}
       </div>
+
+      {editingScore ? (
+        <PersonalScoreEditor
+          movieTitle={title}
+          initialScore={score ?? 8}
+          onSave={onSaveScore}
+          onCancel={onCancelScore}
+        />
+      ) : null}
     </article>
   );
 }
 
 function PersonalSection({
   sectionKey,
+  index,
   title,
+  note,
   entries,
   emptyHint,
   disabled,
@@ -189,7 +197,9 @@ function PersonalSection({
   onRemove,
 }: {
   sectionKey: string;
+  index: string;
   title: string;
+  note: string;
   entries: PersonalEntryView[];
   emptyHint: string;
   disabled: boolean;
@@ -203,10 +213,14 @@ function PersonalSection({
   return (
     <section className="list-section" aria-labelledby={`list-section-${sectionKey}`}>
       <header className="list-section-head">
+        <span className="list-section-index" aria-hidden="true">
+          {index}
+        </span>
         <h2 className="display list-section-title" id={`list-section-${sectionKey}`}>
           {title}
         </h2>
         <span className="list-section-count">{entries.length}</span>
+        <span className="list-section-note">{note}</span>
       </header>
       {entries.length ? (
         <div className="personal-grid">
@@ -250,23 +264,33 @@ export function ListPage() {
   const wantEntries = entries.filter((entry) => entry.status === "want_to_watch");
   const seenEntries = entries.filter((entry) => entry.status === "seen");
   const watchedEntries = entries.filter((entry) => entry.status === "watched");
+  const scoredEntries = watchedEntries.filter((entry) => entry.score !== null);
+  const averageScore = scoredEntries.length
+    ? scoredEntries.reduce((total, entry) => total + (entry.score ?? 0), 0) / scoredEntries.length
+    : null;
   const sections = [
     {
       sectionKey: "want",
+      index: "01",
       title: "Want to watch",
+      note: "Saved for later",
       entries: wantEntries,
       emptyHint: "Nothing queued yet. Search for a title above or add one from Search.",
     },
     {
       sectionKey: "seen",
+      index: "02",
       title: "Seen",
+      note: "Watched, not scored",
       entries: seenEntries,
       emptyHint:
         "Nothing marked seen yet. Mark a movie Seen when you've watched it, even before scoring.",
     },
     {
       sectionKey: "watched",
+      index: "03",
       title: "Watched",
+      note: "Scored 1 to 10",
       entries: watchedEntries,
       emptyHint: "No scores yet. Give a Seen or Want to watch movie a score from 1 to 10.",
     },
@@ -383,6 +407,18 @@ export function ListPage() {
             Keep what you want to watch, what you&apos;ve seen, and the scores you stand by.
           </p>
         </div>
+        <dl className="list-ledger" aria-label="List summary">
+          <div className="list-ledger-item">
+            <dt className="list-ledger-label">Titles</dt>
+            <dd className="list-ledger-value">{entries.length}</dd>
+          </div>
+          <div className="list-ledger-item">
+            <dt className="list-ledger-label">Average score</dt>
+            <dd className="list-ledger-value">
+              {averageScore !== null ? averageScore.toFixed(1) : "—"}
+            </dd>
+          </div>
+        </dl>
       </header>
 
       <section className="list-add" aria-labelledby="list-add-title">
@@ -450,13 +486,18 @@ export function ListPage() {
                 const pending = busySearchKey === movie.key;
                 return (
                   <li className="list-search-item" key={movie.key}>
-                    <div className="list-search-copy">
-                      <strong>{movie.title}</strong>
-                      <span>
-                        {[movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
-                          .filter(Boolean)
-                          .join(" · ")}
+                    <div className="list-search-main">
+                      <span className="list-search-poster" aria-hidden="true">
+                        <MoviePoster src={movie.poster} title={movie.title} />
                       </span>
+                      <div className="list-search-copy">
+                        <strong>{movie.title}</strong>
+                        <span>
+                          {[movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
                     </div>
                     {existing ? (
                       <span className="list-search-state">
@@ -504,7 +545,9 @@ export function ListPage() {
           <PersonalSection
             key={section.sectionKey}
             sectionKey={section.sectionKey}
+            index={section.index}
             title={section.title}
+            note={section.note}
             entries={section.entries}
             emptyHint={section.emptyHint}
             disabled={actionsDisabled}
@@ -519,7 +562,7 @@ export function ListPage() {
       </div>
 
       <p className="list-foot">
-        <Film size={13} aria-hidden="true" /> Only you can see this list.
+        <Lock size={13} aria-hidden="true" /> Only you can see this list.
       </p>
     </div>
   );

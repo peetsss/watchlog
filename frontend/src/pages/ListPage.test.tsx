@@ -139,6 +139,10 @@ describe("ListPage", () => {
     expect(within(watchedRegion).getByText("Interstellar")).toBeInTheDocument();
     expect(within(watchedRegion).getByText("8.5")).toBeInTheDocument();
     expect(within(watchedRegion).getByText("Your score")).toBeInTheDocument();
+
+    const summary = within(screen.getByLabelText("List summary"));
+    expect(summary.getByText("3")).toBeInTheDocument();
+    expect(summary.getByText("8.5")).toBeInTheDocument();
   });
 
   it("marks wanted entries seen and removes entries", async () => {
