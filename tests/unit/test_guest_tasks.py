@@ -1,12 +1,15 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.models.group import Group
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
+from app.models.movie import Movie
+from app.models.personal import GuestSeenEntry
 from app.models.user import User
 from app.tasks.guests import cleanup_abandoned_lobbies, cleanup_expired_guests
 from app.workers.runtime import dispose_worker_runtime, init_worker_runtime
@@ -222,6 +225,39 @@ def test_cleanup_removes_a_non_host_guest_and_bumps_the_version(
     assert len(stub_publish) == 1
     assert stub_publish[0].reason == "guest_cleanup"
     assert stub_publish[0].version == 1
+
+
+def test_cleanup_deletes_expired_guest_seen_entries_with_the_guest(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    expired = _guest(sync_session)
+    active = Guest(display_name="Active", expires_at=datetime.now(UTC) + timedelta(hours=1))
+    movie = Movie(tmdb_id=99001, title="Seen Film")
+    sync_session.add_all([active, movie])
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            GuestSeenEntry(guest_id=expired.id, movie_id=movie.id),
+            GuestSeenEntry(guest_id=active.id, movie_id=movie.id),
+        ]
+    )
+    sync_session.commit()
+    expired_id = expired.id
+    active_id = active.id
+    movie_id = movie.id
+    init_worker_runtime(test_settings)
+
+    try:
+        deleted = cleanup_expired_guests.apply().get()
+    finally:
+        dispose_worker_runtime()
+
+    sync_session.expire_all()
+    assert deleted == 1
+    assert sync_session.get(Guest, expired_id) is None
+    remaining = list(sync_session.scalars(select(GuestSeenEntry)))
+    assert [(row.guest_id, row.movie_id) for row in remaining] == [(active_id, movie_id)]
 
 
 def test_cleanup_skips_a_claimed_guest(

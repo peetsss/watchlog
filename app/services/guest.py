@@ -10,7 +10,7 @@ from app.domain.lobby import engine
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
-from app.services import lobby_store
+from app.services import lobby_store, personal_list
 from app.services.moderation import is_allowed_name
 
 logger = logging.getLogger(__name__)
@@ -91,6 +91,8 @@ async def claim_guest(
                 force=True,
             )
         )
+
+    await personal_list.merge_guest_seen_entries(db, guest.id, user.id)
 
     guest.claimed_by_user_id = user.id
     guest.expires_at = now

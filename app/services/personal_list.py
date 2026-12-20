@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clients.tmdb import AsyncMovieClient
 from app.core.errors import AppError
 from app.models.movie import Movie
+from app.models.personal import GuestSeenEntry
 from app.models.personal import PersonalEntry as PersonalEntryRecord
 from app.models.user import User
 from app.schemas.movies import MovieSummary
@@ -102,6 +104,84 @@ async def _write_entry(
         await db.flush()
         return existing
     return entry
+
+
+async def _promote_to_seen(db: AsyncSession, entry: PersonalEntryRecord, now: datetime) -> PersonalEntryRecord:
+    if entry.status == "want_to_watch":
+        entry.status = "seen"
+        entry.score = None
+        entry.updated_at = now
+        await db.flush()
+    return entry
+
+
+async def ensure_seen_entry(db: AsyncSession, user_id: int, movie_id: int) -> PersonalEntryRecord:
+    now = datetime.now(UTC)
+    entry = await db.scalar(
+        select(PersonalEntryRecord)
+        .where(PersonalEntryRecord.user_id == user_id, PersonalEntryRecord.movie_id == movie_id)
+        .with_for_update()
+    )
+    if entry is not None:
+        return await _promote_to_seen(db, entry, now)
+    entry = PersonalEntryRecord(
+        user_id=user_id,
+        movie_id=movie_id,
+        status="seen",
+        score=None,
+        created_at=now,
+        updated_at=now,
+    )
+    try:
+        async with db.begin_nested():
+            db.add(entry)
+            await db.flush()
+    except IntegrityError:
+        existing = await db.scalar(
+            select(PersonalEntryRecord)
+            .where(PersonalEntryRecord.user_id == user_id, PersonalEntryRecord.movie_id == movie_id)
+            .with_for_update()
+        )
+        if existing is None:
+            raise
+        return await _promote_to_seen(db, existing, now)
+    return entry
+
+
+async def record_guest_seen_entry(db: AsyncSession, guest_id: UUID, movie_id: int) -> None:
+    existing = await db.scalar(
+        select(GuestSeenEntry).where(GuestSeenEntry.guest_id == guest_id, GuestSeenEntry.movie_id == movie_id)
+    )
+    if existing is not None:
+        return
+    now = datetime.now(UTC)
+    entry = GuestSeenEntry(guest_id=guest_id, movie_id=movie_id, created_at=now, updated_at=now)
+    try:
+        async with db.begin_nested():
+            db.add(entry)
+            await db.flush()
+    except IntegrityError:
+        existing = await db.scalar(
+            select(GuestSeenEntry).where(GuestSeenEntry.guest_id == guest_id, GuestSeenEntry.movie_id == movie_id)
+        )
+        if existing is None:
+            raise
+
+
+async def merge_guest_seen_entries(db: AsyncSession, guest_id: UUID, user_id: int) -> None:
+    rows = list(
+        await db.scalars(
+            select(GuestSeenEntry)
+            .where(GuestSeenEntry.guest_id == guest_id)
+            .order_by(GuestSeenEntry.movie_id, GuestSeenEntry.id)
+            .with_for_update()
+        )
+    )
+    for row in rows:
+        await ensure_seen_entry(db, user_id, row.movie_id)
+        await db.delete(row)
+    if rows:
+        await db.flush()
 
 
 async def list_personal_entries(db: AsyncSession, user: User) -> PersonalEntryList:

@@ -32,7 +32,7 @@ from app.domain.lobby.exceptions import (
     NotHostError,
 )
 from app.models.lobby import Lobby, LobbyParticipant
-from app.services import lobby_pool
+from app.services import lobby_pool, personal_list
 from app.services.identity import Viewer
 from app.services.lobby_pipeline import perform_game_action, perform_removal
 from app.services.lobby_store import SaveOutcome, host_participant, load_game, participants
@@ -172,19 +172,22 @@ async def vote(
     choice = _choice(payload)
     if choice not in rules.VOTE_CHOICES:
         raise InvalidChoiceError("That vote is not valid.")
+    accepted = False
 
     def precondition(lobby: Lobby, _: LobbyParticipant) -> None:
         if lobby.revealed:
             raise InvalidStateError("This movie has already been revealed.")
 
     def apply(game: engine.Game, participant: LobbyParticipant) -> engine.Game | None:
+        nonlocal accepted
         if game.current is None:
             return engine.reconcile(game)
         if movie_id != game.current:
             return None
+        accepted = str(participant.id) in game.players
         return engine.vote(game, str(participant.id), movie_id, choice)
 
-    return await perform_game_action(
+    outcome = await perform_game_action(
         db,
         lobby_id,
         viewer,
@@ -193,6 +196,12 @@ async def vote(
         reason="vote",
         precondition=precondition,
     )
+    if accepted and choice == rules.WATCHED:
+        if viewer.user_id is not None:
+            await personal_list.ensure_seen_entry(db, viewer.user_id, movie_id)
+        elif viewer.guest_id is not None:
+            await personal_list.record_guest_seen_entry(db, viewer.guest_id, movie_id)
+    return outcome
 
 
 async def next_round(

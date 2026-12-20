@@ -1,4 +1,5 @@
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
@@ -8,6 +9,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
+    Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,3 +42,23 @@ class PersonalEntry(TimestampMixin, Base):
     )
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     score: Mapped[Decimal | None] = mapped_column(Numeric(3, 1))
+
+
+class GuestSeenEntry(TimestampMixin, Base):
+    __tablename__ = "guest_seen_entries"
+    __table_args__ = (
+        UniqueConstraint("guest_id", "movie_id", name="uq_guest_seen_entries_guest_movie"),
+        Index("ix_guest_seen_entries_movie_id", "movie_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    guest_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("guests.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    movie_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("movies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
