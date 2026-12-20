@@ -768,6 +768,33 @@ try {
     await winnerDialog.waitFor({ state: "detached" });
   }
   await settle(alice);
+  const winnerViewport = await alice.evaluate(() => {
+    const shell = document.querySelector(".lobby-shell");
+    return {
+      shellClientHeight: shell?.clientHeight ?? 0,
+      shellScrollHeight: shell?.scrollHeight ?? 0,
+      documentScrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+    };
+  });
+  check(
+    "winner room fits the viewport without scrolling",
+    winnerViewport.shellScrollHeight <= winnerViewport.shellClientHeight &&
+      winnerViewport.documentScrollHeight <= winnerViewport.innerHeight,
+    JSON.stringify(winnerViewport),
+  );
+  await alice.mouse.move(720, 500);
+  await alice.mouse.wheel(0, 600);
+  await alice.waitForTimeout(100);
+  const winnerScroll = await alice.evaluate(() => ({
+    shell: document.querySelector(".lobby-shell")?.scrollTop ?? 0,
+    window: window.scrollY,
+  }));
+  check(
+    "winner room ignores mouse wheel scrolling",
+    winnerScroll.shell === 0 && winnerScroll.window === 0,
+    JSON.stringify(winnerScroll),
+  );
   await alice.screenshot({ path: `${out}/07-winner.png`, fullPage: true });
 
   const oldPath = new URL(alice.url()).pathname;
