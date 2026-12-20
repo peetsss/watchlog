@@ -126,6 +126,38 @@ async def test_game_round_trips_multiple_picks_per_participant(db_session: Async
     }
 
 
+async def test_game_round_trips_winner_list_and_dual_writes_first_winner(db_session: AsyncSession) -> None:
+    lobby, players, movie = await _playing_lobby(db_session)
+    other = Movie(tmdb_id=900013, title="Arrival", media_type="movie")
+    db_session.add(other)
+    await db_session.flush()
+    before = await load_game(db_session, lobby, players)
+    after = replace(
+        before,
+        status="finished",
+        candidates=(movie.id, other.id),
+        picks={
+            str(players[0].id): frozenset({movie.id, other.id}),
+            str(players[1].id): frozenset({movie.id, other.id}),
+        },
+        winners=(movie.id, other.id),
+        picks_revealed=True,
+    )
+
+    await save_game(db_session, lobby, players, before, after, "finalize")
+
+    assert lobby.winner_movie_ids == [movie.id, other.id]
+    assert lobby.winner_movie_id == movie.id
+    loaded = await load_game(db_session, lobby, players)
+    assert loaded.winners == (movie.id, other.id)
+
+    cleared = replace(loaded, status="finished", winners=(), picks={})
+    await save_game(db_session, lobby, players, loaded, cleared, "clear")
+    assert lobby.winner_movie_ids == []
+    assert lobby.winner_movie_id is None
+    assert (await load_game(db_session, lobby, players)).winners == ()
+
+
 async def test_save_game_is_a_noop_without_force(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     game = await load_game(db_session, lobby, players)
@@ -319,6 +351,7 @@ def test_save_game_sync_records_a_group_winner(sync_session: Session) -> None:
         pool=[movie.id],
         pool_index=0,
         finalists=[movie.id],
+        winner_movie_ids=[movie.id],
         winner_movie_id=movie.id,
         version=0,
     )

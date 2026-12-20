@@ -116,7 +116,7 @@ def _game_from_rows(
         votes=votes_by_movie,
         picks=picks_by_player,
         candidates=tuple(int(movie_id) for movie_id in (lobby.finalists or [])),
-        winner=lobby.winner_movie_id,
+        winners=tuple(int(movie_id) for movie_id in (lobby.winner_movie_ids or [])),
         revealed=lobby.revealed,
         picks_revealed=lobby.picks_revealed,
     )
@@ -151,7 +151,8 @@ def _apply_game_state(
     lobby.pool = list(after.pool)
     lobby.pool_index = after.pool_index
     lobby.finalists = list(after.candidates)
-    lobby.winner_movie_id = after.winner
+    lobby.winner_movie_ids = list(after.winners)
+    lobby.winner_movie_id = after.winners[0] if after.winners else None
     lobby.revealed = after.revealed
     lobby.picks_revealed = after.picks_revealed
     lobby.version += 1

@@ -66,6 +66,12 @@ class Lobby(TimestampMixin, Base):
         server_default=text("'[]'::jsonb"),
         nullable=False,
     )
+    winner_movie_ids: Mapped[list[int]] = mapped_column(
+        JSONB,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+        nullable=False,
+    )
     winner_movie_id: Mapped[int | None] = mapped_column(
         BigInteger,
         ForeignKey("movies.id", ondelete="RESTRICT"),

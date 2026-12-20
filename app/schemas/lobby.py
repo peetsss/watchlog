@@ -38,6 +38,12 @@ class FinalistRef(BaseModel):
     watch: WatchAvailability | None = None
 
 
+class WinnerRef(BaseModel):
+    movie: MovieSummary
+    pick_count: int
+    watch: WatchAvailability | None = None
+
+
 class LobbyIdeaIn(BaseModel):
     kind: str
     value: str
@@ -112,6 +118,7 @@ class LobbyState(BaseModel):
     picks_revealed: bool
     tie: bool
     viewer_picks: list[int]
+    winners: list[WinnerRef] = Field(default_factory=list)
     winner: MovieSummary | None
     winner_watch: WatchAvailability | None = None
     capabilities: Capabilities

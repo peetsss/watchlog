@@ -1284,6 +1284,8 @@ export interface components {
             vote_tally: components["schemas"]["VoteTally"] | null;
             winner: components["schemas"]["MovieSummary"] | null;
             winner_watch?: components["schemas"]["WatchAvailability"] | null;
+            /** Winners */
+            winners?: components["schemas"]["WinnerRef"][];
             /** Word Cloud */
             word_cloud: components["schemas"]["WordCloudEntry"][];
         };
@@ -1678,6 +1680,13 @@ export interface components {
             priority: number;
             /** Provider Id */
             provider_id: number;
+        };
+        /** WinnerRef */
+        WinnerRef: {
+            movie: components["schemas"]["MovieSummary"];
+            /** Pick Count */
+            pick_count: number;
+            watch?: components["schemas"]["WatchAvailability"] | null;
         };
         /** WordCloudEntry */
         WordCloudEntry: {

@@ -45,33 +45,25 @@ def test_shortlisted_requires_reveal_and_a_finalist(
     assert shortlisted is expected
 
 
-@pytest.mark.parametrize(
-    ("picks_revealed", "finalist_ids", "pick_counts", "expected"),
-    [
-        (True, (7, 8), {7: 2, 8: 2}, True),
-        (True, (9, 7, 8), {7: 2, 8: 2, 9: 0}, True),
-        (True, (7, 8), {7: 2, 8: 1}, False),
-        (True, (7, 8), {}, False),
-        (True, (7,), {7: 2}, False),
-        (False, (7, 8), {7: 2, 8: 2}, False),
-    ],
-    ids=["two-way", "top-two-of-three", "unequal", "no-picks", "single", "not-revealed"],
-)
-def test_tie_requires_two_positive_equal_pick_counts(
-    picks_revealed: bool,
-    finalist_ids: tuple[int, ...],
-    pick_counts: dict[int, int],
-    expected: bool,
-) -> None:
-    _, tie = reveal_flags(
-        revealed=False,
-        picks_revealed=picks_revealed,
-        current_id=None,
-        finalist_ids=finalist_ids,
-        pick_counts=pick_counts,
+def test_tie_flag_is_always_false() -> None:
+    cases = (
+        (True, (7, 8), {7: 2, 8: 2}),
+        (True, (9, 7, 8), {7: 2, 8: 2, 9: 0}),
+        (True, (7, 8), {7: 2, 8: 1}),
+        (True, (7, 8), {}),
+        (True, (7,), {7: 2}),
+        (False, (7, 8), {7: 2, 8: 2}),
     )
+    for picks_revealed, finalist_ids, pick_counts in cases:
+        _, tie = reveal_flags(
+            revealed=False,
+            picks_revealed=picks_revealed,
+            current_id=None,
+            finalist_ids=finalist_ids,
+            pick_counts=pick_counts,
+        )
 
-    assert tie is expected
+        assert tie is False
 
 
 def test_pick_and_vote_maps_drop_rows_from_removed_participants() -> None:
@@ -137,16 +129,17 @@ async def test_load_many_batches_watch_availability_and_slices_per_lobby(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    movies = [Movie(tmdb_id=300000 + index, title=f"Movie {index}", media_type="movie") for index in range(4)]
+    movies = [Movie(tmdb_id=300000 + index, title=f"Movie {index}", media_type="movie") for index in range(5)]
     db_session.add_all(movies)
     await db_session.flush()
-    current, first_finalist, second_finalist, winner = (movie.id for movie in movies)
+    current, first_finalist, second_finalist, winner, second_winner = (movie.id for movie in movies)
     first = Lobby(
         type="open",
         status="playing",
         pool=[current],
         pool_index=0,
         finalists=[first_finalist, second_finalist],
+        winner_movie_ids=[winner, second_winner],
         winner_movie_id=winner,
         version=0,
     )
@@ -173,8 +166,8 @@ async def test_load_many_batches_watch_availability_and_slices_per_lobby(
         watch_ttl_seconds=60,
     )
 
-    assert calls == [{first_finalist, second_finalist, winner}]
-    assert set(snapshots[first.id].watch_by_movie) == {first_finalist, second_finalist, winner}
+    assert calls == [{first_finalist, second_finalist, winner, second_winner}]
+    assert set(snapshots[first.id].watch_by_movie) == {first_finalist, second_finalist, winner, second_winner}
     assert set(snapshots[second.id].watch_by_movie) == {second_finalist}
     assert current not in snapshots[first.id].watch_by_movie
 

@@ -15,7 +15,7 @@ def test_unchanged_game_is_a_noop() -> None:
 
     assert update.changed is False
     assert update.finished is False
-    assert update.winner is None
+    assert update.winners == ()
 
 
 def test_force_saves_an_unchanged_game() -> None:
@@ -27,11 +27,11 @@ def test_force_saves_an_unchanged_game() -> None:
     assert update.finished is False
 
 
-def test_finished_game_reports_the_winner() -> None:
-    game = replace(_game(), status=rules.FINISHED, winner=7)
+def test_finished_game_reports_the_winners() -> None:
+    game = replace(_game(), status=rules.FINISHED, winners=(7, 9))
 
     update = prepare_update(_game(), game)
 
     assert update.changed is True
     assert update.finished is True
-    assert update.winner == 7
+    assert update.winners == (7, 9)

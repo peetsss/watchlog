@@ -23,6 +23,7 @@ from app.schemas.lobby import (
     LobbySummary,
     PlayerRef,
     VoteTally,
+    WinnerRef,
     WordCloudEntry,
 )
 from app.schemas.movies import MovieSummary
@@ -42,9 +43,8 @@ from app.services.watch_providers import load_cached_availability
 
 
 def _lobby_movie_ids(lobby: Lobby) -> set[int]:
-    ids = {int(movie_id) for movie_id in (lobby.finalists or [])}
-    if lobby.winner_movie_id is not None:
-        ids.add(lobby.winner_movie_id)
+    ids = {int(movie_id) for movie_id in (lobby.winner_movie_ids or [])}
+    ids.update(int(movie_id) for movie_id in (lobby.finalists or []))
     return ids
 
 
@@ -248,6 +248,8 @@ class LobbySnapshot:
             pick_counts,
             viewer_participant_id,
         )
+        winners = _winner_refs(lobby, movies, watch_by_movie, picks)
+        first_winner = winners[0] if winners else None
         total_votes, vote_tally, ballot = _vote_section(lobby, ordered, current_id, current_votes)
         submitted_count = _submitted_count(lobby, current_id, total_votes, picks)
         round_number, remaining_count = _round_progress(lobby)
@@ -295,8 +297,9 @@ class LobbySnapshot:
             picks_revealed=lobby.picks_revealed,
             tie=tie,
             viewer_picks=viewer_picks,
-            winner=_movie_ref(movies.get(lobby.winner_movie_id)) if lobby.winner_movie_id is not None else None,
-            winner_watch=watch_by_movie.get(lobby.winner_movie_id) if lobby.winner_movie_id is not None else None,
+            winners=winners,
+            winner=first_winner.movie if first_winner is not None else None,
+            winner_watch=first_winner.watch if first_winner is not None else None,
             capabilities=capabilities(lobby, viewer_is_host, viewer_participant.is_ready),
         )
 
@@ -339,11 +342,7 @@ def reveal_flags(
     pick_counts: dict[int, int] | None,
 ) -> tuple[bool, bool]:
     shortlisted = revealed and current_id is not None and current_id in finalist_ids
-    tie = False
-    if picks_revealed and len(finalist_ids) > 1:
-        counts = sorted(((pick_counts or {}).get(movie_id, 0) for movie_id in finalist_ids), reverse=True)
-        tie = counts[0] > 0 and counts[0] == counts[1]
-    return shortlisted, tie
+    return shortlisted, False
 
 
 async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:
@@ -509,6 +508,27 @@ def _finalist_refs(
             )
         )
     return finalists
+
+
+def _winner_refs(
+    lobby: Lobby,
+    movies: Mapping[int, Movie],
+    watch_by_movie: Mapping[int, WatchAvailability],
+    picks: Mapping[str, frozenset[int]],
+) -> list[WinnerRef]:
+    winners: list[WinnerRef] = []
+    for movie_id in lobby.winner_movie_ids or []:
+        movie = movies.get(int(movie_id))
+        if movie is None:
+            continue
+        winners.append(
+            WinnerRef(
+                movie=MovieSummary.model_validate(movie),
+                pick_count=sum(1 for movie_ids in picks.values() if int(movie_id) in movie_ids),
+                watch=watch_by_movie.get(int(movie_id)),
+            )
+        )
+    return winners
 
 
 def _submitted_count(

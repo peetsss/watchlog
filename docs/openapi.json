@@ -1570,6 +1570,13 @@
               }
             ]
           },
+          "winners": {
+            "items": {
+              "$ref": "#/components/schemas/WinnerRef"
+            },
+            "title": "Winners",
+            "type": "array"
+          },
           "word_cloud": {
             "items": {
               "$ref": "#/components/schemas/WordCloudEntry"
@@ -3062,6 +3069,33 @@
           "priority"
         ],
         "title": "WatchProviderRef",
+        "type": "object"
+      },
+      "WinnerRef": {
+        "properties": {
+          "movie": {
+            "$ref": "#/components/schemas/MovieSummary"
+          },
+          "pick_count": {
+            "title": "Pick Count",
+            "type": "integer"
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchAvailability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "movie",
+          "pick_count"
+        ],
+        "title": "WinnerRef",
         "type": "object"
       },
       "WordCloudEntry": {

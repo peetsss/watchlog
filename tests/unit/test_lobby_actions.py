@@ -42,6 +42,10 @@ def test_every_action_spec_has_exactly_one_command_row() -> None:
     assert all(command.spec is specs[command.spec.name] for command in LOBBY_COMMANDS)
 
 
+def test_finalize_is_a_noop_after_finish() -> None:
+    assert rules.FINISHED in action_specs.FINALIZE.noop_statuses
+
+
 def test_action_effects_belong_to_the_descriptor() -> None:
     assert effect_for("leave") is ActionEffect.LEAVE
     assert effect_for("restart") is ActionEffect.RESTART
@@ -103,6 +107,7 @@ def test_prefetch_only_runs_on_transition_actions() -> None:
         (action_specs.ADVANCE, rules.PLAYING, False, False),
         (action_specs.NEXT_ROUND, rules.PLAYING, False, True),
         (action_specs.FINALIZE, rules.FINAL_ROUND, False, True),
+        (action_specs.FINALIZE, rules.FINISHED, False, False),
         (action_specs.END, rules.READY, True, True),
         (action_specs.END, rules.READY, False, False),
         (action_specs.END, rules.FINISHED, True, False),

@@ -15,21 +15,21 @@ from app.models.lobby import Lobby, LobbyParticipant
 class LobbyFinished:
     lobby_id: UUID
     group_id: UUID
-    winner_movie_id: int
+    winner_movie_ids: tuple[int, ...]
 
 
 def finished_event(lobby: Lobby, game: engine.Game) -> LobbyFinished | None:
     if lobby.type != rules.GROUP_LOBBY or lobby.group_id is None:
         return None
-    if game.status != rules.FINISHED or game.winner is None:
+    if game.status != rules.FINISHED or not game.winners:
         return None
-    return LobbyFinished(lobby_id=lobby.id, group_id=lobby.group_id, winner_movie_id=game.winner)
+    return LobbyFinished(lobby_id=lobby.id, group_id=lobby.group_id, winner_movie_ids=tuple(game.winners))
 
 
-def winner_row(event: LobbyFinished, host_user_id: int | None) -> GroupMovie:
+def winner_row(movie_id: int, group_id: UUID, host_user_id: int | None) -> GroupMovie:
     return GroupMovie(
-        group_id=event.group_id,
-        movie_id=event.winner_movie_id,
+        group_id=group_id,
+        movie_id=movie_id,
         suggested_by_id=host_user_id,
         source="movie_night",
     )
@@ -40,13 +40,7 @@ async def record_group_winner(db: AsyncSession, event: LobbyFinished) -> None:
 
 
 def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
-    existing = session.scalar(
-        select(GroupMovie).where(
-            GroupMovie.group_id == event.group_id,
-            GroupMovie.movie_id == event.winner_movie_id,
-        )
-    )
-    if existing is not None:
+    if not event.winner_movie_ids:
         return
     lobby = session.get(Lobby, event.lobby_id)
     host = (
@@ -54,16 +48,26 @@ def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
         if lobby is not None and lobby.host_participant_id is not None
         else None
     )
-    try:
-        with session.begin_nested():
-            session.add(winner_row(event, host.user_id if host is not None else None))
-            session.flush()
-    except IntegrityError:
-        raced = session.scalar(
-            select(GroupMovie).where(
+    host_user_id = host.user_id if host is not None else None
+    for movie_id in event.winner_movie_ids:
+        existing = session.scalar(
+            select(GroupMovie.id).where(
                 GroupMovie.group_id == event.group_id,
-                GroupMovie.movie_id == event.winner_movie_id,
+                GroupMovie.movie_id == movie_id,
             )
         )
-        if raced is None:
-            raise
+        if existing is not None:
+            continue
+        try:
+            with session.begin_nested():
+                session.add(winner_row(movie_id, event.group_id, host_user_id))
+                session.flush()
+        except IntegrityError:
+            raced = session.scalar(
+                select(GroupMovie.id).where(
+                    GroupMovie.group_id == event.group_id,
+                    GroupMovie.movie_id == movie_id,
+                )
+            )
+            if raced is None:
+                raise
