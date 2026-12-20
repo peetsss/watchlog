@@ -564,8 +564,6 @@ async def test_split_final_round_finishes_without_winners(
         assert counts[first] == 1
         assert counts[second] == 1
 
-    assert set(counts) >= {first, second}
-
 
 async def test_multi_pick_ballot_locks_reveals_and_reports_counts(
     client: AsyncClient,
@@ -779,7 +777,7 @@ async def test_guest_claim_merges_pick_sets_with_duplicates_dropped(
 
         first, second, third = (item["movie"]["id"] for item in lobby["finalists"][:3])
         await lobby_action(client, lobby["uuid"], "pick", {"movie_ids": [first, second]})
-        await lobby_action(alice, lobby["uuid"], "pick", {"movie_ids": [second]})
+        await lobby_action(alice, lobby["uuid"], "pick", {"movie_ids": [second, third]})
         login = await client.post(
             "/api/auth/login",
             json={"identifier": "alice", "password": "correct horse"},
@@ -790,12 +788,12 @@ async def test_guest_claim_merges_pick_sets_with_duplicates_dropped(
 
     assert claimed["player_count"] == 1
     assert claimed["viewer_is_host"] is True
-    assert claimed["viewer_picks"] == [first, second]
+    assert claimed["viewer_picks"] == [first, second, third]
     assert claimed["submitted_count"] == 1
     counts = {item["movie"]["id"]: item["pick_count"] for item in claimed["finalists"]}
     assert counts[first] == 1
     assert counts[second] == 1
-    assert counts[third] == 0
+    assert counts[third] == 1
 
 
 async def test_final_round_transition_calls_the_injected_prefetch(

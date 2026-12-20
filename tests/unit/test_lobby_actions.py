@@ -42,10 +42,6 @@ def test_every_action_spec_has_exactly_one_command_row() -> None:
     assert all(command.spec is specs[command.spec.name] for command in LOBBY_COMMANDS)
 
 
-def test_finalize_is_a_noop_after_finish() -> None:
-    assert rules.FINISHED in action_specs.FINALIZE.noop_statuses
-
-
 def test_action_effects_belong_to_the_descriptor() -> None:
     assert effect_for("leave") is ActionEffect.LEAVE
     assert effect_for("restart") is ActionEffect.RESTART

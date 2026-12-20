@@ -24,10 +24,7 @@ WHERE gm.source = 'member'
     FROM lobbies AS l
     LEFT JOIN lobby_participants AS host ON host.id = l.host_participant_id
     WHERE l.group_id = gm.group_id
-      AND (
-        to_jsonb(l)->>'winner_movie_id' = gm.movie_id::text
-        OR to_jsonb(l)->'winner_movie_ids' @> jsonb_build_array(gm.movie_id)
-      )
+      AND l.winner_movie_id = gm.movie_id
       AND l.type = 'group'
       AND l.status = 'finished'
       AND l.finished_at IS NOT NULL

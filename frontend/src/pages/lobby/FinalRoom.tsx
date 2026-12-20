@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Film, Info, Loader2, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { RoomBackdrop } from "../../components/RoomBackdrop";
@@ -23,14 +23,9 @@ export function FinalRoom({
   onLeave: () => void;
 }) {
   const finalists = lobby.finalists;
-  const viewerPicksKey = lobby.viewerPicks.join(",");
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set(lobby.viewerPicks));
-
-  useEffect(() => {
-    setSelectedIds(new Set(viewerPicksKey ? viewerPicksKey.split(",").map(Number) : []));
-  }, [viewerPicksKey]);
-
   const locked = lobby.viewerPicks.length > 0;
+  const [localSelectedIds, setLocalSelectedIds] = useState<Set<number>>(() => new Set());
+  const selectedIds = locked ? new Set(lobby.viewerPicks) : localSelectedIds;
   const pickPending = pendingAction === "pick";
   const picksRevealed = lobby.picksRevealed;
   const canFinalize = lobby.capabilities.canFinalize;
@@ -91,7 +86,7 @@ export function FinalRoom({
                   type="button"
                   className="premiere-select"
                   onClick={() => {
-                    setSelectedIds((current) => {
+                    setLocalSelectedIds((current) => {
                       const next = new Set(current);
                       if (next.has(movie.id)) next.delete(movie.id);
                       else next.add(movie.id);

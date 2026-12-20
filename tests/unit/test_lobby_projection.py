@@ -10,12 +10,12 @@ from app.models.movie import Movie
 from app.services.lobby_projection import (
     LobbySnapshot,
     _pick_counts,
-    _pick_map,
     _submitted_count,
     _vote_map,
     _vote_section,
     reveal_flags,
 )
+from app.services.lobby_store import pick_sets_by_participant
 
 
 @pytest.mark.parametrize(
@@ -56,7 +56,9 @@ def test_pick_and_vote_maps_drop_rows_from_removed_participants() -> None:
         SimpleNamespace(participant_id=removed, movie_id=7, choice="watched"),
     ]
 
-    assert _pick_map(participants, picks) == {str(kept): frozenset({7, 8})}
+    assert pick_sets_by_participant([participant.id for participant in participants], picks) == {
+        str(kept): frozenset({7, 8})
+    }
     assert _vote_map(participants, votes) == {7: {str(kept): "interested"}}
 
 

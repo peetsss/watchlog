@@ -27,9 +27,9 @@ from tests.api.helpers import (
     set_film_status,
 )
 from tests.conftest import _database_url
-from tests.migrations import load_migration
+from tests.migrations import MOVIE_NIGHT_SOURCE_BACKFILL_SQL
 
-BACKFILL_SQL = load_migration("000j_group_movie_source").BACKFILL_MOVIE_NIGHT_SOURCES_SQL
+BACKFILL_SQL = MOVIE_NIGHT_SOURCE_BACKFILL_SQL
 
 
 class FailingTMDB:

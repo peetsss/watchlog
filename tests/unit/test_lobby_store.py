@@ -246,7 +246,8 @@ async def test_merge_participant_unions_picks_and_drops_duplicate_votes_and_pick
 ) -> None:
     lobby, players, movie = await _playing_lobby(db_session)
     other = Movie(tmdb_id=900012, title="Arrival", media_type="movie")
-    db_session.add(other)
+    target_only = Movie(tmdb_id=900014, title="Moonlight", media_type="movie")
+    db_session.add_all([other, target_only])
     await db_session.flush()
     db_session.add(
         LobbyVote(
@@ -259,6 +260,7 @@ async def test_merge_participant_unions_picks_and_drops_duplicate_votes_and_pick
     db_session.add_all(
         [
             LobbyPick(lobby_id=lobby.id, participant_id=players[0].id, movie_id=movie.id),
+            LobbyPick(lobby_id=lobby.id, participant_id=players[0].id, movie_id=target_only.id),
             LobbyPick(lobby_id=lobby.id, participant_id=players[1].id, movie_id=movie.id),
             LobbyPick(lobby_id=lobby.id, participant_id=players[1].id, movie_id=other.id),
         ]
@@ -274,6 +276,7 @@ async def test_merge_participant_unions_picks_and_drops_duplicate_votes_and_pick
     assert {(pick.participant_id, pick.movie_id) for pick in picks} == {
         (players[0].id, movie.id),
         (players[0].id, other.id),
+        (players[0].id, target_only.id),
     }
     assert await db_session.get(LobbyParticipant, players[1].id) is None
 

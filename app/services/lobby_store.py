@@ -84,6 +84,18 @@ def current_movie_id(lobby: Lobby) -> int | None:
     return None
 
 
+def pick_sets_by_participant(
+    participant_ids: Iterable[UUID],
+    picks: Iterable[LobbyPick],
+) -> dict[str, frozenset[int]]:
+    allowed = set(participant_ids)
+    picked_movies: dict[str, set[int]] = {}
+    for pick in picks:
+        if pick.participant_id in allowed:
+            picked_movies.setdefault(str(pick.participant_id), set()).add(pick.movie_id)
+    return {participant_id: frozenset(movie_ids) for participant_id, movie_ids in picked_movies.items()}
+
+
 def _game_from_rows(
     lobby: Lobby,
     participants: list[LobbyParticipant],
@@ -99,12 +111,7 @@ def _game_from_rows(
         if participant_id in player_ids:
             votes_by_movie.setdefault(vote.movie_id, {})[participant_id] = vote.choice
 
-    picked_movies: dict[str, set[int]] = {}
-    for pick in picks:
-        participant_id = str(pick.participant_id)
-        if participant_id in player_ids:
-            picked_movies.setdefault(participant_id, set()).add(pick.movie_id)
-    picks_by_player = {participant_id: frozenset(movies) for participant_id, movies in picked_movies.items()}
+    picks_by_player = pick_sets_by_participant({participant.id for participant in participants}, picks)
 
     return engine.Game(
         status=lobby.status,

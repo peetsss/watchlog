@@ -233,8 +233,9 @@ votes, reveals or winners.
 | `next-round` | Any player | After reveal |
 | `finalize` | Host, then any player | Host before picks reveal; any player after |
 
-- `end` finishes an active lobby with no winners and clears its picks; `restart`
-  makes a new lobby while the old room stays finished with its winners intact.
+- `end` finishes an active lobby with no winners and clears its pick-reveal
+  state; `restart` makes a new lobby while the old room stays finished with its
+  winners intact.
   Each state change bumps `version`; REST returns `ETag: "v<version>"` and
   honours `If-None-Match`.
 - Group `watched` means more than half of active members scored the movie.

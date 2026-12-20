@@ -36,6 +36,7 @@ from app.services.lobby_store import (
     get_lobby,
     host_participant,
     participant_for_viewer,
+    pick_sets_by_participant,
 )
 from app.services.viewer import color_for, initials_for
 from app.services.viewer_session import viewer_region
@@ -212,7 +213,7 @@ class LobbySnapshot:
         viewer_participant = participant_for_viewer(participants, viewer)
         group = self.group
 
-        picks = _pick_map(participants, self.picks)
+        picks = pick_sets_by_participant((participant.id for participant in participants), self.picks)
         vote_map = _vote_map(participants, self.votes)
 
         current_id = current_movie_id(lobby)
@@ -411,15 +412,6 @@ def _player_refs(lobby: Lobby, ordered: list[LobbyParticipant]) -> list[PlayerRe
         )
         for participant in ordered
     ]
-
-
-def _pick_map(participants: list[LobbyParticipant], picks: list[LobbyPick]) -> dict[str, frozenset[int]]:
-    participant_ids = {participant.id for participant in participants}
-    picked_movies: dict[str, set[int]] = {}
-    for pick in picks:
-        if pick.participant_id in participant_ids:
-            picked_movies.setdefault(str(pick.participant_id), set()).add(pick.movie_id)
-    return {participant_id: frozenset(movie_ids) for participant_id, movie_ids in picked_movies.items()}
 
 
 def _vote_map(participants: list[LobbyParticipant], votes: list[LobbyVote]) -> dict[int, dict[str, str]]:

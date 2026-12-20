@@ -168,12 +168,13 @@ def pick(game: Game, user_id: str, movie_ids: Iterable[int]) -> Game:
 def finalize(game: Game) -> Game:
     if game.status != FINAL_ROUND:
         return game
-    picks = {
-        user: frozenset(movie_id for movie_id in movie_ids if movie_id in game.candidates)
-        for user, movie_ids in game.picks.items()
-        if user in game.players and movie_ids
-    }
-    picks = {user: movie_ids for user, movie_ids in picks.items() if movie_ids}
+    picks: dict[str, frozenset[int]] = {}
+    for user, movie_ids in game.picks.items():
+        if user not in game.players:
+            continue
+        kept = frozenset(movie_id for movie_id in movie_ids if movie_id in game.candidates)
+        if kept:
+            picks[user] = kept
     return _resolve_winners(game, picks)
 
 
@@ -185,7 +186,6 @@ def end(game: Game) -> Game:
         status=FINISHED,
         current=None,
         winners=(),
-        picks={},
         revealed=False,
         picks_revealed=False,
     )

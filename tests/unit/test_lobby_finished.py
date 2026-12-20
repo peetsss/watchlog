@@ -14,9 +14,9 @@ from app.models.movie import Movie
 from app.models.user import User
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner, record_group_winner_sync
 from app.services.lobby_store import prepare_save
-from tests.migrations import load_migration
+from tests.migrations import MOVIE_NIGHT_SOURCE_BACKFILL_SQL
 
-BACKFILL_SQL = load_migration("000j_group_movie_source").BACKFILL_MOVIE_NIGHT_SOURCES_SQL
+BACKFILL_SQL = MOVIE_NIGHT_SOURCE_BACKFILL_SQL
 
 
 def _finished_game(*winners: int) -> engine.Game:

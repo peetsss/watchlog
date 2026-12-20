@@ -426,7 +426,7 @@ class FinalizeEndTest(unittest.TestCase):
                 self.assertEqual(ended.status, FINISHED)
                 self.assertIsNone(ended.current)
                 self.assertEqual(ended.winners, ())
-                self.assertEqual(ended.picks, {})
+                self.assertEqual(ended.picks, game.picks)
                 self.assertFalse(ended.revealed)
                 self.assertFalse(ended.picks_revealed)
                 self.assertIs(end(ended), ended)
