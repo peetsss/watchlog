@@ -10,6 +10,7 @@ from app.models.personal import PersonalEntry
 from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.realtime.events import LobbyChanged
+from app.services import locks
 from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync
 from app.services.lobby_eviction import remove_user_from_lobbies_sync
 from app.services.recommendations import PoolConfig, PoolOptions, sync_pool_config
@@ -36,8 +37,10 @@ class AccountDeletion:
         embedding_model_digest: str | None = None,
         pool_options: PoolOptions | None = None,
     ) -> AccountDeletion:
+        user_id = user.id
+        locks.lock_user_sync(session, user_id)
         group_ids = tuple(
-            sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
+            sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user_id)))
         )
         lock_groups_sync(session, group_ids)
         for group_id in group_ids:

@@ -17,7 +17,7 @@ from app.schemas.groups import (
     GroupPreview,
     MemberScore,
 )
-from app.services import group_access, lobby_eviction, personal_list
+from app.services import group_access, lobby_eviction, locks, personal_list
 from app.services.get_or_create import get_or_create
 from app.services.group_reads import (
     GroupSnapshot,
@@ -74,6 +74,7 @@ async def join_group(
     require_verified: bool,
 ) -> GroupDetail:
     group = await group_access.get(db, group_id)
+    await locks.lock_user(db, user.id)
     await group_access.lock(db, group.id)
     await group_access.try_join(db, group, user, require_verified=require_verified)
     await db.flush()
@@ -126,7 +127,9 @@ async def add_film(
 ) -> GroupFilm:
     group_id = group.id
     user_id = user.id
+    await locks.lock_user(db, user_id)
     movie = await get_or_create_movie(db, tmdb_id, media_type, client)
+    await locks.lock_movie(db, movie.id)
     await group_access.lock(db, group_id)
     existing = await db.scalar(
         select(GroupMovie.id).where(GroupMovie.group_id == group_id, GroupMovie.movie_id == movie.id)

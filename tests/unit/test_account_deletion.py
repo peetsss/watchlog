@@ -246,12 +246,12 @@ def test_account_deletion_locks_sorted_groups_then_lobbies(
 
     AccountDeletion.delete(sync_session, user)
 
-    assert labels(records) == ["group", "lobby"]
-    assert "order by groups.id" in records[0].statement
-    assert "for update of groups" in records[0].statement
-    assert "order by lobbies.id" in records[1].statement
-    assert len(records[0].params) == 2
-    assert list(records[0].params) == sorted(records[0].params)
+    assert labels(records) == ["user", "group", "lobby"]
+    assert "order by groups.id" in records[1].statement
+    assert "for update of groups" in records[1].statement
+    assert "order by lobbies.id" in records[2].statement
+    assert len(records[1].params) == 2
+    assert list(records[1].params) == sorted(records[1].params)
 
 
 def test_rebuilds_ready_open_room_pool_without_explicit_config(

@@ -12,7 +12,7 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.personal import GuestSeenEntry, PersonalEntry
 from app.models.user import User
-from app.services import groups
+from app.services import groups, invites
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
 from app.services.lobby_actions import perform_action
@@ -50,16 +50,26 @@ async def add_group_lobby(db_session: AsyncSession, status: str = "final_round")
     return host, lobby
 
 
-async def test_finalize_locks_group_before_lobby(
+async def test_finalize_locks_sorted_movies_before_group_and_lobby(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     host, lobby = await add_group_lobby(db_session)
+    later = Movie(tmdb_id=8202, title="Later", media_type="movie")
+    earlier = Movie(tmdb_id=8201, title="Earlier", media_type="movie")
+    db_session.add_all([later, earlier])
+    await db_session.flush()
+    lobby.finalists = [later.id, earlier.id]
+    await db_session.commit()
     records = record_async_locks(db_session, monkeypatch)
 
     await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
 
-    assert labels(records) == ["group", "lobby"]
+    assert labels(records) == ["movie", "group", "lobby"]
+    assert "order by movies.id" in records[0].statement
+    assert "for update of movies" in records[0].statement
+    assert list(records[0].params) == sorted(records[0].params)
+    assert set(records[0].params) == {earlier.id, later.id}
 
 
 async def test_join_locks_group_before_lobby(
@@ -188,7 +198,7 @@ async def test_guest_claim_locks_guest_then_sorted_lobbies_then_personal_entry(
     claimed, _ = await claim_guest(db_session, guest.id, user)
 
     assert claimed is not None
-    assert labels(records) == ["guest", "lobby", "personal", "guest_seen"]
+    assert labels(records) == ["user", "guest", "lobby", "personal", "guest_seen"]
     assert any("from lobbies" in record.statement and "order by lobbies.id" in record.statement for record in records)
 
 
@@ -297,4 +307,41 @@ async def test_group_add_film_locks_group_before_personal_entry(
 
     await groups.add_film(db_session, member, group, movie.tmdb_id, movie.media_type, UnexpectedTmdbClient())
 
-    assert labels(records) == ["group", "personal"]
+    assert labels(records) == ["user", "movie", "group", "personal"]
+
+
+async def test_group_join_locks_user_before_group(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = User(username="host", password_hash="unused")
+    joiner = User(username="joiner", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    db_session.add_all([host, joiner, group])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=host.id))
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+
+    await groups.join_group(db_session, joiner, group.id, require_verified=False)
+
+    assert labels(records) == ["user", "group"]
+
+
+async def test_invite_join_locks_user_before_group(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = User(username="host", password_hash="unused")
+    joiner = User(username="joiner", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    db_session.add_all([host, joiner, group])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=host.id))
+    token = await invites.create_invite(db_session, group, host)
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+
+    await invites.join_invite(db_session, token, joiner, require_verified=False)
+
+    assert labels(records) == ["user", "group"]

@@ -104,4 +104,4 @@ async def try_join(
         (GroupMembership.group_id == group.id, GroupMembership.user_id == user.id),
         lambda: GroupMembership(group_id=group.id, user_id=user.id),
     )
-    await recompute_watched_statuses(db, group.id)
+    await recompute_watched_statuses(db, group.id, lock_group=False)

@@ -20,7 +20,7 @@ from app.models.lobby import Lobby  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.realtime.events import LobbyChanged  # noqa: E402
 from app.realtime.hub import SyncLobbyPublisher  # noqa: E402
-from app.services import lobby_eviction  # noqa: E402
+from app.services import lobby_eviction, locks  # noqa: E402
 from app.services.account_deletion import AccountDeletion  # noqa: E402
 from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync  # noqa: E402
 from app.services.recommendations import PoolConfig  # noqa: E402
@@ -64,6 +64,7 @@ def cmd_user(session: Session, args: argparse.Namespace, settings: Settings | No
     resolved = settings or get_settings()
     pool_config = PoolConfig.from_settings(resolved)
     if args.action == "disable":
+        locks.lock_user_sync(session, user.id)
         user.is_active = False
         user.session_epoch += 1
         session.flush()
@@ -75,6 +76,7 @@ def cmd_user(session: Session, args: argparse.Namespace, settings: Settings | No
         _publish(events)
         print(f"disabled {user.username}")
     elif args.action == "enable":
+        locks.lock_user_sync(session, user.id)
         user.is_active = True
         session.flush()
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))

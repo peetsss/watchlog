@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from app.models.user import User
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner, record_group_winner_sync
 from app.services.lobby_store import prepare_save
 from tests.migrations import MOVIE_NIGHT_SOURCE_BACKFILL_SQL
+from tests.unit.lock_order import labels, record_sync_locks
 
 BACKFILL_SQL = MOVIE_NIGHT_SOURCE_BACKFILL_SQL
 
@@ -610,6 +612,31 @@ async def test_record_group_winner_with_a_guest_host_has_no_suggester(db_session
     assert group_movie is not None
     assert group_movie.suggested_by_id is None
     assert group_movie.source == "movie_night"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_record_group_winner_sync_locks_movie_before_group(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    existing: bool,
+) -> None:
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920020, title="Winner", media_type="movie")
+    sync_session.add_all([group, movie])
+    sync_session.flush()
+    if existing:
+        sync_session.add(GroupMovie(group_id=group.id, movie_id=movie.id, source="member"))
+        sync_session.commit()
+    event = LobbyFinished(lobby_id=uuid4(), group_id=group.id, winner_movie_ids=(movie.id,))
+    records = record_sync_locks(sync_session, monkeypatch)
+
+    record_group_winner_sync(sync_session, event)
+
+    assert labels(records) == ["movie", "group"]
+    assert "for update of movies" in records[0].statement
+    assert "for update of groups" in records[1].statement
+    count = sync_session.scalar(select(func.count()).select_from(GroupMovie).where(GroupMovie.group_id == group.id))
+    assert count == 1
 
 
 def test_prepare_save_carries_the_finished_event() -> None:

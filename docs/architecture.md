@@ -104,8 +104,9 @@ cannot be claimed. Registration or login claims automatically:
 
 - seats become member seats; ready flags, votes and pick sets merge, with
   duplicates dropped; ready open rooms rebuild their pool from the updated
-  seated signed-in members. Claiming locks the guest first, then all of its
-  lobbies in sorted UUID order, before merging seats and the guest seen log;
+  seated signed-in members. Claiming locks the claiming user, then the guest,
+  then all of its lobbies in sorted UUID order, before merging seats and the
+  guest seen log;
 - guest seen log rows merge into the member's personal entries in the same
   transaction: an absent entry or `want_to_watch` becomes `seen`, existing
   `seen`/`watched` entries and scores stay untouched, and the guest rows are
@@ -322,12 +323,13 @@ votes, reveals or winners.
 - Every group winner is added to the group watchlist as `source=movie_night`
   with the host participant's user id as suggester (`null` for a guest host);
   existing rows of any status are skipped, and inserts are idempotent and
-  race-safe per movie. A newly inserted winner row recomputes its canonical
-  `watched` status from active members' personal scores inside the finalize
-  transaction after the group lock is held; replayed winner events stay
-  idempotent. Manually added films keep `source=member`. Open lobbies
-  show winners without watchlist changes, and a finish with no winners emits no
-  group event and touches no watchlist rows.
+  race-safe per movie. Finalize pre-locks all finalist movie rows in sorted id
+  order before the group and lobby locks; a newly inserted winner row then
+  re-locks its movie and group before recomputing canonical `watched` status
+  from active members' personal scores inside the finalize transaction, and
+  replayed winner events stay idempotent. Manually added films keep
+  `source=member`. Open lobbies show winners without watchlist changes, and a
+  finish with no winners emits no group event and touches no watchlist rows.
 
 | Action | Who | When |
 | --- | --- | --- |
@@ -353,17 +355,25 @@ votes, reveals or winners.
   state changes recompute affected groups in deterministic sorted order and can
   promote or demote. Manual group-film status updates remain available; the next
   threshold recomputation overwrites them.
-- Lobby writes take row locks in one order: **Guest → Group → Lobby →
-  PersonalEntry**, with `GuestSeenEntry` rows locked after `PersonalEntry`.
-  Multiple groups or lobbies are always locked in deterministic sorted UUID
-  order. Personal-list writes (My list local/TMDB set, delete and group score
-  upsert) lock the affected active-member groups sorted first, then the
-  personal entry, then recompute those already-locked groups; automatic
-  no-score paths (group add `want_to_watch`, lobby Seen it, guest-claim merge)
-  run only after their group/lobby/guest locks are held. Guest writers lock the
-  guest via `lock_active_guest`; guest claim locks the guest, then all its
-  lobbies sorted, before merging personal and guest seen entries. Account
-  deletion locks affected groups sorted, evicts from lobbies sorted, deletes
+- Row locks are taken in one order: **User → Movie → Guest → Group → Lobby →
+  PersonalEntry → GuestSeenEntry**, and every multi-row set is locked in
+  deterministic sorted id/UUID order. Personal-list writes (My list local/TMDB
+  set, delete and group score upsert) lock the user, then the movie (TMDB
+  imports resolve/create the movie after locking the user, then lock it),
+  discover affected active-member groups and lock them sorted, then lock/write
+  the personal entry and recompute those already-locked groups. Group
+  membership insertion locks the joining user before the group; group add-film
+  locks the adding user, resolves and locks the movie, then locks the group
+  before ensuring `want_to_watch` or recomputing. Lobby writes lock guests,
+  then the group when present, then the lobby; accepted Seen it votes write
+  personal or guest seen rows after those locks, automatic no-score paths run
+  only after their earlier locks are held, and guest claim locks the user, then
+  the guest, then all its lobbies sorted, before merging personal and guest
+  seen entries. Guest writers lock the guest via `lock_active_guest`; expired
+  guest cleanup locks the guest then its lobbies sorted. Account deletion and
+  admin disable/enable lock the user before groups and lobbies; deletion keeps
+  last-member protection, locks affected groups sorted, evicts from lobbies
+  sorted (rebuilding ready open-room pools from the remaining seats), deletes
   personal entries/comments/memberships/search events, recomputes the locked
   groups and deletes the user; admin disable recomputes groups before evicting
   lobbies; expired-guest cleanup locks the guest then its lobbies sorted.
@@ -461,10 +471,10 @@ metadata for `/`) before serving the shell.
 - Tokens are single-use and SHA-256 hashed; a new token invalidates the previous
   one. TTLs: verify 24 h, reset 1 h, email change 24 h. Email changes apply only
   after confirmation. Export is self-serve JSON and carries groups, personal
-  entries and preserved group comments; deletion is support-assisted, locks
-  affected groups sorted, evicts lobbies sorted (rebuilding ready open-room
-  pools from the remaining seats), removes personal entries and group comments,
-  recomputes the locked groups in sorted order and keeps last-member
+  entries and preserved group comments; deletion is support-assisted, locks the
+  user, then affected groups sorted, evicts lobbies sorted (rebuilding ready
+  open-room pools from the remaining seats), removes personal entries and group
+  comments, recomputes the locked groups in sorted order and keeps last-member
   protection.
 
 ## 10. TMDB and watch availability

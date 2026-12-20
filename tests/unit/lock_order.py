@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 LOCK_TABLES: tuple[tuple[str, str], ...] = (
+    ("from users", "user"),
+    ("from movies", "movie"),
     ("from guest_seen_entries", "guest_seen"),
     ("from guests", "guest"),
     ("from groups", "group"),

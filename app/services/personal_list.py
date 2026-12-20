@@ -15,6 +15,7 @@ from app.models.personal import PersonalEntry as PersonalEntryRecord
 from app.models.user import User
 from app.schemas.movies import MovieSummary
 from app.schemas.personal_list import PersonalEntry, PersonalEntryList, PersonalStatus
+from app.services import locks
 from app.services.group_status import lock_groups, recompute_locked_groups
 from app.services.movies import get_or_create_movie
 from app.services.scores import round_score, score_decimal
@@ -216,7 +217,8 @@ async def set_personal_entry(
     score: float | None,
 ) -> PersonalEntry:
     normalized_status, score_value = normalize_entry_state(status, score)
-    movie = await db.get(Movie, movie_id)
+    await locks.lock_user(db, user.id)
+    movie = await locks.lock_movie(db, movie_id)
     if movie is None:
         raise AppError("Movie not found.", code="not_found", status_code=404)
     group_ids = await _lock_affected_groups(db, user.id, movie.id)
@@ -237,7 +239,12 @@ async def set_personal_entry_by_tmdb(
     normalized_status, score_value = normalize_entry_state(status, score)
     if media_type not in MEDIA_TYPES:
         raise AppError("Unsupported media type.", code="invalid_request", status_code=422)
+    await locks.lock_user(db, user.id)
     movie = await get_or_create_movie(db, tmdb_id, media_type, client)
+    locked_movie = await locks.lock_movie(db, movie.id)
+    if locked_movie is None:
+        raise AppError("Movie not found.", code="not_found", status_code=404)
+    movie = locked_movie
     group_ids = await _lock_affected_groups(db, user.id, movie.id)
     entry = await _write_entry(db, user.id, movie.id, normalized_status, score_value)
     await _recompute_groups(db, group_ids)
@@ -245,8 +252,12 @@ async def set_personal_entry_by_tmdb(
 
 
 async def delete_personal_entry(db: AsyncSession, user: User, movie_id: int) -> None:
-    group_ids = await _lock_affected_groups(db, user.id, movie_id)
-    entry = await _find_entry(db, user.id, movie_id, lock=True)
+    await locks.lock_user(db, user.id)
+    movie = await locks.lock_movie(db, movie_id)
+    if movie is None:
+        return
+    group_ids = await _lock_affected_groups(db, user.id, movie.id)
+    entry = await _find_entry(db, user.id, movie.id, lock=True)
     if entry is None:
         return
     await db.delete(entry)
@@ -269,6 +280,8 @@ async def upsert_watched_score(
     score: float,
 ) -> PersonalEntryRecord:
     normalized_status, score_value = normalize_entry_state("watched", score)
+    await locks.lock_user(db, user.id)
+    await locks.lock_movie(db, movie_id)
     group_ids = await _lock_affected_groups(db, user.id, movie_id)
     entry = await _write_entry(db, user.id, movie_id, normalized_status, score_value)
     await _recompute_groups(db, group_ids)

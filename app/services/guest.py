@@ -10,7 +10,7 @@ from app.domain.lobby import engine
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
-from app.services import lobby_pool, lobby_store, personal_list
+from app.services import lobby_pool, lobby_store, locks, personal_list
 from app.services.moderation import is_allowed_name
 from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config
 
@@ -44,6 +44,7 @@ async def claim_guest(
     embedding_model_digest: str | None = None,
     pool_options: PoolOptions | None = None,
 ) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
+    await locks.lock_user(db, user.id)
     guest = await db.scalar(
         select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
     )

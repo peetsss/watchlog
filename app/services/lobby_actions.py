@@ -36,12 +36,13 @@ from app.domain.lobby.exceptions import (
 from app.domain.lobby.taste import TasteSwitchError
 from app.models.lobby import Lobby, LobbyParticipant
 from app.realtime.events import LobbyChanged
-from app.services import lobby_pool, personal_list
+from app.services import lobby_pool, locks, personal_list
 from app.services.identity import Viewer
 from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import perform_game_action, perform_removal, require_host, require_status
 from app.services.lobby_store import (
     SaveOutcome,
+    get_lobby,
     host_participant,
     load_game,
     participants,
@@ -332,6 +333,9 @@ async def finalize_lobby(
         if not lobby.picks_revealed and participant.id != lobby.host_participant_id:
             raise NotHostError("Only the host can finalize before every pick is in.")
 
+    lobby = await get_lobby(db, lobby_id)
+    if lobby.status == rules.FINAL_ROUND:
+        await locks.lock_movies(db, [int(movie_id) for movie_id in lobby.finalists or []])
     return await perform_game_action(
         db,
         lobby_id,

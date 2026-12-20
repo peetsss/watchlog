@@ -86,7 +86,9 @@ async def test_public_personal_writes_lock_sorted_groups_before_entry(
     else:
         await personal_list.delete_personal_entry(db_session, user, movie.id)
 
-    assert labels(records) == ["group", "personal"]
-    assert "order by groups.id" in records[0].statement
-    assert "for update of groups" in records[0].statement
+    assert labels(records) == ["user", "movie", "group", "personal"]
+    assert "from users" in records[0].statement
+    assert "from movies" in records[1].statement
+    assert "order by groups.id" in records[2].statement
+    assert "for update of groups" in records[2].statement
     assert recomputed == group_ids

@@ -10,7 +10,7 @@ from app.core.errors import AppError
 from app.models.group import Group
 from app.models.invite import GroupInvite
 from app.models.user import User
-from app.services import group_access
+from app.services import group_access, locks
 
 INVITE_TTL_SECONDS: Final[int] = 7 * 24 * 60 * 60
 INVITE_TOKEN_BYTES: Final[int] = 32
@@ -73,6 +73,7 @@ async def join_invite(
     require_verified: bool,
 ) -> Group:
     group = await get_invite_group(db, raw_token)
+    await locks.lock_user(db, user.id)
     await group_access.lock(db, group.id)
     await get_invite(db, raw_token)
     await group_access.try_join(db, group, user, require_verified=require_verified)

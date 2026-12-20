@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app.domain.lobby import engine, rules
 from app.models.group import GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
-from app.services.group_status import recompute_locked_groups_sync
+from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync
+from app.services.locks import lock_movies_sync
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,9 @@ async def record_group_winner(db: AsyncSession, event: LobbyFinished) -> None:
 
 def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
     if not event.winner_movie_ids:
+        return
+    lock_movies_sync(session, event.winner_movie_ids)
+    lock_groups_sync(session, [event.group_id])
         return
     lobby = session.get(Lobby, event.lobby_id)
     host = (

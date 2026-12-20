@@ -395,9 +395,9 @@ def test_admin_disable_locks_sorted_groups_before_lobbies(
 
     admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="alice"), test_settings)
 
-    assert labels(records) == ["group", "lobby"]
-    assert "order by groups.id" in records[0].statement
-    assert "for update of groups" in records[0].statement
-    assert "order by lobbies.id" in records[1].statement
-    assert len(records[0].params) == 2
-    assert list(records[0].params) == sorted(records[0].params)
+    assert labels(records) == ["user", "group", "lobby"]
+    assert "order by groups.id" in records[1].statement
+    assert "for update of groups" in records[1].statement
+    assert "order by lobbies.id" in records[2].statement
+    assert len(records[1].params) == 2
+    assert list(records[1].params) == sorted(records[1].params)
