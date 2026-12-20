@@ -319,25 +319,33 @@ async def test_inactive_members_do_not_count_in_group_reads_or_home(
 
 async def test_account_export_includes_personal_entries_and_group_comments(
     client: AsyncClient,
+    app: FastAPI,
     test_database: Settings,
     movie_factory,
 ) -> None:
     first_movie = movie_factory(tmdb_id=27205, title="Inception")
     second_movie = movie_factory(tmdb_id=157336, title="Interstellar")
+    third_movie = movie_factory(tmdb_id=603, title="The Matrix")
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
     film = await add_film(client, group["id"], 27205)
     await score_film(client, group["id"], film["id"], 8.5)
     await put_personal(client, second_movie, "seen")
 
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        await join_group(bob, group["id"])
+        await put_personal(bob, third_movie, "watched", 9.0)
+
     with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
         user_id = connection.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()[0]
+        bob_id = connection.execute("SELECT id FROM users WHERE username = 'bob'").fetchone()[0]
         connection.execute(
             """
             INSERT INTO group_comments (group_movie_id, user_id, comment, contains_spoilers)
-            VALUES (%s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s), (%s, %s, %s, %s)
             """,
-            (film["id"], user_id, "Great twist", True),
+            (film["id"], user_id, "Great twist", True, film["id"], bob_id, "Bob's take", False),
         )
 
     response = await client.get("/api/account/export")

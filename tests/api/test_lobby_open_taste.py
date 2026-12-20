@@ -446,3 +446,122 @@ async def test_open_guest_claim_conversion_rebuilds_ready_pool(
     assert state["player_count"] == 2
     assert popular not in pool
     assert other in pool
+
+
+async def test_open_guest_claim_merges_seen_log_before_ready_pool_rebuild(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    popular = movie_factory(tmdb_id=400061, title="Popular", media_type="movie", adult=False, popularity=100.0)
+    other = movie_factory(tmdb_id=400062, title="Other", media_type="movie", adult=False, popularity=10.0)
+    await register_member(client)
+    lobby = await create_lobby(client)
+    assert set(_lobby_pool(test_database, lobby["uuid"])) == {popular, other}
+
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+
+    async with new_client(app) as guest:
+        await create_guest(guest, "Riley")
+        joined = await join_open_lobby(guest, lobby["uuid"])
+        assert joined["player_count"] == 2
+        guest_lobby = await create_lobby(guest)
+        started = await lobby_action(guest, guest_lobby["uuid"], "start")
+        voted_movie = started["current_movie"]["id"]
+        assert voted_movie in {popular, other}
+        await lobby_action(
+            guest,
+            guest_lobby["uuid"],
+            "vote",
+            {"movie_id": voted_movie, "choice": "watched"},
+        )
+        assert voted_movie in _lobby_pool(test_database, lobby["uuid"])
+        login = await guest.post(
+            "/api/auth/login",
+            json={"identifier": "bob", "password": "correct horse"},
+            headers=csrf_headers(current_csrf(guest)),
+        )
+        assert login.status_code == 200
+        entries = {entry["movie"]["id"]: entry for entry in (await guest.get("/api/me/list")).json()["entries"]}
+        assert (entries[voted_movie]["status"], entries[voted_movie]["score"]) == ("seen", None)
+
+    state = await lobby_state(client, lobby["uuid"])
+    pool = _lobby_pool(test_database, lobby["uuid"])
+    assert state["player_count"] == 2
+    assert voted_movie not in pool
+    assert ({popular, other} - {voted_movie}) <= set(pool)
+
+
+async def test_open_personal_edit_does_not_rebuild_ready_pool_until_taste_toggle(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    seen_movie = movie_factory(tmdb_id=400071, title="Seen Later", media_type="movie", adult=False, popularity=100.0)
+    other = movie_factory(tmdb_id=400072, title="Other", media_type="movie", adult=False, popularity=10.0)
+    await register_member(client)
+    lobby = await create_lobby(client)
+    assert lobby["pool_strategy"] == "popular"
+    initial_pool = _lobby_pool(test_database, lobby["uuid"])
+    assert set(initial_pool) == {seen_movie, other}
+    assert (await lobby_state(client, lobby["uuid"]))["version"] == 0
+
+    await _set_entry(client, seen_movie, {"status": "seen"})
+
+    assert _lobby_pool(test_database, lobby["uuid"]) == initial_pool
+    assert (await lobby_state(client, lobby["uuid"]))["version"] == 0
+
+    response = await client.post(
+        f"/api/lobby/{lobby['uuid']}/taste/",
+        json={"use_member_taste": False},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert response.status_code == 200
+    state = response.json()["lobby"]
+    pool = _lobby_pool(test_database, lobby["uuid"])
+    assert state["version"] == 1
+    assert seen_movie not in pool
+    assert other in pool
+
+
+async def test_open_start_recomputes_pool_after_ready_personal_edits(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    liked = movie_factory(tmdb_id=400081, title="Liked Later", media_type="movie", adult=False, popularity=1.0)
+    seen_movie = movie_factory(tmdb_id=400082, title="Seen Later", media_type="movie", adult=False, popularity=100.0)
+    taste_close = movie_factory(tmdb_id=400083, title="Taste Close", media_type="movie", adult=False, popularity=2.0)
+    await register_member(client)
+    await _seed_embeddings(
+        app,
+        [
+            (liked, _vector(1.0, 0.0)),
+            (taste_close, _vector(0.9, 0.1)),
+            (seen_movie, _vector(0.0, 1.0)),
+        ],
+    )
+    lobby = await create_lobby(client)
+    assert lobby["pool_strategy"] == "popular"
+    initial_pool = _lobby_pool(test_database, lobby["uuid"])
+    assert set(initial_pool) == {liked, seen_movie, taste_close}
+    assert (await lobby_state(client, lobby["uuid"]))["version"] == 0
+
+    await _set_entry(client, liked, {"status": "watched", "score": 8})
+    await _set_entry(client, seen_movie, {"status": "seen"})
+
+    assert _lobby_pool(test_database, lobby["uuid"]) == initial_pool
+    assert (await lobby_state(client, lobby["uuid"]))["version"] == 0
+
+    started = await lobby_action(client, lobby["uuid"], "start")
+    pool = _lobby_pool(test_database, lobby["uuid"])
+
+    assert started["status"] == "playing"
+    assert started["pool_strategy"] == "taste"
+    assert liked not in pool
+    assert seen_movie not in pool
+    assert taste_close in pool
+    assert started["current_movie"]["id"] == taste_close
