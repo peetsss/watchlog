@@ -49,6 +49,7 @@ from app.schemas.lobby import (
     WordCloudEntry,
 )
 from app.schemas.movies import MovieDetail, MovieSearchEnvelope, MovieSearchResult, SearchInteractionIn
+from app.schemas.personal_list import PersonalEntry, PersonalEntryList, PersonalEntryWrite
 
 EXPECTED_PATHS = {
     "/",
@@ -90,6 +91,9 @@ EXPECTED_PATHS = {
     "/api/lobby/{lobby_uuid}/preview/",
     "/api/lobby/{lobby_uuid}/{action}/",
     "/api/me",
+    "/api/me/list",
+    "/api/me/list/{movie_id}",
+    "/api/me/list/by-tmdb/{media_type}/{tmdb_id}",
     "/api/movies/search",
     "/api/movies/search/events",
     "/api/movies/{movie_id}",
@@ -330,6 +334,12 @@ def test_lobby_contract_fields() -> None:
     }
     assert _fields(ActiveEnvelope) == {"active"}
     assert _fields(CreateLobbyRequest) == {"group_uuid"}
+
+
+def test_personal_list_contract_fields() -> None:
+    assert _fields(PersonalEntryWrite) == {"status", "score"}
+    assert _fields(PersonalEntry) == {"id", "movie", "status", "score", "created_at", "updated_at"}
+    assert _fields(PersonalEntryList) == {"entries"}
 
 
 def test_movie_contract_fields() -> None:

@@ -7,6 +7,7 @@ from app.models.invite import GroupInvite
 from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.movie import Movie
 from app.models.movie_external_rating import MovieExternalRating
+from app.models.personal import PersonalEntry
 from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.models.watch import MovieWatchProvider, MovieWatchRegion
@@ -30,6 +31,7 @@ __all__ = [
     "MovieExternalRating",
     "MovieWatchProvider",
     "MovieWatchRegion",
+    "PersonalEntry",
     "Review",
     "SearchEvent",
     "User",
