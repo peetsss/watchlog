@@ -328,8 +328,10 @@ export function WordCloud({
       const survivedField = entitiesRef.current.has(capturedKey);
       const survivedOverflow = moreRefs.current.has(capturedKey) || liveRestKeys.has(capturedKey);
       const active = document.activeElement;
+      const onTapped =
+        active === btnRefs.current.get(capturedKey) || active === moreRefs.current.get(capturedKey);
       if (survivedField || survivedOverflow) {
-        if (active === document.body) {
+        if (active === document.body || onTapped) {
           focusWithRetry(
             () =>
               btnRefs.current.get(capturedKey) ??
@@ -339,8 +341,6 @@ export function WordCloud({
         }
         return;
       }
-      const onTapped =
-        active === btnRefs.current.get(capturedKey) || active === moreRefs.current.get(capturedKey);
       if (active !== document.body && !onTapped) return;
       const target = [...entitiesRef.current.values()].find(
         (entity) => !entity.grey || entity.wasInside || reducedRef.current,

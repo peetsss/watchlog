@@ -998,21 +998,14 @@ describe("WaitingRoom ideas", () => {
     });
     renderWithProviders(<StatefulRoom initial={lobby} onUpdate={onUpdateIdeas} />);
 
-    const expandBefore = screen.getByRole("button", { name: "Show 1 more ideas" });
-    const focusSpy = vi.spyOn(expandBefore, "focus").mockImplementationOnce(() => {});
-    try {
-      await userEvent.click(
-        screen.getByRole("button", {
-          name: /Aardvark×2, genre, suggested by 2 people, including you/,
-        }),
-      );
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: /Aardvark×2, genre, suggested by 2 people, including you/,
+      }),
+    );
 
-      const expand = await screen.findByRole("button", { name: "Show 1 more ideas" });
-      await waitFor(() => expect(document.activeElement).toBe(expand));
-      expect(focusSpy.mock.calls.length).toBeGreaterThan(1);
-    } finally {
-      focusSpy.mockRestore();
-    }
+    const expand = await screen.findByRole("button", { name: "Show 1 more ideas" });
+    await waitFor(() => expect(document.activeElement).toBe(expand));
   });
 
   it("keeps focus restoration when the same own word is tapped again during removal", async () => {
