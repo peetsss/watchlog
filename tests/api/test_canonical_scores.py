@@ -78,6 +78,39 @@ async def test_group_add_creates_want_to_watch_only_when_absent(
         assert (bob_entries[0]["movie"]["id"], bob_entries[0]["status"]) == (second_movie, "seen")
 
 
+async def test_group_add_recomputes_status_from_other_members_scores_without_downgrades(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory,
+) -> None:
+    movie_id = movie_factory(tmdb_id=27205, title="Inception")
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+
+    async with new_client(app) as bob, new_client(app) as carol:
+        await register_member(bob, "bob")
+        await register_member(carol, "carol")
+        await join_group(bob, group["id"])
+        await join_group(carol, group["id"])
+        await put_personal(bob, movie_id, "watched", 8.0)
+        await put_personal(carol, movie_id, "watched", 9.0)
+        await put_personal(client, movie_id, "seen")
+
+        film = await add_film(client, group["id"], 27205)
+
+        assert film["status"] == "watched"
+        assert film["score_count"] == 2
+        assert film["club_score"] == 8.5
+        alice_entries = (await client.get("/api/me/list")).json()["entries"]
+        assert [(entry["movie"]["id"], entry["status"], entry["score"]) for entry in alice_entries] == [
+            (movie_id, "seen", None)
+        ]
+        bob_entries = (await bob.get("/api/me/list")).json()["entries"]
+        assert [(entry["movie"]["id"], entry["status"], entry["score"]) for entry in bob_entries] == [
+            (movie_id, "watched", 8.0)
+        ]
+
+
 async def test_group_score_upserts_personal_entry_and_propagates_across_groups(
     client: AsyncClient,
     movie_factory,

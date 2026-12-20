@@ -448,6 +448,20 @@ async def test_by_tmdb_reports_tmdb_unavailable(client: AsyncClient, app: FastAP
     assert (await client.get("/api/me/list")).json() == {"entries": []}
 
 
+async def test_by_tmdb_invalid_payload_returns_422(client: AsyncClient) -> None:
+    await register_member(client)
+
+    response = await client.put(
+        "/api/me/list/by-tmdb/movie/438631",
+        json={"status": "seen", "score": 8},
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert (await client.get("/api/me/list")).json() == {"entries": []}
+
+
 async def test_by_tmdb_validates_media_type_and_tmdb_id(client: AsyncClient) -> None:
     await register_member(client)
     headers = csrf_headers(current_csrf(client))

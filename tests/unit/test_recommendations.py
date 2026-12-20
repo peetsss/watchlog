@@ -1037,7 +1037,7 @@ async def _switch_group_fixture(
     await db_session.flush()
     await _join(db_session, group, alice)
     winner = Movie(tmdb_id=2101, title="Winner", media_type="movie", adult=False)
-    personal = Movie(tmdb_id=2102, title="Personal", media_type="movie", adult=True)
+    personal = Movie(tmdb_id=2102, title="Personal", media_type="movie", adult=False)
     group_close = Movie(
         tmdb_id=2103,
         title="Group close",
@@ -1066,7 +1066,7 @@ async def _switch_group_fixture(
         adult=False,
         popularity=40,
     )
-    db_session.add_all([winner, personal, group_close, member_close, blend_close, up_next])
+    db_session.add_all([winner, group_close, member_close, blend_close, up_next, personal])
     await db_session.flush()
     if with_group_signal:
         db_session.add_all(
@@ -1101,6 +1101,46 @@ async def _switch_group_fixture(
     )
     await db_session.flush()
     return group, winner, personal, group_close, member_close, blend_close, up_next, alice
+
+
+async def test_group_pool_keeps_personal_seen_and_watched_films_unless_group_watched(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group, winner, personal, _group_close, _member_close, _blend_close, up_next, alice = await _switch_group_fixture(
+        db_session, test_settings
+    )
+    seen_movie = Movie(tmdb_id=2107, title="Personal seen", media_type="movie", adult=False, popularity=5.0)
+    group_watched = Movie(tmdb_id=2108, title="Group watched", media_type="movie", adult=False, popularity=1.0)
+    db_session.add_all([seen_movie, group_watched])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            GroupMovie(group_id=group.id, movie_id=personal.id, status="up_next"),
+            GroupMovie(group_id=group.id, movie_id=seen_movie.id, status="up_next"),
+            GroupMovie(group_id=group.id, movie_id=group_watched.id, status="watched"),
+            PersonalEntry(user_id=alice.id, movie_id=seen_movie.id, status="seen"),
+            PersonalEntry(user_id=alice.id, movie_id=group_watched.id, status="watched", score=9),
+        ]
+    )
+    await db_session.flush()
+
+    selection = await select_normal_pool(
+        db_session,
+        group_id=group.id,
+        size=20,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_group_taste=False,
+        use_member_taste=False,
+    )
+
+    assert selection.strategy == rules.POOL_POPULAR
+    assert personal.id in selection.movie_ids
+    assert seen_movie.id in selection.movie_ids
+    assert up_next.id in selection.movie_ids
+    assert group_watched.id not in selection.movie_ids
+    assert winner.id not in selection.movie_ids
 
 
 @pytest.mark.parametrize(

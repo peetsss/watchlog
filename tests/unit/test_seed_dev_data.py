@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -150,6 +152,30 @@ def test_seed_is_idempotent(sync_session: Session) -> None:
     assert _count(sync_session, Movie) == len(MOVIE_FIXTURES)
     assert _count(sync_session, GroupMovie) == len(MOVIE_FIXTURES)
     assert _count(sync_session, PersonalEntry) == sum(len(scores) for scores in SCORES.values())
+    entries = sync_session.execute(
+        select(User.username, Movie.tmdb_id, PersonalEntry.status, PersonalEntry.score)
+        .join(User, User.id == PersonalEntry.user_id)
+        .join(Movie, Movie.id == PersonalEntry.movie_id)
+        .order_by(User.username, Movie.tmdb_id)
+    ).all()
+    expected = sorted(
+        (username, tmdb_id, "watched", Decimal(str(score)))
+        for tmdb_id, scores in SCORES.items()
+        for username, score in scores.items()
+    )
+    assert entries == expected
+    group_movies = dict(
+        sync_session.execute(
+            select(Movie.tmdb_id, GroupMovie.status)
+            .join(GroupMovie, GroupMovie.movie_id == Movie.id)
+            .order_by(Movie.tmdb_id)
+        ).all()
+    )
+    assert group_movies == {
+        27205: "watched",
+        155: "up_next",
+        157336: "up_next",
+    }
 
 
 def test_demo_dataset_contract() -> None:
