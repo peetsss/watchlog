@@ -370,22 +370,14 @@
   }
 }
 
-.personal-card-remove {
+.personal-card .personal-card-remove {
   position: absolute;
   top: 8px;
   right: 8px;
   z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 1px solid rgba(244, 239, 230, 0.16);
-  border-radius: 999px;
+  border-color: rgba(244, 239, 230, 0.16);
   background: rgba(15, 16, 18, 0.72);
   color: var(--text-soft);
-  cursor: pointer;
   backdrop-filter: blur(10px);
   transition:
     background 0.18s ease,
@@ -396,22 +388,22 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .personal-card-remove:hover:not(:disabled) {
+  .personal-card .personal-card-remove:hover:not(:disabled) {
     border-color: rgba(208, 154, 131, 0.55);
     background: rgba(15, 16, 18, 0.92);
     color: var(--rose);
   }
 }
 
-.personal-card-remove:active:not(:disabled) {
+.personal-card .personal-card-remove:active:not(:disabled) {
   transform: scale(0.94);
 }
 
-.personal-card-remove:focus-visible {
+.personal-card .personal-card-remove:focus-visible {
   outline-offset: -3px;
 }
 
-.personal-card-remove:disabled {
+.personal-card .personal-card-remove:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -521,6 +513,14 @@
   background: var(--surface);
 }
 
+.personal-card .personal-score-actions {
+  flex-wrap: wrap;
+}
+
+.personal-card .personal-score-actions .btn {
+  flex: 1 1 auto;
+}
+
 .list-foot {
   display: flex;
   align-items: center;
@@ -544,9 +544,7 @@
     font-size: 12px;
   }
 
-  .personal-card-remove {
-    width: 44px;
-    height: 44px;
+  .personal-card .personal-card-remove {
     top: 6px;
     right: 6px;
   }
@@ -639,5 +637,11 @@
 
   .list-foot {
     margin-top: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .personal-card {
+    animation: none;
   }
 }

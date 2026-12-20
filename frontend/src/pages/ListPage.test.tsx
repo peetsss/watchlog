@@ -89,6 +89,45 @@ describe("ListPage", () => {
       expect(within(region).getByText(hint)).toBeInTheDocument();
     }
     expect(screen.getByLabelText("Search titles to add to My list")).toBeInTheDocument();
+
+    const summary = within(screen.getByLabelText("List summary"));
+    expect(summary.getByText("0")).toBeInTheDocument();
+    expect(summary.getByText("—")).toBeInTheDocument();
+  });
+
+  it("averages scored watched entries in the list summary", () => {
+    mocks.list.current = {
+      ...defaultList(),
+      data: [
+        view({
+          id: 1,
+          movie: movieSummary({ id: 1, tmdb_id: 27205, title: "Inception" }),
+          status: "want_to_watch",
+        }),
+        view({
+          id: 2,
+          movie: movieSummary({ id: 2, tmdb_id: 155, title: "The Dark Knight" }),
+          status: "seen",
+        }),
+        view({
+          id: 3,
+          movie: movieSummary({ id: 3, tmdb_id: 157336, title: "Interstellar" }),
+          status: "watched",
+          score: 8,
+        }),
+        view({
+          id: 4,
+          movie: movieSummary({ id: 4, tmdb_id: 329865, title: "Arrival" }),
+          status: "watched",
+          score: 7.5,
+        }),
+      ],
+    };
+    renderWithProviders(<ListPage />);
+
+    const summary = within(screen.getByLabelText("List summary"));
+    expect(summary.getByText("4")).toBeInTheDocument();
+    expect(summary.getByText("7.8")).toBeInTheDocument();
   });
 
   it("shows loading and error states", async () => {

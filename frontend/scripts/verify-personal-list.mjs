@@ -306,7 +306,33 @@ try {
   await settle(page);
   await runAxe(page, "My list populated");
   await assertNoOverflow(page, "populated My list has no horizontal overflow on desktop");
+  const desktopShelfColumns = await page.evaluate(() => {
+    const grid = document.querySelector(".personal-grid");
+    return grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 0;
+  });
+  check(
+    "desktop My list shelf lays out four columns",
+    desktopShelfColumns === 4,
+    String(desktopShelfColumns),
+  );
   await page.screenshot({ path: `${out}/03-list-populated.png`, fullPage: true });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "My list", level: 1 }).waitFor({ timeout: 10_000 });
+  const reducedMotionCards = await page.evaluate(() =>
+    Array.from(document.querySelectorAll(".personal-card")).map((card) => ({
+      animation: getComputedStyle(card).animationName,
+      opacity: getComputedStyle(card).opacity,
+    })),
+  );
+  check(
+    "reduced motion keeps My list cards visible without stagger",
+    reducedMotionCards.length > 0 &&
+      reducedMotionCards.every((card) => card.animation === "none" && Number(card.opacity) === 1),
+    JSON.stringify(reducedMotionCards),
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
 
   const wantInceptionCard = wantSection.locator(".personal-card").filter({ hasText: "Inception" });
   const markSeenResponse = waitForListWrite(page, "PUT");
@@ -477,11 +503,78 @@ try {
     "mobile bottom nav shows My list as active",
     (await page.locator(".bottom-nav-link.is-active").innerText()).trim() === "My list",
   );
+  const mobileShelfColumns = await page.evaluate(() => {
+    const grid = document.querySelector(".personal-grid");
+    return grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 0;
+  });
+  check(
+    "mobile My list shelf lays out two columns",
+    mobileShelfColumns === 2,
+    String(mobileShelfColumns),
+  );
   await assertNoOverflow(page, "populated My list has no horizontal overflow on mobile");
+
+  const mobileSeenCard = seenSection.locator(".personal-card").filter({ hasText: "Inception" });
+  await mobileSeenCard.getByRole("button", { name: "Score Inception" }).click();
+  const mobileEditor = mobileSeenCard.locator(".personal-score-editor");
+  await mobileEditor.waitFor({ timeout: 10_000 });
+  const readEditorBounds = () =>
+    mobileEditor.evaluate((editor) => {
+      const card = editor.closest(".personal-card").getBoundingClientRect();
+      const editorRect = editor.getBoundingClientRect();
+      const buttons = Array.from(editor.querySelectorAll(".personal-score-actions .btn")).map(
+        (button) => button.getBoundingClientRect(),
+      );
+      return {
+        cardLeft: Math.round(card.left * 10) / 10,
+        cardRight: Math.round(card.right * 10) / 10,
+        editorLeft: Math.round(editorRect.left * 10) / 10,
+        editorRight: Math.round(editorRect.right * 10) / 10,
+        buttonsLeft: Math.round(Math.min(...buttons.map((rect) => rect.left)) * 10) / 10,
+        buttonsRight: Math.round(Math.max(...buttons.map((rect) => rect.right)) * 10) / 10,
+        minButtonHeight: Math.round(Math.min(...buttons.map((rect) => rect.height))),
+      };
+    });
+  const editorFitsCard = (bounds) =>
+    bounds.editorLeft >= bounds.cardLeft - 0.5 &&
+    bounds.editorRight <= bounds.cardRight + 0.5 &&
+    bounds.buttonsLeft >= bounds.cardLeft - 0.5 &&
+    bounds.buttonsRight <= bounds.cardRight + 0.5 &&
+    bounds.minButtonHeight >= 44;
+  const mobileEditorBounds = await readEditorBounds();
+  check(
+    "mobile inline score editor actions stay inside their card",
+    editorFitsCard(mobileEditorBounds),
+    JSON.stringify(mobileEditorBounds),
+  );
+  await assertNoOverflow(page, "mobile My list score editor has no horizontal overflow");
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await settle(page, 250);
+  const narrowEditorBounds = await readEditorBounds();
+  check(
+    "narrow phone inline score editor actions stay inside their card",
+    editorFitsCard(narrowEditorBounds),
+    JSON.stringify(narrowEditorBounds),
+  );
+  await assertNoOverflow(page, "narrow phone My list score editor has no horizontal overflow");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page, 250);
+  await mobileSeenCard.getByRole("button", { name: "Cancel" }).click();
+  await mobileEditor.waitFor({ state: "detached", timeout: 10_000 });
+
+  await page.getByLabel("Search titles to add to My list").fill("The Dark Knight");
+  await page.locator(".list-search-item .btn").first().waitFor({ timeout: 15_000 });
+  await assertNoOverflow(page, "mobile My list search has no horizontal overflow");
   await assertTargets(page, "mobile My list controls are 44px targets", [
     ".bottom-nav-link",
     ".personal-card-actions .btn",
+    ".personal-card-remove",
+    ".list-search-item .btn",
   ]);
+  await page.getByLabel("Search titles to add to My list").fill("");
+  await page.locator(".list-search-item").first().waitFor({ state: "detached", timeout: 10_000 });
+
   await runAxe(page, "My list populated mobile");
   await page.screenshot({ path: `${out}/04-list-mobile.png`, fullPage: true });
 

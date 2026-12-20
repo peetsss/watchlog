@@ -71,7 +71,7 @@ function PersonalEntryCard({
         <MoviePoster src={entry.movie.poster} title={title} />
         <button
           type="button"
-          className="personal-card-remove"
+          className="icon-button personal-card-remove"
           disabled={disabled}
           aria-label={`Remove ${title} from My list`}
           title="Remove from My list"
@@ -281,7 +281,7 @@ export function ListPage() {
       sectionKey: "seen",
       index: "02",
       title: "Seen",
-      note: "Watched, not scored",
+      note: "Marked seen, not scored",
       entries: seenEntries,
       emptyHint:
         "Nothing marked seen yet. Mark a movie Seen when you've watched it, even before scoring.",
