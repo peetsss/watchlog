@@ -9,11 +9,13 @@ import {
   deleteGroups,
   deleteLobbies,
   deleteUsers,
+  deleteVerifyMovieEmbeddings,
   launchBrowser,
   lobbyPool,
   movieIdByTmdbId,
   outputDir,
   register,
+  seedMovieEmbedding,
   setLobbyPool,
   settle,
   startOpenNight,
@@ -609,6 +611,8 @@ try {
   );
   check("the second member joins the group", joinedGroup.ok(), `${joinedGroup.status()}`);
 
+  seedMovieEmbedding(interstellarId, [1]);
+
   await page.goto(`${base}/`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /Start a movie night/i }).click();
   const startDialog = page.getByRole("dialog");
@@ -632,6 +636,16 @@ try {
     "the waiting room shows group and member taste switches on by default",
     (await hostGroupTaste.getAttribute("aria-checked")) === "true" &&
       (await hostMemberTaste.getAttribute("aria-checked")) === "true",
+  );
+  const groupTasteOnResponse = await context.request.get(`${base}/api/lobby/${groupLobbyId}/`);
+  const groupTasteOn = (await groupTasteOnResponse.json()).lobby;
+  const groupTasteOnPool = lobbyPool(groupLobbyId);
+  check(
+    "the group room with both taste switches on ranks the taste candidate first",
+    groupTasteOn.pool_strategy === "taste" &&
+      groupTasteOnPool[0] === interstellarId &&
+      groupTasteOnPool.includes(interstellarId),
+    JSON.stringify({ strategy: groupTasteOn.pool_strategy, pool: groupTasteOnPool }),
   );
 
   await memberPage.goto(`${base}/lobby/${groupLobbyId}`, { waitUntil: "networkidle" });
@@ -660,6 +674,17 @@ try {
       .trim()
       .endsWith("Off"),
   );
+  const memberOnlyResponse = await context.request.get(`${base}/api/lobby/${groupLobbyId}/`);
+  const memberOnlyState = (await memberOnlyResponse.json()).lobby;
+  const memberOnlyPool = lobbyPool(groupLobbyId);
+  check(
+    "turning Group taste off keeps the member taste deck",
+    memberOnlyState.use_group_taste === false &&
+      memberOnlyState.use_member_taste === true &&
+      memberOnlyState.pool_strategy === "taste" &&
+      memberOnlyPool[0] === interstellarId,
+    JSON.stringify({ state: memberOnlyState, pool: memberOnlyPool }),
+  );
 
   await hostMemberTaste.click();
   await page.waitForFunction(() => {
@@ -677,9 +702,58 @@ try {
       .trim()
       .endsWith("Off"),
   );
+  const neitherTasteResponse = await context.request.get(`${base}/api/lobby/${groupLobbyId}/`);
+  const neitherTasteState = (await neitherTasteResponse.json()).lobby;
+  const neitherTastePool = lobbyPool(groupLobbyId);
+  check(
+    "turning both group taste switches off changes the pool to popular",
+    neitherTasteState.use_group_taste === false &&
+      neitherTasteState.use_member_taste === false &&
+      neitherTasteState.pool_strategy === "popular" &&
+      neitherTastePool[0] !== groupTasteOnPool[0] &&
+      JSON.stringify(neitherTastePool) !== JSON.stringify(groupTasteOnPool),
+    JSON.stringify({
+      state: neitherTasteState,
+      pool: neitherTastePool,
+      tastePool: groupTasteOnPool,
+    }),
+  );
   await settle(page);
   await runAxe(page, "group waiting room taste switches");
   await page.screenshot({ path: `${out}/07-group-taste-switches.png`, fullPage: true });
+
+  await hostMemberTaste.click();
+  await page.waitForFunction(() => {
+    const control = document.querySelector('button[role="switch"][aria-label="Member taste"]');
+    return control?.getAttribute("aria-checked") === "true";
+  });
+  await memberPage.waitForFunction(() => {
+    const rows = Array.from(document.querySelectorAll(".taste-switch-row"));
+    const row = rows.find((element) => element.querySelector("dt")?.textContent === "Member taste");
+    return row?.querySelector("dd")?.textContent === "On";
+  });
+  await hostGroupTaste.click();
+  await page.waitForFunction(() => {
+    const control = document.querySelector('button[role="switch"][aria-label="Group taste"]');
+    return control?.getAttribute("aria-checked") === "true";
+  });
+  await memberPage.waitForFunction(() => {
+    const rows = Array.from(document.querySelectorAll(".taste-switch-row"));
+    const row = rows.find((element) => element.querySelector("dt")?.textContent === "Group taste");
+    return row?.querySelector("dd")?.textContent === "On";
+  });
+  const restoredTasteResponse = await context.request.get(`${base}/api/lobby/${groupLobbyId}/`);
+  const restoredTasteState = (await restoredTasteResponse.json()).lobby;
+  const restoredTastePool = lobbyPool(groupLobbyId);
+  check(
+    "toggling both group taste switches back on restores the taste deck",
+    restoredTasteState.use_group_taste === true &&
+      restoredTasteState.use_member_taste === true &&
+      restoredTasteState.pool_strategy === "taste" &&
+      restoredTastePool[0] === interstellarId &&
+      JSON.stringify(restoredTastePool) === JSON.stringify(groupTasteOnPool),
+    JSON.stringify({ state: restoredTasteState, pool: restoredTastePool }),
+  );
   await memberContext.close();
 
   const openContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -724,7 +798,7 @@ try {
   );
   await openDialog.getByRole("button", { name: /Start a night/i }).click();
   await openPage.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-  const openLobbyId = new URL(openPage.url()).pathname.split("/").pop();
+  let openLobbyId = new URL(openPage.url()).pathname.split("/").pop();
   lobbyIds.push(openLobbyId);
   await openPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
     timeout: 10_000,
@@ -821,13 +895,109 @@ try {
   await openPage.screenshot({ path: `${out}/08-open-taste-switches.png`, fullPage: true });
   await openGuestContext.close();
 
+  await hostPlayersTaste.click();
+  await openPage.waitForFunction(() => {
+    const control = document.querySelector('button[role="switch"][aria-label="Players\' taste"]');
+    return control?.getAttribute("aria-checked") === "false";
+  });
+  const endOpenResponse = await openContext.request.post(`${base}/api/lobby/${openLobbyId}/end/`, {
+    headers: await csrfHeaders(openContext),
+  });
+  check(
+    "host ends the open room with Players' taste off before restarting",
+    endOpenResponse.ok(),
+    `${endOpenResponse.status()}`,
+  );
+  await openPage.goto(`${base}/lobby/${openLobbyId}`, { waitUntil: "networkidle" });
+  const previousOpenLobbyId = openLobbyId;
+  const previousOpenPath = new URL(openPage.url()).pathname;
+  await openPage.getByRole("button", { name: "Start over" }).waitFor({ timeout: 10_000 });
+  await openPage.getByRole("button", { name: "Start over" }).click();
+  await openPage.waitForURL(
+    (url) => url.pathname !== previousOpenPath && /\/lobby\/[0-9a-f-]{36}$/.test(url.pathname),
+    { timeout: 10_000 },
+  );
+  openLobbyId = new URL(openPage.url()).pathname.split("/").pop();
+  lobbyIds.push(openLobbyId);
+  check(
+    "restart opens a new open room",
+    openLobbyId !== previousOpenLobbyId,
+    JSON.stringify({ previousOpenLobbyId, openLobbyId }),
+  );
+  await openPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
+    timeout: 10_000,
+  });
+  const restartedPlayersTaste = openPage.getByRole("switch", { name: "Players' taste" });
+  await restartedPlayersTaste.waitFor({ timeout: 10_000 });
+  const restartedStateResponse = await openContext.request.get(`${base}/api/lobby/${openLobbyId}/`);
+  const restartedState = (await restartedStateResponse.json()).lobby;
+  const restartedPool = lobbyPool(openLobbyId);
+  check(
+    "restart carries Players' taste off into the new open room",
+    restartedState.use_member_taste === false &&
+      restartedState.use_group_taste === false &&
+      (await restartedPlayersTaste.getAttribute("aria-checked")) === "false" &&
+      (await openPage.locator(".taste-switch-state").innerText()).trim() === "Off",
+    JSON.stringify({
+      use_member_taste: restartedState.use_member_taste,
+      use_group_taste: restartedState.use_group_taste,
+      checked: await restartedPlayersTaste.getAttribute("aria-checked"),
+    }),
+  );
+  check(
+    "restarted open room still excludes seen and watched movies and keeps want-to-watch",
+    restartedState.pool_strategy === "popular" &&
+      !restartedPool.includes(inceptionId) &&
+      !restartedPool.includes(darkKnightId) &&
+      restartedPool.includes(interstellarId),
+    JSON.stringify({ pool: restartedPool, strategy: restartedState.pool_strategy }),
+  );
+  await restartedPlayersTaste.click();
+  await openPage.waitForFunction(() => {
+    const control = document.querySelector('button[role="switch"][aria-label="Players\' taste"]');
+    return control?.getAttribute("aria-checked") === "true";
+  });
+  const restoredOpenResponse = await openContext.request.get(`${base}/api/lobby/${openLobbyId}/`);
+  const restoredOpenState = (await restoredOpenResponse.json()).lobby;
+  check(
+    "toggling Players' taste back on after restart updates live",
+    restoredOpenState.use_member_taste === true &&
+      restoredOpenState.use_group_taste === false &&
+      (await restartedPlayersTaste.getAttribute("aria-checked")) === "true" &&
+      (await openPage.locator(".taste-switch-state").innerText()).trim() === "On",
+    JSON.stringify({
+      use_member_taste: restoredOpenState.use_member_taste,
+      use_group_taste: restoredOpenState.use_group_taste,
+    }),
+  );
+
   await openPage.getByRole("button", { name: /you, waiting/ }).click();
   await openPage.getByRole("button", { name: /Start the night|Start with/i }).click();
   await openPage.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
   await openPage.getByRole("heading", { name: "Interstellar", exact: true }).waitFor({
     timeout: 10_000,
   });
-  check("the open deck starts on the eligible want-to-watch movie", true);
+  const startedOpenResponse = await openContext.request.get(`${base}/api/lobby/${openLobbyId}/`);
+  const startedOpenState = (await startedOpenResponse.json()).lobby;
+  const startedOpenPool = lobbyPool(openLobbyId);
+  check(
+    "the open deck starts on the eligible want-to-watch movie",
+    (await openPage.getByRole("heading", { name: "Interstellar", exact: true }).isVisible()) &&
+      startedOpenState.status === "playing" &&
+      startedOpenState.current_movie?.title === "Interstellar" &&
+      startedOpenState.pool_size === startedOpenPool.length &&
+      startedOpenState.pool_index === 0 &&
+      startedOpenState.current_movie?.id === startedOpenPool[0] &&
+      startedOpenPool.includes(interstellarId) &&
+      !startedOpenPool.includes(inceptionId) &&
+      !startedOpenPool.includes(darkKnightId),
+    JSON.stringify({
+      status: startedOpenState.status,
+      current: startedOpenState.current_movie?.id,
+      pool: startedOpenPool,
+      strategy: startedOpenState.pool_strategy,
+    }),
+  );
   await openContext.close();
 
   const claimerContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -918,6 +1088,7 @@ try {
   completed = true;
 } finally {
   try {
+    deleteVerifyMovieEmbeddings();
     deleteLobbies(lobbyIds);
     deleteGroups(groups.map((group) => group.id));
     deleteUsers([username, memberUsername, claimerUsername, openUsername]);
