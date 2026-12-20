@@ -2,6 +2,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
+from app.domain.lobby import rules
+from app.models.embedding import MovieEmbedding
 from app.models.group import Group, GroupComment, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
@@ -9,6 +12,15 @@ from app.models.personal import PersonalEntry
 from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.services.account_deletion import AccountDeletion, AccountDeletionBlockedError
+from app.services.embeddings import EMBED_DIMENSIONS
+from app.services.recommendations import pool_options_from_settings
+
+
+def _vector(*values: float) -> list[float]:
+    vector = [0.0] * EMBED_DIMENSIONS
+    for index, value in enumerate(values):
+        vector[index] = value
+    return vector
 
 
 def _account_with_group(session: Session, *, with_member: bool) -> tuple[User, User | None, Lobby]:
@@ -83,3 +95,99 @@ def test_refuses_to_delete_the_last_member_of_a_group(sync_session: Session) -> 
         AccountDeletion.delete(sync_session, user)
 
     assert sync_session.get(User, user_id) is not None
+
+
+def test_rebuilds_ready_open_room_pool_from_remaining_members(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    alice = User(username="alice", password_hash="unused")
+    bob = User(username="bob", password_hash="unused")
+    departed_seen = Movie(tmdb_id=951001, title="Departed seen", media_type="movie", popularity=100.0)
+    remaining_seen = Movie(tmdb_id=951002, title="Remaining seen", media_type="movie", popularity=90.0)
+    liked_a = Movie(tmdb_id=951003, title="Liked A", media_type="movie", popularity=80.0)
+    liked_b = Movie(tmdb_id=951004, title="Liked B", media_type="movie", popularity=70.0)
+    candidate_a = Movie(tmdb_id=951005, title="Candidate A", media_type="movie", popularity=1.0)
+    candidate_b = Movie(tmdb_id=951006, title="Candidate B", media_type="movie", popularity=2.0)
+    sync_session.add_all([alice, bob, departed_seen, remaining_seen, liked_a, liked_b, candidate_a, candidate_b])
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            PersonalEntry(user_id=alice.id, movie_id=departed_seen.id, status="seen"),
+            PersonalEntry(user_id=alice.id, movie_id=liked_a.id, status="watched", score=8),
+            PersonalEntry(user_id=bob.id, movie_id=remaining_seen.id, status="seen"),
+            PersonalEntry(user_id=bob.id, movie_id=liked_b.id, status="watched", score=8),
+            MovieEmbedding(
+                movie_id=liked_a.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=liked_b.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.0, 1.0),
+            ),
+            MovieEmbedding(
+                movie_id=candidate_a.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=candidate_b.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.0, 1.0),
+            ),
+        ]
+    )
+    lobby = Lobby(
+        type="open",
+        status="ready",
+        pool=[remaining_seen.id],
+        pool_strategy=rules.POOL_POPULAR,
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    bob_seat = LobbyParticipant(lobby_id=lobby.id, user_id=bob.id, display_name=bob.username)
+    alice_seat = LobbyParticipant(lobby_id=lobby.id, user_id=alice.id, display_name=alice.username)
+    sync_session.add_all([bob_seat, alice_seat])
+    sync_session.flush()
+    lobby.host_participant_id = bob_seat.id
+    sync_session.commit()
+    alice_id, lobby_id = alice.id, lobby.id
+
+    AccountDeletion.delete(
+        sync_session,
+        alice,
+        embedding_model=test_settings.embedding_model,
+        embedding_model_digest=test_settings.embedding_model_digest,
+        pool_options=pool_options_from_settings(test_settings),
+    )
+    sync_session.commit()
+    sync_session.expire_all()
+
+    stored = sync_session.get(Lobby, lobby_id)
+    assert stored is not None
+    assert sync_session.get(User, alice_id) is None
+    assert stored.pool_strategy == rules.POOL_TASTE
+    assert stored.pool[0] == candidate_b.id
+    assert departed_seen.id in stored.pool
+    assert liked_a.id in stored.pool
+    assert candidate_a.id in stored.pool
+    assert remaining_seen.id not in stored.pool
+    assert liked_b.id not in stored.pool

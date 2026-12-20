@@ -466,6 +466,9 @@ def remove_participants_sync(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
+    embedding_model: str | None = None,
+    embedding_model_digest: str | None = None,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> LobbyChanged | None:
     before_participants = participants_sync(session, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
@@ -477,5 +480,13 @@ def remove_participants_sync(
             session.delete(participant)
     session.flush()
     after_participants = participants_sync(session, lobby.id)
+    lobby_pool.rebuild_open_lobby_pool_sync(
+        session,
+        lobby,
+        after_participants,
+        model=embedding_model,
+        model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     after = engine.reconcile(load_game_sync(session, lobby, after_participants))
     return save_game_sync(session, lobby, after_participants, before, after, reason, force=True)

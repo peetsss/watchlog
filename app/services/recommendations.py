@@ -8,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import BigInteger, ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.domain.lobby import rules
@@ -18,7 +19,7 @@ from app.models.movie import Movie
 from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services import group_status
-from app.services.vector_index import configure_hnsw, embedding_matches
+from app.services.vector_index import configure_hnsw, configure_hnsw_sync, embedding_matches
 
 MIN_TASTE_SCORE: Final[int] = 7
 GROUP_TASTE_WEIGHT: Final[float] = 2.0 / 3.0
@@ -72,6 +73,11 @@ def deck_tier_mean_statement() -> Select[tuple[float | None]]:
 
 async def deck_tier_mean_score(db: AsyncSession) -> float:
     mean = await db.scalar(deck_tier_mean_statement())
+    return float(mean) if mean is not None else 0.0
+
+
+def deck_tier_mean_score_sync(session: Session) -> float:
+    mean = session.scalar(deck_tier_mean_statement())
     return float(mean) if mean is not None else 0.0
 
 
@@ -171,7 +177,18 @@ async def personal_taste_vector(
     model: str,
     model_digest: str,
 ) -> list[float] | None:
-    embeddings = await db.scalars(
+    return _mean_vectors(
+        list(await db.scalars(personal_taste_embeddings_statement(user_id, model=model, model_digest=model_digest)))
+    )
+
+
+def personal_taste_embeddings_statement(
+    user_id: int,
+    *,
+    model: str,
+    model_digest: str,
+) -> Select[tuple[list[float]]]:
+    return (
         select(MovieEmbedding.embedding)
         .join(PersonalEntry, PersonalEntry.movie_id == MovieEmbedding.movie_id)
         .where(
@@ -182,7 +199,18 @@ async def personal_taste_vector(
             *embedding_matches(model, model_digest, EMBED_DIMENSIONS),
         )
     )
-    return _mean_vectors(list(embeddings))
+
+
+def personal_taste_vector_sync(
+    session: Session,
+    user_id: int,
+    *,
+    model: str,
+    model_digest: str,
+) -> list[float] | None:
+    return _mean_vectors(
+        list(session.scalars(personal_taste_embeddings_statement(user_id, model=model, model_digest=model_digest)))
+    )
 
 
 async def active_group_member_ids(db: AsyncSession, group_id: UUID) -> list[int]:
@@ -195,19 +223,28 @@ async def active_group_member_ids(db: AsyncSession, group_id: UUID) -> list[int]
     return sorted(set(user_ids))
 
 
+def active_user_ids_statement(user_ids: Collection[int]) -> Select[tuple[int]]:
+    return select(User.id).where(User.id.in_(sorted(set(user_ids))), User.is_active.is_(True))
+
+
 async def active_user_ids(db: AsyncSession, user_ids: Collection[int]) -> list[int]:
     unique_ids = sorted(set(user_ids))
     if not unique_ids:
         return []
-    active = await db.scalars(select(User.id).where(User.id.in_(unique_ids), User.is_active.is_(True)))
+    active = await db.scalars(active_user_ids_statement(unique_ids))
     return sorted(set(active))
 
 
-async def open_excluded_movie_ids(db: AsyncSession, user_ids: Sequence[int]) -> set[int]:
-    member_ids = sorted(set(user_ids))
-    if not member_ids:
-        return set()
-    excluded = await db.scalars(
+def active_user_ids_sync(session: Session, user_ids: Collection[int]) -> list[int]:
+    unique_ids = sorted(set(user_ids))
+    if not unique_ids:
+        return []
+    active = session.scalars(active_user_ids_statement(unique_ids))
+    return sorted(set(active))
+
+
+def open_excluded_movie_ids_statement(member_ids: Sequence[int]) -> Select[tuple[int]]:
+    return (
         select(PersonalEntry.movie_id)
         .where(
             PersonalEntry.user_id.in_(member_ids),
@@ -215,6 +252,21 @@ async def open_excluded_movie_ids(db: AsyncSession, user_ids: Sequence[int]) -> 
         )
         .distinct()
     )
+
+
+async def open_excluded_movie_ids(db: AsyncSession, user_ids: Sequence[int]) -> set[int]:
+    member_ids = sorted(set(user_ids))
+    if not member_ids:
+        return set()
+    excluded = await db.scalars(open_excluded_movie_ids_statement(member_ids))
+    return {int(movie_id) for movie_id in excluded}
+
+
+def open_excluded_movie_ids_sync(session: Session, user_ids: Sequence[int]) -> set[int]:
+    member_ids = sorted(set(user_ids))
+    if not member_ids:
+        return set()
+    excluded = session.scalars(open_excluded_movie_ids_statement(member_ids))
     return {int(movie_id) for movie_id in excluded}
 
 
@@ -228,6 +280,21 @@ async def member_average_vector(
     vectors: list[list[float]] = []
     for user_id in sorted(set(user_ids)):
         vector = await personal_taste_vector(db, user_id, model=model, model_digest=model_digest)
+        if vector is not None:
+            vectors.append(vector)
+    return _mean_vectors(vectors)
+
+
+def member_average_vector_sync(
+    session: Session,
+    user_ids: Sequence[int],
+    *,
+    model: str,
+    model_digest: str,
+) -> list[float] | None:
+    vectors: list[list[float]] = []
+    for user_id in sorted(set(user_ids)):
+        vector = personal_taste_vector_sync(session, user_id, model=model, model_digest=model_digest)
         if vector is not None:
             vectors.append(vector)
     return _mean_vectors(vectors)
@@ -290,8 +357,7 @@ async def watched_movie_ids(db: AsyncSession, group_id: UUID) -> set[int]:
     )
 
 
-async def rank_by_centroid(
-    db: AsyncSession,
+def rank_by_centroid_statement(
     centroid: Sequence[float],
     *,
     exclude_movie_ids: Collection[int],
@@ -299,7 +365,7 @@ async def rank_by_centroid(
     model: str,
     model_digest: str,
     pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
-) -> list[int]:
+) -> Select[tuple[int]]:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
     distance = MovieEmbedding.embedding.cosine_distance(list(centroid))
@@ -316,8 +382,51 @@ async def rank_by_centroid(
     )
     if exclude_movie_ids:
         statement = statement.where(Movie.id.not_in(exclude_movie_ids))
+    return statement
+
+
+async def rank_by_centroid(
+    db: AsyncSession,
+    centroid: Sequence[float],
+    *,
+    exclude_movie_ids: Collection[int],
+    size: int,
+    model: str,
+    model_digest: str,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+) -> list[int]:
+    statement = rank_by_centroid_statement(
+        centroid,
+        exclude_movie_ids=exclude_movie_ids,
+        size=size,
+        model=model,
+        model_digest=model_digest,
+        pool_options=pool_options,
+    )
     await configure_hnsw(db, max(size * HNSW_DEPTH_MULTIPLIER, HNSW_MIN_DEPTH))
     return list(await db.scalars(statement))
+
+
+def rank_by_centroid_sync(
+    session: Session,
+    centroid: Sequence[float],
+    *,
+    exclude_movie_ids: Collection[int],
+    size: int,
+    model: str,
+    model_digest: str,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+) -> list[int]:
+    statement = rank_by_centroid_statement(
+        centroid,
+        exclude_movie_ids=exclude_movie_ids,
+        size=size,
+        model=model,
+        model_digest=model_digest,
+        pool_options=pool_options,
+    )
+    configure_hnsw_sync(session, max(size * HNSW_DEPTH_MULTIPLIER, HNSW_MIN_DEPTH))
+    return list(session.scalars(statement))
 
 
 async def random_pool(
@@ -366,6 +475,33 @@ async def diverse_popular_pool(
         return await _tier_diverse_popular_pool(
             db, set(exclude_movie_ids), size, external_blend_weight=pool_options.external_blend_weight
         )
+    statement = popular_candidates_statement(exclude_movie_ids, size)
+    rows = list(await db.execute(statement))
+    return _diverse_by_primary_genre(rows, size)
+
+
+def diverse_popular_pool_sync(
+    session: Session,
+    *,
+    exclude_movie_ids: Collection[int],
+    size: int,
+    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+) -> list[int]:
+    if size < 1:
+        raise ValueError(f"Pool size must be at least 1, got {size}")
+    if pool_options.deck_tier_enabled:
+        return _tier_diverse_popular_pool_sync(
+            session, set(exclude_movie_ids), size, external_blend_weight=pool_options.external_blend_weight
+        )
+    statement = popular_candidates_statement(exclude_movie_ids, size)
+    rows = list(session.execute(statement))
+    return _diverse_by_primary_genre(rows, size)
+
+
+def popular_candidates_statement(
+    exclude_movie_ids: Collection[int],
+    size: int,
+) -> Select[tuple[int, list[str] | None]]:
     statement = (
         select(Movie.id, Movie.genres_arr)
         .where(Movie.adult.is_(False))
@@ -374,14 +510,41 @@ async def diverse_popular_pool(
     )
     if exclude_movie_ids:
         statement = statement.where(Movie.id.not_in(exclude_movie_ids))
-    rows = list(await db.execute(statement))
-    return _diverse_by_primary_genre(rows, size)
+    return statement
 
 
 async def _tier_diverse_popular_pool(
     db: AsyncSession, excluded: set[int], size: int, *, external_blend_weight: float = 0.0
 ) -> list[int]:
     mean_score = await deck_tier_mean_score(db)
+    rows = list(await db.execute(tier_popular_candidates_statement(mean_score, excluded, size, external_blend_weight)))
+    selected = _diverse_by_primary_genre(rows, size)
+    if len(selected) >= size:
+        return selected
+    remaining = size - len(selected)
+    top_up_rows = list(await db.execute(tier_popular_top_up_statement(excluded | set(selected), remaining)))
+    return selected + _diverse_by_primary_genre(top_up_rows, remaining)
+
+
+def _tier_diverse_popular_pool_sync(
+    session: Session, excluded: set[int], size: int, *, external_blend_weight: float = 0.0
+) -> list[int]:
+    mean_score = deck_tier_mean_score_sync(session)
+    rows = list(session.execute(tier_popular_candidates_statement(mean_score, excluded, size, external_blend_weight)))
+    selected = _diverse_by_primary_genre(rows, size)
+    if len(selected) >= size:
+        return selected
+    remaining = size - len(selected)
+    top_up_rows = list(session.execute(tier_popular_top_up_statement(excluded | set(selected), remaining)))
+    return selected + _diverse_by_primary_genre(top_up_rows, remaining)
+
+
+def tier_popular_candidates_statement(
+    mean_score: float,
+    excluded: set[int],
+    size: int,
+    external_blend_weight: float,
+) -> Select[tuple[int, list[str] | None]]:
     statement = (
         select(Movie.id, Movie.genres_arr)
         .where(*deck_eligible_conditions())
@@ -390,22 +553,22 @@ async def _tier_diverse_popular_pool(
     )
     if excluded:
         statement = statement.where(Movie.id.not_in(excluded))
-    rows = list(await db.execute(statement))
-    selected = _diverse_by_primary_genre(rows, size)
-    if len(selected) >= size:
-        return selected
-    remaining = size - len(selected)
-    blocked = excluded | set(selected)
-    top_up = (
+    return statement
+
+
+def tier_popular_top_up_statement(
+    blocked: set[int],
+    remaining: int,
+) -> Select[tuple[int, list[str] | None]]:
+    statement = (
         select(Movie.id, Movie.genres_arr)
         .where(*deck_hard_conditions())
         .order_by(*_popular_order())
         .limit(remaining * TOP_UP_CANDIDATE_MULTIPLIER)
     )
     if blocked:
-        top_up = top_up.where(Movie.id.not_in(blocked))
-    top_up_rows = list(await db.execute(top_up))
-    return selected + _diverse_by_primary_genre(top_up_rows, remaining)
+        statement = statement.where(Movie.id.not_in(blocked))
+    return statement
 
 
 def _popular_order() -> tuple[ColumnElement[float], ColumnElement[int], ColumnElement[int]]:

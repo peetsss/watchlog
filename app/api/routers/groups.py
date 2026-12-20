@@ -34,6 +34,7 @@ from app.services import groups as group_service
 from app.services import invites as invite_service
 from app.services import lobby_intents
 from app.services.identity import Viewer
+from app.services.recommendations import pool_options_from_settings
 
 router = APIRouter(prefix="/api/groups", tags=["groups"])
 
@@ -211,7 +212,18 @@ async def join_group(
 
 
 @router.delete("/{group_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
-async def leave_group(context: GroupContextDep, unit: LobbyUnitDep) -> None:
+async def leave_group(
+    context: GroupContextDep,
+    unit: LobbyUnitDep,
+    settings: SettingsDep,
+) -> None:
     async with unit.transaction():
-        for event in await group_service.leave_group(unit.db, context.group, context.user):
+        for event in await group_service.leave_group(
+            unit.db,
+            context.group,
+            context.user,
+            embedding_model=settings.embedding_model,
+            embedding_model_digest=settings.embedding_model_digest,
+            pool_options=pool_options_from_settings(settings),
+        ):
             unit.record_event(event)

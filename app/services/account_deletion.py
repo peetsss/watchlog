@@ -11,6 +11,7 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.group_status import recompute_watched_statuses_sync
 from app.services.lobby_eviction import remove_user_from_lobbies_sync
+from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
 
 
 class AccountDeletionBlockedError(RuntimeError):
@@ -24,7 +25,15 @@ class AccountDeletion:
     events: tuple[LobbyChanged, ...]
 
     @classmethod
-    def delete(cls, session: Session, user: User) -> AccountDeletion:
+    def delete(
+        cls,
+        session: Session,
+        user: User,
+        *,
+        embedding_model: str | None = None,
+        embedding_model_digest: str | None = None,
+        pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    ) -> AccountDeletion:
         group_ids = tuple(
             sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
         )
@@ -47,7 +56,16 @@ class AccountDeletion:
                 )
 
         user_id = user.id
-        events = tuple(remove_user_from_lobbies_sync(session, user_id, reason="account_deleted"))
+        events = tuple(
+            remove_user_from_lobbies_sync(
+                session,
+                user_id,
+                reason="account_deleted",
+                embedding_model=embedding_model,
+                embedding_model_digest=embedding_model_digest,
+                pool_options=pool_options,
+            )
+        )
         session.execute(delete(PersonalEntry).where(PersonalEntry.user_id == user_id))
         session.execute(delete(GroupComment).where(GroupComment.user_id == user_id))
         session.execute(delete(GroupMembership).where(GroupMembership.user_id == user_id))

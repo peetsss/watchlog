@@ -3,13 +3,24 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
+from app.domain.lobby import rules
+from app.models.embedding import MovieEmbedding
 from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.realtime.events import LobbyChanged
+from app.services.embeddings import EMBED_DIMENSIONS
 from scripts import admin
+
+
+def _vector(*values: float) -> list[float]:
+    vector = [0.0] * EMBED_DIMENSIONS
+    for index, value in enumerate(values):
+        vector[index] = value
+    return vector
 
 
 def test_admin_disable_reassigns_the_lobby_host_and_publishes(
@@ -95,6 +106,109 @@ def test_admin_disable_and_enable_recompute_watched_statuses(
     sync_session.refresh(reviewer)
     assert reviewer.session_epoch == epoch_before + 1
     assert group_movie.status == "watched"
+
+
+def test_admin_disable_rebuilds_ready_open_room_pool(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = User(username="host", password_hash="unused")
+    member = User(username="member", password_hash="unused")
+    host_seen = Movie(tmdb_id=961001, title="Host seen", media_type="movie", popularity=100.0)
+    member_seen = Movie(tmdb_id=961002, title="Member seen", media_type="movie", popularity=90.0)
+    host_liked = Movie(tmdb_id=961003, title="Host liked", media_type="movie", popularity=80.0)
+    member_liked = Movie(tmdb_id=961004, title="Member liked", media_type="movie", popularity=70.0)
+    candidate_a = Movie(tmdb_id=961005, title="Candidate A", media_type="movie", popularity=1.0)
+    candidate_b = Movie(tmdb_id=961006, title="Candidate B", media_type="movie", popularity=2.0)
+    sync_session.add_all(
+        [
+            host,
+            member,
+            host_seen,
+            member_seen,
+            host_liked,
+            member_liked,
+            candidate_a,
+            candidate_b,
+        ]
+    )
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            PersonalEntry(user_id=host.id, movie_id=host_seen.id, status="seen"),
+            PersonalEntry(user_id=host.id, movie_id=host_liked.id, status="watched", score=8),
+            PersonalEntry(user_id=member.id, movie_id=member_seen.id, status="seen"),
+            PersonalEntry(user_id=member.id, movie_id=member_liked.id, status="watched", score=8),
+            MovieEmbedding(
+                movie_id=host_liked.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=member_liked.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.0, 1.0),
+            ),
+            MovieEmbedding(
+                movie_id=candidate_a.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=candidate_b.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.0, 1.0),
+            ),
+        ]
+    )
+    lobby = Lobby(
+        type="open",
+        status="ready",
+        pool=[],
+        pool_strategy=rules.POOL_POPULAR,
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    host_seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    member_seat = LobbyParticipant(lobby_id=lobby.id, user_id=member.id, display_name=member.username)
+    sync_session.add_all([host_seat, member_seat])
+    sync_session.flush()
+    lobby.host_participant_id = host_seat.id
+    sync_session.commit()
+    lobby_id, host_seat_id = lobby.id, host_seat.id
+    monkeypatch.setattr(admin, "_publish", lambda events: None)
+
+    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="host"), test_settings)
+    sync_session.expire_all()
+
+    stored = sync_session.get(Lobby, lobby_id)
+    assert stored is not None
+    assert stored.host_participant_id == member_seat.id
+    assert sync_session.get(LobbyParticipant, host_seat_id) is None
+    assert stored.pool_strategy == rules.POOL_TASTE
+    assert stored.pool[0] == candidate_b.id
+    assert host_seen.id in stored.pool
+    assert host_liked.id in stored.pool
+    assert candidate_a.id in stored.pool
+    assert member_seen.id not in stored.pool
+    assert member_liked.id not in stored.pool
 
 
 class FakeRedis:

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import ColumnElement, case, false, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.domain.lobby import ideas as idea_rules
 from app.domain.lobby import rules
@@ -164,6 +165,92 @@ async def rebuild_open_lobby_pool(
     return selection
 
 
+def rebuild_open_lobby_pool_sync(
+    session: Session,
+    lobby: Lobby,
+    participants: Sequence[LobbyParticipant],
+    *,
+    model: str | None = None,
+    model_digest: str | None = None,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
+) -> recommendations.PoolSelection | None:
+    if lobby.type != rules.OPEN_LOBBY or lobby.status != rules.READY:
+        return None
+    selection = select_open_pool_sync(
+        session,
+        seated_member_ids=seated_user_ids(participants),
+        model=model,
+        model_digest=model_digest,
+        use_member_taste=lobby.use_member_taste,
+        pool_options=pool_options,
+    )
+    lobby.pool = selection.movie_ids
+    lobby.pool_strategy = selection.strategy
+    return selection
+
+
+def select_open_pool_sync(
+    session: Session,
+    *,
+    seated_member_ids: Collection[int] = (),
+    size: int = rules.POOL_SIZE,
+    model: str | None = None,
+    model_digest: str | None = None,
+    exclude_movie_ids: Collection[int] = (),
+    use_member_taste: bool = True,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
+) -> recommendations.PoolSelection:
+    if size < 1:
+        raise ValueError(f"Pool size must be at least 1, got {size}")
+    member_ids = recommendations.active_user_ids_sync(session, seated_member_ids)
+    excluded = set(exclude_movie_ids) | recommendations.open_excluded_movie_ids_sync(session, member_ids)
+    taste_vector = _open_taste_vector_sync(
+        session,
+        member_ids,
+        model=model,
+        model_digest=model_digest,
+        use_member_taste=use_member_taste,
+    )
+    if taste_vector is not None:
+        assert model is not None and model_digest is not None
+        selection = select_taste_pool_sync(
+            session,
+            taste_vector,
+            exclude_movie_ids=excluded,
+            size=size,
+            model=model,
+            model_digest=model_digest,
+            pool_options=pool_options,
+        )
+        if selection is not None:
+            return selection
+    return select_popular_pool_sync(session, excluded, size, pool_options=pool_options)
+
+
+def _open_taste_vector_sync(
+    session: Session,
+    member_ids: Sequence[int],
+    *,
+    model: str | None,
+    model_digest: str | None,
+    use_member_taste: bool,
+) -> list[float] | None:
+    if not use_member_taste or model is None or model_digest is None:
+        return None
+    member_vector = recommendations.member_average_vector_sync(
+        session,
+        member_ids,
+        model=model,
+        model_digest=model_digest,
+    )
+    return recommendations.blend_taste_vectors(
+        None,
+        member_vector,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+
+
 async def _group_room_taste_vector(
     db: AsyncSession,
     group_id: UUID,
@@ -225,6 +312,47 @@ async def select_taste_pool(
         size=size,
         pool_options=pool_options,
     )
+    return _taste_selection(taste, diverse, size)
+
+
+def select_taste_pool_sync(
+    session: Session,
+    taste_vector: Sequence[float] | None,
+    *,
+    exclude_movie_ids: Collection[int],
+    size: int,
+    model: str,
+    model_digest: str,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
+) -> recommendations.PoolSelection | None:
+    if taste_vector is None:
+        return None
+    excluded = set(exclude_movie_ids)
+    taste = recommendations.rank_by_centroid_sync(
+        session,
+        taste_vector,
+        exclude_movie_ids=excluded,
+        size=(size + 1) // 2,
+        model=model,
+        model_digest=model_digest,
+        pool_options=pool_options,
+    )
+    if not taste:
+        return None
+    diverse = recommendations.diverse_popular_pool_sync(
+        session,
+        exclude_movie_ids=excluded | set(taste),
+        size=size,
+        pool_options=pool_options,
+    )
+    return _taste_selection(taste, diverse, size)
+
+
+def _taste_selection(
+    taste: Sequence[int],
+    diverse: Sequence[int],
+    size: int,
+) -> recommendations.PoolSelection:
     return recommendations.PoolSelection(
         movie_ids=interleave(taste, diverse)[:size],
         strategy=rules.POOL_TASTE,
@@ -600,6 +728,22 @@ async def select_popular_pool(
 ) -> recommendations.PoolSelection:
     movie_ids = await recommendations.diverse_popular_pool(
         db,
+        exclude_movie_ids=excluded,
+        size=size,
+        pool_options=pool_options,
+    )
+    return recommendations.PoolSelection(movie_ids=movie_ids, strategy=rules.POOL_POPULAR)
+
+
+def select_popular_pool_sync(
+    session: Session,
+    excluded: Collection[int],
+    size: int,
+    *,
+    pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
+) -> recommendations.PoolSelection:
+    movie_ids = recommendations.diverse_popular_pool_sync(
+        session,
         exclude_movie_ids=excluded,
         size=size,
         pool_options=pool_options,

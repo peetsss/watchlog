@@ -10,7 +10,7 @@ from redis import Redis  # noqa: E402
 from sqlalchemy import create_engine, select, update  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.core.config import Settings  # noqa: E402
+from app.core.config import Settings, get_settings  # noqa: E402
 from app.core.sessions import SESSION_PREFIX, USER_SESSIONS_PREFIX  # noqa: E402
 from app.domain.lobby import rules  # noqa: E402
 from app.models.email import EmailOutbox  # noqa: E402
@@ -23,6 +23,7 @@ from app.realtime.hub import SyncLobbyPublisher  # noqa: E402
 from app.services import lobby_eviction  # noqa: E402
 from app.services.account_deletion import AccountDeletion  # noqa: E402
 from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
+from app.services.recommendations import pool_options_from_settings  # noqa: E402
 
 
 def _publish(events: list[LobbyChanged]) -> None:
@@ -58,8 +59,12 @@ def _lobby(session: Session, lobby_id: str) -> Lobby:
     return lobby
 
 
-def cmd_user(session: Session, args: argparse.Namespace) -> None:
+def cmd_user(session: Session, args: argparse.Namespace, settings: Settings | None = None) -> None:
     user = _user(session, args.username)
+    resolved = settings or get_settings()
+    embedding_model = resolved.embedding_model
+    embedding_model_digest = resolved.embedding_model_digest
+    pool_options = pool_options_from_settings(resolved)
     if args.action == "disable":
         user.is_active = False
         user.session_epoch += 1
@@ -67,7 +72,13 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
         for group_id in group_ids:
             recompute_watched_statuses_sync(session, group_id)
-        events = lobby_eviction.remove_user_from_lobbies_sync(session, user.id)
+        events = lobby_eviction.remove_user_from_lobbies_sync(
+            session,
+            user.id,
+            embedding_model=embedding_model,
+            embedding_model_digest=embedding_model_digest,
+            pool_options=pool_options,
+        )
         session.commit()
         _publish(events)
         print(f"disabled {user.username}")
@@ -80,7 +91,13 @@ def cmd_user(session: Session, args: argparse.Namespace) -> None:
         session.commit()
         print(f"enabled {user.username}")
     elif args.action == "delete":
-        deletion = AccountDeletion.delete(session, user)
+        deletion = AccountDeletion.delete(
+            session,
+            user,
+            embedding_model=embedding_model,
+            embedding_model_digest=embedding_model_digest,
+            pool_options=pool_options,
+        )
         session.commit()
         _publish(list(deletion.events))
         print(f"deleted {user.username}")
@@ -188,7 +205,10 @@ def main() -> None:
     settings = Settings()
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     with Session(engine) as session:
-        args.handler(session, args)
+        if args.command == "user":
+            args.handler(session, args, settings)
+        else:
+            args.handler(session, args)
 
 
 if __name__ == "__main__":
