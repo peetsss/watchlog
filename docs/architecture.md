@@ -229,10 +229,12 @@ votes, reveals or winners.
   expired-guest cleanup — also rebuild a ready open room after seat removal
   with the same selection rules (remaining seated active members, Players'
   taste switch, always-on seen/watched exclusions, on-demand taste vectors)
-  using the configured embedding model/digest and pool options; deleted lobbies
-  are unchanged, guests contribute nothing, and account deletion removes seats
-  before its personal-entry deletion so the rebuild sees the post-removal seat
-  set. Personal-list edits made outside the room do not trigger a live rebuild;
+  using the configured `PoolConfig` (embedding model/digest and pool options);
+  synchronous rebuild entry points resolve it from settings when omitted while
+  still honouring explicit model/digest/options. Deleted lobbies are unchanged,
+  guests contribute nothing, and account deletion removes seats before its
+  personal-entry deletion so the rebuild sees the post-removal seat set.
+  Personal-list edits made outside the room do not trigger a live rebuild;
   they are picked up by the next rebuild or start. At start, an open room
   recomputes its pool once from the final remaining players (after unready
   non-hosts are removed) with the current switch and exclusions, then freezes;
@@ -320,7 +322,10 @@ votes, reveals or winners.
 - Every group winner is added to the group watchlist as `source=movie_night`
   with the host participant's user id as suggester (`null` for a guest host);
   existing rows of any status are skipped, and inserts are idempotent and
-  race-safe per movie. Manually added films keep `source=member`. Open lobbies
+  race-safe per movie. A newly inserted winner row recomputes its canonical
+  `watched` status from active members' personal scores inside the finalize
+  transaction after the group lock is held; replayed winner events stay
+  idempotent. Manually added films keep `source=member`. Open lobbies
   show winners without watchlist changes, and a finish with no winners emits no
   group event and touches no watchlist rows.
 
@@ -335,7 +340,10 @@ votes, reveals or winners.
   state; `restart` makes a new lobby and carries the previous room's taste
   switches into it (open rooms keep group taste off) and for open rooms carries
   the current seats and computes a fresh pool from those participants and the
-  carried switch; the old room stays finished with its winners intact. Each
+  carried switch; the old room stays finished with its winners intact. Restart
+  pre-locks seated open-room guests sorted before locking the old lobby and
+  does not re-lock the already-held group or guests; expired or claimed guests
+  are dropped. Each
   state change bumps `version`; REST returns `ETag: "v<version>"` and honours
   `If-None-Match`.
 - Group `watched` means more than half of active members have a personal score
