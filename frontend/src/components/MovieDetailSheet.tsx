@@ -18,16 +18,18 @@ export function MovieDetailSheet({
   const detailQuery = useMovieDetail(open ? movieId : null);
 
   const finalist = lobby?.finalists.find((entry) => entry.movie.id === movieId);
+  const winner = lobby?.winners.find((entry) => entry.movie.id === movieId);
   const summary: MovieSummaryView | null =
     (lobby?.currentMovie?.id === movieId ? lobby.currentMovie : null) ??
     finalist?.movie ??
-    (lobby?.winner?.id === movieId ? lobby.winner : null);
+    winner?.movie ??
+    null;
 
   const movie = detailQuery.data ?? summary;
   if (!movieId || !movie) return null;
 
   const isCurrent = lobby?.status === "playing" && lobby?.currentMovie?.id === movie.id;
-  const isWinner = lobby?.winner?.id === movie.id;
+  const isWinner = lobby?.winners.some((entry) => entry.movie.id === movie.id) ?? false;
 
   return (
     <MovieDetailBody

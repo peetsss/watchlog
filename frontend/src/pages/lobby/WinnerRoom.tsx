@@ -21,17 +21,22 @@ export function WinnerRoom({
   onRestart: () => void;
   pendingAction: string | null;
 }) {
-  const winner = lobby.winner;
+  const winners = lobby.winners;
+  const isGroup = lobby.type === "group";
 
-  if (!winner) {
+  if (!winners.length) {
     return (
       <section className="winner-room is-empty">
         <RoomBackdrop />
         <div className="final-inner final-empty-inner">
           <EmptyState
             icon={<Film size={24} />}
-            title="No pick tonight."
-            body="The room didn't land on a movie. Some nights are like that. The next one is still yours."
+            title="No unanimous pick."
+            body={
+              isGroup
+                ? "No movie got everyone's pick tonight, so nothing was added to the watchlist."
+                : "No movie got everyone's pick tonight."
+            }
             action={
               <div className="empty-actions">
                 {lobby.capabilities.canRestart ? (
@@ -56,65 +61,104 @@ export function WinnerRoom({
     );
   }
 
-  const winnerFinalist = lobby.finalists.find((finalist) => finalist.movie.id === winner.id);
-  const winnerPicks = winnerFinalist?.pickCount ?? 0;
+  const single = winners.length === 1;
+  const winnerIds = new Set(winners.map((winner) => winner.movie.id));
 
   return (
-    <section className="premiere-winner">
-      <RoomBackdrop image={winner.backdrop} className="is-winner" />
+    <section className={cx("premiere-winner", !single && "is-multiple")}>
+      <RoomBackdrop image={single ? winners[0]?.movie.backdrop : undefined} className="is-winner" />
 
       <div className="premiere-winner-inner">
-        <div className="premiere-winner-poster">
-          {winner.poster ? (
-            <img
-              src={winner.poster}
-              alt={`${winner.title} poster`}
-              width={300}
-              height={450}
-              decoding="async"
-              fetchPriority="high"
-            />
-          ) : (
-            <span className="movie-poster-fallback" aria-hidden="true">
-              <Film size={28} />
-            </span>
-          )}
+        <header className="premiere-winners-head">
+          <p className="eyebrow">
+            {single ? "Tonight's pick" : "Tonight's picks"} <span className="dot-sep">·</span>{" "}
+            {lobby.groupName ?? "Open room"}
+          </p>
+          {!single ? (
+            <h1 className="display premiere-winners-title">
+              {winners.length} movies. <em>One room.</em>
+            </h1>
+          ) : null}
+        </header>
+
+        <div className="premiere-winners-list">
+          {winners.map((winner) => {
+            const film = winner.movie;
+            return (
+              <article className="premiere-winner-entry" key={film.id}>
+                <div className="premiere-winner-poster">
+                  {film.poster ? (
+                    <img
+                      src={film.poster}
+                      alt={`${film.title} poster`}
+                      width={300}
+                      height={450}
+                      decoding="async"
+                      fetchPriority="high"
+                    />
+                  ) : (
+                    <span className="movie-poster-fallback" aria-hidden="true">
+                      <Film size={28} />
+                    </span>
+                  )}
+                </div>
+
+                <div className="premiere-winner-copy">
+                  {single ? (
+                    <h1 className="display premiere-title">{film.title}</h1>
+                  ) : (
+                    <h2 className="display premiere-title">{film.title}</h2>
+                  )}
+                  <p className="premiere-meta">
+                    {[
+                      film.year,
+                      film.runtime ? `${film.runtime} min` : null,
+                      film.genres.join(", "),
+                      film.director ? `Dir. ${film.director}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  <p className="premiere-synopsis">{film.description}</p>
+
+                  <WhereToWatch watch={winner.watch} compact />
+
+                  <button
+                    type="button"
+                    className="text-button premiere-about-film"
+                    onClick={(event) => onOpenFilm(film.id, event.currentTarget)}
+                  >
+                    <Info size={14} /> About the movie
+                  </button>
+
+                  <div className="premiere-picked">
+                    <Users size={15} aria-hidden="true" />
+                    <span>
+                      {winner.pickCount} of {lobby.playerCount} picked it
+                    </span>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
 
-        <div className="premiere-winner-copy">
-          <p className="eyebrow">Tonight's pick · {lobby.groupName ?? "Open room"}</p>
-          <h1 className="display premiere-title">{winner.title}</h1>
-          <p className="premiere-meta">
-            {[
-              winner.year,
-              winner.runtime ? `${winner.runtime} min` : null,
-              winner.genres.join(", "),
-              winner.director ? `Dir. ${winner.director}` : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          <p className="premiere-synopsis">{winner.description}</p>
-
-          <WhereToWatch watch={lobby.winnerWatch} compact />
-
-          <button
-            type="button"
-            className="text-button premiere-about-film"
-            onClick={(event) => onOpenFilm(winner.id, event.currentTarget)}
-          >
-            <Info size={14} /> About the movie
-          </button>
-
-          <div className="premiere-picked">
-            <Users size={15} aria-hidden="true" />
-            <span>
-              {winnerPicks} of {lobby.playerCount} picked it
-            </span>
+        {lobby.finalists.length ? (
+          <div className="premiere-winner-tally">
+            {lobby.finalists.map((finalist) => (
+              <span
+                key={finalist.movie.id}
+                className={cx("premiere-chip", winnerIds.has(finalist.movie.id) && "is-winner")}
+              >
+                {finalist.movie.title} <strong>{finalist.pickCount ?? 0}</strong>
+              </span>
+            ))}
           </div>
+        ) : null}
 
+        <div className="premiere-winners-footer">
           <div className="premiere-winner-actions">
-            {lobby.groupId ? (
+            {isGroup && lobby.groupId ? (
               <Link to={`/groups/${lobby.groupId}`} className="btn btn-secondary btn-md">
                 <Check size={16} /> On the watchlist
               </Link>
@@ -134,24 +178,6 @@ export function WinnerRoom({
               {pendingAction === "restart" ? "Starting another night…" : "Start another night"}
             </button>
           ) : null}
-
-          {lobby.tie ? (
-            <p className="premiere-tie">
-              A tie. The shortlist order broke it — next time the room should settle it with one
-              more vote.
-            </p>
-          ) : null}
-
-          <div className="premiere-winner-tally">
-            {lobby.finalists.map((finalist) => (
-              <span
-                key={finalist.movie.id}
-                className={cx("premiere-chip", finalist.movie.id === winner.id && "is-winner")}
-              >
-                {finalist.movie.title} <strong>{finalist.pickCount ?? 0}</strong>
-              </span>
-            ))}
-          </div>
         </div>
       </div>
 

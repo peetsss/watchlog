@@ -47,6 +47,12 @@ export type LobbyFinalistView = {
   watch: WatchAvailabilityView | null;
 };
 
+export type LobbyWinnerView = {
+  movie: MovieSummaryView;
+  pickCount: number;
+  watch: WatchAvailabilityView | null;
+};
+
 export type LobbyCapabilitiesView = {
   canStart: boolean;
   canUnready: boolean;
@@ -95,10 +101,8 @@ export type LobbyView = {
   finalists: LobbyFinalistView[];
   picksRevealed: boolean;
   viewerPicks: number[];
-  winner: MovieSummaryView | null;
-  winnerWatch: WatchAvailabilityView | null;
+  winners: LobbyWinnerView[];
   shortlisted: boolean;
-  tie: boolean;
   capabilities: LobbyCapabilitiesView;
 };
 
@@ -178,6 +182,11 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     viewerPicked: finalist.viewer_picked,
     watch: watchToView(finalist.watch),
   }));
+  const winners: LobbyWinnerView[] = (state.winners ?? []).map((winner) => ({
+    movie: movieSummaryToView(winner.movie),
+    pickCount: winner.pick_count,
+    watch: watchToView(winner.watch),
+  }));
   const ballot: LobbyBallotEntryView[] = state.ballot.map((entry) => {
     const player = playerById.get(entry.participant_id);
     return {
@@ -239,10 +248,8 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     finalists,
     picksRevealed: state.picks_revealed,
     viewerPicks: state.viewer_picks,
-    winner: state.winner ? movieSummaryToView(state.winner) : null,
-    winnerWatch: watchToView(state.winner_watch),
+    winners,
     shortlisted: state.shortlisted,
-    tie: state.tie,
     capabilities: {
       canStart: state.capabilities.can_start,
       canUnready: state.capabilities.can_unready,

@@ -11,6 +11,7 @@ import {
   movieSummary,
   playerRef,
   watchAvailability,
+  winnerRef,
 } from "../test/fixtures";
 import { groupFilmToView, lobbyToView, movieDetailToView, movieSearchToView } from "./adapters";
 import { homeToView } from "./model/home";
@@ -102,17 +103,16 @@ describe("lobbyToView", () => {
     expect(view.ballot[0]?.choice).toBe("out");
   });
 
-  it.each([
-    { shortlisted: true, tie: false },
-    { shortlisted: false, tie: true },
-  ])("maps reveal-derived flags from the API: $shortlisted/$tie", (flags) => {
-    const view = lobbyToView(lobbyState(flags));
+  it.each([{ shortlisted: true }, { shortlisted: false }])(
+    "maps reveal-derived flags from the API: $shortlisted",
+    (flags) => {
+      const view = lobbyToView(lobbyState(flags));
 
-    expect(view.shortlisted).toBe(flags.shortlisted);
-    expect(view.tie).toBe(flags.tie);
-  });
+      expect(view.shortlisted).toBe(flags.shortlisted);
+    },
+  );
 
-  it("does not re-derive flags the server sent as false", () => {
+  it("does not re-derive shortlisted when the server sent false", () => {
     const current = movieSummary({ id: 7 });
     const view = lobbyToView(
       lobbyState({
@@ -124,12 +124,10 @@ describe("lobbyToView", () => {
         revealed: true,
         picks_revealed: true,
         shortlisted: false,
-        tie: false,
       }),
     );
 
     expect(view.shortlisted).toBe(false);
-    expect(view.tie).toBe(false);
   });
 
   it("maps viewer picks and finalist pick state", () => {
@@ -150,16 +148,63 @@ describe("lobbyToView", () => {
     expect(view.finalists[0]).toMatchObject({ pickCount: 2, viewerPicked: true });
   });
 
-  it("maps winner watch availability and capabilities", () => {
+  it("maps a missing or empty winners list to an empty list", () => {
+    expect(lobbyToView(lobbyState({ winners: undefined })).winners).toEqual([]);
+    expect(lobbyToView(lobbyState({ winners: [] })).winners).toEqual([]);
+  });
+
+  it("maps one winner with its pick count and watch availability", () => {
     const view = lobbyToView(
       lobbyState({
-        winner: movieSummary({ title: "The Winner" }),
-        winner_watch: watchAvailability(),
+        winners: [
+          winnerRef({
+            movie: movieSummary({ id: 7, title: "The Winner" }),
+            pick_count: 3,
+            watch: watchAvailability(),
+          }),
+        ],
       }),
     );
 
-    expect(view.winner?.title).toBe("The Winner");
-    expect(view.winnerWatch?.offers.flatrate[0]?.name).toBe("Netflix");
+    expect(view.winners).toHaveLength(1);
+    expect(view.winners[0]).toMatchObject({
+      movie: { id: 7, title: "The Winner" },
+      pickCount: 3,
+      watch: { region: "PL" },
+    });
+    expect(view.winners[0]?.watch?.offers.flatrate[0]?.name).toBe("Netflix");
+  });
+
+  it("maps many winners in order with their pick counts and watch availability", () => {
+    const view = lobbyToView(
+      lobbyState({
+        winners: [
+          winnerRef({
+            movie: movieSummary({ id: 7, title: "Dune", media_type: "series" }),
+            pick_count: 4,
+            watch: watchAvailability(),
+          }),
+          winnerRef({
+            movie: movieSummary({ id: 8, title: "Arrival" }),
+            pick_count: 2,
+            watch: null,
+          }),
+        ],
+      }),
+    );
+
+    expect(view.winners.map((winner) => winner.movie.id)).toEqual([7, 8]);
+    expect(view.winners.map((winner) => winner.movie.title)).toEqual(["Dune", "Arrival"]);
+    expect(view.winners.map((winner) => winner.pickCount)).toEqual([4, 2]);
+    expect(view.winners[0]?.movie.mediaType).toBe("series");
+    expect(view.winners[1]?.movie.mediaType).toBe("movie");
+    expect(view.winners[0]?.watch?.offers.flatrate[0]?.name).toBe("Netflix");
+    expect(view.winners[1]?.watch).toBeNull();
+  });
+
+  it("maps capabilities", () => {
+    const view = lobbyToView(lobbyState());
+
     expect(view.capabilities).toEqual({
       canStart: false,
       canUnready: true,
@@ -241,13 +286,13 @@ describe("movie summary media type", () => {
       lobbyState({
         current_movie: series,
         finalists: [finalistRef({ movie: series })],
-        winner: series,
+        winners: [winnerRef({ movie: series })],
       }),
     );
 
     expect(view.currentMovie?.mediaType).toBe("series");
     expect(view.finalists[0]?.movie.mediaType).toBe("series");
-    expect(view.winner?.mediaType).toBe("series");
+    expect(view.winners[0]?.movie.mediaType).toBe("series");
   });
 });
 

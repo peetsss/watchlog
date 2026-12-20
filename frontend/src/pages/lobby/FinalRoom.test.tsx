@@ -48,6 +48,21 @@ function renderFinal(overrides: LobbyOverrides = {}, pendingAction: string | nul
 }
 
 describe("FinalRoom", () => {
+  it.each([
+    {
+      finalists: [finalistRef({ movie: movieSummary({ id: 1, title: "Inception" }) })],
+      copy: "One movie made it through. Pick it if you'd watch it — a movie needs everyone's pick to win.",
+    },
+    {
+      finalists: twoFinalists,
+      copy: "2 movies made it through. Pick every movie you'd watch — a movie needs everyone's pick to win.",
+    },
+  ])("explains the unanimous rule for $finalists.length finalists", ({ finalists, copy }) => {
+    renderFinal({ finalists });
+
+    expect(screen.getByText(copy)).toBeInTheDocument();
+  });
+
   it("renders About before the watch row", () => {
     renderFinal();
 

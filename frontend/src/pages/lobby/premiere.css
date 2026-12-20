@@ -290,14 +290,48 @@
 .premiere-winner-inner {
   position: relative;
   z-index: 10;
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(32px, 5vw, 64px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(24px, 3vw, 40px);
   width: min(1120px, 100%);
   min-height: calc(100dvh - 110px);
   margin: 0 auto;
   padding: 88px clamp(20px, 4vw, 48px) 40px;
+}
+
+.premiere-winners-head .eyebrow {
+  margin: 0;
+}
+
+.premiere-winner:not(.is-multiple) .premiere-winners-head,
+.premiere-winner:not(.is-multiple) .premiere-winner-tally,
+.premiere-winner:not(.is-multiple) .premiere-winners-footer {
+  margin-left: calc(320px + clamp(32px, 5vw, 64px));
+}
+
+.premiere-winners-title {
+  margin: 8px 0 0;
+  font-size: clamp(42px, 5.2vw, 72px);
+  line-height: 0.94;
+  animation: riseIn 0.7s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.premiere-winners-title em {
+  color: var(--amber);
+  font-style: normal;
+}
+
+.premiere-winners-list {
+  display: grid;
+  gap: clamp(28px, 4vw, 44px);
+}
+
+.premiere-winner-entry {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 64px);
 }
 
 .premiere-winner-poster {
@@ -359,9 +393,66 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 20px 0;
+  margin: 20px 0 0;
   color: var(--muted);
   font-size: 11px;
+}
+
+.premiere-winner.is-multiple .premiere-winner-inner {
+  justify-content: flex-start;
+  gap: clamp(22px, 3vw, 32px);
+  padding-top: 64px;
+}
+
+.premiere-winner.is-multiple .premiere-winners-list {
+  gap: 0;
+}
+
+.premiere-winner.is-multiple .premiere-winner-entry {
+  grid-template-columns: 200px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(22px, 3vw, 40px);
+  padding: clamp(24px, 3vw, 36px) 0;
+  border-top: 1px solid var(--border);
+}
+
+.premiere-winner.is-multiple .premiere-winner-entry:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.premiere-winner.is-multiple .premiere-winner-entry:last-child {
+  padding-bottom: 0;
+}
+
+.premiere-winner.is-multiple .premiere-winner-poster {
+  max-width: 200px;
+}
+
+.premiere-winner.is-multiple .premiere-title {
+  max-width: none;
+  margin: 0 0 10px;
+  font-size: clamp(34px, 4vw, 52px);
+  line-height: 0.94;
+}
+
+.premiere-winner.is-multiple .premiere-synopsis {
+  font-size: 13px;
+}
+
+.premiere-winner.is-multiple .premiere-about-film {
+  margin-top: 8px;
+}
+
+.premiere-winner.is-multiple .premiere-picked {
+  margin-top: 14px;
+}
+
+.premiere-winners-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
 }
 
 .premiere-winner-actions {
@@ -369,7 +460,6 @@
   align-items: center;
   gap: 9px;
   flex-wrap: wrap;
-  margin-top: 22px;
 }
 
 .premiere-groups-link {
@@ -378,24 +468,12 @@
 
 .premiere-again {
   display: flex;
-  margin-top: 14px;
-}
-
-.premiere-tie {
-  max-width: 52ch;
-  margin: 16px 0 0;
-  padding-left: 10px;
-  border-left: 2px solid rgba(208, 154, 131, 0.6);
-  color: var(--rose);
-  font-size: 10.5px;
-  line-height: 1.5;
 }
 
 .premiere-winner-tally {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 22px;
 }
 
 .premiere-chip {
@@ -500,21 +578,40 @@
 
 @media (max-width: 960px) {
   .premiere-winner-inner {
-    grid-template-columns: 1fr;
     gap: 24px;
     min-height: 0;
     padding-top: 76px;
   }
 
+  .premiere-winner:not(.is-multiple) .premiere-winners-head,
+  .premiere-winner:not(.is-multiple) .premiere-winner-tally,
+  .premiere-winner:not(.is-multiple) .premiere-winners-footer {
+    margin-left: 0;
+  }
+
+  .premiere-winner-entry,
+  .premiere-winner.is-multiple .premiere-winner-entry {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
   .premiere-winner-poster {
-    order: -1;
     width: 170px;
     max-width: 170px;
     justify-self: center;
   }
 
+  .premiere-winner.is-multiple .premiere-winner-poster {
+    width: 150px;
+    max-width: 150px;
+  }
+
   .premiere-title {
     font-size: clamp(48px, 9vw, 76px);
+  }
+
+  .premiere-winner.is-multiple .premiere-title {
+    font-size: clamp(36px, 8vw, 52px);
   }
 }
 
@@ -581,8 +678,17 @@
     max-width: 150px;
   }
 
+  .premiere-winner.is-multiple .premiere-winner-entry {
+    gap: 18px;
+    padding: 22px 0;
+  }
+
   .premiere-title {
     font-size: 46px;
+  }
+
+  .premiere-winner.is-multiple .premiere-title {
+    font-size: clamp(32px, 7vw, 42px);
   }
 
   .premiere-winner-actions {
@@ -591,6 +697,10 @@
 
   .premiere-winner-actions .btn {
     flex: 1 1 auto;
+  }
+
+  .premiere-winners-footer {
+    align-items: stretch;
   }
 
   .premiere-credit {
@@ -650,6 +760,10 @@
 
   .premiere-title {
     font-size: 42px;
+  }
+
+  .premiere-winner.is-multiple .premiere-title {
+    font-size: 32px;
   }
 
   .premiere-winner-actions .btn {
