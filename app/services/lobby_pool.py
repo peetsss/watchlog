@@ -211,8 +211,7 @@ def select_open_pool_sync(
         model_digest=model_digest,
         use_member_taste=use_member_taste,
     )
-    if taste_vector is not None:
-        assert model is not None and model_digest is not None
+    if taste_vector is not None and model is not None and model_digest is not None:
         selection = select_taste_pool_sync(
             session,
             taste_vector,

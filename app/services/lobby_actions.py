@@ -192,6 +192,7 @@ async def start_lobby(
         prepare=lambda db, lobby, current: _prepare_start(db, lobby, current, settings),
         apply=lambda game, participant: engine.start(game, game.ready | {str(participant.id)}),
         reason="start",
+        lock_group=True,
     )
 
 

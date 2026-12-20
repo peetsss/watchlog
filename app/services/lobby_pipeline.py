@@ -84,7 +84,7 @@ async def perform_removal(
     embedding_model_digest: str | None = None,
     pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> SaveOutcome:
-    locked = await LockedLobby.open(db, lobby_id, viewer, lock_group=False)
+    locked = await LockedLobby.open(db, lobby_id, viewer)
     lobby = locked.lobby
     current_participants = locked.participants
     participant = participant_for_viewer(current_participants, viewer)
