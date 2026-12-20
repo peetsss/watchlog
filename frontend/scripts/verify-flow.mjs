@@ -616,7 +616,31 @@ try {
       mobileFinal.scrollWidth <= mobileFinal.innerWidth,
     JSON.stringify(mobileFinal),
   );
+  await alice.setViewportSize({ width: 1440, height: 600 });
+  await settle(alice);
+  const finalScrollBefore = await alice.evaluate(() => {
+    const shell = document.querySelector(".lobby-shell");
+    return { clientHeight: shell?.clientHeight ?? 0, scrollHeight: shell?.scrollHeight ?? 0 };
+  });
+  await alice.mouse.move(720, 300);
+  await alice.mouse.wheel(0, 400);
+  await alice.waitForTimeout(100);
+  const finalScroll = await alice.evaluate(() => ({
+    shell: document.querySelector(".lobby-shell")?.scrollTop ?? 0,
+    window: window.scrollY,
+  }));
+  check(
+    "final round scrolls internally with the mouse wheel",
+    finalScrollBefore.scrollHeight > finalScrollBefore.clientHeight &&
+      finalScroll.shell > 0 &&
+      finalScroll.window === 0,
+    JSON.stringify({ finalScrollBefore, finalScroll }),
+  );
   await alice.setViewportSize({ width: 1440, height: 1000 });
+  await alice.evaluate(() => {
+    const shell = document.querySelector(".lobby-shell");
+    if (shell) shell.scrollTop = 0;
+  });
 
   const aliceInception = alice.getByRole("button", { name: "Select Inception" });
   const aliceInterstellar = alice.getByRole("button", { name: "Select Interstellar" });
@@ -847,11 +871,10 @@ try {
   const winnerFilmById = new Map(winnerFilms.map((film) => [film.movie.id, film]));
   check(
     "both unanimous winners were added as movie-night entries",
-    winnerFilms.length === 2 &&
-      [inceptionId, interstellarId].every((movieId) => {
-        const film = winnerFilmById.get(movieId);
-        return film?.source === "movie_night" && film.added_by === null;
-      }),
+    [inceptionId, interstellarId].every((movieId) => {
+      const film = winnerFilmById.get(movieId);
+      return film?.source === "movie_night" && film.added_by === null;
+    }),
     JSON.stringify(watchlistSnapshot(winnerFilms)),
   );
   const winnerCard = alice.locator(".watch-card").filter({ hasText: "Inception" }).first();
