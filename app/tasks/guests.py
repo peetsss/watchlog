@@ -12,7 +12,7 @@ from app.realtime.events import LobbyChanged
 from app.realtime.hub import SyncLobbyPublisher
 from app.services.lobby_eviction import EvictionTarget, apply_eviction_sync, plan_eviction
 from app.services.lobby_roster import RosterPolicy
-from app.services.recommendations import pool_options_from_settings
+from app.services.recommendations import PoolConfig
 from app.workers.runtime import get_worker_runtime
 
 logger = logging.getLogger(__name__)
@@ -28,6 +28,7 @@ def _publish(events: list[LobbyChanged]) -> None:
 def cleanup_expired_guests() -> int:
     sessionmaker_instance = get_worker_runtime().sessionmaker
     settings = get_settings()
+    pool_config = PoolConfig.from_settings(settings)
     now = datetime.now(UTC)
     with sessionmaker_instance() as session:
         guest_ids = list(
@@ -86,9 +87,7 @@ def cleanup_expired_guests() -> int:
                     session,
                     plan_eviction(targets, policy, session),
                     "guest_cleanup",
-                    embedding_model=settings.embedding_model,
-                    embedding_model_digest=settings.embedding_model_digest,
-                    pool_options=pool_options_from_settings(settings),
+                    pool_config=pool_config,
                 )
             )
             session.delete(guest)

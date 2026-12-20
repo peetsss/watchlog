@@ -12,7 +12,7 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.services import lobby_pool, lobby_store, personal_list
 from app.services.moderation import is_allowed_name
-from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
+from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +39,10 @@ async def claim_guest(
     guest_id: UUID,
     user: User,
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     guest = await db.scalar(
         select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
@@ -68,6 +69,12 @@ async def claim_guest(
         else []
     )
     lobbies_by_id = {lobby.id: lobby for lobby in lobbies}
+    config = coerce_pool_config(
+        pool_config,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     await personal_list.merge_guest_seen_entries(db, guest.id, user.id)
     outcomes: list[lobby_store.SaveOutcome] = []
     for lobby_id in lobby_ids:
@@ -99,14 +106,7 @@ async def claim_guest(
             await lobby_store.merge_participant(db, lobby, participant, existing)
         await db.flush()
         remaining = await lobby_store.participants(db, lobby.id)
-        await lobby_pool.rebuild_open_lobby_pool(
-            db,
-            lobby,
-            remaining,
-            model=embedding_model,
-            model_digest=embedding_model_digest,
-            pool_options=pool_options,
-        )
+        await lobby_pool.rebuild_open_lobby_pool(db, lobby, remaining, pool_config=config)
         after = engine.reconcile(await lobby_store.load_game(db, lobby, remaining))
         outcomes.append(
             await lobby_store.save_game(
@@ -140,9 +140,10 @@ async def claim_guest_for_session(
     guest_id: UUID,
     user: User,
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     username = user.username
     try:
@@ -150,6 +151,7 @@ async def claim_guest_for_session(
             db,
             guest_id,
             user,
+            pool_config=pool_config,
             embedding_model=embedding_model,
             embedding_model_digest=embedding_model_digest,
             pool_options=pool_options,

@@ -34,7 +34,7 @@ from app.services import groups as group_service
 from app.services import invites as invite_service
 from app.services import lobby_intents
 from app.services.identity import Viewer
-from app.services.recommendations import pool_options_from_settings
+from app.services.recommendations import PoolConfig
 
 router = APIRouter(prefix="/api/groups", tags=["groups"])
 
@@ -222,8 +222,6 @@ async def leave_group(
             unit.db,
             context.group,
             context.user,
-            embedding_model=settings.embedding_model,
-            embedding_model_digest=settings.embedding_model_digest,
-            pool_options=pool_options_from_settings(settings),
+            pool_config=PoolConfig.from_settings(settings),
         ):
             unit.record_event(event)

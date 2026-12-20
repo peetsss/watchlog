@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.domain.lobby import engine, rules
 from app.models.group import GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
+from app.services.group_status import recompute_locked_groups_sync
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
         else None
     )
     host_user_id = host.user_id if host is not None else None
+    inserted = False
     for movie_id in event.winner_movie_ids:
         existing = session.scalar(
             select(GroupMovie.id).where(
@@ -71,3 +73,8 @@ def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
             )
             if raced is None:
                 raise
+            continue
+        inserted = True
+    if inserted:
+        recompute_locked_groups_sync(session, [event.group_id])
+        session.flush()

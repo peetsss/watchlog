@@ -2,7 +2,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import psycopg
-from sqlalchemy import Engine, event, func, select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -130,16 +130,20 @@ async def test_record_guest_seen_entry_recovers_from_a_duplicate_insert(
     movie = Movie(tmdb_id=8803, title="Heat", media_type="movie")
     db_session.add_all([guest, movie])
     await db_session.commit()
+    inserted: dict[str, int] = {}
 
     def insert_row() -> None:
         with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
-            connection.execute(
+            row = connection.execute(
                 """
                 INSERT INTO guest_seen_entries (guest_id, movie_id)
                 VALUES (%s, %s)
+                RETURNING id
                 """,
                 (guest.id, movie.id),
-            )
+            ).fetchone()
+            assert row is not None
+            inserted["id"] = int(row[0])
 
     remove = _after_first_matching_statement(
         db_session.bind.sync_engine,
@@ -151,7 +155,6 @@ async def test_record_guest_seen_entry_recovers_from_a_duplicate_insert(
     finally:
         remove()
 
-    count = await db_session.scalar(
-        select(func.count()).select_from(GuestSeenEntry).where(GuestSeenEntry.guest_id == guest.id)
-    )
-    assert count == 1
+    assert "id" in inserted
+    rows = list(await db_session.scalars(select(GuestSeenEntry).where(GuestSeenEntry.guest_id == guest.id)))
+    assert [(row.id, row.movie_id) for row in rows] == [(inserted["id"], movie.id)]

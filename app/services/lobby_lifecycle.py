@@ -26,7 +26,7 @@ from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import require_host, require_status
 from app.services.lobby_pool import select_normal_pool
 from app.services.lobby_store import SaveOutcome, get_lobby, participants
-from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
+from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config
 from app.services.viewer_session import guest_is_active, lock_active_guest
 
 
@@ -41,43 +41,16 @@ def resolve_taste_switches(
         raise AppError(str(exc), code="invalid_request", status_code=422) from exc
 
 
-async def create_lobby(
+async def _create_lobby_locked(
     db: AsyncSession,
     host: Viewer,
-    group: Group | None = None,
-    participants_override: tuple[Viewer, ...] | None = None,
+    group: Group | None,
+    participants_override: tuple[Viewer, ...] | None,
     *,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
-    use_group_taste: bool | None = None,
-    use_member_taste: bool | None = None,
+    pool_config: PoolConfig,
+    use_group_taste: bool | None,
+    use_member_taste: bool | None,
 ) -> Lobby:
-    guest_ids = set()
-    if host.guest_id is not None:
-        guest_ids.add(host.guest_id)
-    if participants_override is not None:
-        guest_ids.update(viewer.guest_id for viewer in participants_override if viewer.guest_id is not None)
-    for guest_id in sorted(guest_ids, key=str):
-        if await lock_active_guest(db, guest_id) is None:
-            raise NotJoinableError("This guest session is no longer active.")
-
-    host_user = host.user
-    if group is not None:
-        if host_user is None:
-            raise NotAMemberError("Guests cannot create group rooms.")
-        await group_access.lock(db, group.id)
-        if not await group_access.is_member(db, group.id, host_user.id):
-            raise NotAMemberError("You are not a member of this group.")
-        active = await db.scalar(
-            select(Lobby.id).where(
-                Lobby.group_id == group.id,
-                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
-            )
-        )
-        if active is not None:
-            raise AlreadyActiveLobbyError("This group already has an active room.")
-
     lobby_type = rules.GROUP_LOBBY if group is not None else rules.OPEN_LOBBY
     resolved_group_taste, resolved_member_taste = resolve_taste_switches(
         lobby_type,
@@ -113,11 +86,9 @@ async def create_lobby(
         seated_member_ids=(
             sorted({viewer.user_id for viewer in viewers if viewer.user_id is not None}) if group is None else ()
         ),
-        model=embedding_model,
-        model_digest=embedding_model_digest,
+        pool_config=pool_config,
         use_group_taste=resolved_group_taste,
         use_member_taste=resolved_member_taste,
-        pool_options=pool_options,
     )
     lobby = Lobby(
         type=lobby_type,
@@ -170,6 +141,61 @@ async def create_lobby(
     return lobby
 
 
+async def create_lobby(
+    db: AsyncSession,
+    host: Viewer,
+    group: Group | None = None,
+    participants_override: tuple[Viewer, ...] | None = None,
+    *,
+    pool_config: PoolConfig | None = None,
+    embedding_model: str | None = None,
+    embedding_model_digest: str | None = None,
+    pool_options: PoolOptions | None = None,
+    use_group_taste: bool | None = None,
+    use_member_taste: bool | None = None,
+) -> Lobby:
+    guest_ids = set()
+    if host.guest_id is not None:
+        guest_ids.add(host.guest_id)
+    if participants_override is not None:
+        guest_ids.update(viewer.guest_id for viewer in participants_override if viewer.guest_id is not None)
+    for guest_id in sorted(guest_ids, key=str):
+        if await lock_active_guest(db, guest_id) is None:
+            raise NotJoinableError("This guest session is no longer active.")
+
+    host_user = host.user
+    if group is not None:
+        if host_user is None:
+            raise NotAMemberError("Guests cannot create group rooms.")
+        await group_access.lock(db, group.id)
+        if not await group_access.is_member(db, group.id, host_user.id):
+            raise NotAMemberError("You are not a member of this group.")
+        active = await db.scalar(
+            select(Lobby.id).where(
+                Lobby.group_id == group.id,
+                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
+            )
+        )
+        if active is not None:
+            raise AlreadyActiveLobbyError("This group already has an active room.")
+
+    config = coerce_pool_config(
+        pool_config,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
+    return await _create_lobby_locked(
+        db,
+        host,
+        group,
+        participants_override,
+        pool_config=config,
+        use_group_taste=use_group_taste,
+        use_member_taste=use_member_taste,
+    )
+
+
 def _require_restartable(
     lobby: Lobby,
     participants: list[LobbyParticipant],
@@ -184,28 +210,52 @@ async def restart_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> SaveOutcome:
     lobby = await get_lobby(db, lobby_id)
     snapshot = await participants(db, lobby_id)
     _require_restartable(lobby, snapshot, viewer)
-    locked = await LockedLobby.open(db, lobby_id, viewer)
+    seated_guest_ids = (
+        tuple(participant.guest_id for participant in snapshot if participant.guest_id is not None)
+        if lobby.group_id is None
+        else ()
+    )
+    locked = await LockedLobby.open(db, lobby_id, viewer, guest_ids=seated_guest_ids)
     lobby = locked.lobby
     current_participants = locked.participants
     _require_restartable(lobby, current_participants, viewer)
+    config = coerce_pool_config(
+        pool_config,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     if lobby.group_id is not None:
         group = await db.get(Group, lobby.group_id)
         if group is None:
             raise LobbyNotFoundError("This room is no longer available.")
-        new_lobby = await create_lobby(
+        host_user = viewer.user
+        if host_user is None:
+            raise NotAMemberError("Guests cannot create group rooms.")
+        if not await group_access.is_member(db, lobby.group_id, host_user.id):
+            raise NotAMemberError("You are not a member of this group.")
+        active = await db.scalar(
+            select(Lobby.id).where(
+                Lobby.group_id == lobby.group_id,
+                Lobby.status.in_(list(rules.ACTIVE_STATUSES)),
+            )
+        )
+        if active is not None:
+            raise AlreadyActiveLobbyError("This group already has an active room.")
+        new_lobby = await _create_lobby_locked(
             db,
             viewer,
-            group=group,
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
+            group,
+            None,
+            pool_config=config,
             use_group_taste=lobby.use_group_taste,
             use_member_taste=lobby.use_member_taste,
         )
@@ -233,13 +283,12 @@ async def restart_lobby(
                 guest = guests.get(participant.guest_id)
                 if guest is not None and guest_is_active(guest):
                     viewers.append(Viewer.for_guest(guest))
-        new_lobby = await create_lobby(
+        new_lobby = await _create_lobby_locked(
             db,
             viewer,
-            participants_override=tuple(viewers),
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
+            None,
+            tuple(viewers),
+            pool_config=config,
             use_group_taste=False,
             use_member_taste=lobby.use_member_taste,
         )

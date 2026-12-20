@@ -17,7 +17,7 @@ from app.services.lobby_store import (
     remove_participants,
     save_game,
 )
-from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
+from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config
 
 
 def require_host(
@@ -80,9 +80,10 @@ async def perform_removal(
     *,
     spec: action_specs.LobbyActionSpec,
     reason: str,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> SaveOutcome:
     locked = await LockedLobby.open(db, lobby_id, viewer)
     lobby = locked.lobby
@@ -91,12 +92,10 @@ async def perform_removal(
     if participant.id == lobby.host_participant_id:
         raise NotAMemberError("The host cannot leave the room.")
     require_status(lobby, *spec.statuses)
-    return await remove_participants(
-        db,
-        lobby,
-        {participant.id},
-        reason,
+    config = coerce_pool_config(
+        pool_config,
         embedding_model=embedding_model,
         embedding_model_digest=embedding_model_digest,
         pool_options=pool_options,
     )
+    return await remove_participants(db, lobby, {participant.id}, reason, pool_config=config)

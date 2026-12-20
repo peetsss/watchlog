@@ -3,19 +3,6 @@
 Revision ID: 000p_group_comments
 Revises: 000o_personal_list
 Create Date: 2026-12-20
-
-Backfills personal_entries from legacy reviews: one watched entry per
-(member, movie), taking the score from the review with the latest updated_at
-and breaking ties by the highest review id. Copies every legacy review's
-comment, spoiler flag and timestamps into group_comments, then recomputes
-group_movies.status from active members' canonical personal scores before
-dropping the reviews table.
-
-Downgrade rebuilds reviews only for preserved group_comments rows joined to
-the member's current canonical watched personal entry for that film, including
-members who have since left the group. It cannot restore a legacy review whose
-personal entry was later unscored or deleted, and it does not synthesize a
-review for a post-upgrade score on a film with no preserved group comment.
 """
 
 from collections.abc import Sequence

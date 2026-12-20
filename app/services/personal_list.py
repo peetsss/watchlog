@@ -15,7 +15,7 @@ from app.models.personal import PersonalEntry as PersonalEntryRecord
 from app.models.user import User
 from app.schemas.movies import MovieSummary
 from app.schemas.personal_list import PersonalEntry, PersonalEntryList, PersonalStatus
-from app.services.group_status import recompute_watched_statuses
+from app.services.group_status import lock_groups, recompute_locked_groups
 from app.services.movies import get_or_create_movie
 from app.services.scores import round_score, score_decimal
 
@@ -189,15 +189,12 @@ async def _lock_affected_groups(db: AsyncSession, user_id: int, movie_id: int) -
             GroupMovie.movie_id == movie_id,
             User.is_active.is_(True),
         )
-        .order_by(Group.id)
-        .with_for_update(of=Group)
     )
-    return list(rows)
+    return await lock_groups(db, list(rows))
 
 
 async def _recompute_groups(db: AsyncSession, group_ids: list[UUID]) -> None:
-    for group_id in sorted(group_ids):
-        await recompute_watched_statuses(db, group_id, lock_group=False)
+    await recompute_locked_groups(db, group_ids)
     await db.flush()
 
 

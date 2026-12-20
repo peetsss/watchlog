@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
 from typing import Final
@@ -108,3 +109,29 @@ async def recompute_watched_statuses(db: AsyncSession, group_id: UUID, *, lock_g
 
 def recompute_watched_statuses_sync(session: Session, group_id: UUID, *, lock_group: bool = True) -> None:
     _apply_watched_statuses(session, group_id, lock_group=lock_group)
+
+
+async def lock_groups(db: AsyncSession, group_ids: Iterable[UUID]) -> list[UUID]:
+    ordered = sorted(set(group_ids))
+    if not ordered:
+        return ordered
+    await db.execute(select(Group.id).where(Group.id.in_(ordered)).order_by(Group.id).with_for_update(of=Group))
+    return ordered
+
+
+def lock_groups_sync(session: Session, group_ids: Iterable[UUID]) -> list[UUID]:
+    ordered = sorted(set(group_ids))
+    if not ordered:
+        return ordered
+    session.execute(select(Group.id).where(Group.id.in_(ordered)).order_by(Group.id).with_for_update(of=Group))
+    return ordered
+
+
+async def recompute_locked_groups(db: AsyncSession, group_ids: Iterable[UUID]) -> None:
+    for group_id in sorted(set(group_ids)):
+        await recompute_watched_statuses(db, group_id, lock_group=False)
+
+
+def recompute_locked_groups_sync(session: Session, group_ids: Iterable[UUID]) -> None:
+    for group_id in sorted(set(group_ids)):
+        recompute_watched_statuses_sync(session, group_id, lock_group=False)

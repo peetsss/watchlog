@@ -1,14 +1,14 @@
 from uuid import UUID
 
 import pytest
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.movie import Movie
 from app.models.personal import PersonalEntry
 from app.models.user import User
-from app.services import personal_list
+from app.services import group_status, personal_list
+from tests.unit.lock_order import LockRecord, labels, record_async_locks
 
 
 class UnexpectedTmdbClient:
@@ -42,37 +42,10 @@ async def _membership_fixture(
 def _record_personal_locks(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[list[str], list[str], list[UUID]]:
-    order: list[str] = []
-    statements: list[str] = []
+) -> tuple[list[LockRecord], list[UUID]]:
+    records = record_async_locks(db_session, monkeypatch)
     recomputed: list[UUID] = []
-    original_execute = db_session.execute
-    original_scalar = db_session.scalar
-    original_scalars = db_session.scalars
-
-    def record(statement: object) -> None:
-        text = str(statement.compile(dialect=postgresql.dialect())).lower()
-        if "for update" not in text:
-            return
-        if "from groups" in text:
-            order.append("group")
-            statements.append(text)
-        elif "from personal_entries" in text:
-            order.append("personal")
-            statements.append(text)
-
-    async def execute(statement: object, *args: object, **kwargs: object) -> object:
-        record(statement)
-        return await original_execute(statement, *args, **kwargs)
-
-    async def scalar(statement: object, *args: object, **kwargs: object) -> object:
-        record(statement)
-        return await original_scalar(statement, *args, **kwargs)
-
-    async def scalars(statement: object, *args: object, **kwargs: object) -> object:
-        return await original_scalars(statement, *args, **kwargs)
-
-    original_recompute = personal_list.recompute_watched_statuses
+    original_recompute = group_status.recompute_watched_statuses
 
     async def recompute(
         db: AsyncSession,
@@ -83,11 +56,8 @@ def _record_personal_locks(
         recomputed.append(group_id)
         await original_recompute(db, group_id, lock_group=lock_group)
 
-    monkeypatch.setattr(db_session, "execute", execute)
-    monkeypatch.setattr(db_session, "scalar", scalar)
-    monkeypatch.setattr(db_session, "scalars", scalars)
-    monkeypatch.setattr(personal_list, "recompute_watched_statuses", recompute)
-    return order, statements, recomputed
+    monkeypatch.setattr(group_status, "recompute_watched_statuses", recompute)
+    return records, recomputed
 
 
 @pytest.mark.parametrize("action", ["set", "by_tmdb", "upsert", "delete"])
@@ -97,7 +67,7 @@ async def test_public_personal_writes_lock_sorted_groups_before_entry(
     action: str,
 ) -> None:
     user, movie, group_ids = await _membership_fixture(db_session, with_entry=action == "delete")
-    order, statements, recomputed = _record_personal_locks(db_session, monkeypatch)
+    records, recomputed = _record_personal_locks(db_session, monkeypatch)
 
     if action == "set":
         await personal_list.set_personal_entry(db_session, user, movie.id, "watched", 8)
@@ -116,7 +86,7 @@ async def test_public_personal_writes_lock_sorted_groups_before_entry(
     else:
         await personal_list.delete_personal_entry(db_session, user, movie.id)
 
-    assert order == ["group", "personal"]
-    assert "order by groups.id" in statements[0]
-    assert "for update of groups" in statements[0]
+    assert labels(records) == ["group", "personal"]
+    assert "order by groups.id" in records[0].statement
+    assert "for update of groups" in records[0].statement
     assert recomputed == group_ids

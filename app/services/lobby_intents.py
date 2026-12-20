@@ -12,7 +12,7 @@ from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby as create_lobby_service
 from app.services.lobby_lifecycle import restart_lobby as restart_lobby_service
 from app.services.lobby_unit import LobbyUnit
-from app.services.recommendations import pool_options_from_settings
+from app.services.recommendations import PoolConfig
 
 Publisher = lobby_events.Publisher
 
@@ -54,9 +54,7 @@ async def create_lobby(
             db,
             host,
             group=group,
-            embedding_model=settings.embedding_model,
-            embedding_model_digest=settings.embedding_model_digest,
-            pool_options=pool_options_from_settings(settings),
+            pool_config=PoolConfig.from_settings(settings),
             use_group_taste=use_group_taste,
             use_member_taste=use_member_taste,
         )
@@ -77,9 +75,7 @@ async def join_lobby(
             db,
             lobby_id,
             viewer,
-            embedding_model=settings.embedding_model,
-            embedding_model_digest=settings.embedding_model_digest,
-            pool_options=pool_options_from_settings(settings),
+            pool_config=PoolConfig.from_settings(settings),
         )
         unit.record(outcome)
         await unit.flush_changes()
@@ -106,9 +102,7 @@ async def execute_action(
                 db,
                 lobby_id,
                 viewer,
-                embedding_model=settings.embedding_model,
-                embedding_model_digest=settings.embedding_model_digest,
-                pool_options=pool_options_from_settings(settings),
+                pool_config=PoolConfig.from_settings(settings),
             )
         else:
             outcome = await lobby_actions.perform_command(command, db, lobby_id, viewer, payload, settings=settings)

@@ -29,7 +29,7 @@ from app.services.group_reads import (
 )
 from app.services.group_status import active_score_rows, recompute_watched_statuses
 from app.services.movies import get_or_create_movie
-from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
+from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config
 from app.services.scores import round_score
 from app.services.viewer import color_for, initials_for
 
@@ -85,9 +85,10 @@ async def leave_group(
     group: Group,
     user: User,
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
     await group_access.lock(db, group.id)
     membership = await db.scalar(
@@ -106,9 +107,12 @@ async def leave_group(
         db,
         group.id,
         user.id,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
+        pool_config=coerce_pool_config(
+            pool_config,
+            embedding_model=embedding_model,
+            embedding_model_digest=embedding_model_digest,
+            pool_options=pool_options,
+        ),
     )
 
 

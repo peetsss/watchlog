@@ -411,6 +411,7 @@ async def test_group_idea_start_uses_current_switches_for_fill(
 async def test_group_idea_start_fill_uses_enabled_blend(
     client: AsyncClient,
     app: FastAPI,
+    test_database: Settings,
     movie_factory: Callable[..., int],
 ) -> None:
     lobby = await _seed_idea_scenario(client, app, movie_factory)
@@ -425,3 +426,11 @@ async def test_group_idea_start_fill_uses_enabled_blend(
     assert started["status"] == "playing"
     assert started["pool_strategy"] == "taste"
     assert started["current_movie"]["title"] == "Heat"
+    with psycopg.connect(_database_url(test_database)) as connection:
+        ids = dict(
+            connection.execute("SELECT tmdb_id, id FROM movies WHERE tmdb_id BETWEEN 320001 AND 320004").fetchall()
+        )
+        row = connection.execute("SELECT pool FROM lobbies WHERE id = %s", (lobby["uuid"],)).fetchone()
+    assert row is not None
+    pool = [int(movie_id) for movie_id in row[0]]
+    assert pool[:4] == [ids[320004], ids[320001], ids[320002], ids[320003]]

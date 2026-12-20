@@ -22,8 +22,8 @@ from app.realtime.events import LobbyChanged  # noqa: E402
 from app.realtime.hub import SyncLobbyPublisher  # noqa: E402
 from app.services import lobby_eviction  # noqa: E402
 from app.services.account_deletion import AccountDeletion  # noqa: E402
-from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
-from app.services.recommendations import pool_options_from_settings  # noqa: E402
+from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync  # noqa: E402
+from app.services.recommendations import PoolConfig  # noqa: E402
 
 
 def _publish(events: list[LobbyChanged]) -> None:
@@ -62,23 +62,15 @@ def _lobby(session: Session, lobby_id: str) -> Lobby:
 def cmd_user(session: Session, args: argparse.Namespace, settings: Settings | None = None) -> None:
     user = _user(session, args.username)
     resolved = settings or get_settings()
-    embedding_model = resolved.embedding_model
-    embedding_model_digest = resolved.embedding_model_digest
-    pool_options = pool_options_from_settings(resolved)
+    pool_config = PoolConfig.from_settings(resolved)
     if args.action == "disable":
         user.is_active = False
         user.session_epoch += 1
         session.flush()
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
-        for group_id in group_ids:
-            recompute_watched_statuses_sync(session, group_id)
-        events = lobby_eviction.remove_user_from_lobbies_sync(
-            session,
-            user.id,
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
-        )
+        lock_groups_sync(session, group_ids)
+        recompute_locked_groups_sync(session, group_ids)
+        events = lobby_eviction.remove_user_from_lobbies_sync(session, user.id, pool_config=pool_config)
         session.commit()
         _publish(events)
         print(f"disabled {user.username}")
@@ -86,18 +78,12 @@ def cmd_user(session: Session, args: argparse.Namespace, settings: Settings | No
         user.is_active = True
         session.flush()
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
-        for group_id in group_ids:
-            recompute_watched_statuses_sync(session, group_id)
+        lock_groups_sync(session, group_ids)
+        recompute_locked_groups_sync(session, group_ids)
         session.commit()
         print(f"enabled {user.username}")
     elif args.action == "delete":
-        deletion = AccountDeletion.delete(
-            session,
-            user,
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
-        )
+        deletion = AccountDeletion.delete(session, user, pool_config=pool_config)
         session.commit()
         _publish(list(deletion.events))
         print(f"deleted {user.username}")

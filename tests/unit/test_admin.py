@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from sqlalchemy.orm import Session
@@ -14,6 +15,7 @@ from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services.embeddings import EMBED_DIMENSIONS
 from scripts import admin
+from tests.unit.lock_order import labels, record_sync_locks
 
 
 def _vector(*values: float) -> list[float]:
@@ -339,3 +341,63 @@ def test_admin_group_delete_publishes_active_lobbies(
     assert [event.reason for event in published] == ["lobby_deleted"]
     assert published[0].lobby_id == lobby_id
     assert published[0].version == 1
+
+
+def test_admin_disable_locks_sorted_groups_before_lobbies(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    other = User(username="bob", password_hash="unused")
+    groups = [
+        Group(id=UUID("00000000-0000-0000-0000-000000000003"), name="Group 3"),
+        Group(id=UUID("00000000-0000-0000-0000-000000000001"), name="Group 1"),
+    ]
+    sync_session.add_all([user, other, *groups])
+    sync_session.flush()
+    for group in groups:
+        sync_session.add_all(
+            [
+                GroupMembership(group_id=group.id, user_id=user.id),
+                GroupMembership(group_id=group.id, user_id=other.id),
+            ]
+        )
+    lobbies = [
+        Lobby(
+            id=UUID("00000000-0000-0000-0000-000000000022"),
+            type="open",
+            status="ready",
+            pool=[],
+            finalists=[],
+            version=0,
+        ),
+        Lobby(
+            id=UUID("00000000-0000-0000-0000-000000000021"),
+            type="open",
+            status="ready",
+            pool=[],
+            finalists=[],
+            version=0,
+        ),
+    ]
+    sync_session.add_all(lobbies)
+    sync_session.flush()
+    for lobby in lobbies:
+        other_seat = LobbyParticipant(lobby_id=lobby.id, user_id=other.id, display_name=other.username)
+        seat = LobbyParticipant(lobby_id=lobby.id, user_id=user.id, display_name=user.username)
+        sync_session.add_all([other_seat, seat])
+        sync_session.flush()
+        lobby.host_participant_id = other_seat.id
+    sync_session.commit()
+    monkeypatch.setattr(admin, "_publish", lambda events: None)
+    records = record_sync_locks(sync_session, monkeypatch)
+
+    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="alice"), test_settings)
+
+    assert labels(records) == ["group", "lobby"]
+    assert "order by groups.id" in records[0].statement
+    assert "for update of groups" in records[0].statement
+    assert "order by lobbies.id" in records[1].statement
+    assert len(records[0].params) == 2
+    assert list(records[0].params) == sorted(records[0].params)

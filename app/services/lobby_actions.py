@@ -44,10 +44,9 @@ from app.services.lobby_store import (
     SaveOutcome,
     host_participant,
     load_game,
-    participant_for_viewer,
     participants,
 )
-from app.services.recommendations import pool_options_from_settings
+from app.services.recommendations import PoolConfig
 
 Payload = Mapping[str, object]
 ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[SaveOutcome]]
@@ -142,7 +141,7 @@ async def _prepare_start(
     db: AsyncSession,
     lobby: Lobby,
     current_participants: list[LobbyParticipant],
-    settings: Settings,
+    pool_config: PoolConfig,
 ) -> list[LobbyParticipant]:
     host = host_participant(current_participants, lobby)
     if host is None:
@@ -155,21 +154,13 @@ async def _prepare_start(
             await db.delete(participant)
     await db.flush()
     remaining = await participants(db, lobby.id)
-    selection = await lobby_pool.select_idea_pool(
-        db,
-        lobby,
-        model=settings.embedding_model,
-        model_digest=settings.embedding_model_digest,
-        pool_options=pool_options_from_settings(settings),
-    )
+    selection = await lobby_pool.select_idea_pool(db, lobby, pool_config=pool_config)
     if selection is None and lobby.type == rules.OPEN_LOBBY:
         selection = await lobby_pool.select_lobby_pool(
             db,
             lobby,
             participants=remaining,
-            model=settings.embedding_model,
-            model_digest=settings.embedding_model_digest,
-            pool_options=pool_options_from_settings(settings),
+            pool_config=pool_config,
         )
     if selection is not None:
         lobby.pool = selection.movie_ids
@@ -184,12 +175,13 @@ async def start_lobby(
     payload: Payload,
     settings: Settings,
 ) -> SaveOutcome:
+    pool_config = PoolConfig.from_settings(settings)
     return await perform_game_action(
         db,
         lobby_id,
         viewer,
         spec=action_specs.START,
-        prepare=lambda db, lobby, current: _prepare_start(db, lobby, current, settings),
+        prepare=lambda db, lobby, current: _prepare_start(db, lobby, current, pool_config),
         apply=lambda game, participant: engine.start(game, game.ready | {str(participant.id)}),
         reason="start",
         lock_group=True,
@@ -205,35 +197,19 @@ async def taste_lobby(
 ) -> SaveOutcome:
     locked = await LockedLobby.open(db, lobby_id, viewer)
     lobby = locked.lobby
-    participant_for_viewer(locked.participants, viewer)
     require_host(locked.participants, lobby, viewer)
     require_status(lobby, *action_specs.TASTE.statuses)
     use_group_taste, use_member_taste = _taste_switches(lobby, payload)
     lobby.use_group_taste = use_group_taste
     lobby.use_member_taste = use_member_taste
-    if lobby.type == rules.GROUP_LOBBY and lobby.group_id is not None:
-        selection = await lobby_pool.select_normal_pool(
-            db,
-            group_id=lobby.group_id,
-            model=settings.embedding_model,
-            model_digest=settings.embedding_model_digest,
-            use_group_taste=use_group_taste,
-            use_member_taste=use_member_taste,
-            pool_options=pool_options_from_settings(settings),
-        )
-        lobby.pool = selection.movie_ids
-        lobby.pool_strategy = selection.strategy
-    else:
-        selection = await lobby_pool.select_lobby_pool(
-            db,
-            lobby,
-            participants=locked.participants,
-            model=settings.embedding_model,
-            model_digest=settings.embedding_model_digest,
-            pool_options=pool_options_from_settings(settings),
-        )
-        lobby.pool = selection.movie_ids
-        lobby.pool_strategy = selection.strategy
+    selection = await lobby_pool.select_lobby_pool(
+        db,
+        lobby,
+        participants=locked.participants,
+        pool_config=PoolConfig.from_settings(settings),
+    )
+    lobby.pool = selection.movie_ids
+    lobby.pool_strategy = selection.strategy
     lobby.version += 1
     await db.flush()
     return SaveOutcome(
@@ -381,9 +357,7 @@ async def leave_lobby(
         viewer,
         spec=action_specs.LEAVE,
         reason="leave",
-        embedding_model=settings.embedding_model,
-        embedding_model_digest=settings.embedding_model_digest,
-        pool_options=pool_options_from_settings(settings),
+        pool_config=PoolConfig.from_settings(settings),
     )
 
 

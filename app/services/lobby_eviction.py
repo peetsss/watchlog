@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.domain.lobby import rules
 from app.models.lobby import Lobby, LobbyParticipant
 from app.realtime.events import LobbyChanged
@@ -18,7 +19,7 @@ from app.services.lobby_store import (
     remove_participants,
     remove_participants_sync,
 )
-from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
+from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config, sync_pool_config
 
 
 @dataclass(frozen=True)
@@ -71,10 +72,17 @@ async def apply_eviction(
     plan: LobbyEvictionPlan,
     reason: str,
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
+    config = coerce_pool_config(
+        pool_config,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     events: list[LobbyChanged] = []
     for lobby in plan.deleted:
         events.append(LobbyChanged.deleted(lobby.id, lobby.version))
@@ -86,9 +94,7 @@ async def apply_eviction(
             set(removal.participant_ids),
             reason,
             host_replacement_id=removal.host_replacement_id,
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
+            pool_config=config,
         )
         if outcome.event is not None:
             events.append(outcome.event)
@@ -100,10 +106,18 @@ def apply_eviction_sync(
     plan: LobbyEvictionPlan,
     reason: str,
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
+    config = sync_pool_config(
+        pool_config,
+        settings=get_settings,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     events: list[LobbyChanged] = []
     for lobby in plan.deleted:
         events.append(LobbyChanged.deleted(lobby.id, lobby.version))
@@ -115,9 +129,7 @@ def apply_eviction_sync(
             set(removal.participant_ids),
             reason,
             host_replacement_id=removal.host_replacement_id,
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
+            pool_config=config,
         )
         if event is not None:
             events.append(event)
@@ -129,10 +141,17 @@ async def remove_group_member_from_lobbies(
     group_id: UUID,
     user_id: int,
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
+    config = coerce_pool_config(
+        pool_config,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     lobbies = list(
         await db.scalars(
             select(Lobby)
@@ -157,14 +176,7 @@ async def remove_group_member_from_lobbies(
             )
         )
     plan = plan_eviction(targets, RosterPolicy(live_member_ids=frozenset(active_user_ids)))
-    return await apply_eviction(
-        db,
-        plan,
-        "member_left",
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    return await apply_eviction(db, plan, "member_left", pool_config=config)
 
 
 def remove_user_from_lobbies_sync(
@@ -172,10 +184,18 @@ def remove_user_from_lobbies_sync(
     user_id: int,
     reason: str = "member_disabled",
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
+    config = sync_pool_config(
+        pool_config,
+        settings=get_settings,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     lobby_ids = list(
         session.scalars(
             select(LobbyParticipant.lobby_id)
@@ -208,11 +228,4 @@ def remove_user_from_lobbies_sync(
             )
         )
     plan = plan_eviction(targets, RosterPolicy(now=datetime.now(UTC)), session)
-    return apply_eviction_sync(
-        session,
-        plan,
-        reason,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    return apply_eviction_sync(session, plan, reason, pool_config=config)

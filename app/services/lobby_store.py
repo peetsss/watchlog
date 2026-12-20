@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.domain.lobby import engine, rules
 from app.domain.lobby import ideas as idea_rules
 from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
@@ -17,7 +18,7 @@ from app.services import lobby_pool
 from app.services.identity import Viewer
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner_sync
 from app.services.lobby_state import prepare_update
-from app.services.recommendations import DEFAULT_POOL_OPTIONS, PoolOptions
+from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config, sync_pool_config
 
 
 def now() -> datetime:
@@ -365,10 +366,17 @@ async def add_participant(
     lobby: Lobby,
     viewer: Viewer,
     *,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> SaveOutcome:
+    config = coerce_pool_config(
+        pool_config,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
     db.add(
@@ -385,9 +393,7 @@ async def add_participant(
         db,
         lobby,
         after_participants,
-        model=embedding_model,
-        model_digest=embedding_model_digest,
-        pool_options=pool_options,
+        pool_config=config,
     )
     after = engine.reconcile(await load_game(db, lobby, after_participants))
     outcome = await save_game(
@@ -425,10 +431,17 @@ async def remove_participants(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> SaveOutcome:
+    config = coerce_pool_config(
+        pool_config,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = await load_game(db, lobby, before_participants)
@@ -443,9 +456,7 @@ async def remove_participants(
         db,
         lobby,
         after_participants,
-        model=embedding_model,
-        model_digest=embedding_model_digest,
-        pool_options=pool_options,
+        pool_config=config,
     )
     after = engine.reconcile(await load_game(db, lobby, after_participants))
     return await save_game(
@@ -466,10 +477,18 @@ def remove_participants_sync(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
+    pool_config: PoolConfig | None = None,
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
-    pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
+    pool_options: PoolOptions | None = None,
 ) -> LobbyChanged | None:
+    config = sync_pool_config(
+        pool_config,
+        settings=get_settings,
+        embedding_model=embedding_model,
+        embedding_model_digest=embedding_model_digest,
+        pool_options=pool_options,
+    )
     before_participants = participants_sync(session, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = load_game_sync(session, lobby, before_participants)
@@ -484,9 +503,7 @@ def remove_participants_sync(
         session,
         lobby,
         after_participants,
-        model=embedding_model,
-        model_digest=embedding_model_digest,
-        pool_options=pool_options,
+        pool_config=config,
     )
     after = engine.reconcile(load_game_sync(session, lobby, after_participants))
     return save_game_sync(session, lobby, after_participants, before, after, reason, force=True)
