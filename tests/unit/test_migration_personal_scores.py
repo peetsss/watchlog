@@ -14,8 +14,18 @@ LEGACY_TIMESTAMPS = {
     "alice_g1": (datetime(2026, 1, 1, 0, tzinfo=UTC), datetime(2026, 1, 2, 0, tzinfo=UTC)),
     "alice_g2": (datetime(2026, 1, 1, 1, tzinfo=UTC), datetime(2026, 1, 3, 0, tzinfo=UTC)),
     "alice_g3": (datetime(2026, 1, 1, 2, tzinfo=UTC), datetime(2026, 1, 3, 0, tzinfo=UTC)),
-    "bob_g1": (datetime(2026, 1, 1, 3, tzinfo=UTC), datetime(2026, 1, 1, 3, tzinfo=UTC)),
-    "bob_g2": (datetime(2026, 1, 1, 4, tzinfo=UTC), datetime(2026, 1, 4, 0, tzinfo=UTC)),
+    "bob_probe_g1": (datetime(2026, 1, 1, 3, tzinfo=UTC), datetime(2026, 1, 1, 3, tzinfo=UTC)),
+    "bob_g1": (datetime(2026, 1, 1, 4, tzinfo=UTC), datetime(2026, 1, 1, 4, tzinfo=UTC)),
+    "bob_g2": (datetime(2026, 1, 1, 5, tzinfo=UTC), datetime(2026, 1, 4, 0, tzinfo=UTC)),
+}
+
+GROUP_MOVIE_STATUSES = {
+    ("Club 1", "Probe"): "up_next",
+    ("Club 1", "Second"): "up_next",
+    ("Club 2", "Probe"): "watched",
+    ("Club 2", "Second"): "watched",
+    ("Club 3", "Probe"): "up_next",
+    ("Club 3", "Second"): "watched",
 }
 
 
@@ -49,15 +59,17 @@ def _insert_legacy_reviews(database_url: str) -> None:
                     (group_id, user_ids[username]),
                 )
             for movie_id in movie_ids.values():
+                title = next(key for key, value in movie_ids.items() if value == movie_id)
                 cursor.execute(
-                    "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'watched') RETURNING id",
-                    (group_id, movie_id),
+                    "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, %s) RETURNING id",
+                    (group_id, movie_id, GROUP_MOVIE_STATUSES[(name, title)]),
                 )
                 group_movie_ids[(name, movie_id)] = cursor.fetchone()[0]
         legacy_reviews = [
             ("alice", "Probe", "Club 1", Decimal("8.0"), "g1", False, "alice_g1"),
             ("alice", "Probe", "Club 2", Decimal("9.0"), "g2 spoiler", True, "alice_g2"),
             ("alice", "Probe", "Club 3", Decimal("7.0"), "g3", False, "alice_g3"),
+            ("bob", "Probe", "Club 1", Decimal("6.5"), "bob probe", False, "bob_probe_g1"),
             ("bob", "Second", "Club 1", Decimal("6.0"), "", False, "bob_g1"),
             ("bob", "Second", "Club 2", Decimal("8.5"), "bob", True, "bob_g2"),
         ]
@@ -115,7 +127,25 @@ def test_migration_backfills_latest_personal_scores_and_group_comments(test_sett
             ).fetchall()
             assert personal == [
                 ("alice", 1, "watched", Decimal("7.0"), *LEGACY_TIMESTAMPS["alice_g3"]),
+                ("bob", 1, "watched", Decimal("6.5"), *LEGACY_TIMESTAMPS["bob_probe_g1"]),
                 ("bob", 2, "watched", Decimal("8.5"), *LEGACY_TIMESTAMPS["bob_g2"]),
+            ]
+            statuses = connection.execute(
+                """
+                SELECT groups.name, movies.tmdb_id, group_movies.status
+                FROM group_movies
+                JOIN groups ON groups.id = group_movies.group_id
+                JOIN movies ON movies.id = group_movies.movie_id
+                ORDER BY groups.name, movies.tmdb_id
+                """
+            ).fetchall()
+            assert statuses == [
+                ("Club 1", 1, "watched"),
+                ("Club 1", 2, "up_next"),
+                ("Club 2", 1, "watched"),
+                ("Club 2", 2, "up_next"),
+                ("Club 3", 1, "watched"),
+                ("Club 3", 2, "up_next"),
             ]
             comments = connection.execute(
                 """
@@ -134,9 +164,40 @@ def test_migration_backfills_latest_personal_scores_and_group_comments(test_sett
                 ("alice", 1, "Club 1", "g1", False, *LEGACY_TIMESTAMPS["alice_g1"]),
                 ("alice", 1, "Club 2", "g2 spoiler", True, *LEGACY_TIMESTAMPS["alice_g2"]),
                 ("alice", 1, "Club 3", "g3", False, *LEGACY_TIMESTAMPS["alice_g3"]),
+                ("bob", 1, "Club 1", "bob probe", False, *LEGACY_TIMESTAMPS["bob_probe_g1"]),
                 ("bob", 2, "Club 1", "", False, *LEGACY_TIMESTAMPS["bob_g1"]),
                 ("bob", 2, "Club 2", "bob", True, *LEGACY_TIMESTAMPS["bob_g2"]),
             ]
+            connection.execute(
+                """
+                DELETE FROM group_memberships
+                USING users, groups
+                WHERE group_memberships.user_id = users.id
+                  AND group_memberships.group_id = groups.id
+                  AND users.username = 'bob'
+                  AND groups.name = 'Club 2'
+                """
+            )
+            connection.execute(
+                """
+                UPDATE personal_entries
+                SET score = 9.5
+                FROM users, movies
+                WHERE personal_entries.user_id = users.id
+                  AND personal_entries.movie_id = movies.id
+                  AND users.username = 'alice'
+                  AND movies.tmdb_id = 1
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO personal_entries (user_id, movie_id, status, score)
+                SELECT users.id, movies.id, 'watched', 8.0
+                FROM users, movies
+                WHERE users.username = 'alice' AND movies.tmdb_id = 2
+                """
+            )
+            connection.commit()
 
         command.downgrade(config, "000o_personal_list")
 
@@ -145,7 +206,8 @@ def test_migration_backfills_latest_personal_scores_and_group_comments(test_sett
             restored = connection.execute(
                 """
                 SELECT users.username, movies.tmdb_id, groups.name, reviews.score,
-                       reviews.comment, reviews.contains_spoilers
+                       reviews.comment, reviews.contains_spoilers,
+                       reviews.created_at, reviews.updated_at
                 FROM reviews
                 JOIN group_movies ON group_movies.id = reviews.group_movie_id
                 JOIN groups ON groups.id = group_movies.group_id
@@ -155,29 +217,29 @@ def test_migration_backfills_latest_personal_scores_and_group_comments(test_sett
                 """
             ).fetchall()
             assert restored == [
-                ("alice", 1, "Club 1", Decimal("7.0"), "g1", False),
-                ("alice", 1, "Club 2", Decimal("7.0"), "g2 spoiler", True),
-                ("alice", 1, "Club 3", Decimal("7.0"), "g3", False),
-                ("bob", 2, "Club 1", Decimal("8.5"), "", False),
-                ("bob", 2, "Club 2", Decimal("8.5"), "bob", True),
-                ("bob", 2, "Club 3", Decimal("8.5"), "", False),
+                ("alice", 1, "Club 1", Decimal("9.5"), "g1", False, *LEGACY_TIMESTAMPS["alice_g1"]),
+                ("alice", 1, "Club 2", Decimal("9.5"), "g2 spoiler", True, *LEGACY_TIMESTAMPS["alice_g2"]),
+                ("alice", 1, "Club 3", Decimal("9.5"), "g3", False, *LEGACY_TIMESTAMPS["alice_g3"]),
+                ("bob", 1, "Club 1", Decimal("6.5"), "bob probe", False, *LEGACY_TIMESTAMPS["bob_probe_g1"]),
+                ("bob", 2, "Club 1", Decimal("8.5"), "", False, *LEGACY_TIMESTAMPS["bob_g1"]),
+                ("bob", 2, "Club 2", Decimal("8.5"), "bob", True, *LEGACY_TIMESTAMPS["bob_g2"]),
             ]
             connection.execute("DELETE FROM groups WHERE name = 'Club 1'")
             remaining = connection.execute(
                 """
-                SELECT users.username, groups.name
+                SELECT users.username, movies.tmdb_id, groups.name
                 FROM reviews
                 JOIN group_movies ON group_movies.id = reviews.group_movie_id
                 JOIN groups ON groups.id = group_movies.group_id
+                JOIN movies ON movies.id = group_movies.movie_id
                 JOIN users ON users.id = reviews.user_id
-                ORDER BY users.username, groups.name
+                ORDER BY users.username, movies.tmdb_id, groups.name
                 """
             ).fetchall()
             assert remaining == [
-                ("alice", "Club 2"),
-                ("alice", "Club 3"),
-                ("bob", "Club 2"),
-                ("bob", "Club 3"),
+                ("alice", 1, "Club 2"),
+                ("alice", 1, "Club 3"),
+                ("bob", 2, "Club 2"),
             ]
     finally:
         with psycopg.connect(admin_url, autocommit=True) as connection:

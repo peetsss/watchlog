@@ -7,8 +7,15 @@ Create Date: 2026-12-20
 Backfills personal_entries from legacy reviews: one watched entry per
 (member, movie), taking the score from the review with the latest updated_at
 and breaking ties by the highest review id. Copies every legacy review's
-comment, spoiler flag and timestamps into group_comments before dropping the
-reviews table.
+comment, spoiler flag and timestamps into group_comments, then recomputes
+group_movies.status from active members' canonical personal scores before
+dropping the reviews table.
+
+Downgrade rebuilds reviews only for preserved group_comments rows joined to
+the member's current canonical watched personal entry for that film, including
+members who have since left the group. It cannot restore a legacy review whose
+personal entry was later unscored or deleted, and it does not synthesize a
+review for a post-upgrade score on a film with no preserved group comment.
 """
 
 from collections.abc import Sequence
@@ -52,24 +59,61 @@ SELECT group_movie_id, user_id, comment, contains_spoilers, created_at, updated_
 FROM reviews
 """
 
+RECOMPUTE_GROUP_STATUSES_SQL = """
+WITH member_counts AS (
+    SELECT group_memberships.group_id, COUNT(*) AS member_count
+    FROM group_memberships
+    JOIN users ON users.id = group_memberships.user_id
+    WHERE users.is_active
+    GROUP BY group_memberships.group_id
+),
+score_counts AS (
+    SELECT group_movies.id AS group_movie_id, COUNT(*) AS score_count
+    FROM group_movies
+    JOIN personal_entries ON personal_entries.movie_id = group_movies.movie_id
+    JOIN group_memberships
+        ON group_memberships.group_id = group_movies.group_id
+        AND group_memberships.user_id = personal_entries.user_id
+    JOIN users ON users.id = personal_entries.user_id
+    WHERE personal_entries.status = 'watched'
+        AND personal_entries.score IS NOT NULL
+        AND users.is_active
+    GROUP BY group_movies.id
+),
+recomputed AS (
+    SELECT
+        group_movies.id,
+        CASE
+            WHEN COALESCE(member_counts.member_count, 0) > 0
+             AND COALESCE(score_counts.score_count, 0) >= COALESCE(member_counts.member_count, 0) / 2 + 1
+            THEN 'watched'
+            ELSE 'up_next'
+        END AS status
+    FROM group_movies
+    LEFT JOIN member_counts ON member_counts.group_id = group_movies.group_id
+    LEFT JOIN score_counts ON score_counts.group_movie_id = group_movies.id
+)
+UPDATE group_movies
+SET status = recomputed.status
+FROM recomputed
+WHERE group_movies.id = recomputed.id
+"""
+
 RESTORE_REVIEWS_SQL = """
 INSERT INTO reviews (group_movie_id, user_id, score, comment, contains_spoilers, created_at, updated_at)
 SELECT
-    group_movies.id,
-    personal_entries.user_id,
+    group_comments.group_movie_id,
+    group_comments.user_id,
     personal_entries.score,
-    COALESCE(group_comments.comment, ''),
-    COALESCE(group_comments.contains_spoilers, false),
-    COALESCE(group_comments.created_at, personal_entries.created_at),
-    COALESCE(group_comments.updated_at, personal_entries.updated_at)
-FROM personal_entries
-JOIN group_movies ON group_movies.movie_id = personal_entries.movie_id
-JOIN group_memberships
-    ON group_memberships.group_id = group_movies.group_id
-    AND group_memberships.user_id = personal_entries.user_id
-LEFT JOIN group_comments
-    ON group_comments.group_movie_id = group_movies.id
-    AND group_comments.user_id = personal_entries.user_id
+    group_comments.comment,
+    group_comments.contains_spoilers,
+    group_comments.created_at,
+    group_comments.updated_at
+FROM group_comments
+JOIN group_movies ON group_movies.id = group_comments.group_movie_id
+JOIN personal_entries
+    ON personal_entries.user_id = group_comments.user_id
+    AND personal_entries.movie_id = group_movies.movie_id
 WHERE personal_entries.status = 'watched'
     AND personal_entries.score IS NOT NULL
 ON CONFLICT (group_movie_id, user_id) DO NOTHING
@@ -106,6 +150,7 @@ def upgrade() -> None:
 
     op.execute(BACKFILL_PERSONAL_ENTRIES_SQL)
     op.execute(COPY_GROUP_COMMENTS_SQL)
+    op.execute(RECOMPUTE_GROUP_STATUSES_SQL)
 
     op.drop_index("ix_reviews_user_id", table_name="reviews")
     op.drop_index("ix_reviews_group_movie_id", table_name="reviews")
