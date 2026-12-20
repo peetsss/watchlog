@@ -125,9 +125,7 @@ async def _write_entry(
     return entry
 
 
-async def _promote_to_seen(
-    db: AsyncSession, entry: PersonalEntryRecord, now: datetime
-) -> PersonalEntryRecord:
+async def _promote_to_seen(db: AsyncSession, entry: PersonalEntryRecord, now: datetime) -> PersonalEntryRecord:
     if entry.status == "want_to_watch":
         entry.status = "seen"
         entry.score = None
