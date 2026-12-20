@@ -541,7 +541,10 @@ try {
     ".reel-score-strip .btn",
   ]);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await setRangeValue(submittedStrip.getByRole("slider", { name: "Score for The Dark Knight" }), "8.5");
+  await setRangeValue(
+    submittedStrip.getByRole("slider", { name: "Score for The Dark Knight" }),
+    "8.5",
+  );
   const submittedScore = waitForListWrite(page, "PUT");
   await submittedStrip.getByRole("button", { name: "Save score" }).click();
   await submittedScore;
