@@ -118,7 +118,14 @@ describe("query policy", () => {
 
     invalidatePersonalSurfaces(client, 7);
 
-    expect(invalidatedKeys(client)).toEqual([personalKeys.list(), movieKeys.detail(7)]);
+    expect(invalidatedKeys(client)).toEqual([
+      personalKeys.list(),
+      groupKeys.list(),
+      groupKeys.allWatchlists(),
+      groupKeys.allScores(),
+      homeKeys.all,
+      movieKeys.detail(7),
+    ]);
   });
 
   it("invalidates the full group film-added key set", () => {
