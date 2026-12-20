@@ -105,6 +105,10 @@ export function App() {
                         element={<ROUTE_COMPONENTS.GroupPage />}
                       />
                       <Route
+                        path={APP_ROUTE_PATHS.list}
+                        element={<ROUTE_COMPONENTS.ListPage />}
+                      />
+                      <Route
                         path={APP_ROUTE_PATHS.search}
                         element={<ROUTE_COMPONENTS.SearchPage />}
                       />

@@ -21,6 +21,7 @@ const ROUTE_DEFINITIONS = [
   { name: "home", path: "/", chunks: [], prefetch: "home" },
   { name: "groups", path: "/groups", chunks: ["AppShell", "GroupsPage"], prefetch: null },
   { name: "group", path: "/groups/:id", chunks: ["AppShell", "GroupPage"], prefetch: "group" },
+  { name: "list", path: "/list", chunks: ["AppShell", "ListPage"], prefetch: null },
   { name: "search", path: "/search", chunks: ["AppShell", "SearchPage"], prefetch: null },
   { name: "account", path: "/account", chunks: ["AppShell", "AccountPage"], prefetch: "account" },
   { name: "lobby", path: "/lobby/:id", chunks: ["LobbyPage"], prefetch: "lobby" },

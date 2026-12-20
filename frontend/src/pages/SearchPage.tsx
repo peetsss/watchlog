@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { MoviePoster } from "../components/MoviePoster";
+import { PersonalActions } from "../components/PersonalActions";
 import { ScreenState } from "../components/ScreenState";
 import { SearchMovieDialog } from "../components/SearchMovieDialog";
 import type { MovieSearchView } from "../lib/adapters";
@@ -328,6 +329,15 @@ export function SearchPage() {
                         </>
                       )}
                     </button>
+                    <PersonalActions
+                      variant="card"
+                      movie={{
+                        title: movie.title,
+                        movieId: movie.movieId,
+                        tmdbId: movie.tmdbId,
+                        mediaType: movie.mediaType,
+                      }}
+                    />
                   </div>
                 </article>
               );

@@ -17,6 +17,7 @@ type MovieDetailBodyProps = {
   description: string;
   eyebrow: ReactNode;
   chip?: ReactNode;
+  personalActions?: ReactNode;
   beforeStory?: ReactNode;
   afterWatch?: ReactNode;
   creditsPending?: boolean;
@@ -31,6 +32,7 @@ export function MovieDetailBody({
   description,
   eyebrow,
   chip,
+  personalActions,
   beforeStory,
   afterWatch,
   creditsPending = false,
@@ -101,6 +103,13 @@ export function MovieDetailBody({
           </div>
 
           <div className="detail-body">
+            {personalActions ? (
+              <section className="detail-section personal-detail-section">
+                <h3>My list</h3>
+                {personalActions}
+              </section>
+            ) : null}
+
             {beforeStory}
 
             <section className="detail-section">

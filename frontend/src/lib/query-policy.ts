@@ -1,7 +1,15 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { LobbyView } from "./adapters";
 import { ApiError } from "./api";
-import { accountKeys, groupKeys, homeKeys, lobbyKeys, movieKeys, sessionKeys } from "./query-keys";
+import {
+  accountKeys,
+  groupKeys,
+  homeKeys,
+  lobbyKeys,
+  movieKeys,
+  personalKeys,
+  sessionKeys,
+} from "./query-keys";
 
 const USER_QUERY_ROOTS = [
   groupKeys.all[0],
@@ -9,6 +17,7 @@ const USER_QUERY_ROOTS = [
   lobbyKeys.all[0],
   movieKeys.all[0],
   accountKeys.all[0],
+  personalKeys.all[0],
 ] as const;
 
 type LobbySnapshot = Pick<LobbyView, "status" | "groupId">;
@@ -39,6 +48,10 @@ export function clearUserQueries(queryClient: QueryClient): void {
 
 export function invalidateSession(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: sessionKeys.me() });
+}
+
+export function invalidatePersonalList(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: personalKeys.list() });
 }
 
 export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: string): void {

@@ -16,6 +16,11 @@ export const movieKeys = {
   detail: (movieId: number | null) => [...movieKeys.all, "detail", movieId] as const,
 };
 
+export const personalKeys = {
+  all: ["personal"] as const,
+  list: () => [...personalKeys.all, "list"] as const,
+};
+
 export const homeKeys = {
   all: ["home"] as const,
 };

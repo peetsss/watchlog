@@ -4463,11 +4463,12 @@ body.has-open-overlay .toast {
 
   .bottom-nav-link {
     display: flex;
+    flex: 1 1 0;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 4px;
-    min-width: 68px;
+    min-width: 56px;
     min-height: 48px;
     border-radius: 8px;
     color: var(--muted);

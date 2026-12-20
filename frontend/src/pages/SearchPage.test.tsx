@@ -1,9 +1,12 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   addFilmMock,
+  setPersonalEntryMock,
+  deletePersonalEntryMock,
+  personalEntriesState,
   searchRefetch,
   searchState,
   defaultSearch,
@@ -13,7 +16,27 @@ const {
   const refetch = vi.fn();
   const searchMock = vi.fn();
   const recordSearchEventMock = vi.fn();
-  const defaultSearch = () => ({
+  const setPersonalEntryMock = vi.fn();
+  const deletePersonalEntryMock = vi.fn();
+  const personalEntriesState = { current: [] as unknown[] };
+  type SearchResult = {
+    key: string;
+    tmdbId: number;
+    movieId: number | null;
+    title: string;
+    year: string;
+    poster: null;
+    mediaType: "movie" | "series";
+    overview: string;
+    tmdbScore: number | null;
+  };
+  const defaultSearch = (): {
+    data: SearchResult[];
+    isPending: boolean;
+    isError: boolean;
+    error: Error | null;
+    refetch: typeof refetch;
+  } => ({
     data: [
       {
         key: "movie:27205",
@@ -56,6 +79,9 @@ const {
   });
   return {
     addFilmMock: vi.fn(),
+    setPersonalEntryMock,
+    deletePersonalEntryMock,
+    personalEntriesState,
     searchRefetch: refetch,
     searchState: { current: defaultSearch() },
     defaultSearch,
@@ -122,6 +148,22 @@ vi.mock("../lib/api-movies", () => ({
   recordSearchEvent: recordSearchEventMock,
 }));
 
+vi.mock("../lib/api-personal", () => ({
+  usePersonalList: () => ({
+    data: personalEntriesState.current,
+    isPending: false,
+    isError: false,
+  }),
+  useSetPersonalEntry: () => ({
+    mutateAsync: setPersonalEntryMock,
+    isPending: false,
+  }),
+  useDeletePersonalEntry: () => ({
+    mutateAsync: deletePersonalEntryMock,
+    isPending: false,
+  }),
+}));
+
 vi.mock("../lib/useDebouncedValue", () => ({
   useDebouncedValue: (value: string) => value,
 }));
@@ -135,6 +177,8 @@ import { canonicalHref, metaContent, resetPageMetadata } from "../test/metadata"
 import { renderWithProviders } from "../test/render";
 import { SearchPage } from "./SearchPage";
 
+const setPersonalEntry = setPersonalEntryMock;
+
 async function search() {
   await userEvent.type(screen.getByLabelText("Search movies and series by title"), "inception");
 }
@@ -142,6 +186,30 @@ async function search() {
 describe("SearchPage", () => {
   beforeEach(() => {
     addFilmMock.mockReset();
+    setPersonalEntry.mockReset();
+    setPersonalEntry.mockResolvedValue({
+      id: 1,
+      movie: {
+        id: 1,
+        tmdbId: 27205,
+        title: "Inception",
+        mediaType: "movie",
+        year: 2010,
+        releaseDate: "2010-07-15",
+        runtime: 148,
+        genres: [],
+        director: null,
+        description: "",
+        poster: null,
+        backdrop: null,
+      },
+      status: "want_to_watch",
+      score: null,
+      createdAt: "2024-01-01T00:00:00Z",
+      updatedAt: "2024-01-02T00:00:00Z",
+    });
+    deletePersonalEntryMock.mockReset();
+    personalEntriesState.current = [];
     searchRefetch.mockReset();
     searchMock.mockReset();
     recordSearchEventMock.mockReset();
@@ -397,5 +465,58 @@ describe("SearchPage", () => {
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Already in this group.");
+  });
+
+  it("adds a local search result to Want to watch", async () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: "Add Inception to Want to watch" }));
+
+    expect(setPersonalEntry).toHaveBeenCalledWith({
+      target: { movieId: 1 },
+      status: "want_to_watch",
+    });
+  });
+
+  it("adds a TMDB-only search result through its TMDB identity", async () => {
+    searchState.current = {
+      ...defaultSearch(),
+      data: [
+        {
+          key: "series:99999",
+          tmdbId: 99999,
+          movieId: null,
+          title: "Remote Series",
+          year: "2024",
+          poster: null,
+          mediaType: "series",
+          overview: "",
+          tmdbScore: null,
+        },
+      ],
+    };
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add Remote Series to Want to watch" }),
+    );
+
+    expect(setPersonalEntry).toHaveBeenCalledWith({
+      target: { tmdbId: 99999, mediaType: "series" },
+      status: "want_to_watch",
+    });
+  });
+
+  it("offers personal actions from the search detail dialog", async () => {
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mark Inception as seen" }));
+
+    expect(setPersonalEntry).toHaveBeenCalledWith({ target: { movieId: 1 }, status: "seen" });
   });
 });

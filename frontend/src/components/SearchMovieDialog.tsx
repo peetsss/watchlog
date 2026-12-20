@@ -3,6 +3,7 @@ import type { GroupSummaryView, MovieSearchView } from "../lib/adapters";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 import { MoviePoster } from "./MoviePoster";
+import { PersonalActions } from "./PersonalActions";
 
 export function SearchMovieDialog({
   movie,
@@ -69,6 +70,18 @@ export function SearchMovieDialog({
             {movie.overview || "No synopsis yet. Add it to a watchlist to load the full details."}
           </p>
         </div>
+      </div>
+      <div className="search-detail-personal">
+        <p className="search-detail-personal-label">My list</p>
+        <PersonalActions
+          variant="panel"
+          movie={{
+            title: movie.title,
+            movieId: movie.movieId,
+            tmdbId: movie.tmdbId,
+            mediaType: movie.mediaType,
+          }}
+        />
       </div>
     </Modal>
   );

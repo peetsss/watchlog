@@ -108,6 +108,7 @@ const ROUTE_FALLBACK_METADATA = {
   home: () => ROUTE_METADATA.landing,
   groups: () => ROUTE_METADATA.groups,
   group: () => groupPageMetadata(null),
+  list: () => ROUTE_METADATA.list,
   search: () => ROUTE_METADATA.search,
   account: () => ROUTE_METADATA.account,
   lobby: (search) => lobbyPageMetadata(null, filmParamId(search)),

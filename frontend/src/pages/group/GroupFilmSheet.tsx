@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import { MovieDetailBody } from "../../components/MovieDetailBody";
+import { PersonalActions } from "../../components/PersonalActions";
 import type { GroupFilmView, GroupSummaryView } from "../../lib/adapters";
 import { useFilmScores } from "../../lib/api-groups";
 import { useMovieDetail } from "../../lib/api-movies";
@@ -64,6 +65,19 @@ export function GroupFilmSheet({
         )
       }
       creditsPending={detailQuery.isPending}
+      personalActions={
+        viewer && !viewer.is_guest ? (
+          <PersonalActions
+            variant="panel"
+            movie={{
+              title: movie.title,
+              movieId: movie.id,
+              tmdbId: movie.tmdbId,
+              mediaType: movie.mediaType,
+            }}
+          />
+        ) : undefined
+      }
       beforeStory={
         <section className="detail-section group-scores">
           <h3>The scores</h3>

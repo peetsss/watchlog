@@ -11,6 +11,11 @@ vi.mock("../../lib/api-movies", () => ({
 vi.mock("../../state/Session", () => ({
   useSession: vi.fn(),
 }));
+vi.mock("../../components/PersonalActions", () => ({
+  PersonalActions: ({ movie }: { movie: { title: string } }) => (
+    <div data-testid="personal-actions">{movie.title}</div>
+  ),
+}));
 
 import { groupFilmToView } from "../../lib/adapters";
 import { useFilmScores } from "../../lib/api-groups";
@@ -66,6 +71,8 @@ describe("GroupFilmSheet", () => {
     expect(screen.getByRole("button", { name: /Score this movie/ })).toBeInTheDocument();
     expect(screen.getByText("In the club")).toBeInTheDocument();
     expect(screen.getByText("Added by alice · 1 Jan 2024")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "My list" })).toBeInTheDocument();
+    expect(screen.getByTestId("personal-actions")).toHaveTextContent("Inception");
   });
 
   it("shows a movie-night winner without a lobby creator", () => {

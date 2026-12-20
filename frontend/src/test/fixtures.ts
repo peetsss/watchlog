@@ -17,6 +17,7 @@ type MovieSearchResult = Schemas["MovieSearchResult"];
 type MemberScore = Schemas["MemberScore"];
 type GroupMember = Schemas["GroupMember"];
 type HomeLogEntry = Schemas["HomeLogEntry"];
+type PersonalEntry = Schemas["PersonalEntry"];
 
 export function movieSummary(overrides: Partial<MovieSummary> = {}): MovieSummary {
   return {
@@ -286,6 +287,18 @@ export function memberScore(overrides: Partial<MemberScore> = {}): MemberScore {
     initials: "AL",
     color: "#123456",
     score: 8.5,
+    ...overrides,
+  };
+}
+
+export function personalEntry(overrides: Partial<PersonalEntry> = {}): PersonalEntry {
+  return {
+    id: 5,
+    movie: movieSummary(),
+    status: "want_to_watch",
+    score: null,
+    created_at: "2024-01-01T00:00:00Z",
+    updated_at: "2024-01-02T00:00:00Z",
     ...overrides,
   };
 }

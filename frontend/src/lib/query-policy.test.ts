@@ -1,7 +1,15 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
-import { accountKeys, groupKeys, homeKeys, lobbyKeys, movieKeys, sessionKeys } from "./query-keys";
+import {
+  accountKeys,
+  groupKeys,
+  homeKeys,
+  lobbyKeys,
+  movieKeys,
+  personalKeys,
+  sessionKeys,
+} from "./query-keys";
 import {
   clearUserQueries,
   invalidateGroupCreated,
@@ -12,6 +20,7 @@ import {
   invalidateNightEntry,
   invalidateNightLeft,
   invalidateNightStarted,
+  invalidatePersonalList,
   invalidateSession,
   retryUnlessDenied,
   retryUnlessUnavailable,
@@ -56,6 +65,7 @@ describe("query policy", () => {
     client.setQueryData(lobbyKeys.preview("lobby-1"), { canJoin: true });
     client.setQueryData(movieKeys.search("dune"), []);
     client.setQueryData(accountKeys.all, {});
+    client.setQueryData(personalKeys.list(), []);
     client.setQueryData(["public", "config"], { enabled: true });
     client.setQueryData(sessionKeys.me(), { mode: "member" });
 
@@ -67,6 +77,7 @@ describe("query policy", () => {
       lobbyKeys.active(),
       movieKeys.search("dune"),
       accountKeys.all,
+      personalKeys.list(),
     ]) {
       expect(client.getQueryData(key)).toBeUndefined();
     }
@@ -83,6 +94,15 @@ describe("query policy", () => {
     await invalidateSession(client);
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.me() });
+  });
+
+  it("invalidates the personal list key", () => {
+    const client = queryClient();
+    vi.spyOn(client, "invalidateQueries");
+
+    invalidatePersonalList(client);
+
+    expect(invalidatedKeys(client)).toEqual([personalKeys.list()]);
   });
 
   it("invalidates the full group film-added key set", () => {

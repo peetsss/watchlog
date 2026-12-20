@@ -1,0 +1,147 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  entries: { current: [] as unknown[] },
+  setEntry: vi.fn(),
+}));
+
+vi.mock("../lib/api-personal", () => ({
+  usePersonalList: () => ({ data: mocks.entries.current, isPending: false, isError: false }),
+  useSetPersonalEntry: () => ({ mutateAsync: mocks.setEntry, isPending: false }),
+  useDeletePersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+import { ApiError } from "../lib/api";
+import { type PersonalEntryView, personalEntryToView } from "../lib/model/personal";
+import { movieSummary, personalEntry } from "../test/fixtures";
+import { PersonalActions } from "./PersonalActions";
+
+const movie = {
+  title: "Inception",
+  movieId: 1,
+  tmdbId: 27205,
+  mediaType: "movie" as const,
+};
+
+function view(overrides: Parameters<typeof personalEntry>[0] = {}): PersonalEntryView {
+  return personalEntryToView(personalEntry(overrides));
+}
+
+describe("PersonalActions", () => {
+  beforeEach(() => {
+    mocks.entries.current = [];
+    mocks.setEntry.mockReset();
+    mocks.setEntry.mockResolvedValue(undefined);
+  });
+
+  it("adds a movie to Want to watch", async () => {
+    render(<PersonalActions movie={movie} />);
+
+    const button = screen.getByRole("button", { name: "Add Inception to Want to watch" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(button);
+
+    expect(mocks.setEntry).toHaveBeenCalledWith({
+      target: { movieId: 1 },
+      status: "want_to_watch",
+    });
+  });
+
+  it("renders the current state as pressed and disabled", () => {
+    mocks.entries.current = [view({ status: "seen" })];
+    render(<PersonalActions movie={movie} />);
+
+    const seen = screen.getByRole("button", { name: "Inception is marked seen" });
+    expect(seen).toBeDisabled();
+    expect(seen).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("scores a TMDB-only title through its TMDB identity", async () => {
+    render(
+      <PersonalActions
+        variant="card"
+        movie={{ title: "Remote Series", movieId: null, tmdbId: 99999, mediaType: "series" }}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Score Remote Series" }));
+    fireEvent.change(screen.getByLabelText("Score for Remote Series"), {
+      target: { value: "8.5" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save score" }));
+
+    await waitFor(() =>
+      expect(mocks.setEntry).toHaveBeenCalledWith({
+        target: { tmdbId: 99999, mediaType: "series" },
+        status: "watched",
+        score: 8.5,
+      }),
+    );
+    expect(screen.queryByLabelText("Score for Remote Series")).not.toBeInTheDocument();
+  });
+
+  it("edits an existing watched score", async () => {
+    mocks.entries.current = [view({ status: "watched", score: 8.5 })];
+    render(<PersonalActions movie={movie} />);
+
+    expect(screen.getByRole("button", { name: "Edit score for Inception (8.5)" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /Edit score for Inception/ }));
+    const range = screen.getByLabelText("Score for Inception");
+    expect(range).toHaveValue("8.5");
+    fireEvent.change(range, { target: { value: "9.0" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save score" }));
+
+    await waitFor(() =>
+      expect(mocks.setEntry).toHaveBeenCalledWith({
+        target: { movieId: 1 },
+        status: "watched",
+        score: 9,
+      }),
+    );
+  });
+
+  it("shows a mutation error when saving fails", async () => {
+    mocks.setEntry.mockRejectedValue(new ApiError("Could not save.", "server_error", 500));
+    render(<PersonalActions movie={movie} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Mark Inception as seen" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save.");
+  });
+
+  it("shows a score save error inside the editor", async () => {
+    mocks.setEntry.mockRejectedValue(new ApiError("Try again.", "server_error", 500));
+    render(
+      <PersonalActions
+        movie={{
+          ...movie,
+          movieId: 1,
+        }}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Score Inception" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save score" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Try again.");
+  });
+
+  it("uses the TMDB identity when a search result is not local yet", () => {
+    mocks.entries.current = [
+      view({
+        movie: movieSummary({ id: 8, tmdb_id: 99999, media_type: "series" }),
+        status: "watched",
+        score: 7,
+      }),
+    ];
+    render(
+      <PersonalActions
+        movie={{ title: "Remote Series", movieId: null, tmdbId: 99999, mediaType: "series" }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Edit score for Remote Series/ })).toBeVisible();
+  });
+});
