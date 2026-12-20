@@ -54,12 +54,6 @@ describe("usePersonalList", () => {
       movie: { id: 1, title: "Inception", tmdbId: 27205 },
     });
   });
-
-  it("can stay disabled", () => {
-    renderHook(() => usePersonalList(false), { wrapper });
-
-    expect(get).not.toHaveBeenCalled();
-  });
 });
 
 describe("useSetPersonalEntry", () => {
