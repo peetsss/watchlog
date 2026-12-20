@@ -122,7 +122,6 @@ The data-model diagram predates `movie_embeddings`; the table list below is the
 authority for the retrieval tables.
 
 - **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
-- **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
   `group_movies`, `group_comments`.
 - **Personal list** — `personal_entries` holds one canonical entry per member
   and movie with state `want_to_watch`, `seen` or `watched`; only `watched`
@@ -559,9 +558,10 @@ one Redis; WebSockets are best-effort with REST recovery.
 ## 15. Domain vocabulary
 
 - **Movie** — a catalogue title; code and user-facing copy both say "movie".
-- **Personal entry** — one member-owned record per movie with state
-  `want_to_watch`, `seen` or `watched`; **watched** carries the member's single
-  1–10 **personal score**, and clearing the score moves it back to **seen**.
+- **Personal list / personal entry** — one member-owned private record per
+  movie with state `want_to_watch`, `seen` or `watched`; **watched** carries the
+  member's single 1–10 **personal score**, clearing the score moves it back to
+  **seen**, and a lobby “Seen it” vote ensures `seen` without downgrading.
 - **Club score** — the average of active group members' personal scores for a
   group film; **group watched** means more than half of active members have a
   personal score for it.
@@ -577,9 +577,6 @@ one Redis; WebSockets are best-effort with REST recovery.
   unanimous pick. A group entry won by a movie night is labeled **Winner · date**;
   multiple winners from one movie night share the same label and date, and
   manual entries keep their member credit.
-- **Personal list / personal entry** — a member-owned private record for one
-  movie with status `want_to_watch`, `seen` or `watched`, and a 1–10 score only
-  when `watched`; a lobby “Seen it” vote ensures `seen` without downgrading.
 - **Guest seen log** — temporary guest-owned seen-only rows written by lobby
   “Seen it” votes; they expire with the guest and merge into personal entries
   when the guest claims an account.
