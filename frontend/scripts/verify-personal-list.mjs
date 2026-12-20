@@ -5,12 +5,17 @@ import {
   base,
   createGroupFromApi,
   createRecorder,
+  csrfHeaders,
   deleteGroups,
+  deleteLobbies,
   deleteUsers,
   launchBrowser,
+  movieIdByTmdbId,
   outputDir,
   register,
+  setLobbyPool,
   settle,
+  startOpenNight,
   unexpectedErrors,
 } from "./lib/verify.mjs";
 
@@ -18,7 +23,9 @@ const out = await outputDir("list");
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const username = `verify_list_${Date.now()}`;
+const claimerUsername = `verify_list_claim_${Date.now()}`;
 const groups = [];
+const lobbyIds = [];
 const axeSource = fs.readFileSync(
   createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
   "utf8",
@@ -106,6 +113,10 @@ let page;
 let completed = false;
 
 try {
+  const inceptionId = movieIdByTmdbId(27205);
+  const darkKnightId = movieIdByTmdbId(155);
+  const interstellarId = movieIdByTmdbId(157336);
+
   context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   page = await context.newPage();
   watch(page, "list");
@@ -411,13 +422,193 @@ try {
   await runAxe(page, "My list populated mobile");
   await page.screenshot({ path: `${out}/04-list-mobile.png`, fullPage: true });
 
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const memberLobbyId = await startOpenNight(page);
+  lobbyIds.push(memberLobbyId);
+  setLobbyPool(memberLobbyId, [inceptionId, darkKnightId]);
+  const partnerContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const partner = await partnerContext.newPage();
+  watch(partner, "list partner");
+  await partner.goto(`${base}/join/${memberLobbyId}`, { waitUntil: "networkidle" });
+  await partner.getByLabel("Your display name", { exact: true }).fill("Alex");
+  await partner.getByRole("button", { name: /Join as guest/i }).click();
+  await partner.waitForURL(new RegExp(`/lobby/${memberLobbyId}$`), { timeout: 15_000 });
+  await page.getByText("What should we watch?").waitFor({ timeout: 10_000 });
+  await page.getByRole("button", { name: /you, waiting/ }).click();
+  await partner.getByRole("button", { name: "I'm in", exact: true }).click();
+  await page.getByRole("button", { name: /Start the night|Start with/i }).click();
+  await page.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
+  await page.getByRole("heading", { name: "Inception", exact: true }).waitFor({ timeout: 10_000 });
+
+  await page.locator(".reel-choice", { hasText: "Seen it" }).click();
+  const skippedStrip = page.locator(".reel-score-strip");
+  await skippedStrip.waitFor({ timeout: 10_000 });
+  check(
+    "member Seen it opens the inline score strip on the current movie",
+    (await skippedStrip.getByLabel("Score for Inception").isVisible()) &&
+      (await skippedStrip.getByRole("button", { name: "Skip" }).isVisible()) &&
+      (await page.locator(".reel-result").count()) === 0,
+  );
+  await skippedStrip.getByRole("button", { name: "Skip" }).click();
+  await skippedStrip.waitFor({ state: "detached", timeout: 10_000 });
+  check("Skip closes the score strip", (await page.locator(".reel-score-strip").count()) === 0);
+
+  await page.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await page.getByText(/You chose “I'm in”/).waitFor({ timeout: 10_000 });
+  await page.locator(".reel-choice", { hasText: "Seen it" }).click();
+  await page.getByText(/You chose “Seen it”/).waitFor({ timeout: 10_000 });
+  await settle(page, 200);
+  check(
+    "skipping does not reopen the score strip for the same movie",
+    (await page.locator(".reel-score-strip").count()) === 0,
+  );
+
+  await page.locator(".reel-panel .text-button.subtle").click();
+  await page
+    .getByRole("heading", { name: "The Dark Knight", exact: true })
+    .waitFor({ timeout: 10_000 });
+  await page.locator(".reel-choice", { hasText: "Seen it" }).click();
+  const submittedStrip = page.locator(".reel-score-strip");
+  await submittedStrip.waitFor({ timeout: 10_000 });
+  check(
+    "a second member Seen it opens the score strip on its movie",
+    await submittedStrip.getByLabel("Score for The Dark Knight").isVisible(),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page, 300);
+  check("mobile score strip stays visible", await submittedStrip.isVisible());
+  await assertNoOverflow(page, "score strip has no horizontal overflow on mobile");
+  await assertTargets(page, "mobile score strip controls are 44px targets", [
+    ".reel-score-strip .btn",
+  ]);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await setRangeValue(submittedStrip.getByLabel("Score for The Dark Knight"), "8.5");
+  const submittedScore = waitForListWrite(page, "PUT");
+  await submittedStrip.getByRole("button", { name: "Save score" }).click();
+  await submittedScore;
+  await submittedStrip.waitFor({ state: "detached", timeout: 10_000 });
+  check(
+    "saving the strip score closes it without revealing the round",
+    (await page.locator(".reel-result").count()) === 0,
+  );
+
+  await page.goto(`${base}/list`, { waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "My list", level: 1 }).waitFor({ timeout: 10_000 });
+  await page
+    .locator(".personal-card")
+    .filter({ hasText: "The Dark Knight" })
+    .waitFor({ timeout: 10_000 });
+  check(
+    "lobby Seen it submit updates My list to Watched with the score",
+    (await wantSection.locator(".list-section-count").innerText()).trim() === "0" &&
+      (await seenSection.locator(".list-section-count").innerText()).trim() === "1" &&
+      (await watchedSection.locator(".list-section-count").innerText()).trim() === "2" &&
+      (
+        await watchedSection
+          .locator(".personal-card")
+          .filter({ hasText: "The Dark Knight" })
+          .innerText()
+      ).includes("8.5"),
+  );
+  check(
+    "lobby Seen it Skip leaves the existing Seen entry unscored",
+    (await seenSection.locator(".personal-card").innerText()).includes("Inception") &&
+      !(await seenSection.locator(".personal-card").innerText()).includes("Your score"),
+  );
+  await settle(page);
+  await page.screenshot({ path: `${out}/05-list-after-lobby.png`, fullPage: true });
+  await partnerContext.close();
+
+  const claimerContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const claimer = await claimerContext.newPage();
+  watch(claimer, "list claimer");
+  await register(claimer, claimerUsername);
+  const claimerHeaders = await csrfHeaders(claimerContext);
+  const seedClaimerEntry = async (movieId, body) => {
+    const response = await claimerContext.request.put(`${base}/api/me/list/${movieId}`, {
+      headers: claimerHeaders,
+      data: body,
+    });
+    if (!response.ok()) {
+      throw new Error(`PUT /api/me/list/${movieId}: ${response.status()} ${await response.text()}`);
+    }
+  };
+  await seedClaimerEntry(darkKnightId, { status: "want_to_watch" });
+  await seedClaimerEntry(interstellarId, { status: "watched", score: 9.0 });
+
+  const guestContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const guestPage = await guestContext.newPage();
+  watch(guestPage, "list guest");
+  await guestPage.goto(`${base}/start`, { waitUntil: "networkidle" });
+  await guestPage.getByLabel("Display name", { exact: true }).fill("Riley");
+  await guestPage.getByRole("button", { name: /Open a room/i }).click();
+  await guestPage.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+  const guestLobbyId = new URL(guestPage.url()).pathname.split("/").pop();
+  lobbyIds.push(guestLobbyId);
+  setLobbyPool(guestLobbyId, [inceptionId, darkKnightId, interstellarId]);
+  await guestPage.getByText("What should we watch?").waitFor({ timeout: 10_000 });
+  await guestPage.getByRole("button", { name: /you, waiting/ }).click();
+  await guestPage.getByRole("button", { name: /Start the night|Start with/i }).click();
+  await guestPage.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
+
+  for (const [index, title] of ["Inception", "The Dark Knight", "Interstellar"].entries()) {
+    await guestPage.getByRole("heading", { name: title, exact: true }).waitFor({ timeout: 10_000 });
+    await guestPage.locator(".reel-choice", { hasText: "Seen it" }).click();
+    await guestPage.getByText("Not everyone was in.").waitFor({ timeout: 10_000 });
+    check(
+      `guest Seen it for ${title} shows no score strip`,
+      (await guestPage.locator(".reel-score-strip").count()) === 0 &&
+        (await guestPage.getByLabel(`Score for ${title}`).count()) === 0,
+    );
+    if (index < 2) {
+      const nextTitle = ["Inception", "The Dark Knight", "Interstellar"][index + 1];
+      await guestPage
+        .getByRole("heading", { name: nextTitle, exact: true })
+        .waitFor({ timeout: 10_000 });
+    }
+  }
+
+  await guestPage.getByText("Save this night").click();
+  await guestPage.waitForURL(/\/auth\?next=/, { timeout: 10_000 });
+  await guestPage.getByLabel(/^Username( or email)?$/).fill(claimerUsername);
+  await guestPage.getByLabel("Password", { exact: true }).fill("testpass123");
+  await guestPage.getByRole("button", { name: "Sign in", exact: true }).click();
+  await guestPage.waitForURL(new RegExp(`/lobby/${guestLobbyId}$`), { timeout: 15_000 });
+  await guestPage.goto(`${base}/list`, { waitUntil: "networkidle" });
+  await guestPage.getByRole("heading", { name: "My list", level: 1 }).waitFor({ timeout: 10_000 });
+  const guestWant = guestPage.getByRole("region", { name: "Want to watch" });
+  const guestSeen = guestPage.getByRole("region", { name: "Seen" });
+  const guestWatched = guestPage.getByRole("region", { name: "Watched" });
+  await guestSeen.locator(".personal-card").first().waitFor({ timeout: 10_000 });
+  const guestSeenText = (await guestSeen.locator(".personal-card").allInnerTexts()).join(" ");
+  check(
+    "guest claim merges absent and want-to-watch seen movies into Seen",
+    (await guestWant.locator(".list-section-count").innerText()).trim() === "0" &&
+      (await guestWant.locator(".list-empty-hint").isVisible()) &&
+      (await guestSeen.locator(".list-section-count").innerText()).trim() === "2" &&
+      guestSeenText.includes("Inception") &&
+      guestSeenText.includes("The Dark Knight"),
+  );
+  check(
+    "guest claim preserves an existing watched score without downgrade",
+    (await guestWatched.locator(".list-section-count").innerText()).trim() === "1" &&
+      (await guestWatched.locator(".personal-card").innerText()).includes("Interstellar") &&
+      (await guestWatched.locator(".personal-card-score").innerText()).includes("9.0"),
+  );
+  await settle(guestPage);
+  await runAxe(guestPage, "claimed guest My list");
+  await guestPage.screenshot({ path: `${out}/06-guest-claim-list.png`, fullPage: true });
+  await guestContext.close();
+  await claimerContext.close();
+
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
   completed = true;
 } finally {
   try {
+    deleteLobbies(lobbyIds);
     deleteGroups(groups.map((group) => group.id));
-    deleteUsers([username]);
+    deleteUsers([username, claimerUsername]);
   } finally {
     await browser.close();
   }
