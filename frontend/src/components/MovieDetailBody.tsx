@@ -102,7 +102,8 @@ export function MovieDetailBody({
             </div>
           </div>
 
-          <div className="detail-body">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable detail body needs keyboard focus */}
+          <section className="detail-body" aria-label="Movie details" tabIndex={0}>
             {personalActions ? (
               <section className="detail-section personal-detail-section">
                 <h3>My list</h3>
@@ -141,7 +142,7 @@ export function MovieDetailBody({
             {detail ? <WhereToWatch watch={detail.watch} /> : null}
 
             {afterWatch}
-          </div>
+          </section>
 
           <div className="detail-footer">{footer}</div>
         </Dialog.Popup>
