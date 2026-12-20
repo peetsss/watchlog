@@ -8,7 +8,7 @@ import {
   personalEntryToView,
 } from "./model/personal";
 import { personalKeys } from "./query-keys";
-import { invalidatePersonalList, retryUnlessDenied } from "./query-policy";
+import { invalidatePersonalSurfaces, retryUnlessDenied } from "./query-policy";
 
 type ApiPersonalEntry = components["schemas"]["PersonalEntry"];
 type ApiPersonalEntryList = components["schemas"]["PersonalEntryList"];
@@ -75,7 +75,7 @@ export function useSetPersonalEntry() {
       queryClient.setQueryData<PersonalEntryView[]>(personalKeys.list(), (entries) =>
         entries ? [entry, ...entries.filter((item) => item.movie.id !== entry.movie.id)] : entries,
       );
-      invalidatePersonalList(queryClient);
+      invalidatePersonalSurfaces(queryClient, entry.movie.id);
     },
   });
 }
@@ -88,7 +88,7 @@ export function useDeletePersonalEntry() {
       queryClient.setQueryData<PersonalEntryView[]>(personalKeys.list(), (entries) =>
         entries?.filter((item) => item.movie.id !== movieId),
       );
-      invalidatePersonalList(queryClient);
+      invalidatePersonalSurfaces(queryClient, movieId);
     },
   });
 }

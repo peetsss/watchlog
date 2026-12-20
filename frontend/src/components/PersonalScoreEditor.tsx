@@ -9,11 +9,13 @@ export function PersonalScoreEditor({
   initialScore,
   onSave,
   onCancel,
+  cancelLabel = "Cancel",
 }: {
   movieTitle: string;
   initialScore: number;
   onSave: (score: number) => Promise<void>;
   onCancel: () => void;
+  cancelLabel?: string;
 }) {
   const inputId = useId();
   const [value, setValue] = useState(initialScore);
@@ -70,7 +72,7 @@ export function PersonalScoreEditor({
       ) : null}
       <div className="personal-score-actions">
         <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={saving}>
-          Cancel
+          {cancelLabel}
         </Button>
         <Button type="submit" size="sm" disabled={saving}>
           {saving ? (

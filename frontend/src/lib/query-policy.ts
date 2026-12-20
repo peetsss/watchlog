@@ -54,6 +54,11 @@ export function invalidatePersonalList(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: personalKeys.list() });
 }
 
+export function invalidatePersonalSurfaces(queryClient: QueryClient, movieId: number): void {
+  invalidatePersonalList(queryClient);
+  void queryClient.invalidateQueries({ queryKey: movieKeys.detail(movieId) });
+}
+
 export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: string): void {
   for (const queryKey of [
     groupKeys.detail(groupId),

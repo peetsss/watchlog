@@ -1,5 +1,5 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
-import { StrictMode } from "react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode, useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const prefetchDetail = vi.hoisted(() => vi.fn());
@@ -11,13 +11,31 @@ vi.mock("../../lib/movie-detail-loader", () => ({
   prefetchMovieDetailSheet: prefetchDetail,
 }));
 
+const apiMocks = vi.hoisted(() => ({
+  GET: vi.fn(),
+  PUT: vi.fn(),
+  DELETE: vi.fn(),
+  POST: vi.fn(),
+  PATCH: vi.fn(),
+}));
+
+vi.mock("../../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/api")>();
+  return {
+    ...actual,
+    api: { ...actual.api, ...apiMocks },
+  };
+});
+
 import { lobbyToView } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
-import { lobbyState, movieSummary } from "../../test/fixtures";
-import { renderWithProviders } from "../../test/render";
+import { movieKeys, personalKeys } from "../../lib/query-keys";
+import { lobbyState, movieSummary, personalEntry, playerRef } from "../../test/fixtures";
+import { createTestQueryClient, renderWithProviders } from "../../test/render";
 import { PlayingRoom } from "./PlayingRoom";
 
 type Send = (action: LobbyAction, payload?: LobbyActionPayload) => Promise<boolean>;
+type LobbyState = ReturnType<typeof lobbyState>;
 
 function renderRoom({
   revealed,
@@ -203,5 +221,202 @@ describe("PlayingRoom auto-advance", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+function defaultReduce(
+  state: LobbyState,
+  action: LobbyAction,
+  payload?: LobbyActionPayload,
+): LobbyState {
+  if (action === "vote" && payload?.choice) {
+    return { ...state, version: state.version + 1, viewer_vote: payload.choice };
+  }
+  return state;
+}
+
+function InteractiveRoom({
+  initial,
+  reduce = defaultReduce,
+  onSend,
+}: {
+  initial: LobbyState;
+  reduce?: (state: LobbyState, action: LobbyAction, payload?: LobbyActionPayload) => LobbyState;
+  onSend?: (action: LobbyAction, payload?: LobbyActionPayload) => void;
+}) {
+  const [state, setState] = useState(initial);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const send = useCallback<Send>(
+    async (action, payload = {}) => {
+      setPendingAction(action);
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      onSend?.(action, payload);
+      setState((current) => reduce(current, action, payload));
+      setPendingAction(null);
+      return true;
+    },
+    [onSend, reduce],
+  );
+  return (
+    <PlayingRoom
+      lobby={lobbyToView(state)}
+      send={send}
+      pendingAction={pendingAction}
+      onOpenFilm={vi.fn()}
+    />
+  );
+}
+
+function renderInteractiveRoom({
+  overrides = {},
+  reduce,
+  onSend,
+}: {
+  overrides?: Partial<LobbyState>;
+  reduce?: (state: LobbyState, action: LobbyAction, payload?: LobbyActionPayload) => LobbyState;
+  onSend?: (action: LobbyAction, payload?: LobbyActionPayload) => void;
+} = {}) {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(personalKeys.list(), []);
+  queryClient.setQueryData(movieKeys.detail(1), {});
+  const initial = lobbyState({
+    viewer_vote: null,
+    revealed: false,
+    current_movie: movieSummary({ id: 1, title: "Inception" }),
+    players: [playerRef()],
+    viewer_id: "player-1",
+    ...overrides,
+  });
+  renderWithProviders(<InteractiveRoom initial={initial} reduce={reduce} onSend={onSend} />, {
+    queryClient,
+  });
+  return { queryClient };
+}
+
+describe("PlayingRoom Seen it score strip", () => {
+  beforeEach(() => {
+    apiMocks.PUT.mockReset();
+  });
+
+  it("shows the strip after a member Seen it vote and saves a watched score", async () => {
+    apiMocks.PUT.mockResolvedValue({
+      data: personalEntry({
+        movie: movieSummary({ id: 1, title: "Inception" }),
+        status: "watched",
+        score: 8.5,
+      }),
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const { queryClient } = renderInteractiveRoom();
+
+    expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+
+    const range = await screen.findByLabelText("Score for Inception");
+    expect(screen.getByRole("region", { name: "Score Inception" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Skip" })).toBeVisible();
+    await waitFor(() => {
+      expect(queryClient.getQueryState(personalKeys.list())?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(movieKeys.detail(1))?.isInvalidated).toBe(true);
+    });
+
+    fireEvent.change(range, { target: { value: "8.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save score" }));
+
+    await waitFor(() => {
+      expect(apiMocks.PUT).toHaveBeenCalledWith("/api/me/list/{movie_id}", {
+        params: { path: { movie_id: 1 } },
+        body: { status: "watched", score: 8.5 },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("closes on Skip and does not reopen for the same movie", async () => {
+    renderInteractiveRoom();
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByLabelText("Score for Inception");
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(screen.queryByLabelText("Score for Inception")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /I'm in/ }));
+    await screen.findByText(/You chose “I'm in”/);
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByText(/You chose “Seen it”/);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    });
+    expect(apiMocks.PUT).not.toHaveBeenCalled();
+  });
+
+  it("closes when the room moves to another movie", async () => {
+    renderInteractiveRoom({
+      reduce: (state, action, payload) => {
+        if (action === "advance") {
+          return {
+            ...state,
+            version: state.version + 1,
+            pool_index: 2,
+            round_number: 3,
+            current_movie: movieSummary({ id: 2, tmdb_id: 155, title: "The Dark Knight" }),
+            viewer_vote: null,
+          };
+        }
+        return defaultReduce(state, action, payload);
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByLabelText("Score for Inception");
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip this movie" }));
+
+    await screen.findByRole("heading", { name: "The Dark Knight" });
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Score for Inception")).not.toBeInTheDocument();
+    });
+  });
+
+  it("never appears for guests", async () => {
+    renderInteractiveRoom({
+      overrides: {
+        players: [playerRef({ is_guest: true })],
+        viewer_id: "player-1",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByText(/You chose “Seen it”/);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    });
+    expect(apiMocks.PUT).not.toHaveBeenCalled();
+  });
+
+  it("does not show when the Seen it vote reveals the round", async () => {
+    const { queryClient } = renderInteractiveRoom({
+      reduce: (state, action, payload) => {
+        if (action === "vote" && payload?.choice === "watched") {
+          return {
+            ...state,
+            version: state.version + 1,
+            viewer_vote: "watched",
+            revealed: true,
+            shortlisted: false,
+          };
+        }
+        return defaultReduce(state, action, payload);
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByText("Not everyone was in.");
+
+    expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(queryClient.getQueryState(personalKeys.list())?.isInvalidated).toBe(true);
+    });
   });
 });

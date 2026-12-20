@@ -21,6 +21,7 @@ import {
   invalidateNightLeft,
   invalidateNightStarted,
   invalidatePersonalList,
+  invalidatePersonalSurfaces,
   invalidateSession,
   retryUnlessDenied,
   retryUnlessUnavailable,
@@ -103,6 +104,15 @@ describe("query policy", () => {
     invalidatePersonalList(client);
 
     expect(invalidatedKeys(client)).toEqual([personalKeys.list()]);
+  });
+
+  it("invalidates the personal list and movie detail surfaces", () => {
+    const client = queryClient();
+    vi.spyOn(client, "invalidateQueries");
+
+    invalidatePersonalSurfaces(client, 7);
+
+    expect(invalidatedKeys(client)).toEqual([personalKeys.list(), movieKeys.detail(7)]);
   });
 
   it("invalidates the full group film-added key set", () => {

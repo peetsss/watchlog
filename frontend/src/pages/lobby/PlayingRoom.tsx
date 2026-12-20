@@ -1,15 +1,19 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, Eye, Info, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import { MovieRatings } from "../../components/MovieRatings";
+import { PersonalScoreEditor } from "../../components/PersonalScoreEditor";
 import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView, LobbyVote } from "../../lib/adapters";
 import { VOTE_TO_API } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { useMovieDetail } from "../../lib/api-movies";
+import { useSetPersonalEntry } from "../../lib/api-personal";
 import { cx } from "../../lib/cx";
 import { prefetchMovieDetailSheet } from "../../lib/movie-detail-loader";
+import { invalidatePersonalSurfaces } from "../../lib/query-policy";
 import { ROOM_BACKDROP_SIZES, tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
 import { useOverlayOpen } from "../../state/Overlay";
 import "./reel.css";
@@ -50,16 +54,59 @@ export function PlayingRoom({
 }) {
   const movie = lobby.currentMovie;
   const movieDetail = useMovieDetail(movie?.id ?? null);
+  const queryClient = useQueryClient();
+  const setEntry = useSetPersonalEntry();
   const overlayOpen = useOverlayOpen();
   const votingRef = useRef(false);
   const autoAdvanceTimer = useRef<number | null>(null);
   const scheduledReveal = useRef<string | null>(null);
   const sendRef = useRef(send);
   const [backdropLoadedId, setBackdropLoadedId] = useState<number | null>(null);
+  const pendingSeenMovieId = useRef<number | null>(null);
+  const dismissedScoreMovies = useRef(new Set<number>());
+  const scoreMovieKey = `${lobby.poolIndex}:${movie?.id ?? ""}`;
+  const scoreMovieKeyRef = useRef(scoreMovieKey);
+  const [scoreMovieId, setScoreMovieId] = useState<number | null>(null);
+  const viewerPlayer = lobby.players.find((player) => player.id === lobby.viewerId);
+  const viewerIsMember = viewerPlayer !== undefined && !viewerPlayer.isGuest;
 
   useEffect(() => {
     sendRef.current = send;
   }, [send]);
+
+  useEffect(() => {
+    if (scoreMovieKeyRef.current === scoreMovieKey) return;
+    scoreMovieKeyRef.current = scoreMovieKey;
+    setScoreMovieId(null);
+    pendingSeenMovieId.current = null;
+  }, [scoreMovieKey]);
+
+  useEffect(() => {
+    if (lobby.revealed) setScoreMovieId(null);
+  }, [lobby.revealed]);
+
+  useEffect(() => {
+    const pendingMovieId = pendingSeenMovieId.current;
+    if (pendingMovieId === null || pendingMovieId !== movie?.id) return;
+    if (!viewerIsMember) {
+      pendingSeenMovieId.current = null;
+      return;
+    }
+    if (lobby.viewerVote !== "seen") {
+      if (lobby.revealed) {
+        pendingSeenMovieId.current = null;
+        setScoreMovieId(null);
+      }
+      return;
+    }
+    pendingSeenMovieId.current = null;
+    invalidatePersonalSurfaces(queryClient, pendingMovieId);
+    if (lobby.revealed || dismissedScoreMovies.current.has(pendingMovieId)) {
+      setScoreMovieId(null);
+      return;
+    }
+    setScoreMovieId(pendingMovieId);
+  }, [lobby.revealed, lobby.viewerVote, movie?.id, queryClient, viewerIsMember]);
 
   useEffect(() => {
     if (pendingAction !== "vote") votingRef.current = false;
@@ -89,15 +136,20 @@ export function PlayingRoom({
   const castVote = useCallback(
     (choice: LobbyVote) => {
       if (!movie || lobby.revealed || lobby.viewerVote === choice || votingRef.current) return;
+      const targetMovieId = movie.id;
+      pendingSeenMovieId.current = viewerIsMember && choice === "seen" ? targetMovieId : null;
       votingRef.current = true;
       void send("vote", {
-        movie_id: movie.id,
+        movie_id: targetMovieId,
         choice: VOTE_TO_API[choice],
       }).then((ok) => {
-        if (!ok) votingRef.current = false;
+        if (!ok) {
+          votingRef.current = false;
+          if (pendingSeenMovieId.current === targetMovieId) pendingSeenMovieId.current = null;
+        }
       });
     },
-    [lobby.revealed, lobby.viewerVote, movie, send],
+    [lobby.revealed, lobby.viewerVote, movie, send, viewerIsMember],
   );
 
   useEffect(() => {
@@ -143,6 +195,20 @@ export function PlayingRoom({
       autoAdvanceTimer.current = null;
     }
     void send("next-round");
+  };
+  const showScoreStrip = viewerIsMember && !reveal && scoreMovieId === movie.id;
+  const saveScore = async (score: number) => {
+    await setEntry.mutateAsync({
+      target: { movieId: movie.id },
+      status: "watched",
+      score,
+    });
+    dismissedScoreMovies.current.add(movie.id);
+    setScoreMovieId(null);
+  };
+  const skipScore = () => {
+    dismissedScoreMovies.current.add(movie.id);
+    setScoreMovieId(null);
   };
 
   const backdropReady = backdropLoadedId === movie.id;
@@ -313,6 +379,21 @@ export function PlayingRoom({
                     ? `You chose “${VOTE_LABEL[myVote]}”. You can change it until the reveal.`
                     : "A unanimous yes puts it on the shortlist. Votes reveal together."}
               </p>
+              {showScoreStrip ? (
+                <section className="reel-score-strip" aria-label={`Score ${movie.title}`}>
+                  <div className="reel-score-strip-copy">
+                    <span className="section-kicker">Seen it</span>
+                    <p>Want to score it now?</p>
+                  </div>
+                  <PersonalScoreEditor
+                    movieTitle={movie.title}
+                    initialScore={8}
+                    onSave={saveScore}
+                    onCancel={skipScore}
+                    cancelLabel="Skip"
+                  />
+                </section>
+              ) : null}
             </>
           ) : (
             <div
