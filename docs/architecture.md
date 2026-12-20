@@ -104,7 +104,8 @@ cannot be claimed. Registration or login claims automatically:
 
 - seats become member seats; ready flags, votes and pick sets merge, with
   duplicates dropped; ready open rooms rebuild their pool from the updated
-  seated signed-in members;
+  seated signed-in members. Claiming locks the guest first, then all of its
+  lobbies in sorted UUID order, before merging seats and the guest seen log;
 - guest seen log rows merge into the member's personal entries in the same
   transaction: an absent entry or `want_to_watch` becomes `seen`, existing
   `seen`/`watched` entries and scores stay untouched, and the guest rows are
@@ -148,7 +149,18 @@ authority for the retrieval tables.
 
 Constraints enforce one active lobby per group, one seat per member, unique
 invite hashes, uppercase region codes, valid statuses and offer types, and that
-open lobbies never enable group taste.
+open lobbies never enable group taste. Migration `000p` backfills canonical
+personal entries from legacy reviews (latest score per member and movie), copies
+comments/spoilers/timestamps into `group_comments`, and recomputes stored
+`group_movies.status` from active members' canonical personal scores before
+dropping `reviews`. Its downgrade restores reviews only from preserved
+`group_comments` rows joined to the member's current canonical `watched` scored
+personal entry for that film (including members who later left the group); it
+cannot restore a review whose personal entry was later unscored or deleted and
+does not synthesize reviews for post-upgrade scores without a preserved group
+comment. Migration `000r` defaults existing group lobbies to group and member
+taste on, open lobbies to member taste only, and enforces the open-room check
+constraint.
 ![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
 
 `movies.search_vector`, `genres_arr` and `release_year` are maintained by
@@ -213,9 +225,16 @@ votes, reveals or winners.
   Open rooms rebuild while `ready` whenever seated participants change (join,
   non-host leave, guest-claim conversion or seat merge) or the host changes
   Players' taste; restart carries the previous switch and seats and computes a
-  fresh pool. Personal-list edits made outside the room do not trigger a live
-  rebuild; they are picked up by the next rebuild or start. At start, an open
-  room recomputes its pool once from the final remaining players (after unready
+  fresh pool. Synchronous eviction paths — account deletion, admin disable and
+  expired-guest cleanup — also rebuild a ready open room after seat removal
+  with the same selection rules (remaining seated active members, Players'
+  taste switch, always-on seen/watched exclusions, on-demand taste vectors)
+  using the configured embedding model/digest and pool options; deleted lobbies
+  are unchanged, guests contribute nothing, and account deletion removes seats
+  before its personal-entry deletion so the rebuild sees the post-removal seat
+  set. Personal-list edits made outside the room do not trigger a live rebuild;
+  they are picked up by the next rebuild or start. At start, an open room
+  recomputes its pool once from the final remaining players (after unready
   non-hosts are removed) with the current switch and exclusions, then freezes;
   a group room keeps its creation-time pool without ideas. With ideas, matching
   titles and filters lead the deck and their fill/top-up uses the room's current
@@ -326,12 +345,26 @@ votes, reveals or winners.
   state changes recompute affected groups in deterministic sorted order and can
   promote or demote. Manual group-film status updates remain available; the next
   threshold recomputation overwrites them.
-- Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
-  (`lock_active_guest`). `lobby_intents.py` opens one `LobbyUnit`, runs one
-  transition, projects state and commits once; the unit writes group winners to
-  the watchlist inside that transaction, publishes recorded outcomes after the
-  commit, and runs recorded post-commit effects (finalist and winner prefetch)
-  best-effort after the commit.
+- Lobby writes take row locks in one order: **Guest → Group → Lobby →
+  PersonalEntry**, with `GuestSeenEntry` rows locked after `PersonalEntry`.
+  Multiple groups or lobbies are always locked in deterministic sorted UUID
+  order. Personal-list writes (My list local/TMDB set, delete and group score
+  upsert) lock the affected active-member groups sorted first, then the
+  personal entry, then recompute those already-locked groups; automatic
+  no-score paths (group add `want_to_watch`, lobby Seen it, guest-claim merge)
+  run only after their group/lobby/guest locks are held. Guest writers lock the
+  guest via `lock_active_guest`; guest claim locks the guest, then all its
+  lobbies sorted, before merging personal and guest seen entries. Account
+  deletion locks affected groups sorted, evicts from lobbies sorted, deletes
+  personal entries/comments/memberships/search events, recomputes the locked
+  groups and deletes the user; admin disable recomputes groups before evicting
+  lobbies; expired-guest cleanup locks the guest then its lobbies sorted.
+  `lobby_intents.py` opens one `LobbyUnit`, runs one transition (actions needing
+  settings dispatch through registered `LobbyCommand` settings handlers),
+  projects state and commits once; the unit writes group winners to the
+  watchlist inside that transaction, publishes recorded outcomes after the
+  commit, and runs recorded post-commit effects (Group winner, finalist and
+  winner prefetch) best-effort after the commit.
 - Writers return their events on `SaveOutcome`; `LobbyUnit.record()` owns them,
   so an outer rollback discards them with the transaction. `LobbyRestarted` is
   returned by the restart outcome and recorded the same way. `LobbyUnit`
@@ -420,9 +453,11 @@ metadata for `/`) before serving the shell.
 - Tokens are single-use and SHA-256 hashed; a new token invalidates the previous
   one. TTLs: verify 24 h, reset 1 h, email change 24 h. Email changes apply only
   after confirmation. Export is self-serve JSON and carries groups, personal
-  entries and preserved group comments; deletion is support-assisted, removes
-  personal entries and group comments, recomputes affected groups in sorted lock
-  order and keeps last-member protection.
+  entries and preserved group comments; deletion is support-assisted, locks
+  affected groups sorted, evicts lobbies sorted (rebuilding ready open-room
+  pools from the remaining seats), removes personal entries and group comments,
+  recomputes the locked groups in sorted order and keeps last-member
+  protection.
 
 ## 10. TMDB and watch availability
 
