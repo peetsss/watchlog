@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="960" height="620" viewBox="0 0 960 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="identity-sessions-dark-title identity-sessions-dark-desc">
         <title id="identity-sessions-dark-title">watchlog identity and session states</title>
-        <desc id="identity-sessions-dark-desc">Three session kinds: anonymous for CSRF bootstrap, guest for a display-name room seat, and member for an account. Login, registration and guest creation rotate the session; claiming a guest merges the seat into the member account. Logout deletes the current session, expiry returns a guest to anonymous, and password reset or change revokes every member session.</desc>
+        <desc id="identity-sessions-dark-desc">Three session kinds: anonymous for CSRF bootstrap, guest for a display-name room seat, and member for an account. Login, registration and guest creation rotate the session; claiming a guest merges the seat, votes and guest seen log into the member account, resolving personal entries without downgrades and rolling back on failure. Logout deletes the current session, expiry returns a guest to anonymous, and password reset or change revokes every member session.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -30,7 +30,7 @@
         <text x="321" y="260" fill="#739fdf" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">guest start</text>
 
         <rect x="586" y="252" width="84" height="14" rx="2" fill="#2d3142"/>
-        <text x="628" y="262" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">claim seat</text>
+        <text x="628" y="262" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">claim · merge</text>
 
         <rect x="248" y="332" width="92" height="14" rx="2" fill="#2d3142"/>
         <text x="294" y="342" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">expiry · logout</text>
@@ -72,8 +72,8 @@
         <rect x="280" y="468" width="400" height="82" rx="6" fill="rgba(240,138,89,0.05)" stroke="rgba(240,138,89,0.45)" stroke-width="0.8"/>
         <text x="300" y="490" fill="#f08a59" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">CLAIM</text>
         <text x="300" y="510" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Ready flags, votes and pick sets merge into the member seat.</text>
-        <text x="300" y="528" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">A claimed guest host becomes the host of the surviving seat.</text>
-        <text x="300" y="544" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">The guest row is marked claimed and never reused.</text>
+        <text x="300" y="528" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Guest seen log merges without downgrading personal entries.</text>
+        <text x="300" y="544" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">The host survives; the guest row is marked claimed and never reused.</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="576" x2="920" y2="576" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>

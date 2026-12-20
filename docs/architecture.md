@@ -104,9 +104,14 @@ cannot be claimed. Registration or login claims automatically:
 
 - seats become member seats; ready flags, votes and pick sets merge, with
   duplicates dropped;
+- guest seen log rows merge into the member's personal entries in the same
+  transaction: an absent entry or `want_to_watch` becomes `seen`, existing
+  `seen`/`watched` entries and scores stay untouched, and the guest rows are
+  deleted;
 - a guest host becomes the surviving host;
 - the row is marked claimed with a non-null expiry and never reused. A failed
-  claim aborts auth before rotation, so the seat can be retried.
+  claim rolls back seats, votes and seen merges and aborts auth before rotation,
+  so the seat can be retried.
 
 ## 5. Data model
 
@@ -117,6 +122,10 @@ authority for the retrieval tables.
 
 - **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
   `group_movies`, `reviews`.
+- **Personal list** — `personal_entries` (one per member and movie: status
+  `want_to_watch`/`seen`/`watched`, score only on `watched`) and
+  `guest_seen_entries` (one per guest and movie, no score or status; cascades
+  with the guest, expires with it and merges into personal entries on claim).
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
 - **Search** — `search_events` for query, click and add analytics.
@@ -204,6 +213,16 @@ votes, reveals or winners.
   The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
   finalist, up to 10.
+- A signed-in member's accepted `watched` (“Seen it”) vote ensures a personal
+  `seen` entry in the same lobby transaction: an absent entry is created,
+  `want_to_watch` promotes to `seen`, and existing `seen`/`watched` entries and
+  scores are untouched. A guest's accepted `watched` vote writes a
+  `guest_seen_entries` row in the same transaction. Rejected or invalid votes
+  write nothing, changing a vote away from Seen it keeps the entry, and the
+  vote response and `LobbyState` shape stay unchanged. The SPA shows a signed-in
+  member a skippable inline 1–10 score strip on the current movie after the
+  accepted vote; submitting writes `watched` plus score, skipping leaves the
+  entry as is, and it closes on skip, submit, reveal or movie change.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
   finalists or an exhausted pool enters the final round; no finalists finishes
   with no winners.
@@ -419,7 +438,7 @@ snapshot, never a live list render.
 | `email.dispatch_outbox` | 5 s | Enqueue pending mail |
 | `email.cleanup_tokens` | hourly :15 | Prune tokens 7 days after expiry/use |
 | `email.cleanup_outbox` | daily 03:30 | Prune old sent/failed rows |
-| `guests.cleanup_expired` | 5 min | Delete expired guests; transfer host or delete hostless rooms |
+| `guests.cleanup_expired` | 5 min | Delete expired guests (cascading their guest seen log); transfer host or delete hostless rooms |
 | `guests.cleanup_lobbies` | 15 min | Delete open rooms idle 24 h |
 | `watch.refresh_stale` | daily 04:00 | Refresh stale group-watchlist data |
 | `watch.prefetch_active_finalists` | 2 min | Warm live final-round and winner watch data |
@@ -481,3 +500,9 @@ one Redis; WebSockets are best-effort with REST recovery.
   unanimous pick. A group entry won by a movie night is labeled **Winner · date**;
   multiple winners from one movie night share the same label and date, and
   manual entries keep their member credit.
+- **Personal list / personal entry** — a member-owned private record for one
+  movie with status `want_to_watch`, `seen` or `watched`, and a 1–10 score only
+  when `watched`; a lobby “Seen it” vote ensures `seen` without downgrading.
+- **Guest seen log** — temporary guest-owned seen-only rows written by lobby
+  “Seen it” votes; they expire with the guest and merge into personal entries
+  when the guest claims an account.

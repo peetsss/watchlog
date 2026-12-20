@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="960" height="760" viewBox="0 0 960 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="data-model-dark-title data-model-dark-desc">
         <title id="data-model-dark-title">watchlog data model</title>
-        <desc id="data-model-dark-desc">The watchlog tables grouped into identity and groups, lobby, and mail and availability. Users join groups through memberships, groups keep watchlist rows and reviews, lobbies seat users or guests, hold waiting-room ideas, votes, multiple picks per player and a JSONB winners list, and watch snapshots normalise offers per movie and region.</desc>
+        <desc id="data-model-dark-desc">The watchlog tables grouped into identity and groups, lobby, personal list, and mail and availability. Users join groups through memberships, groups keep watchlist rows and reviews, lobbies seat users or guests, hold waiting-room ideas, votes, multiple picks per player and a JSONB winners list, personal entries and the guest seen log record Seen it votes, and watch snapshots normalise offers per movie and region.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -20,9 +20,14 @@
         <text x="743" y="73" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">LOBBY</text>
 
         <!-- Zone: mail and availability -->
-        <rect x="30" y="380" width="900" height="260" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <rect x="30" y="380" width="900" height="140" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
         <rect x="380" y="384" width="200" height="12" rx="2" fill="#2d3142"/>
         <text x="480" y="393" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">MAIL + WATCH AVAILABILITY</text>
+
+        <!-- Zone: personal list -->
+        <rect x="30" y="536" width="900" height="104" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+        <rect x="380" y="540" width="200" height="12" rx="2" fill="#2d3142"/>
+        <text x="480" y="549" fill="#949eb2" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">PERSONAL LIST</text>
 
         <!-- Edges -->
         <path d="M 200,140 H 234 Q 242,140 242,148 V 182 Q 242,190 250,190"
@@ -141,6 +146,20 @@
           <text x="672" y="450" fill="#f5f5f5" font-size="10" font-weight="600" font-family="'Geist', sans-serif">movie_watch_providers</text>
           <text x="672" y="466" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">movie_id · region · type</text>
           <text x="672" y="478" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">provider · logo · priority</text>
+        </g>
+
+        <!-- Tables: personal list -->
+        <g>
+          <rect x="120" y="560" width="210" height="60" rx="5" fill="#2d3142" stroke="#739fdf" stroke-width="1"/>
+          <text x="132" y="580" fill="#f5f5f5" font-size="10" font-weight="600" font-family="'Geist', sans-serif">personal_entries</text>
+          <text x="132" y="596" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">user_id · movie_id (unique)</text>
+          <text x="132" y="608" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">status · score 1-10 · timestamps</text>
+        </g>
+        <g>
+          <rect x="600" y="560" width="230" height="60" rx="5" fill="#2d3142" stroke="#bfc0c0" stroke-width="1"/>
+          <text x="612" y="580" fill="#f5f5f5" font-size="10" font-weight="600" font-family="'Geist', sans-serif">guest_seen_entries</text>
+          <text x="612" y="596" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">guest_id · movie_id (unique)</text>
+          <text x="612" y="608" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">temporary seen log · no score</text>
         </g>
 
         <!-- Same-transaction link -->

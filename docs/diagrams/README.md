@@ -16,10 +16,10 @@ paths listed below are the authority if a diagram and the code disagree.
 | [`architecture-runtime-dark.svg`](architecture-runtime-dark.svg) · [HTML](architecture-runtime-dark.html) | Runtime topology: browser → proxy → FastAPI, PostgreSQL, Redis, Celery and the external TMDB/Resend edge. |
 | [`architecture-frontend-dark.svg`](architecture-frontend-dark.svg) · [HTML](architecture-frontend-dark.html) | Frontend shell flow: shared routes → shell serving → boot-preload → React SPA → waiting cloud, plus media and metadata policy. |
 | [`dataflow-request-dark.svg`](dataflow-request-dark.svg) · [HTML](dataflow-request-dark.html) | The synchronous request path: middleware, session/CSRF, dependency-resolved viewer, router → service, the service transaction, commit, and the after-commit publish to Redis. |
-| [`identity-sessions-dark.svg`](identity-sessions-dark.svg) · [HTML](identity-sessions-dark.html) | Anonymous, guest and member session states; login, guest start, claim, logout, expiry and password revocation. |
-| [`data-model-dark.svg`](data-model-dark.svg) · [HTML](data-model-dark.html) | The table clusters and the foreign-key edges that carry identity, group, lobby, mail and watch data. |
+| [`identity-sessions-dark.svg`](identity-sessions-dark.svg) · [HTML](identity-sessions-dark.html) | Anonymous, guest and member session states; login, guest start, claim merging the seat, votes and guest seen log into the member's personal list, logout, expiry and password revocation. |
+| [`data-model-dark.svg`](data-model-dark.svg) · [HTML](data-model-dark.html) | The table clusters and the foreign-key edges that carry identity, group, lobby, personal list, mail and watch data, including `personal_entries` and `guest_seen_entries`. |
 | [`lobby-state-dark.svg`](lobby-state-dark.svg) · [HTML](lobby-state-dark.html) | The `ready → playing → final_round → finished` machine, its exits, and who may call each action. |
-| [`dataflow-lobby-dark.svg`](dataflow-lobby-dark.svg) · [HTML](dataflow-lobby-dark.html) | The lobby write and fan-out sequence: action → row lock → pure `Game` transition → saved version → Redis pub/sub → personalised `lobby.state` to every connected client. |
+| [`dataflow-lobby-dark.svg`](dataflow-lobby-dark.svg) · [HTML](dataflow-lobby-dark.html) | The lobby write and fan-out sequence: action → row lock → pure `Game` transition → saved version and Seen it personal seen entry or guest seen log in the vote transaction → Redis pub/sub → personalised `lobby.state` to every connected client. |
 | [`dataflow-group-dark.svg`](dataflow-group-dark.svg) · [HTML](dataflow-group-dark.html) | The group watchlist path: add a movie via TMDB, score in `reviews`, derive `watched` from the member threshold, and project watchlists/home back to the SPA. |
 | [`email-outbox-dark.svg`](email-outbox-dark.svg) · [HTML](email-outbox-dark.html) | The outbox state machine: same-transaction enqueue, dispatch and send leases, attempt ceiling, backoff and fenced completion. |
 | [`watch-availability-dark.svg`](watch-availability-dark.svg) · [HTML](watch-availability-dark.html) | The watch snapshot lifecycle: missing, fresh, stale, failed and backed off, and what each state renders. |
@@ -55,6 +55,7 @@ paths listed below are the authority if a diagram and the code disagree.
   `app/services/viewer_session.py`, `app/services/lobby_store.py`.
 - Identity and sessions: `app/core/sessions.py`, `app/core/session_middleware.py`,
   `app/api/routers/auth.py`, `app/services/auth.py`, `app/services/guest.py`,
+  `app/services/personal_list.py`, `app/models/personal.py`,
   `app/services/viewer_session.py`.
 - Data model: `app/models/`, `alembic/versions/`.
 - Lobby: `app/realtime/ws_lobby.py`, `app/realtime/hub.py`,
@@ -62,7 +63,8 @@ paths listed below are the authority if a diagram and the code disagree.
   `app/services/lobby_membership.py`, `app/services/lobby_actions.py`,
   `app/services/lobby_unit.py`, `app/services/lobby_events.py`,
   `app/services/lobby_store.py`, `app/services/lobby_projection.py`,
-  `app/services/lobby_ideas.py`, `app/domain/lobby/ideas.py`.
+  `app/services/lobby_ideas.py`, `app/domain/lobby/ideas.py`,
+  `app/services/personal_list.py`, `frontend/src/pages/lobby/PlayingRoom.tsx`.
 - Group watchlist: `app/api/routers/groups.py`, `app/services/groups.py`,
   `app/services/group_status.py`, `app/services/group_reads.py`,
   `app/services/movies.py`, `app/services/home.py`.
