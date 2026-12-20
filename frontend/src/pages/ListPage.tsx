@@ -250,6 +250,27 @@ export function ListPage() {
   const wantEntries = entries.filter((entry) => entry.status === "want_to_watch");
   const seenEntries = entries.filter((entry) => entry.status === "seen");
   const watchedEntries = entries.filter((entry) => entry.status === "watched");
+  const sections = [
+    {
+      sectionKey: "want",
+      title: "Want to watch",
+      entries: wantEntries,
+      emptyHint: "Nothing queued yet. Search for a title above or add one from Search.",
+    },
+    {
+      sectionKey: "seen",
+      title: "Seen",
+      entries: seenEntries,
+      emptyHint:
+        "Nothing marked seen yet. Mark a movie Seen when you've watched it, even before scoring.",
+    },
+    {
+      sectionKey: "watched",
+      title: "Watched",
+      entries: watchedEntries,
+      emptyHint: "No scores yet. Give a Seen or Want to watch movie a score from 1 to 10.",
+    },
+  ];
   const searchResults = search.data ?? [];
   const searchFailure = search.error instanceof ApiError ? search.error : null;
 
@@ -305,6 +326,13 @@ export function ListPage() {
       setBusyEntryId(null);
     }
   };
+
+  const startScore = (entry: PersonalEntryView) => {
+    setActionError(null);
+    setScoringEntryId(entry.id);
+  };
+
+  const cancelScore = () => setScoringEntryId(null);
 
   const addFromSearch = async (movie: MovieSearchView) => {
     const target = personalEntryTarget(searchTarget(movie));
@@ -472,54 +500,22 @@ export function ListPage() {
       ) : null}
 
       <div className="list-sections">
-        <PersonalSection
-          sectionKey="want"
-          title="Want to watch"
-          entries={wantEntries}
-          emptyHint="Nothing queued yet. Search for a title above or add one from Search."
-          disabled={actionsDisabled}
-          scoringEntryId={scoringEntryId}
-          onSetStatus={setStatus}
-          onStartScore={(entry) => {
-            setActionError(null);
-            setScoringEntryId(entry.id);
-          }}
-          onCancelScore={() => setScoringEntryId(null)}
-          onSaveScore={saveScore}
-          onRemove={removeEntry}
-        />
-        <PersonalSection
-          sectionKey="seen"
-          title="Seen"
-          entries={seenEntries}
-          emptyHint="Nothing marked seen yet. Mark a movie Seen when you've watched it, even before scoring."
-          disabled={actionsDisabled}
-          scoringEntryId={scoringEntryId}
-          onSetStatus={setStatus}
-          onStartScore={(entry) => {
-            setActionError(null);
-            setScoringEntryId(entry.id);
-          }}
-          onCancelScore={() => setScoringEntryId(null)}
-          onSaveScore={saveScore}
-          onRemove={removeEntry}
-        />
-        <PersonalSection
-          sectionKey="watched"
-          title="Watched"
-          entries={watchedEntries}
-          emptyHint="No scores yet. Give a Seen or Want to watch movie a score from 1 to 10."
-          disabled={actionsDisabled}
-          scoringEntryId={scoringEntryId}
-          onSetStatus={setStatus}
-          onStartScore={(entry) => {
-            setActionError(null);
-            setScoringEntryId(entry.id);
-          }}
-          onCancelScore={() => setScoringEntryId(null)}
-          onSaveScore={saveScore}
-          onRemove={removeEntry}
-        />
+        {sections.map((section) => (
+          <PersonalSection
+            key={section.sectionKey}
+            sectionKey={section.sectionKey}
+            title={section.title}
+            entries={section.entries}
+            emptyHint={section.emptyHint}
+            disabled={actionsDisabled}
+            scoringEntryId={scoringEntryId}
+            onSetStatus={setStatus}
+            onStartScore={startScore}
+            onCancelScore={cancelScore}
+            onSaveScore={saveScore}
+            onRemove={removeEntry}
+          />
+        ))}
       </div>
 
       <p className="list-foot">
