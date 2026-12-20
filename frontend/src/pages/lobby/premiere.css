@@ -404,72 +404,104 @@
 }
 
 .premiere-winner.is-multiple .premiere-winner-inner {
-  justify-content: flex-start;
-  gap: clamp(12px, 2vh, 24px);
-  padding-top: clamp(56px, 8vh, 76px);
-  padding-bottom: clamp(14px, 2.4vh, 26px);
+  justify-content: center;
+  gap: clamp(16px, 2.2vh, 28px);
+  width: min(1280px, 100%);
+  min-height: calc(100dvh - 44px);
+  padding: clamp(64px, 8vh, 88px) clamp(20px, 4vw, 56px) clamp(20px, 3vh, 32px);
 }
 
 .premiere-winner.is-multiple .premiere-winners-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 20px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.premiere-winner.is-multiple .premiere-winners-head .eyebrow {
+  justify-content: center;
+  margin: 0;
 }
 
 .premiere-winner.is-multiple .premiere-winners-title {
   margin: 0;
-  font-size: clamp(28px, 3.4vw, 44px);
+  font-size: clamp(34px, 3.8vw, 54px);
 }
 
 .premiere-winner.is-multiple .premiere-winners-list {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: clamp(14px, 2vw, 22px);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+  gap: clamp(16px, 2vw, 24px);
   align-items: stretch;
 }
 
+.premiere-winner.is-multiple
+  .premiere-winners-list
+  > .premiere-winner-entry:last-child:nth-child(odd):not(:first-child) {
+  grid-column: 1 / -1;
+  width: min(100%, 620px);
+  justify-self: center;
+}
+
 .premiere-winner.is-multiple .premiere-winner-entry {
-  grid-template-columns: minmax(88px, 116px) minmax(0, 1fr);
+  grid-template-columns: clamp(116px, 12vw, 176px) minmax(0, 1fr);
   align-items: start;
-  gap: clamp(14px, 1.8vw, 20px);
-  padding: clamp(14px, 2vh, 20px);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: rgba(23, 24, 27, 0.72);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
+  gap: clamp(16px, 1.8vw, 26px);
+  padding: clamp(18px, 2.4vh, 26px);
+  border: 1px solid rgba(244, 239, 230, 0.14);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(29, 30, 34, 0.86), rgba(20, 21, 24, 0.78));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
 }
 
 .premiere-winner.is-multiple .premiere-winner-poster {
-  max-width: 116px;
+  max-width: none;
+}
+
+.premiere-winner.is-multiple .premiere-winner-poster img {
+  border-radius: 10px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
 }
 
 .premiere-winner.is-multiple .premiere-title {
   max-width: none;
-  margin: 0 0 6px;
-  font-size: clamp(24px, 2.4vw, 32px);
+  margin: 0 0 8px;
+  font-size: clamp(26px, 2.4vw, 38px);
   line-height: 0.94;
 }
 
 .premiere-winner.is-multiple .premiere-meta {
-  margin-bottom: 8px;
-  font-size: 10.5px;
+  margin-bottom: 10px;
+  font-size: 11px;
 }
 
 .premiere-winner.is-multiple .premiere-synopsis {
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.52;
 }
 
 .premiere-winner.is-multiple .premiere-about-film {
-  margin-top: 4px;
-  min-height: 30px;
+  margin-top: 6px;
+  min-height: 32px;
 }
 
 .premiere-winner.is-multiple .premiere-picked {
-  margin-top: 6px;
+  margin-top: 8px;
+  font-size: 11px;
+  gap: 8px;
+}
+
+.premiere-winner.is-multiple .premiere-winner-tally {
+  justify-content: center;
+}
+
+.premiere-winner.is-multiple .premiere-winner-tally .premiere-chip {
+  padding: 6px 11px;
   font-size: 10.5px;
-  gap: 6px;
+}
+
+.premiere-winner.is-multiple .premiere-winners-footer {
+  justify-content: center;
 }
 
 .premiere-winners-footer {
