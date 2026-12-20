@@ -28,6 +28,7 @@ export function StartNightDialog({
   const [groupId, setGroupId] = useState(initialGroupId ?? "");
   const [useGroupTaste, setUseGroupTaste] = useState(true);
   const [useMemberTaste, setUseMemberTaste] = useState(true);
+  const [useOpenTaste, setUseOpenTaste] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seededRef = useRef(false);
@@ -49,6 +50,7 @@ export function StartNightDialog({
       setBusy(false);
       setUseGroupTaste(true);
       setUseMemberTaste(true);
+      setUseOpenTaste(true);
       setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
       setGroupId(
         initialGroupId && groups.some((group) => group.id === initialGroupId)
@@ -127,7 +129,10 @@ export function StartNightDialog({
               use_group_taste: useGroupTaste,
               use_member_taste: useMemberTaste,
             })
-          : await createLobby(mode === "group" ? selectedGroup?.id : undefined);
+          : await createLobby(undefined, {
+              use_group_taste: false,
+              use_member_taste: useOpenTaste,
+            });
       invalidateNightStarted(queryClient);
       openLobby(lobby.uuid);
     } catch (startError) {
@@ -251,6 +256,18 @@ export function StartNightDialog({
             onChange={(next) => {
               setUseGroupTaste(next.use_group_taste);
               setUseMemberTaste(next.use_member_taste);
+            }}
+          />
+        </div>
+      ) : mode === "open" ? (
+        <div className="dialog-taste">
+          <TasteSwitches
+            roomType="open"
+            useGroupTaste={false}
+            useMemberTaste={useOpenTaste}
+            canChange
+            onChange={(next) => {
+              setUseOpenTaste(next.use_member_taste);
             }}
           />
         </div>

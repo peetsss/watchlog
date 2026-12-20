@@ -159,7 +159,7 @@ export async function createLobby(groupId?: string, flags?: LobbyTasteFlags): Pr
           ...(flags ? { body: flags } : {}),
         }),
       )
-    : await unwrap<LobbyStateEnvelope>(api.POST("/api/lobby/", { body: {} }));
+    : await unwrap<LobbyStateEnvelope>(api.POST("/api/lobby/", { body: flags ?? {} }));
   return lobbyToView(payload.lobby);
 }
 

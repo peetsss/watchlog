@@ -537,6 +537,13 @@ export function setLobbyPool(lobbyId, movieIds) {
   databaseSql(`UPDATE lobbies SET pool='[${movieIds.join(",")}]'::jsonb WHERE id='${lobbyId}'`);
 }
 
+export function lobbyPool(lobbyId) {
+  const raw = databaseSql(`SELECT pool FROM lobbies WHERE id='${lobbyId}'`);
+  const pool = JSON.parse(raw || "[]");
+  if (!Array.isArray(pool)) throw new TypeError(`Lobby ${lobbyId} pool is not an array`);
+  return pool.map(Number);
+}
+
 export function removeGroupFilm(groupId, movieId) {
   if (!Number.isInteger(movieId)) throw new TypeError(`movieId must be an integer, got ${movieId}`);
   databaseSql(`DELETE FROM group_movies WHERE group_id='${groupId}' AND movie_id=${movieId}`);

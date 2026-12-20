@@ -71,6 +71,16 @@ describe("createLobby", () => {
       body: { use_group_taste: false, use_member_taste: true },
     });
   });
+
+  it("posts Players' taste flags for an open room", async () => {
+    post.mockResolvedValue(createdLobby());
+
+    await createLobby(undefined, { use_group_taste: false, use_member_taste: false });
+
+    expect(post).toHaveBeenCalledWith("/api/lobby/", {
+      body: { use_group_taste: false, use_member_taste: false },
+    });
+  });
 });
 
 describe("replaceLobbyIdeas", () => {

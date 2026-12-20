@@ -373,15 +373,14 @@ export function WaitingRoom({
               ) : null}
             </div>
 
-            {lobby.type === "group" ? (
-              <TasteSwitches
-                useGroupTaste={lobby.useGroupTaste}
-                useMemberTaste={lobby.useMemberTaste}
-                canChange={lobby.viewerIsHost && lobby.capabilities.canChangeTaste}
-                disabled={pendingAction === "taste"}
-                onChange={onTasteChange}
-              />
-            ) : null}
+            <TasteSwitches
+              roomType={lobby.type}
+              useGroupTaste={lobby.useGroupTaste}
+              useMemberTaste={lobby.useMemberTaste}
+              canChange={lobby.viewerIsHost && lobby.capabilities.canChangeTaste}
+              disabled={pendingAction === "taste"}
+              onChange={onTasteChange}
+            />
           </header>
 
           <section

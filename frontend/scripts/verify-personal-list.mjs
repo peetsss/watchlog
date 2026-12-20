@@ -10,6 +10,7 @@ import {
   deleteLobbies,
   deleteUsers,
   launchBrowser,
+  lobbyPool,
   movieIdByTmdbId,
   outputDir,
   register,
@@ -25,6 +26,7 @@ const { checks, errors, check, watch } = createRecorder();
 const username = `verify_list_${Date.now()}`;
 const memberUsername = `verify_list_member_${Date.now()}`;
 const claimerUsername = `verify_list_claim_${Date.now()}`;
+const openUsername = `verify_list_open_${Date.now()}`;
 const groups = [];
 const lobbyIds = [];
 const axeSource = fs.readFileSync(
@@ -669,6 +671,154 @@ try {
   await page.screenshot({ path: `${out}/07-group-taste-switches.png`, fullPage: true });
   await memberContext.close();
 
+  const openContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const openPage = await openContext.newPage();
+  watch(openPage, "list open");
+  await register(openPage, openUsername);
+  const openHeaders = await csrfHeaders(openContext);
+  const seedOpenEntry = async (movieId, body) => {
+    const response = await openContext.request.put(`${base}/api/me/list/${movieId}`, {
+      headers: openHeaders,
+      data: body,
+    });
+    if (!response.ok()) {
+      throw new Error(`PUT /api/me/list/${movieId}: ${response.status()} ${await response.text()}`);
+    }
+  };
+  await seedOpenEntry(inceptionId, { status: "seen" });
+  await seedOpenEntry(darkKnightId, { status: "watched", score: 8.0 });
+  await seedOpenEntry(interstellarId, { status: "want_to_watch" });
+
+  await openPage.goto(`${base}/`, { waitUntil: "networkidle" });
+  await openPage.getByRole("button", { name: /Start a movie night/i }).click();
+  const openDialog = openPage.getByRole("dialog");
+  await openDialog.locator(".choice-open").click();
+  const dialogPlayersTaste = openDialog.getByRole("switch", { name: "Players' taste" });
+  await dialogPlayersTaste.waitFor({ timeout: 10_000 });
+  check(
+    "the open Start Night dialog shows a single Players' taste switch on by default",
+    (await dialogPlayersTaste.getAttribute("aria-checked")) === "true" &&
+      (await openDialog.getByRole("switch", { name: "Group taste" }).count()) === 0 &&
+      (await openDialog.getByRole("switch", { name: "Member taste" }).count()) === 0,
+  );
+  await dialogPlayersTaste.click();
+  check(
+    "the open Start Night Players' taste switch toggles off",
+    (await dialogPlayersTaste.getAttribute("aria-checked")) === "false",
+  );
+  await dialogPlayersTaste.click();
+  check(
+    "the open Start Night Players' taste switch toggles back on",
+    (await dialogPlayersTaste.getAttribute("aria-checked")) === "true",
+  );
+  await openDialog.getByRole("button", { name: /Start a night/i }).click();
+  await openPage.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+  const openLobbyId = new URL(openPage.url()).pathname.split("/").pop();
+  lobbyIds.push(openLobbyId);
+  await openPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
+    timeout: 10_000,
+  });
+  const hostPlayersTaste = openPage.getByRole("switch", { name: "Players' taste" });
+  await hostPlayersTaste.waitFor({ timeout: 10_000 });
+  check(
+    "the open waiting room shows Players' taste on by default without group switches",
+    (await hostPlayersTaste.getAttribute("aria-checked")) === "true" &&
+      (await openPage.getByRole("switch", { name: "Group taste" }).count()) === 0 &&
+      (await openPage.getByRole("switch", { name: "Member taste" }).count()) === 0,
+  );
+  const createdPool = lobbyPool(openLobbyId);
+  check(
+    "the open room excludes the seated member's seen and watched movies and keeps want-to-watch",
+    !createdPool.includes(inceptionId) &&
+      !createdPool.includes(darkKnightId) &&
+      createdPool.includes(interstellarId),
+    JSON.stringify(createdPool),
+  );
+
+  const openGuestContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const openGuestPage = await openGuestContext.newPage();
+  watch(openGuestPage, "list open guest");
+  await openGuestPage.goto(`${base}/join/${openLobbyId}`, { waitUntil: "networkidle" });
+  await openGuestPage.getByLabel("Your display name", { exact: true }).fill("Jordan");
+  await openGuestPage.getByRole("button", { name: /Join as guest/i }).click();
+  await openGuestPage.waitForURL(new RegExp(`/lobby/${openLobbyId}$`), { timeout: 15_000 });
+  await openGuestPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
+    timeout: 10_000,
+  });
+  check(
+    "a non-host in an open room sees Players' taste read-only",
+    (await openGuestPage.getByRole("switch", { name: "Players' taste" }).count()) === 0 &&
+      (await openGuestPage.locator(".taste-switches.is-readonly").count()) === 1 &&
+      (await openGuestPage.locator(".taste-switch-row").innerText()).includes("Players' taste"),
+  );
+
+  await hostPlayersTaste.click();
+  await openPage.waitForFunction(() => {
+    const control = document.querySelector('button[role="switch"][aria-label="Players\' taste"]');
+    return control?.getAttribute("aria-checked") === "false";
+  });
+  await openGuestPage.waitForFunction(() => {
+    const rows = Array.from(document.querySelectorAll(".taste-switch-row"));
+    const row = rows.find(
+      (element) => element.querySelector("dt")?.textContent === "Players' taste",
+    );
+    return row?.querySelector("dd")?.textContent === "Off";
+  });
+  check(
+    "host Players' taste toggle broadcasts live to the non-host open room",
+    (await openGuestPage.locator(".taste-switch-row").innerText()).trim().endsWith("Off"),
+  );
+  const offPool = lobbyPool(openLobbyId);
+  check(
+    "Players' taste off keeps seen and watched exclusions and want-to-watch eligibility",
+    !offPool.includes(inceptionId) &&
+      !offPool.includes(darkKnightId) &&
+      offPool.includes(interstellarId),
+    JSON.stringify(offPool),
+  );
+  const offStateResponse = await openContext.request.get(`${base}/api/lobby/${openLobbyId}/`);
+  const offState = (await offStateResponse.json()).lobby;
+  check(
+    "Players' taste off persists on the open room",
+    offState.use_member_taste === false && offState.use_group_taste === false,
+  );
+
+  await hostPlayersTaste.click();
+  await openPage.waitForFunction(() => {
+    const control = document.querySelector('button[role="switch"][aria-label="Players\' taste"]');
+    return control?.getAttribute("aria-checked") === "true";
+  });
+  await openGuestPage.waitForFunction(() => {
+    const rows = Array.from(document.querySelectorAll(".taste-switch-row"));
+    const row = rows.find(
+      (element) => element.querySelector("dt")?.textContent === "Players' taste",
+    );
+    return row?.querySelector("dd")?.textContent === "On";
+  });
+  check(
+    "host Players' taste toggle reverts live for all clients",
+    (await openGuestPage.locator(".taste-switch-row").innerText()).trim().endsWith("On"),
+  );
+  const onStateResponse = await openContext.request.get(`${base}/api/lobby/${openLobbyId}/`);
+  const onState = (await onStateResponse.json()).lobby;
+  check(
+    "Players' taste on persists after reverting",
+    onState.use_member_taste === true && onState.use_group_taste === false,
+  );
+  await settle(openPage);
+  await runAxe(openPage, "open waiting room Players' taste switch");
+  await openPage.screenshot({ path: `${out}/08-open-taste-switches.png`, fullPage: true });
+  await openGuestContext.close();
+
+  await openPage.getByRole("button", { name: /you, waiting/ }).click();
+  await openPage.getByRole("button", { name: /Start the night|Start with/i }).click();
+  await openPage.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
+  await openPage.getByRole("heading", { name: "Interstellar", exact: true }).waitFor({
+    timeout: 10_000,
+  });
+  check("the open deck starts on the eligible want-to-watch movie", true);
+  await openContext.close();
+
   const claimerContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const claimer = await claimerContext.newPage();
   watch(claimer, "list claimer");
@@ -758,7 +908,7 @@ try {
   try {
     deleteLobbies(lobbyIds);
     deleteGroups(groups.map((group) => group.id));
-    deleteUsers([username, memberUsername, claimerUsername]);
+    deleteUsers([username, memberUsername, claimerUsername, openUsername]);
   } finally {
     await browser.close();
   }

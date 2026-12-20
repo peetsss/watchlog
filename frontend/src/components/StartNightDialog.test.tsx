@@ -144,7 +144,7 @@ describe("StartNightDialog", () => {
     );
   });
 
-  it("hides group taste switches for an open room", async () => {
+  it("shows a single Players' taste switch for an open room", async () => {
     respondWithGroups([group()]);
     renderDialog();
 
@@ -152,6 +152,30 @@ describe("StartNightDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: /Open lobby/ }));
 
     expect(screen.queryByRole("switch", { name: "Group taste" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Member taste" })).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Players' taste" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("sends the Players' taste switch when creating an open room", async () => {
+    respondWithGroups([]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    renderDialog();
+
+    const playersTaste = screen.getByRole("switch", { name: "Players' taste" });
+    expect(playersTaste).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(playersTaste);
+    expect(playersTaste).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
+
+    await waitFor(() =>
+      expect(createLobbyMock).toHaveBeenCalledWith(undefined, {
+        use_group_taste: false,
+        use_member_taste: false,
+      }),
+    );
   });
 
   it("starts an open room when there are no groups", async () => {
@@ -162,7 +186,10 @@ describe("StartNightDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
     expect(await screen.findByText("lobby room")).toBeInTheDocument();
-    expect(createLobbyMock).toHaveBeenCalledWith(undefined);
+    expect(createLobbyMock).toHaveBeenCalledWith(undefined, {
+      use_group_taste: false,
+      use_member_taste: true,
+    });
   });
 
   it("reselects the requested group after closing and reopening", async () => {
