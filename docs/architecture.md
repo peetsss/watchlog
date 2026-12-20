@@ -135,18 +135,20 @@ authority for the retrieval tables.
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
 - **Search** — `search_events` for query, click and add analytics.
-- **Lobby** — `lobbies` (including `pool_strategy`, `finalists` and the JSONB
-  `winner_movie_ids` list; winners may be empty), `lobby_participants`,
-  `lobby_ideas`, `lobby_votes`, `lobby_picks`. `lobby_ideas` holds a
-  participant's pre-start genre, decade or title suggestion; it cascades with
-  the participant and lobby. `lobby_picks` stores multiple finalist picks per
-  participant, one row per lobby + participant + movie id, so a player can hold
-  several finalist choices. There is no legacy single-winner column.
+- **Lobby** — `lobbies` (including `pool_strategy`, `use_group_taste`,
+  `use_member_taste`, `finalists` and the JSONB `winner_movie_ids` list; winners
+  may be empty), `lobby_participants`, `lobby_ideas`, `lobby_votes`,
+  `lobby_picks`. `lobby_ideas` holds a participant's pre-start genre, decade or
+  title suggestion; it cascades with the participant and lobby. `lobby_picks`
+  stores multiple finalist picks per participant, one row per lobby +
+  participant + movie id, so a player can hold several finalist choices. There
+  is no legacy single-winner column.
 - **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
   `movie_watch_regions`, `movie_watch_providers`.
 
 Constraints enforce one active lobby per group, one seat per member, unique
-invite hashes, uppercase region codes, valid statuses and offer types.
+invite hashes, uppercase region codes, valid statuses and offer types, and that
+open lobbies never enable group taste.
 ![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
 
 `movies.search_vector`, `genres_arr` and `release_year` are maintained by
@@ -178,12 +180,25 @@ votes, reveals or winners.
 - `group` rooms are members-only; `open` rooms allow guests. Group rooms seat
   every active member; members may rejoin while `ready`, then seats lock.
 - The creation-time pool is the normal deck: 25 non-adult movies, excluding
-  watched group films while `up_next` watchlist films stay eligible. Group rooms
-  interleave a taste half from active members' personal scores of 7 or more on
-  group films plus past winners with a diverse popular half; without signals or
-  embeddings they fall back to diverse popular. Open rooms always use diverse
-  popular. The resolved strategy is stored on `lobbies.pool_strategy`; `random`
-  remains only on legacy rows.
+  only group films with status `watched`; `up_next` watchlist films stay
+  eligible and personal entries never exclude candidates. Group rooms compute
+  on-demand taste vectors with no persisted vector table or cache:
+  **group taste** averages embeddings of distinct group films scored 7 or more
+  by active members plus past finished group-night winners (winners stay in
+  regardless of score); each active member's **personal taste vector** averages
+  their personal scores of 7 or more, and the **member average** averages those
+  member vectors equally, skipping members without a usable vector. All
+  embeddings must match the configured model, digest and dimensions; missing
+  embeddings are skipped. With both `use_group_taste` and `use_member_taste`
+  on, group rooms blend two-thirds group taste with one-third member average;
+  if only one enabled vector is usable they use that vector alone, and
+  otherwise fall back to the diverse popular deck. The taste half
+  `(size + 1) // 2` interleaves with the diverse popular half; the resolved
+  strategy is stored on `lobbies.pool_strategy` (`taste` when a taste half is
+  applied, otherwise `popular`; `random` remains only on legacy rows). Open
+  rooms use diverse popular; `lobbies` keeps `use_group_taste` false for open
+  rooms (DB check and request validation) while `use_member_taste` defaults on.
+  Group defaults are both switches on.
 - With `WATCHLOG_DECK_TIER_ENABLED` on, every deck fill (popular, taste,
   genre/decade matches) is restricted to the deck-eligible tier — movies with a
   `Released` status, at least 500 TMDB votes, a score of at least 6.0 and a
@@ -204,7 +219,8 @@ votes, reveals or winners.
 - On start, exact titles resolve through local retrieval and lead the deck.
   Idea matches fill up to 20 of the 25 deck slots, leaving at least the last
   five for the normal mix (a deck of five or fewer uses only normal fill);
-  short decks top up from the normal pool, and with no ideas the creation-time
+  short decks top up from the normal pool using the room's current group/member
+  switch blend and group-watched exclusions, and with no ideas the creation-time
   pool is kept. Titles resolve first and consume the
   20-film idea block; extra titles are skipped. Genre/decade ideas are weighted
   by distinct people; each matching idea gets a guaranteed seat (top-weighted
@@ -216,6 +232,14 @@ votes, reveals or winners.
   weighted quotas among ideas with unused matches, including unused cross-genre
   films. Single-idea matches interleave across ideas in weight order, each in
   internal rank order; all matches precede the normal fill.
+- `LobbyState` exposes `use_group_taste`, `use_member_taste` and capability
+  `can_change_taste` (host while `ready`). The host-only `taste` action
+  (`POST /api/lobby/{uuid}/taste/` or the WebSocket action) accepts one or both
+  boolean flags, rejects non-booleans, unknown keys and open rooms enabling
+  group taste with 400, rejects non-hosts with 403 `not_host` and non-ready
+  rooms with 409 `invalid_state`, persists the switches, rebuilds a group pool
+  from current active members and switches, bumps `version`, and broadcasts
+  full lobby state with reason `taste`. Switches freeze when the night starts.
 - Ready players are the players; unready non-host members are removed on start.
   The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
@@ -257,13 +281,15 @@ votes, reveals or winners.
 | Action | Who | When |
 | --- | --- | --- |
 | `start`, `advance`, `end`, `restart` | Host | Per state |
+| `taste` | Host | While `ready` |
 | `next-round` | Any player | After reveal |
 | `finalize` | Host, then any player | Host before picks reveal; any player after |
 
 - `end` finishes an active lobby with no winners and clears its pick-reveal
-  state; `restart` makes a new lobby while the old room stays finished with its
-  winners intact. Each state change bumps `version`; REST returns
-  `ETag: "v<version>"` and honours `If-None-Match`.
+  state; `restart` makes a new lobby and carries the previous room's taste
+  switches into it (open rooms keep group taste off), while the old room stays
+  finished with its winners intact. Each state change bumps `version`; REST
+  returns `ETag: "v<version>"` and honours `If-None-Match`.
 - Group `watched` means more than half of active members have a personal score
   for the movie; `seen` and `want_to_watch` entries never count. Inactive
   members keep membership but do not count toward threshold, seating or reads.
@@ -527,3 +553,22 @@ one Redis; WebSockets are best-effort with REST recovery.
 - **Guest seen log** — temporary guest-owned seen-only rows written by lobby
   “Seen it” votes; they expire with the guest and merge into personal entries
   when the guest claims an account.
+- **Taste threshold** — a positive taste signal is a personal entry `watched`
+  with a personal score of 7 or higher; lower scores, unscored seen entries and
+  want-to-watch entries contribute nothing, and there are no negative signals.
+- **Taste vector** — computed on demand from `movie_embeddings` matching the
+  configured model, digest and dimensions; no persisted vectors, cache, refresh
+  job or backfill. **Personal taste vector** averages a member's scored movies
+  meeting the threshold; **group taste vector** averages distinct group films
+  with active members' threshold scores plus past finished group winners
+  (winners included regardless of score); **member average** averages eligible
+  active members' personal taste vectors equally, first averaging each member's
+  movies and skipping members without vectors.
+- **Taste switches** — `lobbies.use_group_taste` and `lobbies.use_member_taste`:
+  both default on for group rooms, both usable vectors blend two-thirds group
+  with one-third member, a single enabled usable vector is used alone, and
+  neither falls back to the **popular deck** (diverse popular picks). Open
+  rooms keep group taste off and default member taste on; their decks remain
+  diverse popular.
+- **Popular deck** — the diverse popular fallback deck, excluding only watched
+  group films in group rooms; it backs `pool_strategy = popular`.

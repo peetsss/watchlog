@@ -67,7 +67,11 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="data-model-dark-title data-model-dark-desc">
         <title id="data-model-dark-title">watchlog data model</title>
-        <desc id="data-model-dark-desc">The watchlog tables grouped into identity and groups, lobby, personal list, and mail and availability. Users join groups through memberships, groups keep watchlist rows and group_comments, lobbies seat users or guests, hold waiting-room ideas, votes, multiple picks per player and a JSONB winners list, personal_entries keep canonical scores and seen state, guest_seen_entries record guest Seen it votes, and watch snapshots normalise offers per movie and region.</desc>
+<<<<<<< HEAD
+        <desc id="data-model-dark-desc">The watchlog tables grouped into identity and groups, lobby, personal list, and mail and availability. Users join groups through memberships, groups keep watchlist rows and group_comments, lobbies seat users or guests, store type, pool strategy, the use_group_taste/use_member_taste switches, and hold waiting-room ideas, votes, multiple picks per player and a JSONB winners list, personal_entries keep canonical scores and seen state, guest_seen_entries record guest Seen it votes, and watch snapshots normalise offers per movie and region.</desc>
+=======
+        <desc id="data-model-dark-desc">The watchlog tables grouped into identity and groups, lobby, personal list, and mail and availability. Users join groups through memberships, groups keep watchlist rows and group_comments, lobbies seat users or guests, store type, pool strategy and the use_group_taste/use_member_taste switches, and hold waiting-room ideas, votes and picks, personal_entries keep canonical scores and seen state, guest_seen_entries record guest Seen it votes, and watch snapshots normalise offers per movie and region.</desc>
+>>>>>>> 5090628 (docs: describe group taste blend and lobby switches)
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -165,10 +169,11 @@
 
         <!-- Tables: lobby -->
         <g>
-          <rect x="620" y="100" width="140" height="56" rx="5" fill="#2d3142" stroke="#f08a59" stroke-width="1"/>
+          <rect x="620" y="100" width="140" height="82" rx="5" fill="#2d3142" stroke="#f08a59" stroke-width="1"/>
           <text x="632" y="120" fill="#f5f5f5" font-size="10" font-weight="600" font-family="'Geist', sans-serif">lobbies</text>
           <text x="632" y="136" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">group_id · type · status</text>
-          <text x="632" y="148" fill="#bfc0c0" font-size="7.5" font-family="'Geist Mono', monospace">pool · finalists · winners</text>
+          <text x="632" y="148" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace">pool · strategy · finalists · winners</text>
+          <text x="632" y="160" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace">use_group_taste · use_member_taste</text>
         </g>
         <g>
           <rect x="780" y="100" width="140" height="56" rx="5" fill="#2d3142" stroke="#bfc0c0" stroke-width="1"/>
