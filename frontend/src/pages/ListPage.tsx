@@ -92,7 +92,7 @@ function PersonalEntryCard({
               size="sm"
               variant="secondary"
               disabled={disabled}
-              aria-label={`Mark ${title} as seen`}
+              aria-label={`Mark seen: ${title}`}
               onClick={() => onSetStatus("seen")}
             >
               <Eye size={14} aria-hidden="true" /> Mark seen

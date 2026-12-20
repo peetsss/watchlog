@@ -154,7 +154,7 @@ describe("ListPage", () => {
     };
     renderWithProviders(<ListPage />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Mark Inception as seen" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark seen: Inception" }));
     expect(mocks.setEntry).toHaveBeenCalledWith({
       target: { movieId: 1 },
       status: "seen",

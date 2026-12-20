@@ -185,7 +185,7 @@ try {
     "adding a film to a group adds it to My list as Want to watch",
     (await wantSection.locator(".list-section-count").innerText()).trim() === "1" &&
       (await wantSection.locator(".personal-card").innerText()).includes("Interstellar") &&
-      (await wantSection.locator(".personal-card").innerText()).includes("Want to watch"),
+      !(await wantSection.locator(".personal-card").innerText()).includes("Your score"),
   );
 
   await page.goto(`${base}/search`, { waitUntil: "networkidle" });
@@ -251,7 +251,7 @@ try {
   );
 
   await detailDialog.getByRole("button", { name: "Score Interstellar" }).click();
-  const detailScoreRange = detailDialog.getByLabel("Score for Interstellar");
+  const detailScoreRange = detailDialog.getByRole("slider", { name: "Score for Interstellar" });
   await detailScoreRange.waitFor();
   await setRangeValue(detailScoreRange, "9.0");
   check(
@@ -305,7 +305,7 @@ try {
 
   const wantInceptionCard = wantSection.locator(".personal-card").filter({ hasText: "Inception" });
   const markSeenResponse = waitForListWrite(page, "PUT");
-  await wantInceptionCard.getByRole("button", { name: "Mark Inception as seen" }).click();
+  await wantInceptionCard.getByRole("button", { name: "Mark seen: Inception" }).click();
   await markSeenResponse;
   const seenInceptionCard = seenSection.locator(".personal-card").filter({ hasText: "Inception" });
   await seenInceptionCard.waitFor({ timeout: 10_000 });
@@ -316,7 +316,7 @@ try {
   );
 
   await seenInceptionCard.getByRole("button", { name: "Score Inception" }).click();
-  const seenScoreRange = seenInceptionCard.getByLabel("Score for Inception");
+  const seenScoreRange = seenInceptionCard.getByRole("slider", { name: "Score for Inception" });
   await seenScoreRange.waitFor();
   await setRangeValue(seenScoreRange, "8.5");
   const seenScoreResponse = waitForListWrite(page, "PUT");
@@ -334,7 +334,7 @@ try {
   );
 
   await watchedInceptionCard.getByRole("button", { name: "Edit score for Inception" }).click();
-  const editScoreRange = watchedInceptionCard.getByLabel("Score for Inception");
+  const editScoreRange = watchedInceptionCard.getByRole("slider", { name: "Score for Inception" });
   await editScoreRange.waitFor();
   await setRangeValue(editScoreRange, "7.5");
   const editScoreResponse = waitForListWrite(page, "PUT");
@@ -368,7 +368,7 @@ try {
   const groupInterstellarDialog = page.getByRole("dialog");
   await groupInterstellarDialog.getByRole("button", { name: "Update your score" }).click();
   const groupScoreDialog = page.getByRole("dialog").last();
-  const groupScoreRange = groupScoreDialog.getByLabel("Score for Interstellar");
+  const groupScoreRange = groupScoreDialog.getByRole("slider", { name: "Score for Interstellar" });
   await groupScoreRange.waitFor({ timeout: 10_000 });
   await setRangeValue(groupScoreRange, "8.0");
   const groupScoreResponse = page.waitForResponse(
@@ -503,7 +503,7 @@ try {
   await skippedStrip.waitFor({ timeout: 10_000 });
   check(
     "member Seen it opens the inline score strip on the current movie",
-    (await skippedStrip.getByLabel("Score for Inception").isVisible()) &&
+    (await skippedStrip.getByRole("slider", { name: "Score for Inception" }).isVisible()) &&
       (await skippedStrip.getByRole("button", { name: "Skip" }).isVisible()) &&
       (await page.locator(".reel-result").count()) === 0,
   );
@@ -530,7 +530,7 @@ try {
   await submittedStrip.waitFor({ timeout: 10_000 });
   check(
     "a second member Seen it opens the score strip on its movie",
-    await submittedStrip.getByLabel("Score for The Dark Knight").isVisible(),
+    await submittedStrip.getByRole("slider", { name: "Score for The Dark Knight" }).isVisible(),
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page, 300);
@@ -540,7 +540,7 @@ try {
     ".reel-score-strip .btn",
   ]);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await setRangeValue(submittedStrip.getByLabel("Score for The Dark Knight"), "8.5");
+  await setRangeValue(submittedStrip.getByRole("slider", { name: "Score for The Dark Knight" }), "8.5");
   const submittedScore = waitForListWrite(page, "PUT");
   await submittedStrip.getByRole("button", { name: "Save score" }).click();
   await submittedScore;
