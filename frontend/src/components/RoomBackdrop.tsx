@@ -1,9 +1,9 @@
 import { cx } from "../lib/cx";
-import { tmdbImageSrcSet, tmdbImageUrl } from "../lib/tmdb-image";
+import { ROOM_BACKDROP_SIZES, tmdbImageSrcSet, tmdbImageUrl } from "../lib/tmdb-image";
 
 export function RoomBackdrop({ image, className }: { image?: string | null; className?: string }) {
   const src = tmdbImageUrl(image, "w1280");
-  const srcSet = tmdbImageSrcSet(image, ["w780", "w1280"]);
+  const srcSet = tmdbImageSrcSet(image, ROOM_BACKDROP_SIZES);
 
   return (
     <div className={cx("room-backdrop", className)} aria-hidden="true">

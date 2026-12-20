@@ -63,7 +63,7 @@ export function buildRouteChecks({ profileName, route, measured, attempts }) {
     eagerImages: measured.eagerImages,
   });
   checks.push({
-    name: `${profileName} ${route.key} eager or high images are the LCP image`,
+    name: `${profileName} ${route.key} eager or high images are LCP or priority content posters`,
     ok: eagerPolicy.ok,
     detail: JSON.stringify({
       ...eagerPolicy,

@@ -51,8 +51,14 @@ class PageShellMetadata(BaseModel):
     noindex: bool = False
 
 
+class ShellRoutePattern(BaseModel):
+    pattern: str
+    route: str
+
+
 class PageMetadataConfig(BaseModel):
     site_url: str
+    route_patterns: list[ShellRoutePattern]
     routes: dict[str, PageShellMetadata]
 
 
@@ -70,21 +76,9 @@ SPA_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
 )
 LOBBY_SHELL_PREFIX: Final[str] = SPA_ROUTE_CONFIG.lobby_shell_prefix
 PAGE_METADATA_CONFIG: Final[PageMetadataConfig] = _load_page_metadata_config()
-STATIC_SHELL_ROUTES: Final[dict[str, str]] = {
-    "auth": "auth",
-    "login": "auth",
-    "about": "about",
-    "privacy": "privacy",
-    "terms": "terms",
-    "verify-email": "verifyEmail",
-    "forgot-password": "forgotPassword",
-    "reset-password": "resetPassword",
-    "start": "start",
-    "search": "search",
-    "account": "account",
-    "groups": "groups",
-    "join/group": "groupJoin",
-}
+SHELL_ROUTE_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = tuple(
+    (re.compile(route_pattern.pattern), route_pattern.route) for route_pattern in PAGE_METADATA_CONFIG.route_patterns
+)
 
 
 def _is_spa_route(path: str) -> bool:
@@ -94,16 +88,9 @@ def _is_spa_route(path: str) -> bool:
 
 def _shell_metadata_key(path: str) -> str:
     normalized = path.rstrip("/")
-    if normalized in STATIC_SHELL_ROUTES:
-        return STATIC_SHELL_ROUTES[normalized]
-    if re.fullmatch(r"groups/[^/]+", normalized):
-        return "group"
-    if re.fullmatch(r"lobby/[^/]+", normalized):
-        return "lobby"
-    if re.fullmatch(r"join/group/[^/]+", normalized):
-        return "groupJoin"
-    if re.fullmatch(r"join/(?!group(?:/|$))[^/]+", normalized):
-        return "join"
+    for pattern, route in SHELL_ROUTE_PATTERNS:
+        if pattern.fullmatch(normalized):
+            return route
     return "notFound"
 
 
@@ -254,8 +241,8 @@ def create_app(
         lobby_index_path = frontend_dir / "lobby.html"
 
         @app.get("/", include_in_schema=False)
-        async def frontend_root() -> FileResponse:
-            return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
+        async def frontend_root() -> Response:
+            return _spa_shell_response(index_path, "", 200)
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def frontend_spa(full_path: str) -> Response:

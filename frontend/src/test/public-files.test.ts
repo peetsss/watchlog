@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import routeMetadata from "../../../app/page_metadata.json";
 import html from "../../index.html?raw";
 import balooLatinExt from "../../public/fonts/baloo-2-latin-ext-wght-normal.woff2?url";
 import balooLatin from "../../public/fonts/baloo-2-latin-wght-normal.woff2?url";
@@ -47,11 +48,14 @@ describe("static boot shell", () => {
     expect(document.querySelectorAll("h1")).toHaveLength(1);
   });
 
-  it("matches the shared default title and description in the static shell", () => {
+  it("matches the shared landing title and description in the static shell", () => {
     const document = parseHtml(html);
     expect(document.querySelector("title")?.textContent).toBe(metadataPolicy.defaultTitle);
+    expect(document.querySelector("title")?.textContent).toBe(
+      `${routeMetadata.routes.landing.title} · watchlog`,
+    );
     expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(
-      metadataPolicy.defaultDescription,
+      routeMetadata.routes.landing.description,
     );
   });
 

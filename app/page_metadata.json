@@ -1,6 +1,28 @@
 {
   "site_url": "https://watchlog.org",
+  "route_patterns": [
+    { "pattern": "", "route": "landing" },
+    { "pattern": "auth|login", "route": "auth" },
+    { "pattern": "about", "route": "about" },
+    { "pattern": "privacy", "route": "privacy" },
+    { "pattern": "terms", "route": "terms" },
+    { "pattern": "verify-email", "route": "verifyEmail" },
+    { "pattern": "forgot-password", "route": "forgotPassword" },
+    { "pattern": "reset-password", "route": "resetPassword" },
+    { "pattern": "start", "route": "start" },
+    { "pattern": "search", "route": "search" },
+    { "pattern": "account", "route": "account" },
+    { "pattern": "groups", "route": "groups" },
+    { "pattern": "groups/[^/]+", "route": "group" },
+    { "pattern": "lobby/[^/]+", "route": "lobby" },
+    { "pattern": "join/group/[^/]+", "route": "groupJoin" },
+    { "pattern": "join/(?!group(?:/|$))[^/]+", "route": "join" }
+  ],
   "routes": {
+    "landing": {
+      "title": "Movie nights",
+      "description": "A quieter place for movie people. Open a room, send one link, and let the club settle tonight's film."
+    },
     "home": {
       "title": "Home",
       "description": "Your watchlog home: jump into tonight's room, start a movie night and catch up on your clubs' latest picks."

@@ -4,7 +4,12 @@ import bootPreloadSource from "../../public/boot-preload.js?raw";
 import { BOOT_CONFIG } from "../lib/boot-config";
 import spaRouteCases from "../lib/spa-route-cases.json";
 import { lobbyIdFromPath } from "../lib/spa-routes";
-import { tmdbImageSrcSet, tmdbImageUrl } from "../lib/tmdb-image";
+import {
+  ROOM_BACKDROP_SIZES,
+  TMDB_IMAGE_URL,
+  tmdbImageSrcSet,
+  tmdbImageUrl,
+} from "../lib/tmdb-image";
 import { finalistRef, lobbyState, movieSummary } from "./fixtures";
 
 type BootWindow = Window & {
@@ -18,11 +23,11 @@ type BootWindow = Window & {
   __watchlogBootSuperseded?: boolean;
 };
 
-function withBootConfig(run: () => void) {
+function withBootConfig(run: () => void, rawConfig: string | null = JSON.stringify(BOOT_CONFIG)) {
   const original = Object.getOwnPropertyDescriptor(document, "currentScript");
   Object.defineProperty(document, "currentScript", {
     configurable: true,
-    value: { dataset: { watchlogBootConfig: JSON.stringify(BOOT_CONFIG) } },
+    value: rawConfig === null ? null : { dataset: { watchlogBootConfig: rawConfig } },
   });
   try {
     run();
@@ -80,7 +85,7 @@ const stageCases = [
     }),
     expected: {
       href: tmdbImageUrl(backdrop, "w1280") ?? "",
-      srcSet: tmdbImageSrcSet(backdrop, ["w780", "w1280"]) ?? "",
+      srcSet: tmdbImageSrcSet(backdrop, ROOM_BACKDROP_SIZES) ?? "",
       sizes: "100vw",
     },
   },
@@ -94,7 +99,7 @@ const stageCases = [
     }),
     expected: {
       href: tmdbImageUrl(backdrop, "w1280") ?? "",
-      srcSet: tmdbImageSrcSet(backdrop, ["w780", "w1280"]) ?? "",
+      srcSet: tmdbImageSrcSet(backdrop, ROOM_BACKDROP_SIZES) ?? "",
       sizes: "100vw",
     },
   },
@@ -147,6 +152,85 @@ describe("boot-preload", () => {
     delete (window as BootWindow).__watchlogBoot;
     delete (window as BootWindow).__watchlogBootDone;
     delete (window as BootWindow).__watchlogBootSuperseded;
+  });
+
+  it("does nothing without a boot config attribute", () => {
+    const fetchMock = vi.fn();
+    window.history.replaceState({}, "", "/lobby/no-config");
+    const run = new Function("window", "document", "fetch", bootPreloadSource) as (
+      targetWindow: Window,
+      targetDocument: Document,
+      targetFetch: typeof fetch,
+    ) => void;
+    withBootConfig(() => run(window, document, fetchMock as unknown as typeof fetch), null);
+
+    expect((window as BootWindow).__watchlogBoot).toBeUndefined();
+    expect((window as BootWindow).__watchlogBootDone).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the boot config attribute is malformed", () => {
+    const fetchMock = vi.fn();
+    window.history.replaceState({}, "", "/lobby/bad-config");
+    const run = new Function("window", "document", "fetch", bootPreloadSource) as (
+      targetWindow: Window,
+      targetDocument: Document,
+      targetFetch: typeof fetch,
+    ) => void;
+    withBootConfig(() => run(window, document, fetchMock as unknown as typeof fetch), "{not-json");
+
+    expect((window as BootWindow).__watchlogBoot).toBeUndefined();
+    expect((window as BootWindow).__watchlogBootDone).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the configured route patterns reject the path", () => {
+    const fetchMock = vi.fn();
+    window.history.replaceState({}, "", "/lobby/not-allowed");
+    const run = new Function("window", "document", "fetch", bootPreloadSource) as (
+      targetWindow: Window,
+      targetDocument: Document,
+      targetFetch: typeof fetch,
+    ) => void;
+    withBootConfig(
+      () => run(window, document, fetchMock as unknown as typeof fetch),
+      JSON.stringify({ ...BOOT_CONFIG, spaPatterns: ["auth"] }),
+    );
+
+    expect((window as BootWindow).__watchlogBoot).toBeUndefined();
+    expect((window as BootWindow).__watchlogBootDone).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the configured backdrop sizes and TMDB pattern", async () => {
+    const { lobby, expected } = stageCases[0];
+    const config = {
+      ...BOOT_CONFIG,
+      backdropSizes: ["w500", "w780"],
+      tmdbImagePattern: TMDB_IMAGE_URL.source,
+      tmdbImageFlags: TMDB_IMAGE_URL.flags,
+    };
+    const fetchMock = fetchFor(lobby);
+    window.history.replaceState({}, "", "/lobby/configured-sizes");
+    const run = new Function("window", "document", "fetch", bootPreloadSource) as (
+      targetWindow: Window,
+      targetDocument: Document,
+      targetFetch: typeof fetch,
+    ) => void;
+    withBootConfig(
+      () => run(window, document, fetchMock as unknown as typeof fetch),
+      JSON.stringify(config),
+    );
+    const boot = (window as BootWindow).__watchlogBoot;
+    await boot?.ready;
+
+    const links = preloadLinks();
+    expect(links).toHaveLength(1);
+    expect(linkAttributes(links[0])).toEqual({
+      href: tmdbImageUrl(backdrop, "w780") ?? "",
+      srcSet: tmdbImageSrcSet(backdrop, ["w500", "w780"]) ?? "",
+      sizes: expected.sizes,
+    });
   });
 
   it("does nothing when boot data is already superseded", () => {

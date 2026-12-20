@@ -1,6 +1,13 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+
+const prefetchDetail = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/movie-detail-loader", () => ({
+  prefetchMovieDetailSheet: prefetchDetail,
+}));
+
 import { lobbyToView } from "../../lib/adapters";
 import {
   finalistRef,
@@ -238,6 +245,19 @@ describe("WinnerRoom", () => {
     expect(posters[1]).toHaveAttribute("loading", "lazy");
     expect(posters[1]).toHaveAttribute("fetchpriority", "low");
     expect(posters[1]?.getAttribute("src")).not.toContain("/original/");
+  });
+
+  it("prefetches the detail sheet from the About button", () => {
+    prefetchDetail.mockClear();
+    renderWinner({
+      winners: [winnerRef({ movie: movieSummary(), pick_count: 2, watch: watchAvailability() })],
+    });
+
+    const about = screen.getByRole("button", { name: /About the movie/ });
+    fireEvent.pointerEnter(about);
+    fireEvent.focus(about);
+
+    expect(prefetchDetail).toHaveBeenCalledTimes(2);
   });
 
   it("shows the fallback when the winner has no poster", () => {

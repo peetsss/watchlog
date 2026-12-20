@@ -8,6 +8,7 @@ import { PublicFooter } from "../components/PublicFooter";
 import { SkipLink } from "../components/SkipLink";
 import { Wordmark } from "../components/Wordmark";
 import { cx } from "../lib/cx";
+import { ROUTE_METADATA } from "../lib/page-metadata";
 import { usePageMetadata } from "../lib/usePageMetadata";
 import { FILMS, PEOPLE } from "./landing/demo";
 import { RoomPreview } from "./landing/RoomPreview";
@@ -41,11 +42,7 @@ function ProofCard({
 }
 
 export function LandingPage() {
-  usePageMetadata({
-    title: "Movie nights",
-    description:
-      "A quieter place for movie people. Open a room, send one link, and let the club settle tonight's film.",
-  });
+  usePageMetadata(ROUTE_METADATA.landing);
   const { hash } = useLocation();
   const [joinOpen, setJoinOpen] = useState(false);
 

@@ -10,7 +10,7 @@ import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { useMovieDetail } from "../../lib/api-movies";
 import { cx } from "../../lib/cx";
 import { prefetchMovieDetailSheet } from "../../lib/movie-detail-loader";
-import { tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
+import { ROOM_BACKDROP_SIZES, tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
 import { useOverlayOpen } from "../../state/Overlay";
 import "./reel.css";
 
@@ -154,7 +154,7 @@ export function PlayingRoom({
           key={movie.id}
           className={cx("reel-bg", backdropReady && "is-active")}
           src={tmdbImageUrl(movie.backdrop, "w1280") ?? undefined}
-          srcSet={tmdbImageSrcSet(movie.backdrop, ["w780", "w1280"])}
+          srcSet={tmdbImageSrcSet(movie.backdrop, ROOM_BACKDROP_SIZES)}
           sizes="100vw"
           alt=""
           width={1280}

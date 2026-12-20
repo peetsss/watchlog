@@ -2,8 +2,13 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const prefetchDetail = vi.hoisted(() => vi.fn());
+
 vi.mock("../../lib/api-movies", () => ({
   useMovieDetail: () => ({ data: null }),
+}));
+vi.mock("../../lib/movie-detail-loader", () => ({
+  prefetchMovieDetailSheet: prefetchDetail,
 }));
 
 import { lobbyToView } from "../../lib/adapters";
@@ -58,6 +63,17 @@ describe("PlayingRoom accessible status", () => {
     expect(poster.contains(stamp)).toBe(false);
     expect(stamp.closest(".reel-copy")).not.toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent(/You chose/);
+  });
+
+  it("prefetches the detail sheet from the poster control", () => {
+    prefetchDetail.mockClear();
+    renderRoom({ revealed: false });
+
+    const poster = screen.getByRole("button", { name: "Open details for Inception" });
+    fireEvent.pointerEnter(poster);
+    fireEvent.focus(poster);
+
+    expect(prefetchDetail).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the reveal stamp outside the poster button", () => {

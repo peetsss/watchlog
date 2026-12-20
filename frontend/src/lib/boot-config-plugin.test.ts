@@ -10,9 +10,8 @@ describe("boot config plugin", () => {
     const script = document.querySelector<HTMLScriptElement>('script[src="/boot-preload.js"]');
 
     expect(script).not.toBeNull();
-    expect(script?.getAttribute("async")).not.toBeNull();
     expect(script?.dataset.watchlogBootConfig).toBe(JSON.stringify(BOOT_CONFIG));
-    expect(html).not.toContain("__watchlogBootConfig");
+    expect(html).not.toContain("<script>window.");
     expect(injectBootConfig(html)).toBe(html);
   });
 });

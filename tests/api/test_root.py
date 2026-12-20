@@ -1,5 +1,7 @@
 import json
+from html import unescape
 from pathlib import Path
+from urllib.parse import unquote
 
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
@@ -7,7 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from app import __version__
 from app.core.config import Settings
 from app.core.sessions import MemorySessionStore
-from app.main import create_app
+from app.main import PAGE_METADATA_CONFIG, _shell_metadata_key, create_app
 from app.realtime.hub import MemoryLobbyHub
 
 
@@ -129,8 +131,16 @@ async def test_spa_shells_render_route_metadata_before_javascript(test_database:
             lobby = await client.get("/lobby/abc")
             missing = await client.get("/not-a-page")
 
+    root_text = unescape(root.text)
     assert root.status_code == 200
-    assert root.text == shell_html
+    assert "<title>Movie nights · watchlog</title>" in root_text
+    assert (
+        '<meta name="description" content="A quieter place for movie people. '
+        "Open a room, send one link, and let the club settle tonight's film.\" />" in root_text
+    )
+    assert '<link rel="canonical" href="https://watchlog.org/" />' in root_text
+    assert '<meta property="og:url" content="https://watchlog.org/" />' in root_text
+    assert 'name="robots"' not in root_text
     assert about.status_code == 200
     assert "<title>About &amp; credits · watchlog</title>" in about.text
     assert (
@@ -153,6 +163,83 @@ async def test_spa_shells_render_route_metadata_before_javascript(test_database:
     assert "<title>Page not found · watchlog</title>" in missing.text
     assert '<meta name="robots" content="noindex" />' in missing.text
     assert 'rel="canonical"' not in missing.text
+
+
+async def test_spa_shell_metadata_matrix_matches_shared_config(test_database: Settings, tmp_path: Path) -> None:
+    shell_html = """<!doctype html>
+<html>
+  <head>
+    <title>Movie nights · watchlog</title>
+    <meta name="description" content="Default description" />
+    <meta property="og:title" content="Movie nights · watchlog" />
+    <meta property="og:description" content="Default description" />
+    <meta name="twitter:title" content="Movie nights · watchlog" />
+    <meta name="twitter:description" content="Default description" />
+    <link rel="canonical" href="https://watchlog.org/" />
+  </head>
+  <body><div id="root"></div></body>
+</html>"""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(shell_html, encoding="utf-8")
+    (dist / "lobby.html").write_text(shell_html, encoding="utf-8")
+
+    cases = (
+        ("/", "landing", 200),
+        ("/auth", "auth", 200),
+        ("/login", "auth", 200),
+        ("/about", "about", 200),
+        ("/privacy", "privacy", 200),
+        ("/terms", "terms", 200),
+        ("/verify-email", "verifyEmail", 200),
+        ("/forgot-password", "forgotPassword", 200),
+        ("/reset-password", "resetPassword", 200),
+        ("/start", "start", 200),
+        ("/search", "search", 200),
+        ("/account", "account", 200),
+        ("/groups", "groups", 200),
+        ("/groups/crew", "group", 200),
+        ("/lobby/abc", "lobby", 200),
+        ("/join/group/token", "groupJoin", 200),
+        ("/join/abc123", "join", 200),
+        ("/not-a-page", "notFound", 404),
+    )
+    settings = test_database.model_copy(update={"frontend_dir": str(dist)})
+    app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            responses = {path: await client.get(path) for path, _key, _status in cases}
+
+    for path, key, status_code in cases:
+        response = responses[path]
+        metadata = PAGE_METADATA_CONFIG.routes[key]
+        page_title = f"{metadata.title} · watchlog"
+        canonical_url = f"{PAGE_METADATA_CONFIG.site_url}/{path.lstrip('/')}"
+        text = unescape(response.text)
+        assert response.status_code == status_code, path
+        assert f"<title>{page_title}</title>" in text, path
+        assert f'<meta name="description" content="{metadata.description}" />' in text, path
+        assert f'<meta property="og:title" content="{page_title}" />' in text, path
+        assert f'<meta property="og:description" content="{metadata.description}" />' in text, path
+        assert f'<meta name="twitter:title" content="{page_title}" />' in text, path
+        assert f'<meta name="twitter:description" content="{metadata.description}" />' in text, path
+        if metadata.noindex:
+            assert '<meta name="robots" content="noindex" />' in text, path
+            assert 'rel="canonical"' not in text, path
+            assert 'property="og:url"' not in text, path
+        else:
+            assert 'name="robots"' not in text, path
+            assert f'<link rel="canonical" href="{canonical_url}" />' in text, path
+            assert f'<meta property="og:url" content="{canonical_url}" />' in text, path
+
+
+def test_shell_metadata_patterns_cover_every_known_spa_route() -> None:
+    for path in SPA_ROUTE_CASES["known_routes"]:
+        key = _shell_metadata_key(unquote(path).lstrip("/"))
+        assert key != "notFound", path
+        assert key in PAGE_METADATA_CONFIG.routes, (path, key)
 
 
 async def test_built_spa_shell_and_text_assets_are_gzipped_for_gzip_clients(
@@ -213,7 +300,9 @@ async def test_lobby_routes_serve_the_lobby_variant_when_present(test_database: 
     assert '<meta name="robots" content="noindex" />' in lobby_nested.text
     assert 'rel="canonical"' not in lobby_nested.text
     assert home.status_code == 200
-    assert home.text == index_html
+    assert "<title>Movie nights · watchlog</title>" in home.text
+    assert '<link rel="canonical" href="https://watchlog.org/" />' in home.text
+    assert 'name="robots"' not in home.text
     assert group.status_code == 200
     assert "<title>Group · watchlog</title>" in group.text
     assert '<link rel="canonical" href="https://watchlog.org/groups/crew" />' in group.text

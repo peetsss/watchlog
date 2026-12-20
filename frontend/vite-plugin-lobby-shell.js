@@ -7,15 +7,16 @@ export const LOBBY_FONT_OVERRIDE =
   "<style>" +
   '.boot-shell,.boot-shell *{font-family:system-ui,-apple-system,"Segoe UI",sans-serif!important}' +
   'body:has(#root > .boot-shell){font-family:system-ui,-apple-system,"Segoe UI",sans-serif!important}' +
-  "</style>" +
-  '<meta name="robots" content="noindex" />';
+  "</style>";
+
+export const LOBBY_ROBOTS_META = '<meta name="robots" content="noindex" />';
 
 export function buildLobbyHtml(html) {
   return html
     .replace(FONT_PRELOAD_PATTERN, "")
     .replace(CANONICAL_PATTERN, "")
     .replace(ROBOTS_PATTERN, "")
-    .replace("</head>", `${LOBBY_FONT_OVERRIDE}</head>`);
+    .replace("</head>", `${LOBBY_FONT_OVERRIDE}${LOBBY_ROBOTS_META}</head>`);
 }
 
 function lobbyPreloadTags(bundle) {

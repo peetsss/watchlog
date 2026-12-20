@@ -1004,12 +1004,16 @@ try {
     (await aliceInception.isDisabled()) && (await aliceInterstellar.isDisabled()),
   );
   const lockedFinalists = await alice.evaluate(() =>
-    [...document.querySelectorAll(".premiere-card")].map((card) => ({
-      title: card.querySelector(".premiere-card-copy strong")?.textContent?.trim() ?? "",
-      selected: card.classList.contains("is-selected"),
-      pressed: card.querySelector(".premiere-select")?.getAttribute("aria-pressed"),
-      disabled: card.querySelector(".premiere-select")?.disabled === true,
-    })),
+    [...document.querySelectorAll(".premiere-card")].map((card) => {
+      const select = card.querySelector(".premiere-select");
+      return {
+        title: card.querySelector(".premiere-card-copy strong")?.textContent?.trim() ?? "",
+        selected: card.classList.contains("is-selected"),
+        pressed: select?.getAttribute("aria-pressed"),
+        disabled: select?.disabled === true,
+        opacity: select instanceof HTMLElement ? Number(getComputedStyle(select).opacity) : 0,
+      };
+    }),
   );
   const lockedInception = lockedFinalists.find((card) => card.title === "Inception");
   const lockedInterstellar = lockedFinalists.find((card) => card.title === "Interstellar");
@@ -1023,8 +1027,14 @@ try {
       lockedFinalists.every((card) => card.disabled),
     JSON.stringify(lockedFinalists),
   );
-  await bob.getByRole("button", { name: "Select Inception" }).click();
-  await bob.getByRole("button", { name: "Select Interstellar" }).click();
+  check(
+    "locked finalist selection keeps selected cards undimmed",
+    lockedFinalists.length === 2 &&
+      lockedFinalists.every((card) => card.selected && card.opacity === 1),
+    JSON.stringify(lockedFinalists),
+  );
+  await bob.getByRole("button", { name: /Inception.*Select Inception/ }).click();
+  await bob.getByRole("button", { name: /Interstellar.*Select Interstellar/ }).click();
   await bob.getByRole("button", { name: "Lock in 2 movies" }).click();
   await alice.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
   const revealedPickCounts = (await alice.locator(".premiere-pick-count").allInnerTexts()).map(

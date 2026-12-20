@@ -19,6 +19,7 @@ const INDEX_HTML = `<!doctype html>
       crossorigin
     />
     <link rel="canonical" href="https://watchlog.org/" />
+    <meta name="robots" content="index" />
     <link rel="stylesheet" href="/assets/frontend.css">
   </head>
   <body><div id="root"></div></body>
@@ -96,6 +97,8 @@ describe("lobby shell build plugin", () => {
     expect(lobbySource).toMatch(/font-family:\s*[^;}]*system-ui/);
     expect(lobbySource).toContain("sans-serif");
     expect(lobby.querySelector('link[rel="canonical"]')).toBeNull();
-    expect(lobby.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex");
+    const robots = lobby.querySelectorAll('meta[name="robots"]');
+    expect(robots).toHaveLength(1);
+    expect(robots[0]?.getAttribute("content")).toBe("noindex");
   });
 });

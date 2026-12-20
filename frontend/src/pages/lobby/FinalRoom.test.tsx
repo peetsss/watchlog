@@ -1,6 +1,13 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+
+const prefetchDetail = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/movie-detail-loader", () => ({
+  prefetchMovieDetailSheet: prefetchDetail,
+}));
+
 import { lobbyToView } from "../../lib/adapters";
 import { finalistRef, lobbyState, movieSummary, watchAvailability } from "../../test/fixtures";
 import { renderWithProviders } from "../../test/render";
@@ -92,8 +99,18 @@ describe("FinalRoom", () => {
     }
   });
 
-  it("prioritises the first finalist posters while keeping the backdrop high priority", () => {
-    const { container } = renderFinal({ finalists: twoFinalists });
+  it("prioritises the first three finalist posters and keeps later ones lazy/low", () => {
+    const { container } = renderFinal({
+      finalists: Array.from({ length: 4 }, (_, index) =>
+        finalistRef({
+          movie: movieSummary({
+            id: index + 1,
+            tmdb_id: 900 + index,
+            title: `Film ${index + 1}`,
+          }),
+        }),
+      ),
+    });
 
     const backdrop = container.querySelector(".room-backdrop-image");
     expect(backdrop?.tagName).toBe("IMG");
@@ -102,11 +119,22 @@ describe("FinalRoom", () => {
     expect(backdrop?.getAttribute("src")).not.toContain("/original/");
 
     const posters = screen.getAllByRole("img", { name: /poster$/ });
-    expect(posters).toHaveLength(2);
-    for (const poster of posters) {
-      expect(poster).toHaveAttribute("loading", "eager");
-      expect(poster).toHaveAttribute("fetchpriority", "high");
-    }
+    expect(posters).toHaveLength(4);
+    posters.forEach((poster, index) => {
+      expect(poster).toHaveAttribute("loading", index < 3 ? "eager" : "lazy");
+      expect(poster).toHaveAttribute("fetchpriority", index < 3 ? "high" : "low");
+    });
+  });
+
+  it("prefetches the detail sheet from About buttons", () => {
+    prefetchDetail.mockClear();
+    renderFinal();
+
+    const about = screen.getByRole("button", { name: "About Inception" });
+    fireEvent.pointerEnter(about);
+    fireEvent.focus(about);
+
+    expect(prefetchDetail).toHaveBeenCalledTimes(2);
   });
 
   it.each([

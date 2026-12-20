@@ -467,7 +467,7 @@ describe("imagePriorityPolicyResult", () => {
     "premiere-winner-poster",
   ];
 
-  it("allows the eager final/winner backdrop while every poster stays lazy and low", () => {
+  it("allows the eager final/winner backdrop and lazy/low posters", () => {
     for (const routeKey of ["lobby-final", "lobby-winner"]) {
       const result = imagePriorityPolicyResult({
         routeKey,
@@ -488,18 +488,25 @@ describe("imagePriorityPolicyResult", () => {
     expect(home.posterImages).toHaveLength(posterContexts.length);
   });
 
-  it("allows explicit eager/high above-fold poster contexts", () => {
-    const priorityPoster = {
-      context: "movie-poster",
-      loading: "eager",
-      fetchPriority: "high",
-    };
-    const result = imagePriorityPolicyResult({
-      routeKey: "home",
-      images: [priorityPoster, lazyLow("movie-poster")],
-    });
-    expect(result.ok).toBe(true);
-    expect(result.disallowedPriority).toEqual([]);
+  it("allows explicit eager/high priority content poster contexts", () => {
+    for (const context of [
+      "movie-poster",
+      "reel-poster",
+      "premiere-poster",
+      "premiere-winner-poster",
+    ]) {
+      const priorityPoster = {
+        context,
+        loading: "eager",
+        fetchPriority: "high",
+      };
+      const result = imagePriorityPolicyResult({
+        routeKey: "home",
+        images: [priorityPoster, lazyLow("movie-poster")],
+      });
+      expect(result.ok, context).toBe(true);
+      expect(result.disallowedPriority, context).toEqual([]);
+    }
     const decorative = {
       context: "reel-bg",
       loading: "eager",
@@ -523,7 +530,7 @@ describe("imagePriorityPolicyResult", () => {
     expect(home.disallowedPriority).toHaveLength(1);
   });
 
-  it("rejects any poster or reel image that is not lazy and low even on final/winner", () => {
+  it("rejects partial priority attributes on poster and decorative contexts", () => {
     for (const context of posterContexts) {
       const highPriority = { context, loading: "lazy", fetchPriority: "high" };
       const highResult = imagePriorityPolicyResult({

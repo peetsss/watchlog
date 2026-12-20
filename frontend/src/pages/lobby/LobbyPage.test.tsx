@@ -18,6 +18,9 @@ vi.mock("./WaitingRoom", () => ({ WaitingRoom: () => null }));
 vi.mock("./PlayingRoom", () => ({ PlayingRoom: () => null }));
 vi.mock("./FinalRoom", () => ({ FinalRoom: () => null }));
 vi.mock("./WinnerRoom", () => ({ WinnerRoom: () => null }));
+vi.mock("../../lib/movie-detail-loader", () => ({
+  loadMovieDetailSheet: () => new Promise(() => {}),
+}));
 
 import { lobbyToView } from "../../lib/adapters";
 import { OverlayProvider } from "../../state/Overlay";
@@ -201,6 +204,15 @@ describe("LobbyPage frames", () => {
     renderLobby();
 
     expect(document.title).toBe("Waiting room · Open room · watchlog");
+  });
+
+  it("shows an overlay fallback while the film query detail sheet loads", () => {
+    roomState({ lobby: finalLobby("final-backdrop") });
+
+    const { container } = renderLobby("/lobby/room-1?film=1");
+
+    expect(container.querySelector(".detail-overlay")).not.toBeNull();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("ignores a blank film query for stage metadata and the detail sheet", () => {

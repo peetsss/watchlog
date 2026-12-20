@@ -165,7 +165,7 @@ describe("buildRouteChecks", () => {
       "mobile account CLS <= 0.05",
       "mobile account has no /original/ TMDB image URLs",
       "mobile account image preloads are restricted to the final/winner LCP backdrop",
-      "mobile account eager or high images are the LCP image",
+      "mobile account eager or high images are LCP or priority content posters",
       "mobile account non-backdrop images respect the image priority policy",
       "mobile account title and description are route-specific",
       "mobile account is noindex without canonical or og:url",

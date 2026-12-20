@@ -1,3 +1,4 @@
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./useGroupScreen", () => ({
@@ -17,6 +18,8 @@ vi.mock("./GroupFilmSheet", () => ({ GroupFilmSheet: () => null }));
 vi.mock("./GroupScoreDialog", () => ({ GroupScoreDialog: () => null }));
 vi.mock("../../components/StartNightDialog", () => ({ StartNightDialog: () => null }));
 
+import { groupFilmToView } from "../../lib/model";
+import { groupFilm, movieSummary } from "../../test/fixtures";
 import {
   canonicalHref,
   metaContent,
@@ -39,6 +42,7 @@ function screenState(
     activeLobby: null;
   } | null,
   loading = false,
+  overrides: Record<string, unknown> = {},
 ) {
   return {
     group,
@@ -54,6 +58,7 @@ function screenState(
     loading,
     error: null,
     retry: vi.fn(),
+    ...overrides,
   } as never;
 }
 
@@ -90,5 +95,43 @@ describe("GroupPage metadata", () => {
     expect(metaContent("name", "description")).toContain("Friday Film Club");
     expect(metaContent("name", "description")).not.toBe(fallbackDescription);
     resetPageMetadata();
+  });
+
+  it("prioritises the first three watchlist posters and lazy-loads later cards", () => {
+    const films = Array.from({ length: 5 }, (_, index) =>
+      groupFilmToView(
+        groupFilm({
+          id: 10 + index,
+          movie: movieSummary({
+            id: index + 1,
+            tmdb_id: 900 + index,
+            title: `Film ${index + 1}`,
+            poster_path: `https://image.tmdb.org/t/p/w500/film-${index}.jpg`,
+          }),
+        }),
+      ),
+    );
+    useGroupScreenMock.mockReturnValue(
+      screenState(
+        {
+          id: "group-1",
+          name: "Friday Film Club",
+          description: "",
+          members: [],
+          memberCount: 1,
+          activeLobby: null,
+        },
+        false,
+        { films, visibleFilms: films },
+      ),
+    );
+    renderGroup();
+
+    const posters = screen.getAllByAltText(/^Film \d+ poster$/);
+    expect(posters).toHaveLength(5);
+    posters.forEach((poster, index) => {
+      expect(poster).toHaveAttribute("loading", index < 3 ? "eager" : "lazy");
+      expect(poster).toHaveAttribute("fetchpriority", index < 3 ? "high" : "low");
+    });
   });
 });

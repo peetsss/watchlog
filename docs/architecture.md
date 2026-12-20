@@ -285,7 +285,9 @@ votes, reveals or winners.
 return 200 (`lobby.html` for lobby routes when built) and unknown paths return
 the shell with 404. `app/spa_routes.json` is shared by the backend, Vite and
 tests for route/status parity. The SPA is client-rendered, so the shell has no
-route heading, main content or canonical until JS runs.
+route heading or main content until JS runs, but FastAPI injects route title,
+description, robots, canonical and social metadata (including the landing
+metadata for `/`) before serving the shell.
 
 - **Routes and metadata.** `app-routes.ts` owns paths, chunks and prefetch
   policy; `route-loaders.ts` owns chunk loaders and lazy components via

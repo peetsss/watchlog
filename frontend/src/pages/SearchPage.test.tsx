@@ -21,7 +21,7 @@ const {
         movieId: 1,
         title: "Inception",
         year: "2010",
-        poster: null,
+        poster: null as string | null,
         mediaType: "movie",
         overview: "",
         tmdbScore: 8.4,
@@ -32,7 +32,7 @@ const {
         movieId: 2,
         title: "Inception Series",
         year: "2024",
-        poster: null,
+        poster: null as string | null,
         mediaType: "series",
         overview: "",
         tmdbScore: null,
@@ -43,7 +43,7 @@ const {
         movieId: 3,
         title: "Other Movie",
         year: "2022",
-        poster: null,
+        poster: null as string | null,
         mediaType: "movie",
         overview: "",
         tmdbScore: null,
@@ -95,7 +95,7 @@ vi.mock("../lib/api-groups", () => ({
             genres: ["Action"],
             director: "Christopher Nolan",
             description: "",
-            poster: null,
+            poster: null as string | null,
             backdrop: null,
           },
           status: "up_next",
@@ -205,6 +205,32 @@ describe("SearchPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(searchRefetch).toHaveBeenCalledOnce();
+  });
+
+  it("prioritises the first six result posters and lazy-loads later cards", async () => {
+    searchState.current = {
+      ...defaultSearch(),
+      data: Array.from({ length: 8 }, (_, index) => ({
+        key: `movie:poster-${index}`,
+        tmdbId: 1000 + index,
+        movieId: index + 1,
+        title: `Poster Film ${index}`,
+        year: "2020",
+        poster: `https://image.tmdb.org/t/p/w500/poster-${index}.jpg`,
+        mediaType: "movie",
+        overview: "",
+        tmdbScore: null,
+      })),
+    };
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    const posters = screen.getAllByAltText(/^Poster Film \d+ poster$/);
+    expect(posters).toHaveLength(8);
+    posters.forEach((poster, index) => {
+      expect(poster).toHaveAttribute("loading", index < 6 ? "eager" : "lazy");
+      expect(poster).toHaveAttribute("fetchpriority", index < 6 ? "high" : "low");
+    });
   });
 
   it("filters results by media type", async () => {
