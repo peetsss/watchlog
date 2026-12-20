@@ -86,7 +86,7 @@ describe("PersonalActions", () => {
     mocks.entries.current = [view({ status: "watched", score: 8.5 })];
     render(<PersonalActions movie={movie} />);
 
-    expect(screen.getByRole("button", { name: "Edit score for Inception (8.5)" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Edit score for Inception: 8.5" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: /Edit score for Inception/ }));
     const range = screen.getByLabelText("Score for Inception");
     expect(range).toHaveValue("8.5");

@@ -262,12 +262,12 @@ try {
   await detailDialog.getByRole("button", { name: "Save score" }).click();
   await detailScoreResponse;
   await detailDialog
-    .getByRole("button", { name: /Edit score for Interstellar \(9\.0\)/ })
+    .getByRole("button", { name: /Edit score for Interstellar: 9\.0/ })
     .waitFor({ timeout: 10_000 });
   check(
     "scoring from the detail sheet moves Interstellar to Watched",
     await detailDialog
-      .getByRole("button", { name: /Edit score for Interstellar \(9\.0\)/ })
+      .getByRole("button", { name: /Edit score for Interstellar: 9\.0/ })
       .isVisible(),
   );
   await settle(page);

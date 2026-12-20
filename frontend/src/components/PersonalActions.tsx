@@ -94,7 +94,7 @@ export function PersonalActions({
           aria-expanded={editingScore}
           aria-label={
             status === "watched" && watchedScore !== null
-              ? `Edit score for ${movie.title} (${watchedScore.toFixed(1)})`
+              ? `Edit score for ${movie.title}: ${watchedScore.toFixed(1)}`
               : `Score ${movie.title}`
           }
           onClick={() => {
