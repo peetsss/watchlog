@@ -113,7 +113,7 @@ describe("WinnerRoom", () => {
     expect(
       screen.getByText("2021 · 155 min · Science Fiction, Adventure · Dir. Denis Villeneuve"),
     ).toBeInTheDocument();
-    expect(screen.getByText("A desert planet decides the future.")).toBeInTheDocument();
+    expect(screen.queryByText("A desert planet decides the future.")).not.toBeInTheDocument();
     expect(screen.getByText("Where to watch")).toBeInTheDocument();
     expect(screen.getByText("Netflix")).toBeInTheDocument();
     expect(screen.getByText("3 of 3 picked it")).toBeInTheDocument();
@@ -171,10 +171,8 @@ describe("WinnerRoom", () => {
     expect(within(arrivalArticle).getByRole("heading", { name: "Arrival" })).toBeInTheDocument();
     expect(within(duneArticle).getByRole("img", { name: "Dune poster" })).toBeInTheDocument();
     expect(within(arrivalArticle).getByRole("img", { name: "Arrival poster" })).toBeInTheDocument();
-    expect(
-      within(duneArticle).getByText("A desert planet decides the future."),
-    ).toBeInTheDocument();
-    expect(within(arrivalArticle).getByText("A linguist meets visitors.")).toBeInTheDocument();
+    expect(screen.queryByText("A desert planet decides the future.")).not.toBeInTheDocument();
+    expect(screen.queryByText("A linguist meets visitors.")).not.toBeInTheDocument();
     expect(within(duneArticle).getByText("Where to watch")).toBeInTheDocument();
     expect(within(arrivalArticle).getByText("Where to watch")).toBeInTheDocument();
     expect(within(duneArticle).getByText("Netflix")).toBeInTheDocument();

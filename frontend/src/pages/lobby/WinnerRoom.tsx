@@ -119,7 +119,6 @@ export function WinnerRoom({
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
-                  <p className="premiere-synopsis">{film.description}</p>
 
                   <WhereToWatch watch={winner.watch} compact />
 
