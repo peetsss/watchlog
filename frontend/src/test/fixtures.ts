@@ -170,6 +170,8 @@ export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
     player_count: 1,
     ready_count: 1,
     pool_strategy: "random",
+    use_group_taste: true,
+    use_member_taste: true,
     viewer_ideas: [],
     word_cloud: [],
     idea_count: 0,
@@ -197,6 +199,7 @@ export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
       can_end: true,
       can_leave: true,
       can_restart: false,
+      can_change_taste: false,
     },
     ...overrides,
   };

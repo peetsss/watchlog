@@ -7170,3 +7170,159 @@ body.has-open-overlay .toast {
     margin-top: 6px;
   }
 }
+
+.taste-switches {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(23, 24, 27, 0.68);
+}
+
+.dialog-taste {
+  margin-top: 16px;
+}
+
+.dialog-taste .taste-switches {
+  margin-top: 0;
+}
+
+.taste-switches-title {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted-2);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.taste-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.taste-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.taste-switch:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.taste-switch:focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+.taste-switch-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.taste-switch-label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.taste-switch-state {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.taste-switch.is-on .taste-switch-state {
+  color: var(--amber);
+}
+
+.taste-switch-track {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-3);
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+.taste-switch.is-on .taste-switch-track {
+  border-color: rgba(231, 180, 90, 0.55);
+  background: var(--amber);
+}
+
+.taste-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-soft);
+  transition: transform 160ms var(--ease-out);
+}
+
+.taste-switch.is-on .taste-switch-thumb {
+  background: var(--amber-ink);
+  transform: translateX(16px);
+}
+
+.taste-switch-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+}
+
+.taste-switch-row dt {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.taste-switch-row dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.taste-switches.is-readonly .taste-switch-row dd {
+  color: var(--muted);
+}
+
+.waiting-room .taste-switches {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .taste-switch-track,
+  .taste-switch-thumb {
+    transition-duration: 0ms;
+  }
+}

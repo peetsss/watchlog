@@ -96,6 +96,21 @@ describe("LobbySocket", () => {
     ]);
   });
 
+  it("carries taste switch flags in the action frame", () => {
+    const { socket, current } = socketHarness();
+    socket.connect();
+    current().open();
+
+    expect(socket.send("taste", { use_group_taste: false, use_member_taste: false })).toBe(true);
+    expect(current().sent).toEqual([
+      JSON.stringify({
+        action: "taste",
+        use_group_taste: false,
+        use_member_taste: false,
+      }),
+    ]);
+  });
+
   it("parses state, error, removal, leave and restart messages", () => {
     const { socket, events, current } = socketHarness();
     socket.connect();

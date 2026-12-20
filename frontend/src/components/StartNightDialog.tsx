@@ -10,6 +10,7 @@ import { nightAction } from "../lib/night-view";
 import { invalidateNightEntry, invalidateNightStarted } from "../lib/query-policy";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
+import { TasteSwitches } from "./TasteSwitches";
 
 export function StartNightDialog({
   open,
@@ -25,6 +26,8 @@ export function StartNightDialog({
   const navigate = useNavigate();
   const [mode, setMode] = useState<"group" | "open">("group");
   const [groupId, setGroupId] = useState(initialGroupId ?? "");
+  const [useGroupTaste, setUseGroupTaste] = useState(true);
+  const [useMemberTaste, setUseMemberTaste] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seededRef = useRef(false);
@@ -44,6 +47,8 @@ export function StartNightDialog({
       userPickedGroupRef.current = false;
       setError(null);
       setBusy(false);
+      setUseGroupTaste(true);
+      setUseMemberTaste(true);
       setMode(initialGroupId ? "group" : groups.length ? "group" : "open");
       setGroupId(
         initialGroupId && groups.some((group) => group.id === initialGroupId)
@@ -116,7 +121,13 @@ export function StartNightDialog({
           return;
         }
       }
-      const lobby = await createLobby(mode === "group" ? selectedGroup?.id : undefined);
+      const lobby =
+        mode === "group" && selectedGroup
+          ? await createLobby(selectedGroup.id, {
+              use_group_taste: useGroupTaste,
+              use_member_taste: useMemberTaste,
+            })
+          : await createLobby(mode === "group" ? selectedGroup?.id : undefined);
       invalidateNightStarted(queryClient);
       openLobby(lobby.uuid);
     } catch (startError) {
@@ -230,6 +241,20 @@ export function StartNightDialog({
           {mode === "open" ? <Check size={15} strokeWidth={2.6} /> : null}
         </span>
       </button>
+
+      {mode === "group" && selectedGroup ? (
+        <div className="dialog-taste">
+          <TasteSwitches
+            useGroupTaste={useGroupTaste}
+            useMemberTaste={useMemberTaste}
+            canChange
+            onChange={(next) => {
+              setUseGroupTaste(next.use_group_taste);
+              setUseMemberTaste(next.use_member_taste);
+            }}
+          />
+        </div>
+      ) : null}
 
       {error ? (
         <p className="field-error" role="alert">

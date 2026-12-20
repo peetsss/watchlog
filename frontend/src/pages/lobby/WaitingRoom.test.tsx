@@ -63,6 +63,7 @@ function readyLobby(overrides: Parameters<typeof lobbyState>[0] = {}) {
         can_end: true,
         can_leave: false,
         can_restart: false,
+        can_change_taste: true,
       },
       ...overrides,
     }),
@@ -72,6 +73,7 @@ function readyLobby(overrides: Parameters<typeof lobbyState>[0] = {}) {
 function roomElement(
   lobby: LobbyView,
   onUpdateIdeas: (ideas: LobbyIdeaInput[]) => Promise<string | null>,
+  onTasteChange?: (flags: { use_group_taste: boolean; use_member_taste: boolean }) => void,
 ) {
   return (
     <WaitingRoom
@@ -80,6 +82,7 @@ function roomElement(
       onUnready={vi.fn()}
       onStart={vi.fn()}
       onUpdateIdeas={onUpdateIdeas}
+      onTasteChange={onTasteChange}
       pendingAction={null}
     />
   );
@@ -1626,5 +1629,94 @@ describe("WaitingRoom cloud lifecycle", () => {
       observer.restore();
       stub.restore();
     }
+  });
+});
+
+describe("WaitingRoom taste switches", () => {
+  it("shows host group room switches on by default and sends the taste action", async () => {
+    const onTasteChange = vi.fn();
+    const onUpdateIdeas = vi.fn().mockResolvedValue(null);
+    const view = renderWithProviders(roomElement(readyLobby(), onUpdateIdeas, onTasteChange));
+
+    const groupTaste = screen.getByRole("switch", { name: "Group taste" });
+    const memberTaste = screen.getByRole("switch", { name: "Member taste" });
+    expect(groupTaste).toHaveAttribute("aria-checked", "true");
+    expect(memberTaste).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(groupTaste);
+
+    expect(onTasteChange).toHaveBeenCalledWith({
+      use_group_taste: false,
+      use_member_taste: true,
+    });
+    expect(groupTaste).toHaveAttribute("aria-checked", "true");
+
+    view.rerender(
+      roomElement(readyLobby({ use_group_taste: false }), onUpdateIdeas, onTasteChange),
+    );
+    expect(screen.getByRole("switch", { name: "Group taste" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.getByRole("switch", { name: "Member taste" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("shows non-host group taste state without edit controls", () => {
+    const lobby = readyLobby({
+      viewer_is_host: false,
+      use_group_taste: false,
+      use_member_taste: true,
+      capabilities: {
+        can_start: false,
+        can_unready: false,
+        can_advance: false,
+        can_next_round: false,
+        can_finalize: false,
+        can_end: false,
+        can_leave: true,
+        can_restart: false,
+        can_change_taste: false,
+      },
+    });
+
+    renderWithProviders(roomElement(lobby, vi.fn().mockResolvedValue(null)));
+
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByText("Group taste")).toBeInTheDocument();
+    expect(screen.getByText("Member taste")).toBeInTheDocument();
+    expect(screen.getByText("Off")).toBeInTheDocument();
+    expect(screen.getByText("On")).toBeInTheDocument();
+  });
+
+  it("does not show edit controls when the host cannot change taste", () => {
+    const lobby = readyLobby({
+      capabilities: {
+        can_start: true,
+        can_unready: false,
+        can_advance: false,
+        can_next_round: false,
+        can_finalize: false,
+        can_end: true,
+        can_leave: false,
+        can_restart: false,
+        can_change_taste: false,
+      },
+    });
+
+    renderWithProviders(roomElement(lobby, vi.fn().mockResolvedValue(null)));
+
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByText("Group taste")).toBeInTheDocument();
+  });
+
+  it("hides taste controls in open rooms", () => {
+    const lobby = readyLobby({ type: "open", group_uuid: null, group_name: null });
+
+    renderWithProviders(roomElement(lobby, vi.fn().mockResolvedValue(null)));
+
+    expect(screen.queryByText("Group taste")).not.toBeInTheDocument();
   });
 });

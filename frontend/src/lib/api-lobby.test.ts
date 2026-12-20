@@ -60,6 +60,17 @@ describe("createLobby", () => {
 
     expect(post).toHaveBeenCalledWith("/api/lobby/", { body: {} });
   });
+
+  it("posts optional group taste switches for a group room", async () => {
+    post.mockResolvedValue(createdLobby());
+
+    await createLobby("group-1", { use_group_taste: false, use_member_taste: true });
+
+    expect(post).toHaveBeenCalledWith("/api/groups/{group_id}/lobbies", {
+      params: { path: { group_id: "group-1" } },
+      body: { use_group_taste: false, use_member_taste: true },
+    });
+  });
 });
 
 describe("replaceLobbyIdeas", () => {

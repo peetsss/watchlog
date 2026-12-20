@@ -23,6 +23,7 @@ const out = await outputDir("list");
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const username = `verify_list_${Date.now()}`;
+const memberUsername = `verify_list_member_${Date.now()}`;
 const claimerUsername = `verify_list_claim_${Date.now()}`;
 const groups = [];
 const lobbyIds = [];
@@ -577,6 +578,94 @@ try {
   await page.screenshot({ path: `${out}/05-list-after-lobby.png`, fullPage: true });
   await partnerContext.close();
 
+  const memberContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const memberPage = await memberContext.newPage();
+  watch(memberPage, "list group member");
+  await register(memberPage, memberUsername);
+  const inviteResponse = await context.request.post(`${base}/api/groups/${group.id}/invite`, {
+    headers: await csrfHeaders(context),
+  });
+  check("group invite link is available for the taste check", inviteResponse.ok());
+  const inviteToken = (await inviteResponse.json()).invite_link.split("/").pop();
+  const joinedGroup = await memberContext.request.post(
+    `${base}/api/group-invites/${inviteToken}/join`,
+    { headers: await csrfHeaders(memberContext) },
+  );
+  check("the second member joins the group", joinedGroup.ok(), `${joinedGroup.status()}`);
+
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: /Start a movie night/i }).click();
+  const startDialog = page.getByRole("dialog");
+  const dialogGroupTaste = startDialog.getByRole("switch", { name: "Group taste" });
+  const dialogMemberTaste = startDialog.getByRole("switch", { name: "Member taste" });
+  await dialogGroupTaste.waitFor({ timeout: 10_000 });
+  check(
+    "the group Start Night dialog shows both taste switches on by default",
+    (await dialogGroupTaste.getAttribute("aria-checked")) === "true" &&
+      (await dialogMemberTaste.getAttribute("aria-checked")) === "true",
+  );
+  await startDialog.getByRole("button", { name: /Start a night/i }).click();
+  await page.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+  const groupLobbyId = new URL(page.url()).pathname.split("/").pop();
+  lobbyIds.push(groupLobbyId);
+  await page.getByRole("heading", { name: "What should we watch?" }).waitFor({ timeout: 10_000 });
+  const hostGroupTaste = page.getByRole("switch", { name: "Group taste" });
+  const hostMemberTaste = page.getByRole("switch", { name: "Member taste" });
+  await hostGroupTaste.waitFor({ timeout: 10_000 });
+  check(
+    "the waiting room shows group and member taste switches on by default",
+    (await hostGroupTaste.getAttribute("aria-checked")) === "true" &&
+      (await hostMemberTaste.getAttribute("aria-checked")) === "true",
+  );
+
+  await memberPage.goto(`${base}/lobby/${groupLobbyId}`, { waitUntil: "networkidle" });
+  await memberPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
+    timeout: 10_000,
+  });
+  check(
+    "a non-host sees the taste state without edit controls",
+    (await memberPage.getByRole("switch", { name: "Group taste" }).count()) === 0 &&
+      (await memberPage.locator(".taste-switches.is-readonly").count()) === 1,
+  );
+
+  await hostGroupTaste.click();
+  await page.waitForFunction(() => {
+    const control = document.querySelector('button[role="switch"][aria-label="Group taste"]');
+    return control?.getAttribute("aria-checked") === "false";
+  });
+  await memberPage.waitForFunction(() => {
+    const rows = Array.from(document.querySelectorAll(".taste-switch-row"));
+    const row = rows.find((element) => element.querySelector("dt")?.textContent === "Group taste");
+    return row?.querySelector("dd")?.textContent === "Off";
+  });
+  check(
+    "host group taste toggle broadcasts live to the non-host room",
+    (await memberPage.locator(".taste-switch-row").filter({ hasText: "Group taste" }).innerText())
+      .trim()
+      .endsWith("Off"),
+  );
+
+  await hostMemberTaste.click();
+  await page.waitForFunction(() => {
+    const control = document.querySelector('button[role="switch"][aria-label="Member taste"]');
+    return control?.getAttribute("aria-checked") === "false";
+  });
+  await memberPage.waitForFunction(() => {
+    const rows = Array.from(document.querySelectorAll(".taste-switch-row"));
+    const row = rows.find((element) => element.querySelector("dt")?.textContent === "Member taste");
+    return row?.querySelector("dd")?.textContent === "Off";
+  });
+  check(
+    "host member taste toggle also updates the non-host room",
+    (await memberPage.locator(".taste-switch-row").filter({ hasText: "Member taste" }).innerText())
+      .trim()
+      .endsWith("Off"),
+  );
+  await settle(page);
+  await runAxe(page, "group waiting room taste switches");
+  await page.screenshot({ path: `${out}/07-group-taste-switches.png`, fullPage: true });
+  await memberContext.close();
+
   const claimerContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const claimer = await claimerContext.newPage();
   watch(claimer, "list claimer");
@@ -666,7 +755,7 @@ try {
   try {
     deleteLobbies(lobbyIds);
     deleteGroups(groups.map((group) => group.id));
-    deleteUsers([username, claimerUsername]);
+    deleteUsers([username, memberUsername, claimerUsername]);
   } finally {
     await browser.close();
   }

@@ -27,6 +27,7 @@ import { StartNightDialog } from "./StartNightDialog";
 const useGroupListMock = vi.mocked(useGroupList);
 const createLobbyMock = vi.mocked(createLobby);
 const joinLobbyMock = vi.mocked(joinLobby);
+const defaultSwitches = { use_group_taste: true, use_member_taste: true };
 
 function activeLobby(overrides: Partial<LobbyPreviewView> = {}): LobbyPreviewView {
   return {
@@ -116,7 +117,41 @@ describe("StartNightDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
     expect(await screen.findByText("lobby room")).toBeInTheDocument();
-    expect(createLobbyMock).toHaveBeenCalledWith("group-1");
+    expect(createLobbyMock).toHaveBeenCalledWith("group-1", defaultSwitches);
+  });
+
+  it("sends edited group taste switches when creating a group room", async () => {
+    respondWithGroups([group()]);
+    createLobbyMock.mockResolvedValue({ uuid: "new-lobby" } as never);
+    renderDialog();
+
+    const groupTaste = screen.getByRole("switch", { name: "Group taste" });
+    const memberTaste = screen.getByRole("switch", { name: "Member taste" });
+    expect(groupTaste).toHaveAttribute("aria-checked", "true");
+    expect(memberTaste).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(groupTaste);
+    await userEvent.click(memberTaste);
+    expect(groupTaste).toHaveAttribute("aria-checked", "false");
+    expect(memberTaste).toHaveAttribute("aria-checked", "false");
+
+    await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
+
+    await waitFor(() =>
+      expect(createLobbyMock).toHaveBeenCalledWith("group-1", {
+        use_group_taste: false,
+        use_member_taste: false,
+      }),
+    );
+  });
+
+  it("hides group taste switches for an open room", async () => {
+    respondWithGroups([group()]);
+    renderDialog();
+
+    expect(screen.getByRole("switch", { name: "Group taste" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Open lobby/ }));
+
+    expect(screen.queryByRole("switch", { name: "Group taste" })).not.toBeInTheDocument();
   });
 
   it("starts an open room when there are no groups", async () => {
@@ -140,7 +175,7 @@ describe("StartNightDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "open second" }));
     await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
-    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2", defaultSwitches));
   });
 
   it("keeps a manual group selection through a group-list refetch", async () => {
@@ -164,7 +199,7 @@ describe("StartNightDialog", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
-    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2", defaultSwitches));
   });
 
   it("falls back to the first group when initialGroupId is unknown", async () => {
@@ -176,7 +211,7 @@ describe("StartNightDialog", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
-    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-1"));
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-1", defaultSwitches));
   });
 
   it("selects initialGroupId when the group list loads after opening", async () => {
@@ -195,7 +230,7 @@ describe("StartNightDialog", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
-    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2", defaultSwitches));
   });
 
   it("replaces a stale fallback when initialGroupId arrives later", async () => {
@@ -214,7 +249,7 @@ describe("StartNightDialog", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
-    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2"));
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-2", defaultSwitches));
   });
 
   it("resets a manual selection when reopened with the same initial group", async () => {
@@ -233,7 +268,7 @@ describe("StartNightDialog", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /Start a night/ }));
 
-    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-1"));
+    await waitFor(() => expect(createLobbyMock).toHaveBeenCalledWith("group-1", defaultSwitches));
   });
 
   it("reopens an active room the viewer is in", async () => {

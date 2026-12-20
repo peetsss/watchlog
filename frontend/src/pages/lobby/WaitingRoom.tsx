@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/Button";
+import { TasteSwitches, type TasteSwitchFlags } from "../../components/TasteSwitches";
 import type { LobbyIdeaKind, LobbyIdeaView, LobbyView } from "../../lib/adapters";
 import { type LobbyIdeaInput, useIdeaVocabulary } from "../../lib/api-lobby";
 import { useMovieSearch } from "../../lib/api-movies";
@@ -50,6 +51,7 @@ export function WaitingRoom({
   onUnready,
   onStart,
   onUpdateIdeas,
+  onTasteChange,
   pendingAction,
 }: {
   lobby: LobbyView;
@@ -57,6 +59,7 @@ export function WaitingRoom({
   onUnready: () => void;
   onStart: () => void;
   onUpdateIdeas: (ideas: LobbyIdeaInput[]) => Promise<string | null>;
+  onTasteChange?: (flags: TasteSwitchFlags) => void;
   pendingAction: string | null;
 }) {
   const { showToast } = useToast();
@@ -369,6 +372,16 @@ export function WaitingRoom({
                 </p>
               ) : null}
             </div>
+
+            {lobby.type === "group" ? (
+              <TasteSwitches
+                useGroupTaste={lobby.useGroupTaste}
+                useMemberTaste={lobby.useMemberTaste}
+                canChange={lobby.viewerIsHost && lobby.capabilities.canChangeTaste}
+                disabled={pendingAction === "taste"}
+                onChange={onTasteChange}
+              />
+            ) : null}
           </header>
 
           <section
