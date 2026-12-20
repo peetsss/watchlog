@@ -20,7 +20,7 @@ import { createTestQueryClient } from "../test/render";
 import { api } from "./api";
 import { useDeletePersonalEntry, usePersonalList, useSetPersonalEntry } from "./api-personal";
 import { personalEntryToView } from "./model/personal";
-import { groupKeys, personalKeys } from "./query-keys";
+import { groupKeys, homeKeys, movieKeys, personalKeys } from "./query-keys";
 
 const get = vi.mocked(api.GET);
 const put = vi.mocked(api.PUT);
@@ -137,6 +137,10 @@ describe("useSetPersonalEntry", () => {
     const client = createTestQueryClient();
     client.setQueryData(personalKeys.list(), [existing]);
     client.setQueryData(groupKeys.watchlist("group-1"), { films: [], averageScore: null });
+    client.setQueryData(groupKeys.scores("group-1", 7), []);
+    client.setQueryData(groupKeys.list(), []);
+    client.setQueryData(homeKeys.all, {});
+    client.setQueryData(movieKeys.detail(1), {});
     const wrapperWithClient = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
@@ -151,8 +155,16 @@ describe("useSetPersonalEntry", () => {
     });
 
     expect(client.getQueryData(personalKeys.list())).toEqual([updated, existing]);
-    expect(client.getQueryState(personalKeys.list())?.isInvalidated).toBe(true);
-    expect(client.getQueryState(groupKeys.watchlist("group-1"))?.isInvalidated).toBe(true);
+    for (const key of [
+      personalKeys.list(),
+      groupKeys.watchlist("group-1"),
+      groupKeys.scores("group-1", 7),
+      groupKeys.list(),
+      homeKeys.all,
+      movieKeys.detail(1),
+    ]) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
   });
 });
 
@@ -175,6 +187,11 @@ describe("useDeletePersonalEntry", () => {
     );
     const client = createTestQueryClient();
     client.setQueryData(personalKeys.list(), [existing]);
+    client.setQueryData(groupKeys.watchlist("group-1"), { films: [], averageScore: null });
+    client.setQueryData(groupKeys.scores("group-1", 7), []);
+    client.setQueryData(groupKeys.list(), []);
+    client.setQueryData(homeKeys.all, {});
+    client.setQueryData(movieKeys.detail(2), {});
     const wrapperWithClient = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
@@ -190,6 +207,15 @@ describe("useDeletePersonalEntry", () => {
       params: { path: { movie_id: 2 } },
     });
     expect(client.getQueryData(personalKeys.list())).toEqual([]);
-    expect(client.getQueryState(personalKeys.list())?.isInvalidated).toBe(true);
+    for (const key of [
+      personalKeys.list(),
+      groupKeys.watchlist("group-1"),
+      groupKeys.scores("group-1", 7),
+      groupKeys.list(),
+      homeKeys.all,
+      movieKeys.detail(2),
+    ]) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
   });
 });
