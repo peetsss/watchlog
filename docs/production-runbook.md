@@ -358,9 +358,10 @@ docker compose exec api python scripts/admin.py user delete alice
 ```
 
 The command removes the account from active rooms and publishes the resulting
-Lobby events, deletes memberships and reviews, recomputes watched statuses and
-deletes the user. It refuses when the account is the last member of a group;
-transfer or delete that group first.
+Lobby events, deletes the member's personal entries, group comments, memberships
+and search events, recomputes watched statuses in sorted group order and deletes
+the user. It refuses when the account is the last member of a group; transfer or
+delete that group first.
 
 ## Logging
 

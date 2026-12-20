@@ -121,11 +121,17 @@ The data-model diagram predates `movie_embeddings`; the table list below is the
 authority for the retrieval tables.
 
 - **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
-  `group_movies`, `reviews`.
-- **Personal list** — `personal_entries` (one per member and movie: status
-  `want_to_watch`/`seen`/`watched`, score only on `watched`) and
-  `guest_seen_entries` (one per guest and movie, no score or status; cascades
-  with the guest, expires with it and merges into personal entries on claim).
+- **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
+  `group_movies`, `group_comments`.
+- **Personal list** — `personal_entries` holds one canonical entry per member
+  and movie with state `want_to_watch`, `seen` or `watched`; only `watched`
+  carries a 1–10 score. `group_comments` preserves a group film's comment,
+  spoiler flag and timestamps per member without owning a score.
+  `guest_seen_entries` records guest Seen it votes (one per guest and movie, no
+  score or status; cascades with the guest, expires with it and merges into
+  personal entries on claim). Active members' scored personal entries drive
+  club scores, score counts, watchlist averages, home club scores and
+  group-watched status.
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
 - **Search** — `search_events` for query, click and add analytics.
@@ -173,10 +179,11 @@ votes, reveals or winners.
   every active member; members may rejoin while `ready`, then seats lock.
 - The creation-time pool is the normal deck: 25 non-adult movies, excluding
   watched group films while `up_next` watchlist films stay eligible. Group rooms
-  interleave a taste half from reviews of 7 or more plus past winners with a
-  diverse popular half; without signals or embeddings they fall back to diverse
-  popular. Open rooms always use diverse popular. The resolved strategy is
-  stored on `lobbies.pool_strategy`; `random` remains only on legacy rows.
+  interleave a taste half from active members' personal scores of 7 or more on
+  group films plus past winners with a diverse popular half; without signals or
+  embeddings they fall back to diverse popular. Open rooms always use diverse
+  popular. The resolved strategy is stored on `lobbies.pool_strategy`; `random`
+  remains only on legacy rows.
 - With `WATCHLOG_DECK_TIER_ENABLED` on, every deck fill (popular, taste,
   genre/decade matches) is restricted to the deck-eligible tier — movies with a
   `Released` status, at least 500 TMDB votes, a score of at least 6.0 and a
@@ -255,12 +262,15 @@ votes, reveals or winners.
 
 - `end` finishes an active lobby with no winners and clears its pick-reveal
   state; `restart` makes a new lobby while the old room stays finished with its
-  winners intact.
-  Each state change bumps `version`; REST returns `ETag: "v<version>"` and
-  honours `If-None-Match`.
-- Group `watched` means more than half of active members scored the movie.
-  Inactive members keep membership but do not count toward threshold, seating or
-  reads. Membership changes can promote or demote; scoring only promotes.
+  winners intact. Each state change bumps `version`; REST returns
+  `ETag: "v<version>"` and honours `If-None-Match`.
+- Group `watched` means more than half of active members have a personal score
+  for the movie; `seen` and `want_to_watch` entries never count. Inactive
+  members keep membership but do not count toward threshold, seating or reads.
+  Scoring, score changes or clearing, entry removal, joins/leaves and account
+  state changes recompute affected groups in deterministic sorted order and can
+  promote or demote. Manual group-film status updates remain available; the next
+  threshold recomputation overwrites them.
 - Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
   (`lock_active_guest`). `lobby_intents.py` opens one `LobbyUnit`, runs one
   transition, projects state and commits once; the unit writes group winners to
@@ -354,7 +364,10 @@ metadata for `/`) before serving the shell.
   attempt number still matches; a newer attempt rejects it.
 - Tokens are single-use and SHA-256 hashed; a new token invalidates the previous
   one. TTLs: verify 24 h, reset 1 h, email change 24 h. Email changes apply only
-  after confirmation. Export is self-serve JSON; deletion is support-assisted.
+  after confirmation. Export is self-serve JSON and carries groups, personal
+  entries and preserved group comments; deletion is support-assisted, removes
+  personal entries and group comments, recomputes affected groups in sorted lock
+  order and keeps last-member protection.
 
 ## 10. TMDB and watch availability
 
@@ -490,6 +503,14 @@ one Redis; WebSockets are best-effort with REST recovery.
 ## 15. Domain vocabulary
 
 - **Movie** — a catalogue title; code and user-facing copy both say "movie".
+- **Personal entry** — one member-owned record per movie with state
+  `want_to_watch`, `seen` or `watched`; **watched** carries the member's single
+  1–10 **personal score**, and clearing the score moves it back to **seen**.
+- **Club score** — the average of active group members' personal scores for a
+  group film; **group watched** means more than half of active members have a
+  personal score for it.
+- **Group comment** — a member's group-scoped comment and spoiler flag on a
+  group film, preserved without owning a score.
 - **Lobby idea** — a participant's pre-start `genre`, `decade` (or exact year) or
   `title` suggestion. The cloud aggregates normalised ideas and counts distinct
   people; identities never leave the server.

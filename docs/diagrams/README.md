@@ -20,7 +20,7 @@ paths listed below are the authority if a diagram and the code disagree.
 | [`data-model-dark.svg`](data-model-dark.svg) · [HTML](data-model-dark.html) | The table clusters and the foreign-key edges that carry identity, group, lobby, personal list, mail and watch data, including `personal_entries` and `guest_seen_entries`. |
 | [`lobby-state-dark.svg`](lobby-state-dark.svg) · [HTML](lobby-state-dark.html) | The `ready → playing → final_round → finished` machine, its exits, and who may call each action. |
 | [`dataflow-lobby-dark.svg`](dataflow-lobby-dark.svg) · [HTML](dataflow-lobby-dark.html) | The lobby write and fan-out sequence: action → row lock → pure `Game` transition → saved version and Seen it personal seen entry or guest seen log in the vote transaction → Redis pub/sub → personalised `lobby.state` to every connected client. |
-| [`dataflow-group-dark.svg`](dataflow-group-dark.svg) · [HTML](dataflow-group-dark.html) | The group watchlist path: add a movie via TMDB, score in `reviews`, derive `watched` from the member threshold, and project watchlists/home back to the SPA. |
+| [`dataflow-group-dark.svg`](dataflow-group-dark.svg) · [HTML](dataflow-group-dark.html) | The group watchlist path: add a movie via TMDB, ensure the adder's personal `want_to_watch` entry, score into `personal_entries`, derive `watched` from the active-member personal-score threshold, preserve `group_comments`, and project watchlists/home back to the SPA. |
 | [`email-outbox-dark.svg`](email-outbox-dark.svg) · [HTML](email-outbox-dark.html) | The outbox state machine: same-transaction enqueue, dispatch and send leases, attempt ceiling, backoff and fenced completion. |
 | [`watch-availability-dark.svg`](watch-availability-dark.svg) · [HTML](watch-availability-dark.html) | The watch snapshot lifecycle: missing, fresh, stale, failed and backed off, and what each state renders. |
 | [`dataflow-catalog-dark.svg`](dataflow-catalog-dark.svg) · [HTML](dataflow-catalog-dark.html) | The two background catalogue pipelines: `CatalogSync` into `movies`, and TMDB/JustWatch offers into the watch snapshot tables. |
@@ -67,7 +67,8 @@ paths listed below are the authority if a diagram and the code disagree.
   `app/services/personal_list.py`, `frontend/src/pages/lobby/PlayingRoom.tsx`.
 - Group watchlist: `app/api/routers/groups.py`, `app/services/groups.py`,
   `app/services/group_status.py`, `app/services/group_reads.py`,
-  `app/services/movies.py`, `app/services/home.py`.
+  `app/services/personal_list.py`, `app/models/personal.py`,
+  `app/models/group.py`, `app/services/movies.py`, `app/services/home.py`.
 - Email: `app/services/email_tokens.py`, `app/services/email_outbox.py`,
   `app/services/account.py`, `app/services/mail.py`, `app/tasks/email.py`.
 - Watch availability: `app/services/watch_providers.py`,

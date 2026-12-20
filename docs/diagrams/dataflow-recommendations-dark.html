@@ -66,7 +66,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 620" width="960" height="620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dataflow-recommendations-dark-title dataflow-recommendations-dark-desc">
         <title id="dataflow-recommendations-dark-title">watchlog group recommendation dataflow</title>
-        <desc id="dataflow-recommendations-dark-desc">A lobby builds a normal deck at creation: open rooms use diverse popular picks, group rooms interleave a taste half from reviews and lobby winners with a diverse popular half. At start, waiting-room ideas add weighted genre and decade filters plus exact titles, idea matches lead the deck, and the normal mix fills and tops it up. The resolved strategy and pool are stored on the lobby and projected to the room.</desc>
+        <desc id="dataflow-recommendations-dark-desc">A lobby builds a normal deck at creation: open rooms use diverse popular picks, group rooms interleave a taste half from active members' personal scores and lobby winners with a diverse popular half. At start, waiting-room ideas add weighted genre and decade filters plus exact titles, idea matches lead the deck, and the normal mix fills and tops it up. The resolved strategy and pool are stored on the lobby and projected to the room.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -177,7 +177,7 @@
         <text x="650" y="272" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
               text-anchor="middle">Taste signals</text>
         <text x="650" y="288" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">reviews ≥ 7 · winners</text>
+              text-anchor="middle">personal scores ≥ 7 · winners</text>
 
         <rect x="560" y="350" width="180" height="72" rx="6" fill="#2d3142"/>
         <rect x="560" y="350" width="180" height="72" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
