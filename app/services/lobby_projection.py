@@ -249,17 +249,14 @@ class LobbySnapshot:
             viewer_participant_id,
         )
         winners = _winner_refs(lobby, movies, watch_by_movie, picks)
-        first_winner = winners[0] if winners else None
         total_votes, vote_tally, ballot = _vote_section(lobby, ordered, current_id, current_votes)
         submitted_count = _submitted_count(lobby, current_id, total_votes, picks)
         round_number, remaining_count = _round_progress(lobby)
         viewer_is_host = viewer_participant.id == lobby.host_participant_id
-        shortlisted, tie = reveal_flags(
+        shortlisted = reveal_flags(
             revealed=lobby.revealed,
-            picks_revealed=lobby.picks_revealed,
             current_id=current_id,
             finalist_ids=finalist_ids,
-            pick_counts=pick_counts,
         )
         return LobbyState(
             uuid=lobby.id,
@@ -295,11 +292,8 @@ class LobbySnapshot:
             ballot=ballot,
             finalists=finalists,
             picks_revealed=lobby.picks_revealed,
-            tie=tie,
             viewer_picks=viewer_picks,
             winners=winners,
-            winner=first_winner.movie if first_winner is not None else None,
-            winner_watch=first_winner.watch if first_winner is not None else None,
             capabilities=capabilities(lobby, viewer_is_host, viewer_participant.is_ready),
         )
 
@@ -336,13 +330,10 @@ def _round_progress(lobby: Lobby) -> tuple[int, int]:
 def reveal_flags(
     *,
     revealed: bool,
-    picks_revealed: bool,
     current_id: int | None,
     finalist_ids: tuple[int, ...],
-    pick_counts: dict[int, int] | None,
-) -> tuple[bool, bool]:
-    shortlisted = revealed and current_id is not None and current_id in finalist_ids
-    return shortlisted, False
+) -> bool:
+    return revealed and current_id is not None and current_id in finalist_ids
 
 
 async def get_summary(db: AsyncSession, lobby: Lobby) -> LobbySummary:

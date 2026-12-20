@@ -116,11 +116,8 @@ class LobbyState(BaseModel):
     ballot: list[BallotEntry]
     finalists: list[FinalistRef]
     picks_revealed: bool
-    tie: bool
     viewer_picks: list[int]
-    winners: list[WinnerRef] = Field(default_factory=list)
-    winner: MovieSummary | None
-    winner_watch: WatchAvailability | None = None
+    winners: list[WinnerRef]
     capabilities: Capabilities
 
 

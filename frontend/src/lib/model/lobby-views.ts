@@ -182,7 +182,7 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     viewerPicked: finalist.viewer_picked,
     watch: watchToView(finalist.watch),
   }));
-  const winners: LobbyWinnerView[] = (state.winners ?? []).map((winner) => ({
+  const winners: LobbyWinnerView[] = state.winners.map((winner) => ({
     movie: movieSummaryToView(winner.movie),
     pickCount: winner.pick_count,
     watch: watchToView(winner.watch),

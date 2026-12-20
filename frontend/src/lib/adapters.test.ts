@@ -148,8 +148,7 @@ describe("lobbyToView", () => {
     expect(view.finalists[0]).toMatchObject({ pickCount: 2, viewerPicked: true });
   });
 
-  it("maps a missing or empty winners list to an empty list", () => {
-    expect(lobbyToView(lobbyState({ winners: undefined })).winners).toEqual([]);
+  it("maps an empty winners list to an empty list", () => {
     expect(lobbyToView(lobbyState({ winners: [] })).winners).toEqual([]);
   });
 

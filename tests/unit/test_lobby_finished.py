@@ -17,7 +17,6 @@ from app.services.lobby_store import prepare_save
 from tests.migrations import load_migration
 
 BACKFILL_SQL = load_migration("000j_group_movie_source").BACKFILL_MOVIE_NIGHT_SOURCES_SQL
-WINNER_BACKFILL_SQL = load_migration("000p_lobby_winners").BACKFILL_WINNER_IDS_SQL
 
 
 def _finished_game(*winners: int) -> engine.Game:
@@ -93,7 +92,6 @@ async def test_record_group_winner_is_idempotent(db_session: AsyncSession) -> No
         pool=[movie.id],
         finalists=[movie.id],
         winner_movie_ids=[movie.id],
-        winner_movie_id=movie.id,
         version=0,
     )
     db_session.add(lobby)
@@ -134,7 +132,6 @@ async def test_record_group_winner_adds_missing_winners_and_preserves_existing_m
         pool=[first.id, second.id, third.id],
         finalists=[first.id, second.id, third.id],
         winner_movie_ids=[first.id, second.id, third.id],
-        winner_movie_id=first.id,
         version=0,
     )
     db_session.add(lobby)
@@ -193,7 +190,6 @@ def test_record_group_winner_recovers_from_a_concurrent_insert(sync_session: Ses
         pool=[movie.id],
         finalists=[movie.id],
         winner_movie_ids=[movie.id],
-        winner_movie_id=movie.id,
         version=0,
     )
     sync_session.add(lobby)
@@ -257,7 +253,7 @@ def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -
                 status=rules.FINISHED,
                 pool=[winner_movie.id],
                 finalists=[winner_movie.id],
-                winner_movie_id=winner_movie.id,
+                winner_movie_ids=[winner_movie.id],
                 finished_at=finished_at,
                 version=0,
             ),
@@ -267,7 +263,7 @@ def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -
                 status=rules.FINISHED,
                 pool=[manual_movie.id],
                 finalists=[manual_movie.id],
-                winner_movie_id=manual_movie.id,
+                winner_movie_ids=[manual_movie.id],
                 finished_at=finished_at,
                 version=0,
             ),
@@ -310,7 +306,7 @@ def test_backfill_marks_a_host_created_winner_row(sync_session: Session) -> None
         status=rules.FINISHED,
         pool=[movie.id],
         finalists=[movie.id],
-        winner_movie_id=movie.id,
+        winner_movie_ids=[movie.id],
         finished_at=finished_at,
         version=0,
     )
@@ -358,7 +354,7 @@ def test_backfill_respects_the_early_boundary(sync_session: Session) -> None:
             status=rules.FINISHED,
             pool=[movie.id],
             finalists=[movie.id],
-            winner_movie_id=movie.id,
+            winner_movie_ids=[movie.id],
             finished_at=finished_at,
             version=0,
         )
@@ -402,7 +398,7 @@ def test_backfill_leaves_another_members_in_window_add_manual(sync_session: Sess
         status=rules.FINISHED,
         pool=[movie.id],
         finalists=[movie.id],
-        winner_movie_id=movie.id,
+        winner_movie_ids=[movie.id],
         finished_at=finished_at,
         version=0,
     )
@@ -447,7 +443,7 @@ def test_backfill_ignores_late_rows_and_unfinished_lobbies(sync_session: Session
                 status=rules.FINISHED,
                 pool=[late_movie.id],
                 finalists=[late_movie.id],
-                winner_movie_id=late_movie.id,
+                winner_movie_ids=[late_movie.id],
                 finished_at=finished_at,
                 version=0,
             ),
@@ -457,7 +453,7 @@ def test_backfill_ignores_late_rows_and_unfinished_lobbies(sync_session: Session
                 status=rules.PLAYING,
                 pool=[live_movie.id],
                 finalists=[],
-                winner_movie_id=live_movie.id,
+                winner_movie_ids=[live_movie.id],
                 version=0,
             ),
             GroupMovie(
@@ -486,47 +482,6 @@ def test_backfill_ignores_late_rows_and_unfinished_lobbies(sync_session: Session
     assert sync_session.scalar(select(GroupMovie.source).where(GroupMovie.group_id == live_group.id)) == "member"
 
 
-def test_winner_backfill_copies_legacy_single_winner_into_list(sync_session: Session) -> None:
-    group = Group(name="Backfill group")
-    movie = Movie(tmdb_id=921001, title="Legacy winner", media_type="movie")
-    sync_session.add_all([group, movie])
-    sync_session.flush()
-    winner_lobby = Lobby(
-        type=rules.GROUP_LOBBY,
-        group_id=group.id,
-        status=rules.FINISHED,
-        pool=[movie.id],
-        finalists=[movie.id],
-        winner_movie_id=movie.id,
-        version=0,
-    )
-    no_winner_lobby = Lobby(
-        type=rules.OPEN_LOBBY,
-        status=rules.FINISHED,
-        pool=[],
-        finalists=[],
-        version=0,
-    )
-    sync_session.add_all([winner_lobby, no_winner_lobby])
-    sync_session.commit()
-    winner_lobby_id = winner_lobby.id
-    no_winner_lobby_id = no_winner_lobby.id
-    assert winner_lobby.winner_movie_ids == []
-
-    updated = sync_session.execute(text(WINNER_BACKFILL_SQL)).rowcount
-    sync_session.commit()
-    sync_session.expire_all()
-
-    stored_winner = sync_session.get(Lobby, winner_lobby_id)
-    stored_none = sync_session.get(Lobby, no_winner_lobby_id)
-    assert updated == 1
-    assert stored_winner is not None
-    assert stored_winner.winner_movie_ids == [movie.id]
-    assert stored_winner.winner_movie_id == movie.id
-    assert stored_none is not None
-    assert stored_none.winner_movie_ids == []
-
-
 async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> None:
     group = Group(name="Friday Film Club")
     movie = Movie(tmdb_id=920002, title="Dune", media_type="movie")
@@ -539,7 +494,6 @@ async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> N
         pool=[movie.id],
         finalists=[movie.id],
         winner_movie_ids=[movie.id],
-        winner_movie_id=movie.id,
         version=0,
     )
     db_session.add(lobby)
@@ -568,7 +522,6 @@ async def test_record_group_winner_with_a_guest_host_has_no_suggester(db_session
         pool=[movie.id],
         finalists=[movie.id],
         winner_movie_ids=[movie.id],
-        winner_movie_id=movie.id,
         version=0,
     )
     db_session.add(lobby)

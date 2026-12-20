@@ -125,7 +125,6 @@ async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSes
         pool=[movie.id, other.id],
         finalists=[movie.id, other.id],
         winner_movie_ids=[movie.id, other.id],
-        winner_movie_id=movie.id,
         version=0,
     )
     db_session.add(lobby)

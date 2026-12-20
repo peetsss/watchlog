@@ -34,36 +34,13 @@ def test_shortlisted_requires_reveal_and_a_finalist(
     finalist_ids: tuple[int, ...],
     expected: bool,
 ) -> None:
-    shortlisted, _ = reveal_flags(
+    shortlisted = reveal_flags(
         revealed=revealed,
-        picks_revealed=False,
         current_id=current_id,
         finalist_ids=finalist_ids,
-        pick_counts=None,
     )
 
     assert shortlisted is expected
-
-
-def test_tie_flag_is_always_false() -> None:
-    cases = (
-        (True, (7, 8), {7: 2, 8: 2}),
-        (True, (9, 7, 8), {7: 2, 8: 2, 9: 0}),
-        (True, (7, 8), {7: 2, 8: 1}),
-        (True, (7, 8), {}),
-        (True, (7,), {7: 2}),
-        (False, (7, 8), {7: 2, 8: 2}),
-    )
-    for picks_revealed, finalist_ids, pick_counts in cases:
-        _, tie = reveal_flags(
-            revealed=False,
-            picks_revealed=picks_revealed,
-            current_id=None,
-            finalist_ids=finalist_ids,
-            pick_counts=pick_counts,
-        )
-
-        assert tie is False
 
 
 def test_pick_and_vote_maps_drop_rows_from_removed_participants() -> None:
@@ -140,7 +117,6 @@ async def test_load_many_batches_watch_availability_and_slices_per_lobby(
         pool_index=0,
         finalists=[first_finalist, second_finalist],
         winner_movie_ids=[winner, second_winner],
-        winner_movie_id=winner,
         version=0,
     )
     second = Lobby(type="open", status="ready", pool=[], finalists=[second_finalist], version=0)

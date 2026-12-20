@@ -1258,8 +1258,6 @@ export interface components {
             status: string;
             /** Submitted Count */
             submitted_count: number;
-            /** Tie */
-            tie: boolean;
             /** Type */
             type: string;
             /**
@@ -1282,10 +1280,8 @@ export interface components {
             /** Viewer Vote */
             viewer_vote: string | null;
             vote_tally: components["schemas"]["VoteTally"] | null;
-            winner: components["schemas"]["MovieSummary"] | null;
-            winner_watch?: components["schemas"]["WatchAvailability"] | null;
             /** Winners */
-            winners?: components["schemas"]["WinnerRef"][];
+            winners: components["schemas"]["WinnerRef"][];
             /** Word Cloud */
             word_cloud: components["schemas"]["WordCloudEntry"][];
         };

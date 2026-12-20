@@ -292,11 +292,8 @@ def test_lobby_contract_fields() -> None:
         "ballot",
         "finalists",
         "picks_revealed",
-        "tie",
         "viewer_picks",
         "winners",
-        "winner",
-        "winner_watch",
         "capabilities",
     }
     assert _fields(LobbyStateEnvelope) == {"lobby", "previous_uuid"}

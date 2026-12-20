@@ -550,10 +550,10 @@ async def test_watchlist_backfills_movie_night_sources(
     with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
         connection.execute(
             """
-            INSERT INTO lobbies (id, group_id, type, status, pool, finalists, winner_movie_id, version, finished_at)
-            VALUES (gen_random_uuid(), %s::uuid, 'group', 'finished', '[]'::jsonb, '[]'::jsonb, %s, 0, %s)
+            INSERT INTO lobbies (id, group_id, type, status, pool, finalists, winner_movie_ids, version, finished_at)
+            VALUES (gen_random_uuid(), %s::uuid, 'group', 'finished', '[]'::jsonb, '[]'::jsonb, %s::jsonb, 0, %s)
             """,
-            (group["id"], winner_id, finished_at),
+            (group["id"], f"[{winner_id}]", finished_at),
         )
         connection.execute(
             """

@@ -28,9 +28,6 @@ from tests.api.helpers import (
     register_member,
 )
 from tests.conftest import _database_url
-from tests.migrations import load_migration
-
-WINNER_BACKFILL_SQL = load_migration("000p_lobby_winners").BACKFILL_WINNER_IDS_SQL
 
 
 def insert_movies(movie_factory: Callable[..., int], count: int) -> None:
@@ -236,7 +233,6 @@ async def test_guest_claim_preserves_votes_and_picks(
     ]
 
     finished = await lobby_action(client, lobby["uuid"], "finalize")
-    assert finished["winner"]["id"] == target
     assert [item["movie"]["id"] for item in finished["winners"]] == [target]
     assert finished["winners"][0]["pick_count"] == 1
 
@@ -425,7 +421,6 @@ async def test_vote_reveal_and_next_round(client: AsyncClient, movie_factory: Ca
     )
     assert revealed["revealed"] is True
     assert revealed["shortlisted"] is True
-    assert revealed["tie"] is False
     assert revealed["vote_tally"] == {"interested": 1, "watched": 0, "not_interested": 0, "total": 1}
     assert revealed["ballot"][0]["name"] == "alice"
     assert revealed["finalists"][0]["movie"]["id"] == current
@@ -475,7 +470,6 @@ async def test_lobby_movie_refs_carry_media_type(
     await lobby_action(client, lobby["uuid"], "pick", {"movie_ids": [target]})
     finished = await lobby_action(client, lobby["uuid"], "finalize")
 
-    assert finished["winner"]["media_type"] == "series"
     assert finished["winners"][0]["movie"]["media_type"] == "series"
 
 
@@ -500,7 +494,6 @@ async def test_final_round_and_finalize(client: AsyncClient, movie_factory: Call
     assert lobby["status"] == "final_round"
     assert len(lobby["finalists"]) == 10
     assert lobby["picks_revealed"] is False
-    assert lobby["tie"] is False
     assert lobby["viewer_picks"] == []
     assert lobby["submitted_count"] == 0
     assert lobby["finalists"][0]["pick_count"] is None
@@ -508,7 +501,6 @@ async def test_final_round_and_finalize(client: AsyncClient, movie_factory: Call
     target = lobby["finalists"][0]["movie"]["id"]
     lobby = await lobby_action(client, lobby["uuid"], "pick", {"movie_ids": [target]})
     assert lobby["picks_revealed"] is True
-    assert lobby["tie"] is False
     assert lobby["viewer_picks"] == [target]
     assert lobby["submitted_count"] == 1
     assert lobby["finalists"][0]["viewer_picked"] is True
@@ -516,12 +508,9 @@ async def test_final_round_and_finalize(client: AsyncClient, movie_factory: Call
 
     finished = await lobby_action(client, lobby["uuid"], "finalize")
     assert finished["status"] == "finished"
-    assert finished["winner"]["id"] == target
     assert [item["movie"]["id"] for item in finished["winners"]] == [target]
     assert finished["winners"][0]["pick_count"] == 1
     assert finished["winners"][0]["watch"] is None
-    assert finished["winner_watch"] is None
-    assert finished["tie"] is False
     assert finished["capabilities"]["can_restart"] is True
 
 
@@ -558,22 +547,17 @@ async def test_split_final_round_finishes_without_winners(
             lobby = await lobby_action(client, lobby["uuid"], "next-round")
 
         assert lobby["status"] == "final_round"
-        assert lobby["tie"] is False
         first, second = lobby["finalists"][0]["movie"]["id"], lobby["finalists"][1]["movie"]["id"]
 
         await lobby_action(client, lobby["uuid"], "pick", {"movie_ids": [first]})
         lobby = await lobby_action(bob_client, lobby["uuid"], "pick", {"movie_ids": [second]})
 
         assert lobby["picks_revealed"] is True
-        assert lobby["tie"] is False
         assert lobby["viewer_picks"] == [second]
 
         finished = await lobby_action(client, lobby["uuid"], "finalize")
         assert finished["status"] == "finished"
-        assert finished["tie"] is False
         assert finished["winners"] == []
-        assert finished["winner"] is None
-        assert finished["winner_watch"] is None
         assert finished["picks_revealed"] is True
         assert finished["viewer_picks"] == [first]
         counts = {item["movie"]["id"]: item["pick_count"] for item in finished["finalists"]}
@@ -670,12 +654,9 @@ async def test_multi_pick_ballot_locks_reveals_and_reports_counts(
 
         finished = await lobby_action(client, lobby["uuid"], "finalize")
         assert finished["status"] == "finished"
-        assert finished["winner"]["id"] == second
         assert [item["movie"]["id"] for item in finished["winners"]] == [second]
         assert finished["winners"][0]["pick_count"] == 2
         assert finished["winners"][0]["watch"] is None
-        assert finished["winner_watch"] is None
-        assert finished["tie"] is False
         assert finished["viewer_picks"] == [first, second]
 
 
@@ -707,8 +688,6 @@ async def test_host_early_finalize_uses_only_submitted_pick_sets(
     assert finished["picks_revealed"] is True
     assert [item["movie"]["id"] for item in finished["winners"]] == [first, second]
     assert [item["pick_count"] for item in finished["winners"]] == [1, 1]
-    assert finished["winner"]["id"] == first
-    assert finished["tie"] is False
     assert finished["viewer_picks"] == [first, second]
     counts = {item["movie"]["id"]: item["pick_count"] for item in finished["finalists"]}
     assert counts[first] == 1
@@ -736,10 +715,7 @@ async def test_host_early_finalize_with_no_picks_finishes_without_winner(
     assert lobby["status"] == "final_round"
     finished = await lobby_action(client, lobby["uuid"], "finalize")
     assert finished["status"] == "finished"
-    assert finished["winner"] is None
-    assert finished["winner_watch"] is None
     assert finished["winners"] == []
-    assert finished["tie"] is False
     assert finished["picks_revealed"] is True
     assert finished["viewer_picks"] == []
     assert all(item["pick_count"] == 0 for item in finished["finalists"])
@@ -771,7 +747,6 @@ async def test_open_lobby_reports_multiple_unanimous_winners_with_watch(
     picked = await lobby_action(client, lobby["uuid"], "pick", {"movie_ids": [third, first]})
     assert picked["picks_revealed"] is True
     assert picked["viewer_picks"] == [first, third]
-    assert picked["tie"] is False
 
     finished = await lobby_action(client, lobby["uuid"], "finalize")
     assert finished["status"] == "finished"
@@ -781,9 +756,6 @@ async def test_open_lobby_reports_multiple_unanimous_winners_with_watch(
     assert finished["winners"][0]["watch"]["link"] == "https://example.test/watch"
     assert finished["winners"][0]["watch"]["stale"] is False
     assert finished["winners"][1]["watch"] is None
-    assert finished["winner"]["id"] == first
-    assert finished["winner_watch"] == finished["winners"][0]["watch"]
-    assert finished["tie"] is False
     assert finished["capabilities"]["can_restart"] is True
     assert finished["capabilities"]["can_finalize"] is False
 
@@ -1249,8 +1221,6 @@ async def test_group_lobby_split_pick_leaves_watchlist_unchanged(
 
     assert finished["status"] == "finished"
     assert finished["winners"] == []
-    assert finished["winner"] is None
-    assert finished["winner_watch"] is None
     watchlist = await client.get(f"/api/groups/{group['id']}/watchlist")
     assert watchlist.status_code == 200
     assert watchlist.json()["films"] == []
@@ -1301,7 +1271,6 @@ async def test_repeated_next_round_is_a_no_op(
     assert finished["status"] == "finished"
     assert duplicate_finished["status"] == "finished"
     assert duplicate_finished["version"] == finished["version"]
-    assert duplicate_finished["winner"]["id"] == target
     assert duplicate_finalize["version"] == finished["version"]
     assert [item["movie"]["id"] for item in duplicate_finalize["winners"]] == [target]
 
@@ -1352,28 +1321,24 @@ async def test_backfilled_finished_lobby_displays_a_one_item_winners_list(
             """
             UPDATE lobbies
             SET status = 'finished', pool = %s::jsonb, finalists = %s::jsonb,
-                winner_movie_id = %s, winner_movie_ids = '[]'::jsonb,
+                winner_movie_ids = %s::jsonb,
                 picks_revealed = true, finished_at = now()
             WHERE id = %s
             """,
-            (f"[{winner_id}]", f"[{winner_id}]", winner_id, lobby_id),
+            (f"[{winner_id}]", f"[{winner_id}]", f"[{winner_id}]", lobby_id),
         )
         connection.execute(
             "INSERT INTO lobby_picks (lobby_id, participant_id, movie_id) VALUES (%s, %s, %s)",
             (lobby_id, participant_id, winner_id),
         )
-        connection.execute(WINNER_BACKFILL_SQL)
 
     state = await lobby_state(client, lobby["uuid"])
 
     assert state["status"] == "finished"
     assert [item["movie"]["id"] for item in state["winners"]] == [winner_id]
+    assert state["winners"][0]["movie"]["title"] == "Old Winner"
     assert state["winners"][0]["pick_count"] == 1
     assert state["winners"][0]["watch"] is None
-    assert state["winner"]["id"] == winner_id
-    assert state["winner"]["title"] == "Old Winner"
-    assert state["winner_watch"] is None
-    assert state["tie"] is False
     assert state["picks_revealed"] is True
     assert state["viewer_picks"] == [winner_id]
 

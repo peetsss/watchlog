@@ -152,7 +152,6 @@ def _apply_game_state(
     lobby.pool_index = after.pool_index
     lobby.finalists = list(after.candidates)
     lobby.winner_movie_ids = list(after.winners)
-    lobby.winner_movie_id = after.winners[0] if after.winners else None
     lobby.revealed = after.revealed
     lobby.picks_revealed = after.picks_revealed
     lobby.version += 1

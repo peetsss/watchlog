@@ -185,10 +185,7 @@ export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
     ballot: [ballotEntry()],
     finalists: [finalistRef()],
     picks_revealed: false,
-    tie: false,
     viewer_picks: [],
-    winner: null,
-    winner_watch: null,
     winners: [],
     capabilities: {
       can_start: false,
