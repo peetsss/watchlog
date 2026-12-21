@@ -306,15 +306,47 @@ try {
   await settle(page);
   await runAxe(page, "My list populated");
   await assertNoOverflow(page, "populated My list has no horizontal overflow on desktop");
-  const desktopShelfColumns = await page.evaluate(() => {
-    const grid = document.querySelector(".personal-grid");
-    return grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 0;
-  });
+  const desktopShelfSummary = await page.evaluate(() => ({
+    rails: document.querySelectorAll(".reels-rail").length,
+    grids: document.querySelectorAll(".personal-grid").length,
+  }));
   check(
-    "desktop My list shelf lays out four columns",
-    desktopShelfColumns === 4,
-    String(desktopShelfColumns),
+    "populated My list defaults to horizontal shelves",
+    desktopShelfSummary.rails >= 2 && desktopShelfSummary.grids === 0,
+    JSON.stringify(desktopShelfSummary),
   );
+
+  await wantSection.getByLabel("Search Want to watch", { exact: true }).fill("inception");
+  await wantSection.locator(".personal-card").first().waitFor();
+  check(
+    "per-section search filters Want to watch",
+    (await wantSection.locator(".personal-card").count()) === 1 &&
+      (await wantSection.locator(".personal-card").innerText()).includes("Inception") &&
+      (await wantSection.locator(".list-section-count").innerText()).trim() === "2",
+  );
+  await wantSection.getByRole("button", { name: "Clear Want to watch search" }).click();
+  await wantSection
+    .locator(".personal-card")
+    .filter({ hasText: "The Dark Knight" })
+    .waitFor({ timeout: 10_000 });
+
+  await wantSection.getByRole("button", { name: "See all Want to watch films" }).click();
+  const desktopGridColumns = await wantSection
+    .locator(".personal-grid")
+    .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
+  check(
+    "See all expands a shelf into a four-column grid on desktop",
+    desktopGridColumns === 4 &&
+      (await wantSection
+        .getByRole("button", { name: "Show less of Want to watch" })
+        .getAttribute("aria-expanded")) === "true",
+    String(desktopGridColumns),
+  );
+  await settle(page, 200);
+  await page.screenshot({ path: `${out}/03b-list-see-all.png`, fullPage: true });
+  await wantSection.getByRole("button", { name: "Show less of Want to watch" }).click();
+  await wantSection.locator(".reels-rail").waitFor();
+  await settle(page, 200);
   await page.screenshot({ path: `${out}/03-list-populated.png`, fullPage: true });
 
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -503,15 +535,17 @@ try {
     "mobile bottom nav shows My list as active",
     (await page.locator(".bottom-nav-link.is-active").innerText()).trim() === "My list",
   );
-  const mobileShelfColumns = await page.evaluate(() => {
-    const grid = document.querySelector(".personal-grid");
-    return grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 0;
-  });
+  await wantSection.getByRole("button", { name: "See all Want to watch films" }).click();
+  const mobileGridColumns = await wantSection
+    .locator(".personal-grid")
+    .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
   check(
-    "mobile My list shelf lays out two columns",
-    mobileShelfColumns === 2,
-    String(mobileShelfColumns),
+    "See all expands a shelf into a two-column grid on mobile",
+    mobileGridColumns === 2,
+    String(mobileGridColumns),
   );
+  await wantSection.getByRole("button", { name: "Show less of Want to watch" }).click();
+  await wantSection.locator(".reels-rail").waitFor();
   await assertNoOverflow(page, "populated My list has no horizontal overflow on mobile");
 
   const mobileSeenCard = seenSection.locator(".personal-card").filter({ hasText: "Inception" });
@@ -571,6 +605,9 @@ try {
     ".personal-card-actions .btn",
     ".personal-card-remove",
     ".list-search-item .btn",
+    ".reels-section-search",
+    ".reels-see-all",
+    ".reels-arrow",
   ]);
   await page.getByLabel("Search titles to add to My list").fill("");
   await page.locator(".list-search-item").first().waitFor({ state: "detached", timeout: 10_000 });

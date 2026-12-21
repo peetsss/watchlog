@@ -1,5 +1,27 @@
-import { Bookmark, Eye, Loader2, Lock, Plus, Search, Star, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import {
+  Bookmark,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Eye,
+  Loader2,
+  Lock,
+  type LucideIcon,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "../components/Button";
 import { MoviePoster } from "../components/MoviePoster";
 import { PersonalScoreEditor } from "../components/PersonalScoreEditor";
@@ -8,6 +30,7 @@ import { type MovieSearchView, movieMeta } from "../lib/adapters";
 import { ApiError } from "../lib/api";
 import { useMovieSearch } from "../lib/api-movies";
 import { useDeletePersonalEntry, usePersonalList, useSetPersonalEntry } from "../lib/api-personal";
+import { cx } from "../lib/cx";
 import {
   findPersonalEntry,
   type PersonalEntryView,
@@ -20,6 +43,7 @@ import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./list.css";
 
+type SectionKey = "want" | "seen" | "watched";
 type EntryTarget = PersonalEntryView;
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -42,8 +66,13 @@ function searchTarget(movie: MovieSearchView): PersonalMovieTarget {
   };
 }
 
+function cardStyle(index: number): CSSProperties {
+  return { "--card-index": index } as CSSProperties;
+}
+
 function PersonalEntryCard({
   entry,
+  index,
   disabled,
   editingScore,
   onSetStatus,
@@ -53,6 +82,7 @@ function PersonalEntryCard({
   onRemove,
 }: {
   entry: EntryTarget;
+  index: number;
   disabled: boolean;
   editingScore: boolean;
   onSetStatus: (status: PersonalStatus) => void;
@@ -66,180 +96,376 @@ function PersonalEntryCard({
   const score = entry.score;
 
   return (
-    <article className="personal-card" aria-labelledby={`personal-title-${entry.id}`}>
-      <div className="personal-card-poster">
+    <article
+      className="personal-card reels-card"
+      style={cardStyle(index)}
+      aria-labelledby={`personal-title-${entry.id}`}
+    >
+      <div className="reels-card-poster">
         <MoviePoster src={entry.movie.poster} title={title} />
-        <button
-          type="button"
-          className="icon-button personal-card-remove"
-          disabled={disabled}
-          aria-label={`Remove ${title} from My list`}
-          title="Remove from My list"
-          onClick={onRemove}
-        >
-          <Trash2 size={15} aria-hidden="true" />
-        </button>
+        {watched && score !== null ? (
+          <p className="personal-card-score reels-score">
+            <Star size={12} fill="currentColor" aria-hidden="true" />
+            <strong>{score.toFixed(1)}</strong>
+            <span>Your score</span>
+          </p>
+        ) : null}
       </div>
 
-      <div className="personal-card-body">
-        <div className="personal-card-copy">
-          <h3 className="display personal-card-title" id={`personal-title-${entry.id}`}>
-            {title}
-          </h3>
-          <p className="personal-card-meta">{movieMeta(entry.movie)}</p>
-        </div>
+      <div className="reels-card-body">
+        <h3
+          className="display personal-card-title reels-card-title"
+          id={`personal-title-${entry.id}`}
+        >
+          {title}
+        </h3>
+        <p className="personal-card-meta reels-card-meta">{movieMeta(entry.movie)}</p>
 
-        {watched && score !== null ? (
-          <div className="personal-card-score">
-            <div className="personal-card-score-row">
-              <Star size={14} fill="currentColor" aria-hidden="true" />
-              <strong>{score.toFixed(1)}</strong>
-              <span>Your score</span>
-            </div>
-            <div className="personal-card-score-track" aria-hidden="true">
-              <span style={{ left: `${score * 10}%` }} />
-            </div>
-          </div>
-        ) : null}
-
-        <div className="personal-card-actions">
+        <div className="personal-card-actions reels-actions">
           {entry.status === "want_to_watch" ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={disabled}
-              aria-label={`Mark seen: ${title}`}
-              onClick={() => onSetStatus("seen")}
-            >
-              <Eye size={14} aria-hidden="true" /> Mark seen
-            </Button>
+            <>
+              <button
+                type="button"
+                className="btn reels-action-primary"
+                disabled={disabled}
+                aria-label={`Mark seen: ${title}`}
+                onClick={() => onSetStatus("seen")}
+              >
+                <Eye size={14} aria-hidden="true" /> Mark seen
+              </button>
+              <button
+                type="button"
+                className="btn reels-action-icon"
+                disabled={disabled || editingScore}
+                aria-label={`Score ${title}`}
+                title="Score"
+                onClick={onStartScore}
+              >
+                <Star size={15} aria-hidden="true" />
+              </button>
+            </>
           ) : null}
+
           {entry.status === "seen" ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={disabled}
-              aria-label={`Move ${title} to Want to watch`}
-              onClick={() => onSetStatus("want_to_watch")}
-            >
-              <Bookmark size={14} aria-hidden="true" /> Want to watch
-            </Button>
+            <>
+              <button
+                type="button"
+                className="btn reels-action-primary"
+                disabled={disabled || editingScore}
+                aria-label={`Score ${title}`}
+                onClick={onStartScore}
+              >
+                <Star size={14} aria-hidden="true" /> Score
+              </button>
+              <button
+                type="button"
+                className="btn reels-action-icon"
+                disabled={disabled}
+                aria-label={`Move ${title} to Want to watch`}
+                title="Move to Want to watch"
+                onClick={() => onSetStatus("want_to_watch")}
+              >
+                <Bookmark size={15} aria-hidden="true" />
+              </button>
+            </>
           ) : null}
+
           {watched ? (
             <>
-              <Button
-                size="sm"
-                variant="secondary"
+              <button
+                type="button"
+                className="btn reels-action-primary"
                 disabled={disabled || editingScore}
                 aria-label={`Edit score for ${title}`}
                 onClick={onStartScore}
               >
                 <Star size={14} aria-hidden="true" /> Edit score
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
+              </button>
+              <button
+                type="button"
+                className="btn reels-action-icon"
                 disabled={disabled}
                 aria-label={`Clear score for ${title} and mark seen`}
+                title="Clear score"
                 onClick={() => onSetStatus("seen")}
               >
-                <Eye size={14} aria-hidden="true" /> Clear score
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
+                <Eye size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="btn reels-action-icon"
                 disabled={disabled}
                 aria-label={`Move ${title} to Want to watch`}
+                title="Move to Want to watch"
                 onClick={() => onSetStatus("want_to_watch")}
               >
-                <Bookmark size={14} aria-hidden="true" /> Want to watch
-              </Button>
+                <Bookmark size={15} aria-hidden="true" />
+              </button>
             </>
-          ) : (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={disabled || editingScore}
-              aria-label={`Score ${title}`}
-              onClick={onStartScore}
-            >
-              <Star size={14} aria-hidden="true" /> Score
-            </Button>
-          )}
+          ) : null}
+
+          <button
+            type="button"
+            className="icon-button personal-card-remove reels-remove"
+            disabled={disabled}
+            aria-label={`Remove ${title} from My list`}
+            title="Remove from My list"
+            onClick={onRemove}
+          >
+            <Trash2 size={15} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
       {editingScore ? (
-        <PersonalScoreEditor
-          movieTitle={title}
-          initialScore={score ?? 8}
-          onSave={onSaveScore}
-          onCancel={onCancelScore}
-        />
+        <div className="reels-editor reels-score-panel">
+          <PersonalScoreEditor
+            movieTitle={title}
+            initialScore={score ?? 8}
+            onSave={onSaveScore}
+            onCancel={onCancelScore}
+          />
+        </div>
       ) : null}
     </article>
   );
 }
 
-function PersonalSection({
+function ReelsSection({
   sectionKey,
-  index,
   title,
   note,
+  icon: Icon,
   entries,
   emptyHint,
+  filterQuery,
+  expanded,
   disabled,
   scoringEntryId,
+  onFilterChange,
+  onToggleExpanded,
   onSetStatus,
   onStartScore,
   onCancelScore,
   onSaveScore,
   onRemove,
+  onAddFilm,
 }: {
-  sectionKey: string;
-  index: string;
+  sectionKey: SectionKey;
   title: string;
   note: string;
+  icon: LucideIcon;
   entries: PersonalEntryView[];
   emptyHint: string;
+  filterQuery: string;
+  expanded: boolean;
   disabled: boolean;
   scoringEntryId: number | null;
+  onFilterChange: (value: string) => void;
+  onToggleExpanded: () => void;
   onSetStatus: (entry: PersonalEntryView, status: PersonalStatus) => void;
   onStartScore: (entry: PersonalEntryView) => void;
   onCancelScore: () => void;
   onSaveScore: (entry: PersonalEntryView, score: number) => Promise<void>;
   onRemove: (entry: PersonalEntryView) => void;
+  onAddFilm?: () => void;
 }) {
+  const railRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const headingId = `list-section-${sectionKey}`;
+  const shelfId = `list-shelf-${sectionKey}`;
+  const trimmedFilter = filterQuery.trim();
+  const normalizedFilter = trimmedFilter.toLowerCase();
+  const filteredEntries = normalizedFilter
+    ? entries.filter((entry) => entry.movie.title.toLowerCase().includes(normalizedFilter))
+    : entries;
+  const hasMatches = filteredEntries.length > 0;
+  const showRail = hasMatches && !expanded;
+  const showAddTile = sectionKey === "want" && showRail && !trimmedFilter && Boolean(onAddFilm);
+  const railItemCount = showRail ? filteredEntries.length + (showAddTile ? 1 : 0) : 0;
+
+  const syncEdges = useCallback(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    setEdges({
+      left: rail.scrollLeft > 4,
+      right: rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 4,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (railItemCount === 0) {
+      setEdges({ left: false, right: false });
+      return;
+    }
+    syncEdges();
+  }, [railItemCount, syncEdges]);
+
+  useEffect(() => {
+    if (railItemCount === 0) return;
+    const rail = railRef.current;
+    if (!rail) return;
+    rail.addEventListener("scroll", syncEdges, { passive: true });
+    const observer = new ResizeObserver(syncEdges);
+    observer.observe(rail);
+    window.addEventListener("resize", syncEdges);
+    return () => {
+      rail.removeEventListener("scroll", syncEdges);
+      observer.disconnect();
+      window.removeEventListener("resize", syncEdges);
+    };
+  }, [railItemCount, syncEdges]);
+
+  const scrollByCard = (direction: number) => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rail.scrollBy({
+      left: direction * Math.max(220, rail.clientWidth * 0.68),
+      behavior: reduced ? "auto" : "smooth",
+    });
+  };
+
   return (
-    <section className="list-section" aria-labelledby={`list-section-${sectionKey}`}>
-      <header className="list-section-head">
-        <span className="list-section-index" aria-hidden="true">
-          {index}
-        </span>
-        <h2 className="display list-section-title" id={`list-section-${sectionKey}`}>
-          {title}
-        </h2>
-        <span className="list-section-count">{entries.length}</span>
-        <span className="list-section-note">{note}</span>
-      </header>
-      {entries.length ? (
-        <div className="personal-grid">
-          {entries.map((entry) => (
-            <PersonalEntryCard
-              key={entry.id}
-              entry={entry}
-              disabled={disabled}
-              editingScore={scoringEntryId === entry.id}
-              onSetStatus={(status) => onSetStatus(entry, status)}
-              onStartScore={() => onStartScore(entry)}
-              onCancelScore={onCancelScore}
-              onSaveScore={(score) => onSaveScore(entry, score)}
-              onRemove={() => onRemove(entry)}
-            />
-          ))}
+    <section
+      className={cx("list-section reels-section", `is-${sectionKey}`)}
+      aria-labelledby={headingId}
+    >
+      <header className={cx("reels-section-head", expanded && "is-expanded")}>
+        <div className="reels-section-heading">
+          <span className="reels-section-icon" aria-hidden="true">
+            <Icon size={15} strokeWidth={1.9} />
+          </span>
+          <h2 className="display list-section-title reels-section-title" id={headingId}>
+            {title}
+          </h2>
+          <span className="list-section-count reels-count">{entries.length}</span>
+          <span className="reels-note">{note}</span>
         </div>
+
+        {entries.length > 0 ? (
+          <>
+            <div className="reels-section-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={`Search ${title}`}
+                placeholder={`Search ${title}`}
+                value={filterQuery}
+                onChange={(event) => onFilterChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    if (filterQuery) onFilterChange("");
+                    else event.currentTarget.blur();
+                  }
+                }}
+              />
+              {filterQuery ? (
+                <button
+                  type="button"
+                  className="reels-section-clear"
+                  aria-label={`Clear ${title} search`}
+                  onClick={() => onFilterChange("")}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+
+            <button
+              type="button"
+              className="reels-see-all"
+              aria-expanded={expanded}
+              aria-controls={shelfId}
+              aria-label={expanded ? `Show less of ${title}` : `See all ${title} films`}
+              disabled={!expanded && !hasMatches}
+              onClick={onToggleExpanded}
+            >
+              {expanded ? "Show less" : "See all"}
+              {expanded ? (
+                <ChevronUp size={13} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={13} aria-hidden="true" />
+              )}
+            </button>
+
+            {showRail ? (
+              <div className="reels-arrows">
+                <button
+                  type="button"
+                  className="reels-arrow"
+                  aria-label={`Scroll ${title} left`}
+                  disabled={!edges.left}
+                  onClick={() => scrollByCard(-1)}
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="reels-arrow"
+                  aria-label={`Scroll ${title} right`}
+                  disabled={!edges.right}
+                  onClick={() => scrollByCard(1)}
+                >
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </header>
+
+      {hasMatches ? (
+        expanded ? (
+          <div id={shelfId} className="personal-grid reels-grid">
+            {filteredEntries.map((entry, index) => (
+              <PersonalEntryCard
+                key={entry.id}
+                entry={entry}
+                index={index}
+                disabled={disabled}
+                editingScore={scoringEntryId === entry.id}
+                onSetStatus={(status) => onSetStatus(entry, status)}
+                onStartScore={() => onStartScore(entry)}
+                onCancelScore={onCancelScore}
+                onSaveScore={(score) => onSaveScore(entry, score)}
+                onRemove={() => onRemove(entry)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div id={shelfId} ref={railRef} className="reels-rail">
+            {filteredEntries.map((entry, index) => (
+              <PersonalEntryCard
+                key={entry.id}
+                entry={entry}
+                index={index}
+                disabled={disabled}
+                editingScore={scoringEntryId === entry.id}
+                onSetStatus={(status) => onSetStatus(entry, status)}
+                onStartScore={() => onStartScore(entry)}
+                onCancelScore={onCancelScore}
+                onSaveScore={(score) => onSaveScore(entry, score)}
+                onRemove={() => onRemove(entry)}
+              />
+            ))}
+            {showAddTile && onAddFilm ? (
+              <button type="button" className="reels-add-tile" onClick={onAddFilm}>
+                <span className="reels-add-icon" aria-hidden="true">
+                  <Plus size={20} />
+                </span>
+                <span className="reels-add-title">Add a film</span>
+                <span className="reels-add-sub">Search the catalogue</span>
+              </button>
+            ) : null}
+          </div>
+        )
       ) : (
-        <p className="list-empty-hint">{emptyHint}</p>
+        <p className="list-empty-hint reels-empty">
+          {entries.length === 0
+            ? emptyHint
+            : `No films in ${title} match “${trimmedFilter}”. Clear the search to see all ${entries.length}.`}
+        </p>
       )}
     </section>
   );
@@ -251,13 +477,26 @@ export function ListPage() {
   const setEntry = useSetPersonalEntry();
   const deleteEntry = useDeletePersonalEntry();
   const [query, setQuery] = useState("");
-  const debouncedQuery = useDebouncedValue(query.trim(), 350);
+  const trimmedQuery = query.trim();
+  const debouncedQuery = useDebouncedValue(trimmedQuery, 350);
   const search = useMovieSearch(debouncedQuery);
   const [actionError, setActionError] = useState<string | null>(null);
   const [searchActionError, setSearchActionError] = useState<string | null>(null);
   const [busyEntryId, setBusyEntryId] = useState<number | null>(null);
   const [busySearchKey, setBusySearchKey] = useState<string | null>(null);
   const [scoringEntryId, setScoringEntryId] = useState<number | null>(null);
+  const [sectionFilters, setSectionFilters] = useState<Record<SectionKey, string>>({
+    want: "",
+    seen: "",
+    watched: "",
+  });
+  const [expandedSections, setExpandedSections] = useState<Record<SectionKey, boolean>>({
+    want: false,
+    seen: false,
+    watched: false,
+  });
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
 
   const entries = listQuery.data ?? [];
   const actionsDisabled = busyEntryId !== null || scoringEntryId !== null;
@@ -268,35 +507,92 @@ export function ListPage() {
   const averageScore = scoredEntries.length
     ? scoredEntries.reduce((total, entry) => total + (entry.score ?? 0), 0) / scoredEntries.length
     : null;
-  const sections = [
+  const wantCount = wantEntries.length;
+  const seenCount = seenEntries.length;
+  const watchedCount = watchedEntries.length;
+
+  const sections: {
+    sectionKey: SectionKey;
+    title: string;
+    note: string;
+    icon: LucideIcon;
+    entries: PersonalEntryView[];
+    emptyHint: string;
+  }[] = [
     {
       sectionKey: "want",
-      index: "01",
       title: "Want to watch",
       note: "Saved for later",
+      icon: Bookmark,
       entries: wantEntries,
-      emptyHint: "Nothing queued yet. Search for a title above or add one from Search.",
+      emptyHint: "Nothing queued yet. Search the catalogue above or add a film from Search.",
     },
     {
       sectionKey: "seen",
-      index: "02",
       title: "Seen",
       note: "Marked seen, not scored",
+      icon: Eye,
       entries: seenEntries,
       emptyHint:
         "Nothing marked seen yet. Mark a movie Seen when you've watched it, even before scoring.",
     },
     {
       sectionKey: "watched",
-      index: "03",
       title: "Watched",
       note: "Scored 1 to 10",
+      icon: Star,
       entries: watchedEntries,
       emptyHint: "No scores yet. Give a Seen or Want to watch movie a score from 1 to 10.",
     },
   ];
   const searchResults = search.data ?? [];
   const searchFailure = search.error instanceof ApiError ? search.error : null;
+  const searchSettled = debouncedQuery === trimmedQuery;
+  const searchPending = !searchSettled || search.isPending;
+  const showSearchPanel = trimmedQuery.length > 0;
+
+  useEffect(() => {
+    if (wantCount === 0 && sectionFilters.want) {
+      setSectionFilters((current) => (current.want ? { ...current, want: "" } : current));
+    }
+    if (seenCount === 0 && sectionFilters.seen) {
+      setSectionFilters((current) => (current.seen ? { ...current, seen: "" } : current));
+    }
+    if (watchedCount === 0 && sectionFilters.watched) {
+      setSectionFilters((current) => (current.watched ? { ...current, watched: "" } : current));
+    }
+    if (wantCount === 0 && expandedSections.want) {
+      setExpandedSections((current) => (current.want ? { ...current, want: false } : current));
+    }
+    if (seenCount === 0 && expandedSections.seen) {
+      setExpandedSections((current) => (current.seen ? { ...current, seen: false } : current));
+    }
+    if (watchedCount === 0 && expandedSections.watched) {
+      setExpandedSections((current) =>
+        current.watched ? { ...current, watched: false } : current,
+      );
+    }
+  }, [
+    wantCount,
+    seenCount,
+    watchedCount,
+    sectionFilters.want,
+    sectionFilters.seen,
+    sectionFilters.watched,
+    expandedSections.want,
+    expandedSections.seen,
+    expandedSections.watched,
+  ]);
+
+  useEffect(() => {
+    if (!trimmedQuery) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const wrap = searchWrapRef.current;
+      if (wrap && !wrap.contains(event.target as Node)) setQuery("");
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [trimmedQuery]);
 
   const runEntryAction = async (
     entry: PersonalEntryView,
@@ -375,9 +671,25 @@ export function ListPage() {
     }
   };
 
+  const focusAddSearch = () => {
+    const input = searchInputRef.current;
+    if (!input) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    input.focus({ preventScroll: true });
+    input.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+  };
+
+  const changeSectionFilter = (sectionKey: SectionKey, value: string) => {
+    setSectionFilters((current) => ({ ...current, [sectionKey]: value }));
+  };
+
+  const toggleExpanded = (sectionKey: SectionKey) => {
+    setExpandedSections((current) => ({ ...current, [sectionKey]: !current[sectionKey] }));
+  };
+
   if (listQuery.isPending) {
     return (
-      <div className="page-inner list-page">
+      <div className="page-inner list-page reels-page">
         <ScreenState state="loading" label="Opening your list…" />
       </div>
     );
@@ -385,7 +697,7 @@ export function ListPage() {
 
   if (listQuery.isError || !listQuery.data) {
     return (
-      <div className="page-inner list-page">
+      <div className="page-inner list-page reels-page">
         <ScreenState
           state="problem"
           icon={<Bookmark size={24} />}
@@ -398,141 +710,148 @@ export function ListPage() {
   }
 
   return (
-    <div className="page-inner list-page">
-      <header className="page-head list-head">
-        <div>
+    <div className="page-inner list-page reels-page">
+      <header className="reels-head">
+        <div className="reels-heading">
           <p className="eyebrow">Private to you</p>
-          <h1 className="display page-title">My list</h1>
-          <p className="lede page-lede">
-            Keep what you want to watch, what you&apos;ve seen, and the scores you stand by.
+          <h1 className="display reels-title">My list</h1>
+          <p className="lede reels-lede">
+            Your own late-night programme — queued, seen, and scored.
           </p>
-        </div>
-        <dl className="list-ledger" aria-label="List summary">
-          <div className="list-ledger-item">
-            <dt className="list-ledger-label">Titles</dt>
-            <dd className="list-ledger-value">{entries.length}</dd>
-          </div>
-          <div className="list-ledger-item">
-            <dt className="list-ledger-label">Average score</dt>
-            <dd className="list-ledger-value">
-              {averageScore !== null ? averageScore.toFixed(1) : "—"}
-            </dd>
-          </div>
-        </dl>
-      </header>
-
-      <section className="list-add" aria-labelledby="list-add-title">
-        <div className="list-add-head">
-          <div>
-            <p className="section-kicker">Add a title</p>
-            <h2 className="display list-add-title" id="list-add-title">
-              Find something for your list
-            </h2>
-          </div>
-          <p className="list-add-note">Search the catalogue, then add it to Want to watch.</p>
+          <dl className="reels-summary" aria-label="List summary">
+            <div className="reels-summary-item">
+              <dt>films</dt>
+              <dd>{entries.length}</dd>
+            </div>
+            <div className="reels-summary-item">
+              <dt>scored</dt>
+              <dd>{scoredEntries.length}</dd>
+            </div>
+            <div className="reels-summary-item is-average">
+              <dt>average</dt>
+              <dd>{averageScore !== null ? averageScore.toFixed(1) : "—"}</dd>
+            </div>
+          </dl>
         </div>
 
-        <div className="search-field list-search-field">
-          <Search size={18} aria-hidden="true" />
-          <input
-            type="search"
-            aria-label="Search titles to add to My list"
-            placeholder="Search a movie or series by title"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {query ? (
-            <button
-              type="button"
-              className="search-clear"
-              aria-label="Clear title search"
-              onClick={() => setQuery("")}
-            >
-              <X size={16} />
-            </button>
-          ) : null}
-        </div>
-
-        {searchActionError ? (
-          <p className="field-error list-search-error" role="alert">
-            {searchActionError}
-          </p>
-        ) : null}
-
-        {debouncedQuery ? (
-          search.isPending ? (
-            <p className="list-search-status" role="status">
-              <Loader2 className="spin" size={14} aria-hidden="true" /> Searching the catalogue…
-            </p>
-          ) : search.isError ? (
-            <div className="list-search-status is-error" role="alert">
-              <span>
-                {searchFailure?.code === "tmdb_unavailable"
-                  ? "Movie search is offline."
-                  : (searchFailure?.message ?? "Search didn't answer.")}
-              </span>
+        <div className="reels-search-wrap" ref={searchWrapRef}>
+          <div className="reels-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              aria-label="Search titles to add to My list"
+              placeholder="Find a film to add…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  if (query) setQuery("");
+                  else event.currentTarget.blur();
+                }
+              }}
+            />
+            {query ? (
               <button
                 type="button"
-                className="text-button subtle"
-                onClick={() => void search.refetch()}
+                className="reels-search-clear"
+                aria-label="Clear title search"
+                onClick={() => {
+                  setQuery("");
+                  searchInputRef.current?.focus();
+                }}
               >
-                Try again
+                <X size={14} aria-hidden="true" />
               </button>
-            </div>
-          ) : searchResults.length ? (
-            <ul className="list-search-results" aria-label="Search results">
-              {searchResults.map((movie) => {
-                const existing = findPersonalEntry(entries, searchTarget(movie));
-                const pending = busySearchKey === movie.key;
-                return (
-                  <li className="list-search-item" key={movie.key}>
-                    <div className="list-search-main">
-                      <span className="list-search-poster" aria-hidden="true">
-                        <MoviePoster src={movie.poster} title={movie.title} />
-                      </span>
-                      <div className="list-search-copy">
-                        <strong>{movie.title}</strong>
-                        <span>
-                          {[movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      </div>
-                    </div>
-                    {existing ? (
-                      <span className="list-search-state">
-                        On your list · {personalStatusLabel(existing.status)}
-                        {existing.status === "watched" && existing.score !== null
-                          ? ` ${existing.score.toFixed(1)}`
-                          : ""}
-                      </span>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={busySearchKey !== null}
-                        aria-label={`Add ${movie.title} to Want to watch`}
-                        onClick={() => void addFromSearch(movie)}
-                      >
-                        {pending ? (
-                          <Loader2 className="spin" size={14} aria-hidden="true" />
+            ) : null}
+          </div>
+
+          {showSearchPanel ? (
+            <section
+              className="list-search-results reels-search-results"
+              aria-label="Search results"
+            >
+              {searchPending ? (
+                <p className="list-search-status" role="status">
+                  <Loader2 className="spin" size={14} aria-hidden="true" /> Searching the catalogue…
+                </p>
+              ) : search.isError ? (
+                <div className="list-search-status is-error" role="alert">
+                  <span>
+                    {searchFailure?.code === "tmdb_unavailable"
+                      ? "Movie search is offline."
+                      : (searchFailure?.message ?? "Search didn't answer.")}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-button subtle"
+                    onClick={() => void search.refetch()}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : searchResults.length ? (
+                <ul className="list-search-list">
+                  {searchResults.map((movie) => {
+                    const existing = findPersonalEntry(entries, searchTarget(movie));
+                    const pending = busySearchKey === movie.key;
+                    return (
+                      <li className="list-search-item" key={movie.key}>
+                        <div className="list-search-main">
+                          <span className="list-search-poster" aria-hidden="true">
+                            <MoviePoster src={movie.poster} title={movie.title} priority />
+                          </span>
+                          <div className="list-search-copy">
+                            <strong>{movie.title}</strong>
+                            <span>
+                              {[movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </div>
+                        </div>
+                        {existing ? (
+                          <span className="list-search-state">
+                            On your list · {personalStatusLabel(existing.status)}
+                            {existing.status === "watched" && existing.score !== null
+                              ? ` ${existing.score.toFixed(1)}`
+                              : ""}
+                          </span>
                         ) : (
-                          <Plus size={14} aria-hidden="true" />
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="reels-result-add"
+                            disabled={busySearchKey !== null}
+                            aria-label={`Add ${movie.title} to Want to watch`}
+                            onClick={() => void addFromSearch(movie)}
+                          >
+                            {pending ? (
+                              <Loader2 className="spin" size={14} aria-hidden="true" />
+                            ) : (
+                              <Plus size={14} aria-hidden="true" />
+                            )}
+                            Add
+                          </Button>
                         )}
-                        Add to Want to watch
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="list-search-empty">
-              No matches for &ldquo;{debouncedQuery}&rdquo;. Try another title.
-            </p>
-          )
-        ) : null}
-      </section>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="list-search-empty">
+                  No matches for &ldquo;{debouncedQuery}&rdquo;. Try another title.
+                </p>
+              )}
+              {searchActionError ? (
+                <p className="field-error list-search-error" role="alert">
+                  {searchActionError}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+      </header>
 
       {actionError ? (
         <p className="field-error list-action-error" role="alert">
@@ -540,28 +859,33 @@ export function ListPage() {
         </p>
       ) : null}
 
-      <div className="list-sections">
+      <div className="reels-sections">
         {sections.map((section) => (
-          <PersonalSection
+          <ReelsSection
             key={section.sectionKey}
             sectionKey={section.sectionKey}
-            index={section.index}
             title={section.title}
             note={section.note}
+            icon={section.icon}
             entries={section.entries}
             emptyHint={section.emptyHint}
+            filterQuery={sectionFilters[section.sectionKey]}
+            expanded={expandedSections[section.sectionKey]}
             disabled={actionsDisabled}
             scoringEntryId={scoringEntryId}
+            onFilterChange={(value) => changeSectionFilter(section.sectionKey, value)}
+            onToggleExpanded={() => toggleExpanded(section.sectionKey)}
             onSetStatus={setStatus}
             onStartScore={startScore}
             onCancelScore={cancelScore}
             onSaveScore={saveScore}
             onRemove={removeEntry}
+            onAddFilm={section.sectionKey === "want" ? focusAddSearch : undefined}
           />
         ))}
       </div>
 
-      <p className="list-foot">
+      <p className="reels-foot">
         <Lock size={13} aria-hidden="true" /> Only you can see this list.
       </p>
     </div>

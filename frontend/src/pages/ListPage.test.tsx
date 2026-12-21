@@ -91,8 +91,114 @@ describe("ListPage", () => {
     expect(screen.getByLabelText("Search titles to add to My list")).toBeInTheDocument();
 
     const summary = within(screen.getByLabelText("List summary"));
-    expect(summary.getByText("0")).toBeInTheDocument();
+    expect(summary.getAllByText("0")).toHaveLength(2);
     expect(summary.getByText("—")).toBeInTheDocument();
+  });
+
+  it("filters each section with its own search", async () => {
+    mocks.list.current = {
+      ...defaultList(),
+      data: [
+        view({
+          id: 1,
+          movie: movieSummary({ id: 1, tmdb_id: 27205, title: "Inception" }),
+          status: "want_to_watch",
+        }),
+        view({
+          id: 2,
+          movie: movieSummary({ id: 2, tmdb_id: 155, title: "The Dark Knight" }),
+          status: "want_to_watch",
+        }),
+        view({
+          id: 3,
+          movie: movieSummary({ id: 3, tmdb_id: 157336, title: "Interstellar" }),
+          status: "seen",
+        }),
+        view({
+          id: 4,
+          movie: movieSummary({ id: 4, tmdb_id: 329865, title: "Arrival" }),
+          status: "watched",
+          score: 8,
+        }),
+      ],
+    };
+    renderWithProviders(<ListPage />);
+
+    const wantRegion = screen.getByRole("region", { name: "Want to watch" });
+    const seenRegion = screen.getByRole("region", { name: "Seen" });
+    const watchedRegion = screen.getByRole("region", { name: "Watched" });
+    expect(within(seenRegion).getByLabelText("Search Seen")).toBeInTheDocument();
+    expect(within(watchedRegion).getByLabelText("Search Watched")).toBeInTheDocument();
+    expect(within(wantRegion).queryByLabelText("Search Watched")).not.toBeInTheDocument();
+    expect(within(seenRegion).queryByLabelText("Search Watched")).not.toBeInTheDocument();
+
+    const wantSearch = within(wantRegion).getByLabelText("Search Want to watch");
+    await userEvent.type(wantSearch, "dark");
+    expect(within(wantRegion).getByText("The Dark Knight")).toBeInTheDocument();
+    expect(within(wantRegion).queryByText("Inception")).not.toBeInTheDocument();
+    expect(within(wantRegion).getByText("2")).toHaveClass("list-section-count");
+    expect(within(seenRegion).getByText("Interstellar")).toBeInTheDocument();
+
+    await userEvent.type(wantSearch, "zzz");
+    expect(within(wantRegion).getByText(/No films in Want to watch match/)).toHaveClass(
+      "list-empty-hint",
+    );
+
+    await userEvent.click(
+      within(wantRegion).getByRole("button", { name: "Clear Want to watch search" }),
+    );
+    expect(within(wantRegion).getByText("Inception")).toBeInTheDocument();
+    expect(within(wantRegion).getByText("The Dark Knight")).toBeInTheDocument();
+
+    await userEvent.type(within(seenRegion).getByLabelText("Search Seen"), "inter");
+    expect(within(seenRegion).getByText("Interstellar")).toBeInTheDocument();
+    expect(within(wantRegion).getByText("Inception")).toBeInTheDocument();
+  });
+
+  it("expands a section to show all entries and collapses back", async () => {
+    mocks.list.current = {
+      ...defaultList(),
+      data: [
+        view({
+          id: 1,
+          movie: movieSummary({ id: 1, tmdb_id: 27205, title: "Inception" }),
+          status: "want_to_watch",
+        }),
+        view({
+          id: 2,
+          movie: movieSummary({ id: 2, tmdb_id: 155, title: "The Dark Knight" }),
+          status: "want_to_watch",
+        }),
+        view({
+          id: 3,
+          movie: movieSummary({ id: 3, tmdb_id: 157336, title: "Interstellar" }),
+          status: "seen",
+        }),
+      ],
+    };
+    renderWithProviders(<ListPage />);
+
+    const wantRegion = screen.getByRole("region", { name: "Want to watch" });
+    expect(wantRegion.querySelector(".reels-rail")).toBeInTheDocument();
+    expect(wantRegion.querySelector(".personal-grid")).not.toBeInTheDocument();
+
+    const seeAll = within(wantRegion).getByRole("button", { name: "See all Want to watch films" });
+    expect(seeAll).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(seeAll);
+
+    expect(
+      within(wantRegion).getByRole("button", { name: "Show less of Want to watch" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(wantRegion.querySelector(".personal-grid")).toBeInTheDocument();
+    expect(wantRegion.querySelector(".reels-rail")).not.toBeInTheDocument();
+    expect(within(wantRegion).getByText("Inception")).toBeInTheDocument();
+    expect(within(wantRegion).getByText("The Dark Knight")).toBeInTheDocument();
+
+    await userEvent.click(
+      within(wantRegion).getByRole("button", { name: "Show less of Want to watch" }),
+    );
+    expect(wantRegion.querySelector(".reels-rail")).toBeInTheDocument();
+    expect(wantRegion.querySelector(".personal-grid")).not.toBeInTheDocument();
   });
 
   it("averages scored watched entries in the list summary", () => {
