@@ -203,8 +203,8 @@ votes, reveals or winners.
   seated signed-in member has in personal status `seen` or `watched` —
   `want_to_watch` stays eligible and guest preferences or `guest_seen_entries`
   never exclude. Exclusions apply to both the taste-ranked and popular halves
-  and to open-room idea matches and fill/top-up. Group and open rooms compute
-  on-demand taste vectors with no persisted vector table or cache:
+  and to idea matches and fill/top-up in both room types. Group and open rooms
+  compute on-demand taste vectors with no persisted vector table or cache:
   **group taste** averages embeddings of distinct group films scored 7 or more
   by active members plus past finished group-night winners (winners stay in
   regardless of score); each active member's **personal taste vector** averages
@@ -659,6 +659,7 @@ one Redis; WebSockets are best-effort with REST recovery.
   signed-in members' personal taste vectors, otherwise fall back to the popular
   deck, always excluding movies any seated signed-in member has seen or
   watched.
-- **Popular deck** — the diverse popular fallback deck, excluding watched group
-  films in group rooms and seated signed-in members' seen/watched movies in
-  open rooms; it backs `pool_strategy = popular`.
+- **Popular deck** — the diverse popular fallback deck, excluding group films
+  that are watched or scored by an active group member in group rooms and
+  seated signed-in members' seen/watched movies in open rooms; it backs
+  `pool_strategy = popular`.

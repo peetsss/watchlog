@@ -1318,6 +1318,44 @@ async def test_group_idea_deck_excludes_watched_and_keeps_up_next(
     assert watched not in pool
 
 
+async def test_group_idea_filter_excludes_member_scored_up_next_film(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    scored = seed_movie(movie_factory, tmdb_id=3, title="Scored", year=2003, genres=["Comedy"])
+    unscored = seed_movie(movie_factory, tmdb_id=4, title="Unscored", year=2004, genres=["Comedy"])
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    async with new_client(app) as bob:
+        await register_member(bob, "bob")
+        await join_group(bob, group["id"])
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group["id"], scored),
+        )
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group["id"], unscored),
+        )
+        user_id = connection.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()[0]
+        connection.execute(
+            "INSERT INTO personal_entries (user_id, movie_id, status, score) VALUES (%s, %s, 'watched', 6)",
+            (user_id, scored),
+        )
+    lobby = await create_group_lobby(client, group["id"])
+    await put_ideas(client, lobby["uuid"], [{"kind": "genre", "value": "Comedy"}])
+    await lobby_action(client, lobby["uuid"], "ready")
+
+    await lobby_action(client, lobby["uuid"], "start")
+
+    pool = lobby_pool(test_database, lobby["uuid"])
+    assert unscored in pool
+    assert scored not in pool
+
+
 async def test_group_normal_deck_interleaves_taste_and_diverse(
     client: AsyncClient,
     app: FastAPI,

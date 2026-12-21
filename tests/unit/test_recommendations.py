@@ -1137,6 +1137,8 @@ async def test_group_lobby_exclusions_include_watched_and_member_scored_group_fi
             PersonalEntry(user_id=alice.id, movie_id=group_watched.id, status="watched", score=9),
             PersonalEntry(user_id=outsider.id, movie_id=outsider_scored.id, status="watched", score=9),
             PersonalEntry(user_id=inactive.id, movie_id=inactive_scored.id, status="watched", score=9),
+            _embedding(scored_up_next.id, _vector(1.0, 0.0), test_settings),
+            _embedding(group_watched.id, _vector(1.0, 0.0), test_settings),
         ]
     )
     await db_session.flush()
@@ -1166,6 +1168,21 @@ async def test_group_lobby_exclusions_include_watched_and_member_scored_group_fi
     assert scored_up_next.id not in selection.movie_ids
     assert group_watched.id not in selection.movie_ids
     assert winner.id not in selection.movie_ids
+
+    taste_selection = await select_normal_pool(
+        db_session,
+        group_id=group.id,
+        size=2,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+        use_group_taste=True,
+        use_member_taste=True,
+    )
+
+    assert taste_selection.strategy == rules.POOL_TASTE
+    assert scored_up_next.id not in taste_selection.movie_ids
+    assert group_watched.id not in taste_selection.movie_ids
+    assert winner.id not in taste_selection.movie_ids
 
 
 @pytest.mark.parametrize(

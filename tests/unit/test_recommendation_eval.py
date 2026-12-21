@@ -82,6 +82,15 @@ async def test_build_group_cases_holds_out_each_signal(
                 embedding=_axis_vector(index),
             )
         )
+    scored_up_next = Movie(tmdb_id=709, title="Scored up next", media_type="movie")
+    db_session.add(scored_up_next)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            GroupMovie(group_id=group.id, movie_id=scored_up_next.id, status="up_next"),
+            PersonalEntry(user_id=user.id, movie_id=scored_up_next.id, status="watched", score=6),
+        ]
+    )
     await db_session.flush()
 
     cases = await build_group_cases(db_session, test_settings, min_signals=2)
@@ -92,6 +101,7 @@ async def test_build_group_cases_holds_out_each_signal(
         assert len(case.signal_movie_ids) == 2
         assert case.held_out_movie_id not in case.excluded_movie_ids
         assert set(case.signal_movie_ids) <= case.excluded_movie_ids
+        assert scored_up_next.id in case.excluded_movie_ids
 
 
 async def test_build_group_cases_skips_groups_with_fewer_than_two_signals(
