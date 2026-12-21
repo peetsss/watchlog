@@ -115,15 +115,16 @@ async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSes
     user = User(username="alice", email="alice@example.com", password_hash="unused")
     group = Group(name="Friday Film Club")
     movie = Movie(tmdb_id=910001, title="Dune", media_type="movie")
-    db_session.add_all([user, group, movie])
+    other = Movie(tmdb_id=910002, title="Arrival", media_type="movie")
+    db_session.add_all([user, group, movie, other])
     await db_session.flush()
     lobby = Lobby(
         type="group",
         group_id=group.id,
         status="finished",
-        pool=[movie.id],
-        finalists=[movie.id],
-        winner_movie_id=movie.id,
+        pool=[movie.id, other.id],
+        finalists=[movie.id, other.id],
+        winner_movie_ids=[movie.id, other.id],
         version=0,
     )
     db_session.add(lobby)
@@ -142,17 +143,24 @@ async def test_lobby_unit_records_finished_events_at_commit(db_session: AsyncSes
         SaveOutcome(
             lobby=lobby,
             changed=True,
-            finished=LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_id=movie.id),
+            finished=LobbyFinished(
+                lobby_id=lobby.id,
+                group_id=group.id,
+                winner_movie_ids=(movie.id, other.id),
+            ),
         )
     )
 
     await unit.commit_and_publish()
 
-    group_movie = await db_session.scalar(
-        select(GroupMovie).where(GroupMovie.group_id == group.id, GroupMovie.movie_id == movie.id)
+    group_movies = list(
+        await db_session.scalars(
+            select(GroupMovie).where(GroupMovie.group_id == group.id).order_by(GroupMovie.movie_id)
+        )
     )
-    assert group_movie is not None
-    assert group_movie.suggested_by_id == user.id
+    assert [row.movie_id for row in group_movies] == [movie.id, other.id]
+    assert all(row.suggested_by_id == user.id for row in group_movies)
+    assert all(row.source == "movie_night" for row in group_movies)
 
 
 async def test_lobby_unit_rollback_discards_finished_events(
@@ -166,7 +174,7 @@ async def test_lobby_unit_rollback_discards_finished_events(
 
     monkeypatch.setattr("app.services.lobby_unit.record_group_winner", spy)
     unit = LobbyUnit(db_session, _noop_publisher)
-    unit.record(_outcome(finished=LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1)))
+    unit.record(_outcome(finished=LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_ids=(1,))))
 
     await unit.rollback()
     await unit.commit_and_publish()
@@ -189,7 +197,7 @@ async def test_finished_events_are_recorded_inside_the_commit_transaction(
     monkeypatch.setattr("app.services.lobby_unit.record_group_winner", spy)
     await db_session.execute(select(1))
     unit = LobbyUnit(db_session, publisher)
-    unit.record(_outcome(finished=LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1)))
+    unit.record(_outcome(finished=LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_ids=(1,))))
 
     await unit.commit_and_publish()
 
@@ -216,7 +224,7 @@ async def test_lobby_unit_records_the_event_and_finished_effect_of_one_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     event = LobbyChanged(uuid4(), 1, "finish")
-    finished = LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_id=1)
+    finished = LobbyFinished(lobby_id=uuid4(), group_id=uuid4(), winner_movie_ids=(1,))
     published: list[object] = []
     winners: list[object] = []
 

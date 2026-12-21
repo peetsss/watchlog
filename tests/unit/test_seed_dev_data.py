@@ -154,6 +154,17 @@ def test_seed_is_idempotent(sync_session: Session) -> None:
 def test_demo_dataset_contract() -> None:
     tmdb_ids = {fixture.tmdb_id for fixture in MOVIE_FIXTURES}
 
-    assert tmdb_ids == {27205, 155, 157336}
+    assert tmdb_ids == {
+        27205,
+        155,
+        157336,
+        120467,
+        346648,
+        545611,
+        346698,
+        872585,
+        569094,
+        666277,
+    }
     assert set(SCORES) <= tmdb_ids
     assert sum(len(scores) for scores in SCORES.values()) == 4

@@ -55,7 +55,7 @@ def _seed_mixed_catalogue(sync_session: Session) -> tuple[Movie, Movie, Movie, M
                 pool_strategy="popular",
                 pool=[],
                 finalists=[],
-                winner_movie_id=winner.id,
+                winner_movie_ids=[winner.id],
             ),
             _embedding(tier_one.id),
             _embedding(group_film.id),

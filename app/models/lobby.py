@@ -66,9 +66,11 @@ class Lobby(TimestampMixin, Base):
         server_default=text("'[]'::jsonb"),
         nullable=False,
     )
-    winner_movie_id: Mapped[int | None] = mapped_column(
-        BigInteger,
-        ForeignKey("movies.id", ondelete="RESTRICT"),
+    winner_movie_ids: Mapped[list[int]] = mapped_column(
+        JSONB,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+        nullable=False,
     )
     revealed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     picks_revealed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
@@ -199,5 +201,5 @@ class LobbyPick(Base):
     movie_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("movies.id", ondelete="RESTRICT"),
-        nullable=False,
+        primary_key=True,
     )

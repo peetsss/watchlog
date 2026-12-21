@@ -1258,8 +1258,6 @@ export interface components {
             status: string;
             /** Submitted Count */
             submitted_count: number;
-            /** Tie */
-            tie: boolean;
             /** Type */
             type: string;
             /**
@@ -1275,15 +1273,15 @@ export interface components {
             viewer_ideas: components["schemas"]["LobbyIdeaRef"][];
             /** Viewer Is Host */
             viewer_is_host: boolean;
-            /** Viewer Pick */
-            viewer_pick: number | null;
+            /** Viewer Picks */
+            viewer_picks: number[];
             /** Viewer Ready */
             viewer_ready: boolean;
             /** Viewer Vote */
             viewer_vote: string | null;
             vote_tally: components["schemas"]["VoteTally"] | null;
-            winner: components["schemas"]["MovieSummary"] | null;
-            winner_watch?: components["schemas"]["WatchAvailability"] | null;
+            /** Winners */
+            winners: components["schemas"]["WinnerRef"][];
             /** Word Cloud */
             word_cloud: components["schemas"]["WordCloudEntry"][];
         };
@@ -1678,6 +1676,13 @@ export interface components {
             priority: number;
             /** Provider Id */
             provider_id: number;
+        };
+        /** WinnerRef */
+        WinnerRef: {
+            movie: components["schemas"]["MovieSummary"];
+            /** Pick Count */
+            pick_count: number;
+            watch?: components["schemas"]["WatchAvailability"] | null;
         };
         /** WordCloudEntry */
         WordCloudEntry: {
@@ -2847,6 +2852,8 @@ export interface operations {
                     choice?: string | null;
                     /** Movie Id */
                     movie_id?: number | null;
+                    /** Movie Ids */
+                    movie_ids?: number[] | null;
                 };
             };
         };

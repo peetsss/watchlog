@@ -55,6 +55,26 @@ async def test_vote_payload_rejects_a_boolean_movie_id() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"movie_id": 10},
+        {"movie_ids": []},
+        {"movie_ids": [True]},
+        {"movie_ids": [0]},
+        {"movie_ids": [-1]},
+        {"movie_ids": [10, False]},
+        {"movie_ids": "10"},
+    ],
+)
+async def test_pick_payload_rejects_missing_empty_and_invalid_movie_ids(payload: dict[str, object]) -> None:
+    with pytest.raises(InvalidChoiceError):
+        await perform_action(  # type: ignore[arg-type]  # payload validation runs before the session is used
+            None, uuid4(), _viewer(), "pick", payload
+        )
+
+
 def test_prefetch_only_runs_on_transition_actions() -> None:
     final_round = SimpleNamespace(status=rules.FINAL_ROUND)
     finished = SimpleNamespace(status=rules.FINISHED)
@@ -83,6 +103,7 @@ def test_prefetch_only_runs_on_transition_actions() -> None:
         (action_specs.ADVANCE, rules.PLAYING, False, False),
         (action_specs.NEXT_ROUND, rules.PLAYING, False, True),
         (action_specs.FINALIZE, rules.FINAL_ROUND, False, True),
+        (action_specs.FINALIZE, rules.FINISHED, False, False),
         (action_specs.END, rules.READY, True, True),
         (action_specs.END, rules.READY, False, False),
         (action_specs.END, rules.FINISHED, True, False),

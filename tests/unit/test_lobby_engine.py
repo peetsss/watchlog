@@ -81,7 +81,7 @@ class NewGameTest(unittest.TestCase):
         self.assertEqual(game.votes, {})
         self.assertEqual(game.picks, {})
         self.assertEqual(game.candidates, ())
-        self.assertIsNone(game.winner)
+        self.assertEqual(game.winners, ())
         self.assertFalse(game.revealed)
         self.assertFalse(game.picks_revealed)
 
@@ -142,11 +142,17 @@ class StartTest(unittest.TestCase):
         game = start(new_game(["a"], []))
         self.assertEqual(game.status, FINISHED)
         self.assertIsNone(game.current)
-        self.assertIsNone(game.winner)
+        self.assertEqual(game.winners, ())
 
     def test_start_outside_ready_is_noop(self) -> None:
         playing = start(new_game(PLAYERS, POOL))
         self.assertIs(start(playing), playing)
+
+    def test_start_clears_any_winners(self) -> None:
+        stale = replace(new_game(PLAYERS, POOL), winners=(10,))
+        started = start(stale)
+        self.assertEqual(started.status, PLAYING)
+        self.assertEqual(started.winners, ())
 
 
 class VoteTest(unittest.TestCase):
@@ -237,7 +243,7 @@ class AdvanceTest(unittest.TestCase):
         no_finalists = start(new_game(["a"], [10]))
         ended = advance(no_finalists)
         self.assertEqual(ended.status, FINISHED)
-        self.assertIsNone(ended.winner)
+        self.assertEqual(ended.winners, ())
 
         with_finalists = reveal_round(start(new_game(["a"], [10, 11])))
         with_finalists = next_round(with_finalists)
@@ -281,90 +287,146 @@ class NextRoundTest(unittest.TestCase):
         no_finalists = reveal_round(start(new_game(["a"], [10])), WATCHED)
         no_finalists = next_round(no_finalists)
         self.assertEqual(no_finalists.status, FINISHED)
-        self.assertIsNone(no_finalists.winner)
+        self.assertEqual(no_finalists.winners, ())
 
 
 class FinalRoundTest(unittest.TestCase):
     def test_pick_requires_final_round_and_a_finalist(self) -> None:
         playing = start(new_game(PLAYERS, POOL))
-        self.assertIs(pick(playing, "a", POOL[0]), playing)
+        self.assertIs(pick(playing, "a", {POOL[0]}), playing)
         final = final_round()
-        self.assertIs(pick(final, "a", 999), final)
-        self.assertIs(pick(final, "x", 10), final)
+        self.assertIs(pick(final, "a", {999}), final)
+        self.assertIs(pick(final, "a", {10, 999}), final)
+        self.assertIs(pick(final, "a", set()), final)
+        self.assertIs(pick(final, "x", {10}), final)
+
+    def test_pick_locks_a_set_and_drops_duplicates(self) -> None:
+        game = final_round(("a", "b", "c"), (10, 11, 12))
+        game = pick(game, "a", [11, 11, 12])
+        self.assertEqual(game.picks, {"a": frozenset({11, 12})})
+        self.assertFalse(game.picks_revealed)
+
+    def test_repeat_pick_leaves_locked_set_unchanged(self) -> None:
+        game = final_round(("a", "b", "c"), (10, 11, 12))
+        game = pick(game, "a", {10, 11})
+        locked = pick(game, "a", {12})
+        self.assertIs(locked, game)
+        self.assertEqual(locked.picks, {"a": frozenset({10, 11})})
 
     def test_all_picks_reveal_but_do_not_finish(self) -> None:
         game = final_round(("a", "b", "c"), (10, 11, 12))
-        game = pick(game, "a", 11)
-        game = pick(game, "b", 12)
+        game = pick(game, "a", {11})
+        game = pick(game, "b", {10, 12})
         self.assertFalse(game.picks_revealed)
-        game = pick(game, "c", 12)
+        game = pick(game, "c", {12})
         self.assertEqual(game.status, FINAL_ROUND)
         self.assertTrue(game.picks_revealed)
-        self.assertIsNone(game.winner)
-
-    def test_picks_overwrite_before_reveal(self) -> None:
-        game = final_round(("a", "b", "c"), (10, 11, 12))
-        game = pick(game, "a", 10)
-        game = pick(game, "a", 11)
-        self.assertEqual(game.picks, {"a": 11})
+        self.assertEqual(game.winners, ())
 
     def test_pick_after_reveal_is_noop(self) -> None:
-        game = pick(final_round(("a",), (10, 11)), "a", 10)
+        game = pick(final_round(("a",), (10, 11)), "a", {10})
         self.assertTrue(game.picks_revealed)
-        self.assertIs(pick(game, "a", 11), game)
+        self.assertIs(pick(game, "a", {11}), game)
 
 
 class FinalizeEndTest(unittest.TestCase):
-    def test_finalize_without_picks_finishes_without_winner(self) -> None:
+    def test_finalize_without_picks_finishes_without_winners(self) -> None:
         game = finalize(final_round(("a", "b"), (10, 11)))
         self.assertEqual(game.status, FINISHED)
-        self.assertIsNone(game.winner)
+        self.assertEqual(game.winners, ())
         self.assertTrue(game.picks_revealed)
 
-    def test_finalize_partial_picks_resolves_winner(self) -> None:
-        game = pick(final_round(("a", "b", "c"), (10, 11)), "a", 10)
+    def test_finalize_partial_picks_intersects_submitted_sets(self) -> None:
+        game = final_round(("a", "b", "c"), (10, 11, 12))
+        game = pick(game, "a", {10, 11})
+        game = pick(game, "b", {11, 12})
         game = finalize(game)
         self.assertEqual(game.status, FINISHED)
-        self.assertEqual(game.winner, 10)
+        self.assertEqual(game.winners, (11,))
+        self.assertEqual(game.picks, {"a": frozenset({10, 11}), "b": frozenset({11, 12})})
 
-    def test_winner_is_most_picks_and_ties_break_to_lowest_id(self) -> None:
-        game = final_round(("a", "b", "c"), (10, 11, 12))
-        game = pick(game, "a", 11)
-        game = pick(game, "b", 12)
-        game = pick(game, "c", 12)
-        self.assertEqual(finalize(game).winner, 12)
+    def test_finalize_orders_multiple_winners_by_finalist_order(self) -> None:
+        game = final_round(("a", "b", "c"), (12, 10, 11))
+        game = pick(game, "a", {10, 11, 12})
+        game = pick(game, "b", {12, 11})
+        game = pick(game, "c", {11, 12, 10})
+        self.assertEqual(finalize(game).winners, (12, 11))
 
-        tie = final_round(("a", "b", "c"), (10, 11, 12))
-        tie = pick(tie, "a", 12)
-        tie = pick(tie, "b", 10)
-        tie = pick(tie, "c", 11)
-        self.assertEqual(finalize(tie).winner, 10)
+    def test_finalize_has_no_plurality_or_lower_id_fallback(self) -> None:
+        plurality = final_round(("a", "b", "c"), (10, 11))
+        plurality = pick(plurality, "a", {10})
+        plurality = pick(plurality, "b", {10})
+        plurality = pick(plurality, "c", {11})
+        self.assertEqual(finalize(plurality).winners, ())
 
-    def test_non_player_picks_do_not_block_completion(self) -> None:
+        tie = final_round(("a", "b"), (11, 10))
+        tie = pick(tie, "a", {11})
+        tie = pick(tie, "b", {10})
+        self.assertEqual(finalize(tie).winners, ())
+
+    def test_finalize_with_no_common_finalist_finishes_without_winners(self) -> None:
         game = final_round(("a", "b"), (10, 11))
-        game = pick(game, "a", 10)
-        game = replace(game, picks={"a": 10, "x": 11})
-        game = pick(game, "b", 10)
+        game = pick(game, "a", {10})
+        game = pick(game, "b", {11})
+        game = finalize(game)
+        self.assertEqual(game.winners, ())
+
+    def test_finalize_ignores_non_players_and_non_finalist_choices(self) -> None:
+        game = final_round(("a", "b"), (10, 11))
+        game = pick(game, "a", {10, 11})
+        game = replace(
+            game,
+            picks={
+                "a": frozenset({10, 11}),
+                "b": frozenset({10, 99}),
+                "x": frozenset({11}),
+            },
+        )
+        finalized = finalize(game)
+        self.assertEqual(finalized.winners, (10,))
+        self.assertEqual(finalized.picks, {"a": frozenset({10, 11}), "b": frozenset({10})})
+
+    def test_finalize_non_player_picks_do_not_block_completion(self) -> None:
+        game = final_round(("a", "b"), (10, 11))
+        game = pick(game, "a", {10})
+        game = replace(game, picks={"a": frozenset({10}), "x": frozenset({11})})
+        game = pick(game, "b", {10})
         self.assertTrue(game.picks_revealed)
-        self.assertEqual(finalize(game).winner, 10)
-        self.assertEqual(game.picks, {"a": 10, "b": 10})
+        self.assertEqual(finalize(game).winners, (10,))
+        self.assertEqual(game.picks, {"a": frozenset({10}), "b": frozenset({10})})
 
     def test_finalize_outside_final_round_is_noop(self) -> None:
         game = new_game(["a"], [10])
         self.assertIs(finalize(game), game)
 
+    def test_finalize_finished_game_preserves_winners(self) -> None:
+        finished = replace(
+            final_round(("a",), (10,)),
+            status=FINISHED,
+            picks={"a": frozenset({10})},
+            winners=(10,),
+            picks_revealed=True,
+        )
+        self.assertIs(finalize(finished), finished)
+
     def test_end_clears_active_state_and_is_idempotent(self) -> None:
         games = (
             new_game(["a"], [10]),
             reveal_round(start(new_game(["a"], [10]))),
-            replace(final_round(("a",), (10,)), winner=10),
+            replace(
+                final_round(("a",), (10,)),
+                winners=(10,),
+                picks={"a": frozenset({10})},
+                picks_revealed=True,
+            ),
         )
         for game in games:
             with self.subTest(status=game.status):
                 ended = end(game)
                 self.assertEqual(ended.status, FINISHED)
                 self.assertIsNone(ended.current)
-                self.assertIsNone(ended.winner)
+                self.assertEqual(ended.winners, ())
+                self.assertEqual(ended.picks, game.picks)
                 self.assertFalse(ended.revealed)
                 self.assertFalse(ended.picks_revealed)
                 self.assertIs(end(ended), ended)
@@ -389,22 +451,86 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(game.current, 10)
 
     def test_leaver_removal_can_reveal_the_final_round(self) -> None:
-        game = pick(final_round(("a", "b"), (10, 11)), "a", 10)
+        game = pick(final_round(("a", "b"), (10, 11)), "a", {10})
         game = replace(game, players=frozenset({"a"}))
         game = reconcile(game)
         self.assertEqual(game.status, FINAL_ROUND)
         self.assertTrue(game.picks_revealed)
-        self.assertIsNone(game.winner)
+        self.assertEqual(game.winners, ())
+
+    def test_reconcile_after_a_dissenting_player_leaves_widens_unanimity(self) -> None:
+        game = final_round(("a", "b", "c"), (10, 11))
+        game = pick(game, "a", {11})
+        game = pick(game, "b", {11})
+        game = pick(game, "c", {10})
+        self.assertTrue(game.picks_revealed)
+        self.assertEqual(finalize(game).winners, ())
+
+        game = final_round(("a", "b", "c"), (10, 11))
+        game = pick(game, "a", {11})
+        game = pick(game, "b", {11})
+        game = pick(game, "c", {10})
+        reconciled = reconcile(replace(game, players=frozenset({"a", "b"})))
+        self.assertEqual(reconciled.picks, {"a": frozenset({11}), "b": frozenset({11})})
+        self.assertEqual(finalize(reconciled).winners, (11,))
+
+    def test_reconcile_after_an_unsubmitted_player_leaves_reveals_picks(self) -> None:
+        game = final_round(("a", "b", "c"), (10, 11))
+        game = pick(game, "a", {10})
+        game = pick(game, "b", {10, 11})
+        self.assertFalse(game.picks_revealed)
+        reconciled = reconcile(replace(game, players=frozenset({"a", "b"})))
+        self.assertTrue(reconciled.picks_revealed)
+        self.assertEqual(finalize(reconciled).winners, (10,))
+
+    def test_reconcile_removes_departed_player_picks_from_the_result(self) -> None:
+        game = final_round(("a", "b"), (10, 11))
+        game = pick(game, "a", {10})
+        game = replace(
+            game,
+            picks={"a": frozenset({10}), "b": frozenset({10, 11})},
+        )
+        reconciled = reconcile(replace(game, players=frozenset({"a"})))
+        self.assertTrue(reconciled.picks_revealed)
+        self.assertEqual(finalize(reconciled).winners, (10,))
+
+    def test_reconcile_prunes_non_finalist_picks_and_drops_empty_sets(self) -> None:
+        game = replace(
+            final_round(("a", "b", "c"), (10, 11)),
+            picks={
+                "a": frozenset({10, 99}),
+                "b": frozenset({99}),
+                "c": frozenset({11}),
+                "x": frozenset({11}),
+            },
+        )
+        game = reconcile(game)
+        self.assertEqual(game.picks, {"a": frozenset({10}), "c": frozenset({11})})
+        self.assertFalse(game.picks_revealed)
+
+        complete = replace(
+            final_round(("a", "b"), (10, 11)),
+            picks={"a": frozenset({10, 99}), "b": frozenset({11})},
+        )
+        complete = reconcile(complete)
+        self.assertEqual(complete.picks, {"a": frozenset({10}), "b": frozenset({11})})
+        self.assertTrue(complete.picks_revealed)
+
+    def test_final_round_without_candidates_finishes_without_winners(self) -> None:
+        game = reconcile(final_round(("a", "b"), ()))
+        self.assertEqual(game.status, FINISHED)
+        self.assertEqual(game.winners, ())
+        self.assertFalse(game.picks_revealed)
 
     def test_reconcile_prunes_stale_ready_votes_and_picks(self) -> None:
         final = replace(
             final_round(("a", "b", "c"), (10, 11)),
-            picks={"a": 10, "b": 99, "x": 11},
+            picks={"a": frozenset({10}), "b": frozenset({99}), "x": frozenset({11})},
             ready=frozenset({"a", "x"}),
         )
         final = reconcile(final)
         self.assertEqual(final.ready, frozenset({"a"}))
-        self.assertEqual(final.picks, {"a": 10})
+        self.assertEqual(final.picks, {"a": frozenset({10})})
 
         playing = replace(
             start(new_game(["a", "b"], [10, 11])),
@@ -420,7 +546,7 @@ class ReconcileTest(unittest.TestCase):
     def test_no_players_finishes(self) -> None:
         game = reconcile(Game(status=READY, players=frozenset(), ready=frozenset(), pool=(10,), pool_index=0))
         self.assertEqual(game.status, FINISHED)
-        self.assertIsNone(game.winner)
+        self.assertEqual(game.winners, ())
 
     def test_playing_without_current_finishes_or_enters_final_round(self) -> None:
         cases = (((), FINISHED), ((10,), FINAL_ROUND))
@@ -451,9 +577,10 @@ class ReconcileTest(unittest.TestCase):
             ready=frozenset({"a"}),
             pool=(10,),
             pool_index=0,
-            winner=10,
+            winners=(10, 11),
         )
         self.assertIs(reconcile(game), game)
+        self.assertEqual(game.winners, (10, 11))
 
 
 class ImmutabilityTest(unittest.TestCase):
@@ -472,7 +599,7 @@ class ImmutabilityTest(unittest.TestCase):
         cases = (
             ("unknown ready", ready, mark_ready(ready, "x")),
             ("vote in ready", ready, vote(ready, "a", 0, INTERESTED)),
-            ("pick in playing", playing, pick(playing, "a", 0)),
+            ("pick in playing", playing, pick(playing, "a", {0})),
             ("next round in playing", playing, next_round(playing)),
             ("advance in ready", ready, advance(ready)),
             ("finalize in playing", playing, finalize(playing)),

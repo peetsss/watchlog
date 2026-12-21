@@ -84,6 +84,18 @@ def current_movie_id(lobby: Lobby) -> int | None:
     return None
 
 
+def pick_sets_by_participant(
+    participant_ids: Iterable[UUID],
+    picks: Iterable[LobbyPick],
+) -> dict[str, frozenset[int]]:
+    allowed = set(participant_ids)
+    picked_movies: dict[str, set[int]] = {}
+    for pick in picks:
+        if pick.participant_id in allowed:
+            picked_movies.setdefault(str(pick.participant_id), set()).add(pick.movie_id)
+    return {participant_id: frozenset(movie_ids) for participant_id, movie_ids in picked_movies.items()}
+
+
 def _game_from_rows(
     lobby: Lobby,
     participants: list[LobbyParticipant],
@@ -99,11 +111,7 @@ def _game_from_rows(
         if participant_id in player_ids:
             votes_by_movie.setdefault(vote.movie_id, {})[participant_id] = vote.choice
 
-    picks_by_player: dict[str, int] = {}
-    for pick in picks:
-        participant_id = str(pick.participant_id)
-        if participant_id in player_ids:
-            picks_by_player[participant_id] = pick.movie_id
+    picks_by_player = pick_sets_by_participant({participant.id for participant in participants}, picks)
 
     return engine.Game(
         status=lobby.status,
@@ -115,7 +123,7 @@ def _game_from_rows(
         votes=votes_by_movie,
         picks=picks_by_player,
         candidates=tuple(int(movie_id) for movie_id in (lobby.finalists or [])),
-        winner=lobby.winner_movie_id,
+        winners=tuple(int(movie_id) for movie_id in (lobby.winner_movie_ids or [])),
         revealed=lobby.revealed,
         picks_revealed=lobby.picks_revealed,
     )
@@ -150,7 +158,7 @@ def _apply_game_state(
     lobby.pool = list(after.pool)
     lobby.pool_index = after.pool_index
     lobby.finalists = list(after.candidates)
-    lobby.winner_movie_id = after.winner
+    lobby.winner_movie_ids = list(after.winners)
     lobby.revealed = after.revealed
     lobby.picks_revealed = after.picks_revealed
     lobby.version += 1
@@ -185,7 +193,8 @@ def _pick_rows(lobby_id: UUID, after: engine.Game) -> list[LobbyPick]:
             participant_id=UUID(participant_id),
             movie_id=movie_id,
         )
-        for participant_id, movie_id in after.picks.items()
+        for participant_id, movie_ids in after.picks.items()
+        for movie_id in sorted(movie_ids)
     ]
 
 
@@ -311,11 +320,12 @@ async def merge_participant(db: AsyncSession, lobby: Lobby, source: LobbyPartici
         if existing_vote is None:
             vote.participant_id = target.id
 
-    source_pick = await db.scalar(select(LobbyPick).where(LobbyPick.participant_id == source.id))
-    if source_pick is not None:
-        existing_pick = await db.scalar(select(LobbyPick).where(LobbyPick.participant_id == target.id))
-        if existing_pick is None:
+    source_picks = list(await db.scalars(select(LobbyPick).where(LobbyPick.participant_id == source.id)))
+    target_movie_ids = set(await db.scalars(select(LobbyPick.movie_id).where(LobbyPick.participant_id == target.id)))
+    for source_pick in source_picks:
+        if source_pick.movie_id not in target_movie_ids:
             source_pick.participant_id = target.id
+            target_movie_ids.add(source_pick.movie_id)
 
     source_ideas = list(
         await db.scalars(

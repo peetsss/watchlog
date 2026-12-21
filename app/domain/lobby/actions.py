@@ -47,6 +47,7 @@ FINALIZE: Final[LobbyActionSpec] = LobbyActionSpec(
     "finalize",
     ("finalize",),
     (rules.FINAL_ROUND,),
+    noop_statuses=(rules.FINISHED,),
     prefetch_statuses=(rules.FINAL_ROUND, rules.FINISHED),
 )
 LEAVE: Final[LobbyActionSpec] = LobbyActionSpec(

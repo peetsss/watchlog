@@ -26,14 +26,15 @@
 
 watchlog turns the group chat, streaming-service hunt and spreadsheet into one
 room. A club keeps a shared watchlist and scores; a movie night runs film by
-film until every person has one pick and the room has a winner.
+film, then unanimous finalists picked by everyone become the night's winners.
 
 - **Groups and watchlists** — invite by link, track films and keep the crew's
   history together.
 - **Guest nights** — host or join an open room with just a display name, then
   claim the account later without losing votes or the host seat.
 - **Live lobby** — ready up, vote film by film, reveal the ballot together, then
-  shortlist unanimous picks and make one final pick each.
+  shortlist unanimous picks and pick any subset of finalists; every movie
+  everyone picks becomes a winner and joins the club watchlist.
 - **Scores and availability** — member-only club averages, plus TMDB/JustWatch
   availability cached per region.
 - **Accounts** — verification, password reset, email change, session revocation

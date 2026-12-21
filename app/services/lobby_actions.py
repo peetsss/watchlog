@@ -60,6 +60,21 @@ def _movie_id(payload: Payload) -> int:
     return raw
 
 
+def _movie_ids(payload: Payload) -> list[int]:
+    raw = payload.get("movie_ids")
+    if not isinstance(raw, list) or not raw:
+        raise InvalidChoiceError("movie_ids must be a non-empty list of positive integers")
+    movie_ids: list[int] = []
+    seen: set[int] = set()
+    for value in raw:
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise InvalidChoiceError("movie_ids must be a non-empty list of positive integers")
+        if value not in seen:
+            seen.add(value)
+            movie_ids.append(value)
+    return movie_ids
+
+
 def _choice(payload: Payload) -> str:
     raw = payload.get("choice")
     if not isinstance(raw, str):
@@ -202,16 +217,12 @@ async def pick(
     viewer: Viewer,
     payload: Payload,
 ) -> SaveOutcome:
-    movie_id = _movie_id(payload)
-
-    def precondition(lobby: Lobby, _: LobbyParticipant) -> None:
-        if lobby.picks_revealed:
-            raise InvalidStateError("The final picks have already been revealed.")
+    movie_ids = _movie_ids(payload)
 
     def apply(game: engine.Game, participant: LobbyParticipant) -> engine.Game:
-        if movie_id not in game.candidates:
+        if any(movie_id not in game.candidates for movie_id in movie_ids):
             raise InvalidChoiceError("That movie is not a finalist.")
-        return engine.pick(game, str(participant.id), movie_id)
+        return engine.pick(game, str(participant.id), movie_ids)
 
     return await perform_game_action(
         db,
@@ -220,7 +231,6 @@ async def pick(
         spec=action_specs.PICK,
         apply=apply,
         reason="pick",
-        precondition=precondition,
     )
 
 

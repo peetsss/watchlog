@@ -168,10 +168,41 @@ try {
   await page.getByRole("button", { name: /Finish the reel/ }).click();
   await page.getByRole("heading", { name: /1 movie. One stage./ }).waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: "Select Inception" }).click();
-  await page.getByRole("button", { name: /Lock in Inception/ }).click();
+  await page.getByRole("button", { name: "Lock in 1 movie" }).click();
   await page.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: /Roll the pick/ }).click();
   await page.locator(".premiere-winner").waitFor({ timeout: 10_000 });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await settle(page, 400);
+  const singleWinnerViewport = await page.evaluate(() => {
+    const shell = document.querySelector(".lobby-shell");
+    return {
+      shellClientHeight: shell?.clientHeight ?? 0,
+      shellScrollHeight: shell?.scrollHeight ?? 0,
+      documentScrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+    };
+  });
+  check(
+    "single winner fits a short laptop viewport without scrolling",
+    singleWinnerViewport.shellScrollHeight <= singleWinnerViewport.shellClientHeight &&
+      singleWinnerViewport.documentScrollHeight <= singleWinnerViewport.innerHeight,
+    JSON.stringify(singleWinnerViewport),
+  );
+  await page.mouse.move(640, 360);
+  await page.mouse.wheel(0, 500);
+  await page.waitForTimeout(100);
+  const singleWinnerScroll = await page.evaluate(() => ({
+    shell: document.querySelector(".lobby-shell")?.scrollTop ?? 0,
+    window: window.scrollY,
+  }));
+  check(
+    "single winner ignores mouse wheel scrolling",
+    singleWinnerScroll.shell === 0 && singleWinnerScroll.window === 0,
+    JSON.stringify(singleWinnerScroll),
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await settle(page, 300);
 
   await page.getByRole("button", { name: "About the movie" }).click();
   const winnerDialog = page.getByRole("dialog");

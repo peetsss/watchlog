@@ -7,6 +7,7 @@ type LobbyState = Schemas["LobbyState"];
 type PlayerRef = Schemas["PlayerRef"];
 type BallotEntry = Schemas["BallotEntry"];
 type FinalistRef = Schemas["FinalistRef"];
+type WinnerRef = Schemas["WinnerRef"];
 type WatchAvailability = Schemas["WatchAvailability"];
 type WatchProviderRef = Schemas["WatchProviderRef"];
 type HomeResponse = Schemas["HomeResponse"];
@@ -140,6 +141,15 @@ export function finalistRef(overrides: Partial<FinalistRef> = {}): FinalistRef {
   };
 }
 
+export function winnerRef(overrides: Partial<WinnerRef> = {}): WinnerRef {
+  return {
+    movie: movieSummary(),
+    pick_count: 2,
+    watch: null,
+    ...overrides,
+  };
+}
+
 export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
   return {
     uuid: "00000000-0000-4000-8000-000000000001",
@@ -175,10 +185,8 @@ export function lobbyState(overrides: Partial<LobbyState> = {}): LobbyState {
     ballot: [ballotEntry()],
     finalists: [finalistRef()],
     picks_revealed: false,
-    tie: false,
-    viewer_pick: null,
-    winner: null,
-    winner_watch: null,
+    viewer_picks: [],
+    winners: [],
     capabilities: {
       can_start: false,
       can_unready: true,

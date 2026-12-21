@@ -2,30 +2,31 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.domain.lobby import engine, rules
 from app.models.group import Group, GroupMovie
+from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.user import User
-from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner
+from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner, record_group_winner_sync
 from app.services.lobby_store import prepare_save
-from tests.migrations import load_migration
+from tests.migrations import MOVIE_NIGHT_SOURCE_BACKFILL_SQL
 
-BACKFILL_SQL = load_migration("000j_group_movie_source").BACKFILL_MOVIE_NIGHT_SOURCES_SQL
+BACKFILL_SQL = MOVIE_NIGHT_SOURCE_BACKFILL_SQL
 
 
-def _finished_game(winner: int | None) -> engine.Game:
+def _finished_game(*winners: int) -> engine.Game:
     return engine.Game(
         status=rules.FINISHED,
         players=frozenset(),
         ready=frozenset(),
         pool=(),
         pool_index=0,
-        winner=winner,
+        winners=tuple(winners),
     )
 
 
@@ -35,7 +36,7 @@ def test_finished_event_requires_a_group_lobby() -> None:
     assert finished_event(lobby, _finished_game(1)) is None
 
 
-def test_finished_event_requires_a_winner() -> None:
+def test_finished_event_requires_winners() -> None:
     lobby = Lobby(
         type=rules.GROUP_LOBBY,
         group_id=uuid4(),
@@ -45,7 +46,37 @@ def test_finished_event_requires_a_winner() -> None:
         version=0,
     )
 
-    assert finished_event(lobby, _finished_game(None)) is None
+    assert finished_event(lobby, _finished_game()) is None
+
+
+def test_finished_event_requires_a_finished_game() -> None:
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=uuid4(),
+        status=rules.FINISHED,
+        pool=[],
+        finalists=[],
+        version=0,
+    )
+
+    assert finished_event(lobby, replace(_finished_game(1), status=rules.FINAL_ROUND)) is None
+
+
+def test_finished_event_carries_all_winners() -> None:
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=uuid4(),
+        status=rules.FINISHED,
+        pool=[],
+        finalists=[],
+        version=0,
+    )
+
+    assert finished_event(lobby, _finished_game(7, 8, 9)) == LobbyFinished(
+        lobby_id=lobby.id,
+        group_id=lobby.group_id,
+        winner_movie_ids=(7, 8, 9),
+    )
 
 
 async def test_record_group_winner_is_idempotent(db_session: AsyncSession) -> None:
@@ -60,7 +91,7 @@ async def test_record_group_winner_is_idempotent(db_session: AsyncSession) -> No
         status=rules.FINISHED,
         pool=[movie.id],
         finalists=[movie.id],
-        winner_movie_id=movie.id,
+        winner_movie_ids=[movie.id],
         version=0,
     )
     db_session.add(lobby)
@@ -70,7 +101,7 @@ async def test_record_group_winner_is_idempotent(db_session: AsyncSession) -> No
     await db_session.flush()
     lobby.host_participant_id = seat.id
     await db_session.commit()
-    event = LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_id=movie.id)
+    event = LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,))
 
     await record_group_winner(db_session, event)
     await record_group_winner(db_session, event)
@@ -81,6 +112,129 @@ async def test_record_group_winner_is_idempotent(db_session: AsyncSession) -> No
     assert group_movie is not None
     assert group_movie.suggested_by_id == user.id
     assert group_movie.source == "movie_night"
+
+
+async def test_record_group_winner_adds_missing_winners_and_preserves_existing_movies(
+    db_session: AsyncSession,
+) -> None:
+    host = User(username="alice", email="alice@example.com", password_hash="unused")
+    other = User(username="bob", email="bob@example.com", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    first = Movie(tmdb_id=920101, title="First", media_type="movie")
+    second = Movie(tmdb_id=920102, title="Second", media_type="movie")
+    third = Movie(tmdb_id=920103, title="Third", media_type="movie")
+    db_session.add_all([host, other, group, first, second, third])
+    await db_session.flush()
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[first.id, second.id, third.id],
+        finalists=[first.id, second.id, third.id],
+        winner_movie_ids=[first.id, second.id, third.id],
+        version=0,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    db_session.add(
+        GroupMovie(
+            group_id=group.id,
+            movie_id=second.id,
+            status="watched",
+            source="member",
+            suggested_by_id=other.id,
+        )
+    )
+    await db_session.commit()
+    event = LobbyFinished(
+        lobby_id=lobby.id,
+        group_id=group.id,
+        winner_movie_ids=(first.id, second.id, third.id),
+    )
+
+    await record_group_winner(db_session, event)
+    await record_group_winner(db_session, event)
+
+    rows = list(
+        await db_session.scalars(
+            select(GroupMovie).where(GroupMovie.group_id == group.id).order_by(GroupMovie.movie_id)
+        )
+    )
+    by_movie = {row.movie_id: row for row in rows}
+    assert set(by_movie) == {first.id, second.id, third.id}
+    assert by_movie[first.id].source == "movie_night"
+    assert by_movie[first.id].suggested_by_id == host.id
+    assert by_movie[first.id].status == "up_next"
+    assert by_movie[second.id].source == "member"
+    assert by_movie[second.id].suggested_by_id == other.id
+    assert by_movie[second.id].status == "watched"
+    assert by_movie[third.id].source == "movie_night"
+    assert by_movie[third.id].suggested_by_id == host.id
+    assert by_movie[third.id].status == "up_next"
+
+
+def test_record_group_winner_recovers_from_a_concurrent_insert(sync_session: Session) -> None:
+    host = User(username="alice", email="alice@example.com", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920104, title="Race", media_type="movie")
+    sync_session.add_all([host, group, movie])
+    sync_session.flush()
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[movie.id],
+        finalists=[movie.id],
+        winner_movie_ids=[movie.id],
+        version=0,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    sync_session.add(seat)
+    sync_session.flush()
+    lobby.host_participant_id = seat.id
+    sync_session.commit()
+    bound_engine = sync_session.get_bind()
+    fired = False
+
+    def race(
+        conn: object, cursor: object, statement: str, parameters: object, context: object, executemany: bool
+    ) -> None:
+        nonlocal fired
+        if fired or "INSERT INTO group_movies" not in statement:
+            return
+        fired = True
+        with Session(bind=bound_engine) as other:
+            other.add(
+                GroupMovie(
+                    group_id=group.id,
+                    movie_id=movie.id,
+                    status="watched",
+                    source="member",
+                )
+            )
+            other.commit()
+
+    event.listen(bound_engine, "before_cursor_execute", race)
+    try:
+        record_group_winner_sync(
+            sync_session,
+            LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
+        )
+        sync_session.commit()
+    finally:
+        event.remove(bound_engine, "before_cursor_execute", race)
+
+    group_movie = sync_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
+    assert fired is True
+    assert group_movie is not None
+    assert group_movie.source == "member"
+    assert group_movie.status == "watched"
 
 
 def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -> None:
@@ -99,7 +253,7 @@ def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -
                 status=rules.FINISHED,
                 pool=[winner_movie.id],
                 finalists=[winner_movie.id],
-                winner_movie_id=winner_movie.id,
+                winner_movie_ids=[winner_movie.id],
                 finished_at=finished_at,
                 version=0,
             ),
@@ -109,7 +263,7 @@ def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -
                 status=rules.FINISHED,
                 pool=[manual_movie.id],
                 finalists=[manual_movie.id],
-                winner_movie_id=manual_movie.id,
+                winner_movie_ids=[manual_movie.id],
                 finished_at=finished_at,
                 version=0,
             ),
@@ -152,7 +306,7 @@ def test_backfill_marks_a_host_created_winner_row(sync_session: Session) -> None
         status=rules.FINISHED,
         pool=[movie.id],
         finalists=[movie.id],
-        winner_movie_id=movie.id,
+        winner_movie_ids=[movie.id],
         finished_at=finished_at,
         version=0,
     )
@@ -200,7 +354,7 @@ def test_backfill_respects_the_early_boundary(sync_session: Session) -> None:
             status=rules.FINISHED,
             pool=[movie.id],
             finalists=[movie.id],
-            winner_movie_id=movie.id,
+            winner_movie_ids=[movie.id],
             finished_at=finished_at,
             version=0,
         )
@@ -244,7 +398,7 @@ def test_backfill_leaves_another_members_in_window_add_manual(sync_session: Sess
         status=rules.FINISHED,
         pool=[movie.id],
         finalists=[movie.id],
-        winner_movie_id=movie.id,
+        winner_movie_ids=[movie.id],
         finished_at=finished_at,
         version=0,
     )
@@ -289,7 +443,7 @@ def test_backfill_ignores_late_rows_and_unfinished_lobbies(sync_session: Session
                 status=rules.FINISHED,
                 pool=[late_movie.id],
                 finalists=[late_movie.id],
-                winner_movie_id=late_movie.id,
+                winner_movie_ids=[late_movie.id],
                 finished_at=finished_at,
                 version=0,
             ),
@@ -299,7 +453,7 @@ def test_backfill_ignores_late_rows_and_unfinished_lobbies(sync_session: Session
                 status=rules.PLAYING,
                 pool=[live_movie.id],
                 finalists=[],
-                winner_movie_id=live_movie.id,
+                winner_movie_ids=[live_movie.id],
                 version=0,
             ),
             GroupMovie(
@@ -339,7 +493,7 @@ async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> N
         status=rules.FINISHED,
         pool=[movie.id],
         finalists=[movie.id],
-        winner_movie_id=movie.id,
+        winner_movie_ids=[movie.id],
         version=0,
     )
     db_session.add(lobby)
@@ -347,12 +501,46 @@ async def test_record_group_winner_without_a_host(db_session: AsyncSession) -> N
 
     await record_group_winner(
         db_session,
-        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_id=movie.id),
+        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
     )
 
     group_movie = await db_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
     assert group_movie is not None
     assert group_movie.suggested_by_id is None
+
+
+async def test_record_group_winner_with_a_guest_host_has_no_suggester(db_session: AsyncSession) -> None:
+    guest = Guest(display_name="Riley")
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920011, title="Dune", media_type="movie")
+    db_session.add_all([guest, group, movie])
+    await db_session.flush()
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[movie.id],
+        finalists=[movie.id],
+        winner_movie_ids=[movie.id],
+        version=0,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, guest_id=guest.id, display_name=guest.display_name)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    await db_session.commit()
+
+    await record_group_winner(
+        db_session,
+        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
+    )
+
+    group_movie = await db_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
+    assert group_movie is not None
+    assert group_movie.suggested_by_id is None
+    assert group_movie.source == "movie_night"
 
 
 def test_prepare_save_carries_the_finished_event() -> None:
@@ -371,12 +559,12 @@ def test_prepare_save_carries_the_finished_event() -> None:
         pool=(),
         pool_index=0,
     )
-    after = replace(before, status=rules.FINISHED, winner=42)
+    after = replace(before, status=rules.FINISHED, winners=(42, 43))
 
     plan = prepare_save(lobby, before, after, "finish", force=False)
 
     assert plan.finished == LobbyFinished(
         lobby_id=lobby.id,
         group_id=lobby.group_id,
-        winner_movie_id=42,
+        winner_movie_ids=(42, 43),
     )

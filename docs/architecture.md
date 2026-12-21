@@ -101,7 +101,7 @@ Starlette runs the last-added middleware first:
 A guest is a `guests` row with an expiry. Active play extends it; expired guests
 cannot be claimed. Registration or login claims automatically:
 
-- seats become member seats; ready flags, votes and the pick merge, with
+- seats become member seats; ready flags, votes and pick sets merge, with
   duplicates dropped;
 - a guest host becomes the surviving host;
 - the row is marked claimed with a non-null expiry and never reused. A failed
@@ -119,10 +119,13 @@ authority for the retrieval tables.
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
 - **Search** — `search_events` for query, click and add analytics.
-- **Lobby** — `lobbies` (including `pool_strategy`), `lobby_participants`,
+- **Lobby** — `lobbies` (including `pool_strategy`, `finalists` and the JSONB
+  `winner_movie_ids` list; winners may be empty), `lobby_participants`,
   `lobby_ideas`, `lobby_votes`, `lobby_picks`. `lobby_ideas` holds a
   participant's pre-start genre, decade or title suggestion; it cascades with
-  the participant and lobby.
+  the participant and lobby. `lobby_picks` stores multiple finalist picks per
+  participant, one row per lobby + participant + movie id, so a player can hold
+  several finalist choices. There is no legacy single-winner column.
 - **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
   `movie_watch_regions`, `movie_watch_providers`.
 
@@ -154,7 +157,7 @@ Alembic is the only schema authority; `alembic check` fails CI on drift.
 
 The engine is a frozen `Game` with immutable transitions. Services load a
 `Lobby`, build a `Game`, apply one transition and persist. The UI never computes
-a vote, reveal or winner.
+votes, reveals or winners.
 
 - `group` rooms are members-only; `open` rooms allow guests. Group rooms seat
   every active member; members may rejoin while `ready`, then seats lock.
@@ -202,28 +205,48 @@ a vote, reveal or winner.
   finalist, up to 10.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
   finalists or an exhausted pool enters the final round; no finalists finishes
-  without a winner.
-- Picks hide until everyone has picked. `finalize` takes the most-picked
-  finalist; ties go to the lower movie id. Early finalize with no picks also
-  finishes without a winner. Group winners join the watchlist with
-  `source=movie_night`; manually added films keep `source=member`.
+  with no winners.
+- The final round is a multi-select locked ballot: each player selects any
+  non-empty subset of finalists (duplicates dropped) and locks the whole set
+  once. Once locked, a player's set cannot change; a repeat pick is an accepted
+  no-op, and empty sets or non-finalist ids are rejected. Picks stay hidden
+  until every current player has locked a non-empty set; a leaving player's
+  picks are pruned and the room reconciles, which can reveal picks or finish
+  with no winners when no finalists remain.
+- The host can `finalize` at any time in the final round. Early finalize uses
+  only submitted pick sets; zero submissions finishes with no winners and no
+  watchlist change. After picks are revealed any player can finalize. Finalize
+  takes the intersection of the submitted pick sets of current players
+  (restricted to finalists), so every finalist picked by every submitted player
+  becomes a winner in finalist order — zero, one or many. There is no plurality,
+  tie flag or lower-id tiebreak.
+- Every group winner is added to the group watchlist as `source=movie_night`
+  with the host participant's user id as suggester (`null` for a guest host);
+  existing rows of any status are skipped, and inserts are idempotent and
+  race-safe per movie. Manually added films keep `source=member`. Open lobbies
+  show winners without watchlist changes, and a finish with no winners emits no
+  group event and touches no watchlist rows.
 
 | Action | Who | When |
 | --- | --- | --- |
 | `start`, `advance`, `end`, `restart` | Host | Per state |
 | `next-round` | Any player | After reveal |
-| `finalize` | Host, then any player | Host until all picks |
+| `finalize` | Host, then any player | Host before picks reveal; any player after |
 
-- `restart` makes a new lobby; the old room stays finished. Each state change
-  bumps `version`; REST returns `ETag: "v<version>"` and honours `If-None-Match`.
+- `end` finishes an active lobby with no winners and clears its pick-reveal
+  state; `restart` makes a new lobby while the old room stays finished with its
+  winners intact.
+  Each state change bumps `version`; REST returns `ETag: "v<version>"` and
+  honours `If-None-Match`.
 - Group `watched` means more than half of active members scored the movie.
   Inactive members keep membership but do not count toward threshold, seating or
   reads. Membership changes can promote or demote; scoring only promotes.
 - Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
   (`lock_active_guest`). `lobby_intents.py` opens one `LobbyUnit`, runs one
-  transition, projects state and commits once; the unit publishes recorded
-  outcomes and runs recorded post-commit effects (Group winner, finalist
-  prefetch) after the commit.
+  transition, projects state and commits once; the unit writes group winners to
+  the watchlist inside that transaction, publishes recorded outcomes after the
+  commit, and runs recorded post-commit effects (finalist and winner prefetch)
+  best-effort after the commit.
 - Writers return their events on `SaveOutcome`; `LobbyUnit.record()` owns them,
   so an outer rollback discards them with the transaction. `LobbyRestarted` is
   returned by the restart outcome and recorded the same way. `LobbyUnit`
@@ -304,8 +327,10 @@ snapshot, never a live list render.
   landed in flight. Retry is gated 15 min unless forced. No snapshot means
   detail shows temporarily unavailable; compact lobby omits the badge.
 - Snapshot writes lock the region row. Detail refreshes on demand; lobby
-  finalists use cache. Beat refreshes group watchlists daily and prefetches
-  active finalists every 2 min, filtering stale/missing rows before the limit.
+  finalists and winners use cache. Beat refreshes group watchlists daily
+  (filtering stale/missing rows before the limit) and prefetches active
+  finalists every 2 min; lobby post-commit prefetch warms finalists and all
+  winner ids.
 - TMDB/JustWatch require visible attribution. Availability is regional (`PL` by
   default). Sync clients pace to 10 req/s by default, honour `Retry-After`, and
   the backfill has a per-run budget.
@@ -329,8 +354,9 @@ snapshot, never a live list render.
   deck-eligible, `tier_2` embedded tier) and vote bucket.
 - With `WATCHLOG_EMBEDDING_TIER_ENABLED` on, embedding backfills and the nightly
   sweep select missing-or-stale vectors only for Tier 2 — deck-eligible films plus
-  group watchlist films and finished-lobby winners — ordered by vote count
-  descending, with staleness still decided by the source-digest comparison. Bulk
+  group watchlist films and every winner id from finished lobbies — ordered by
+  vote count descending, with staleness still decided by the source-digest
+  comparison. Bulk
   catalogue imports stop enqueueing per-title embedding tasks; the sweep owns bulk
   work. Sweep counters are `scanned`, `stale`, `embedded`, `unchanged` and
   `failed`. `scripts/prune_embeddings.py` deletes existing out-of-tier vectors and
@@ -368,7 +394,7 @@ snapshot, never a live list render.
 | `guests.cleanup_expired` | 5 min | Delete expired guests; transfer host or delete hostless rooms |
 | `guests.cleanup_lobbies` | 15 min | Delete open rooms idle 24 h |
 | `watch.refresh_stale` | daily 04:00 | Refresh stale group-watchlist data |
-| `watch.prefetch_active_finalists` | 2 min | Warm live final-round data |
+| `watch.prefetch_active_finalists` | 2 min | Warm live final-round and winner watch data |
 | `catalog.sync_recent_movies` | daily 05:15 | Discover, insert, refresh movies |
 | `catalog.sync_recent_series` | daily 05:25 | Discover, insert, refresh series |
 | `catalog.refresh_daily_popularity` | daily 04:30 | Refresh popularity from the TMDB daily export (flag-gated) |
@@ -421,6 +447,9 @@ one Redis; WebSockets are best-effort with REST recovery.
   `title` suggestion. The cloud aggregates normalised ideas and counts distinct
   people; identities never leave the server.
 - **Finalist** — a movie that survives the vote rounds and reaches the final
-  pick; **Winner** is the group's final choice recorded on the lobby. A group
-  entry won by a movie night is labeled **Winner**; manual entries keep their
-  member credit.
+  ballot; **Winner** — a finalist picked by every submitted player in the final
+  round (the intersection of submitted pick sets, ordered by finalist order). A
+  lobby records a `winner_movie_ids` list that may be empty when there is no
+  unanimous pick. A group entry won by a movie night is labeled **Winner · date**;
+  multiple winners from one movie night share the same label and date, and
+  manual entries keep their member credit.

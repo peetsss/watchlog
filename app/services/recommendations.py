@@ -6,7 +6,7 @@ from math import log2
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, func, or_, select
+from sqlalchemy import BigInteger, ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -50,9 +50,8 @@ def deck_eligible_conditions() -> tuple[ColumnElement[bool], ...]:
 
 def embedded_tier_conditions() -> tuple[ColumnElement[bool], ...]:
     group_watchlist = select(GroupMovie.movie_id)
-    finished_winners = select(Lobby.winner_movie_id).where(
+    finished_winners = select(func.jsonb_array_elements_text(Lobby.winner_movie_ids).cast(BigInteger)).where(
         Lobby.status == rules.FINISHED,
-        Lobby.winner_movie_id.is_not(None),
     )
     return (
         or_(
@@ -124,13 +123,15 @@ async def taste_movie_ids(db: AsyncSession, group_id: UUID) -> list[int]:
         .where(active_reviews.c.score >= MIN_TASTE_SCORE)
         .distinct()
     )
-    winners = select(Lobby.winner_movie_id).where(
-        Lobby.group_id == group_id,
-        Lobby.status == rules.FINISHED,
-        Lobby.winner_movie_id.is_not(None),
+    winners = await db.scalars(
+        select(Lobby.winner_movie_ids).where(
+            Lobby.group_id == group_id,
+            Lobby.status == rules.FINISHED,
+        )
     )
     movie_ids = set(await db.scalars(reviewed))
-    movie_ids.update(movie_id for movie_id in await db.scalars(winners) if movie_id is not None)
+    for winner_ids in winners:
+        movie_ids.update(int(movie_id) for movie_id in winner_ids or [])
     return sorted(movie_ids)
 
 

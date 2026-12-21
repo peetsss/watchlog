@@ -2,16 +2,19 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import {
   apiGroups,
+  apiGroupWatchlist,
   base,
   createRecorder,
   csrfHeaders,
   deleteLobbies,
+  deleteWatchProviders,
   launchBrowser,
   login,
   movieIdByTmdbId,
   outputDir,
   removeGroupFilm,
   resetLobbies,
+  seedWatchProviders,
   setLobbyPool,
   settle,
   unexpectedErrors,
@@ -21,10 +24,26 @@ const out = await outputDir("flow");
 const browser = await launchBrowser();
 const { checks, errors, check, watch } = createRecorder();
 const lobbyIds = [];
+const inceptionId = movieIdByTmdbId(27205);
+const darkKnightId = movieIdByTmdbId(155);
+const interstellarId = movieIdByTmdbId(157336);
+seedWatchProviders(inceptionId);
+seedWatchProviders(interstellarId);
 const axeSource = fs.readFileSync(
   createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
   "utf8",
 );
+
+const watchlistSnapshot = (films) =>
+  films
+    .map((film) => ({
+      id: film.movie.id,
+      status: film.status,
+      source: film.source,
+      addedBy: film.added_by?.username ?? null,
+      addedAt: film.added_at,
+    }))
+    .sort((a, b) => a.id - b.id);
 
 const visualStyle = (page, selector) =>
   page.locator(selector).evaluate((element) => {
@@ -312,8 +331,9 @@ try {
   const seedGroup = (await apiGroups(aliceContext)).find(
     (group) => group.name === "Friday Film Club",
   );
-  removeGroupFilm(seedGroup.id, movieIdByTmdbId(27205));
-  removeGroupFilm(seedGroup.id, movieIdByTmdbId(157336));
+  removeGroupFilm(seedGroup.id, inceptionId);
+  removeGroupFilm(seedGroup.id, interstellarId);
+  removeGroupFilm(seedGroup.id, darkKnightId);
   await alice.goto(`${base}/groups`, { waitUntil: "networkidle" });
   await alice.getByText("Friday Film Club").first().waitFor();
   await assertTargets(alice, "groups page watchlist link is 24x24", [".group-open-link"]);
@@ -379,7 +399,7 @@ try {
   await alice.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   const lobbyId = new URL(alice.url()).pathname.split("/").pop();
   lobbyIds.push(lobbyId);
-  setLobbyPool(lobbyId, [movieIdByTmdbId(27205), movieIdByTmdbId(157336)]);
+  setLobbyPool(lobbyId, [inceptionId, interstellarId]);
   await alice.getByText("What should we watch?").waitFor();
 
   const roomUrl = alice.url();
@@ -596,39 +616,209 @@ try {
       mobileFinal.scrollWidth <= mobileFinal.innerWidth,
     JSON.stringify(mobileFinal),
   );
+  await alice.setViewportSize({ width: 1440, height: 600 });
+  await settle(alice);
+  const finalScrollBefore = await alice.evaluate(() => {
+    const shell = document.querySelector(".lobby-shell");
+    return { clientHeight: shell?.clientHeight ?? 0, scrollHeight: shell?.scrollHeight ?? 0 };
+  });
+  await alice.mouse.move(720, 300);
+  await alice.mouse.wheel(0, 400);
+  await alice.waitForTimeout(100);
+  const finalScroll = await alice.evaluate(() => ({
+    shell: document.querySelector(".lobby-shell")?.scrollTop ?? 0,
+    window: window.scrollY,
+  }));
+  check(
+    "final round scrolls internally with the mouse wheel",
+    finalScrollBefore.scrollHeight > finalScrollBefore.clientHeight &&
+      finalScroll.shell > 0 &&
+      finalScroll.window === 0,
+    JSON.stringify({ finalScrollBefore, finalScroll }),
+  );
   await alice.setViewportSize({ width: 1440, height: 1000 });
+  await alice.evaluate(() => {
+    const shell = document.querySelector(".lobby-shell");
+    if (shell) shell.scrollTop = 0;
+  });
 
-  await alice.getByRole("button", { name: "Select Inception" }).click();
-  await alice.getByRole("button", { name: /Lock in Inception/ }).click();
+  const aliceInception = alice.getByRole("button", { name: "Select Inception" });
+  const aliceInterstellar = alice.getByRole("button", { name: "Select Interstellar" });
+  check(
+    "final lock is disabled with no selection",
+    await alice.getByRole("button", { name: "Lock in 0 movies" }).isDisabled(),
+  );
+  check(
+    "final status asks for at least one pick",
+    (await alice.locator(".premiere-status").innerText()).includes(
+      "Pick at least one movie to lock in.",
+    ),
+  );
+  await aliceInception.click();
+  check(
+    "final card toggles on",
+    (await aliceInception.getAttribute("aria-pressed")) === "true" &&
+      (await aliceInception.locator(".premiere-check").count()) === 1,
+  );
+  check(
+    "final lock counts one selected movie",
+    await alice.getByRole("button", { name: "Lock in 1 movie" }).isEnabled(),
+  );
+  await aliceInterstellar.click();
+  check(
+    "final lock counts two selected movies",
+    (await aliceInception.getAttribute("aria-pressed")) === "true" &&
+      (await aliceInterstellar.getAttribute("aria-pressed")) === "true" &&
+      (await alice.getByRole("button", { name: "Lock in 2 movies" }).isEnabled()),
+  );
+  check(
+    "final status counts two selected movies",
+    (await alice.locator(".premiere-status").innerText()).includes(
+      "2 selected. Lock in when you're ready.",
+    ),
+  );
+  await aliceInception.click();
+  check(
+    "final card toggles off on a second click",
+    (await aliceInception.getAttribute("aria-pressed")) === "false" &&
+      (await aliceInception.locator(".premiere-check").count()) === 0 &&
+      (await alice.getByRole("button", { name: "Lock in 1 movie" }).isEnabled()),
+  );
+  await aliceInception.click();
+  check(
+    "final card toggles back on",
+    (await aliceInception.getAttribute("aria-pressed")) === "true" &&
+      (await aliceInception.locator(".premiere-check").count()) === 1 &&
+      (await alice.getByRole("button", { name: "Lock in 2 movies" }).isEnabled()),
+  );
+  await alice.getByRole("button", { name: "Lock in 2 movies" }).click();
+  await alice.getByText(/Locked in\. 1 of 2 picks are in/).waitFor({ timeout: 10_000 });
+  check(
+    "final cards disable after locking",
+    (await aliceInception.isDisabled()) && (await aliceInterstellar.isDisabled()),
+  );
   await bob.getByRole("button", { name: "Select Inception" }).click();
-  await bob.getByRole("button", { name: /Lock in Inception/ }).click();
+  await bob.getByRole("button", { name: "Select Interstellar" }).click();
+  await bob.getByRole("button", { name: "Lock in 2 movies" }).click();
   await alice.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
+  const revealedPickCounts = (await alice.locator(".premiere-pick-count").allInnerTexts()).map(
+    (text) => text.trim(),
+  );
+  check(
+    "revealed finalists show their pick counts",
+    revealedPickCounts.length === 2 && revealedPickCounts.every((text) => text === "2 picks"),
+    JSON.stringify(revealedPickCounts),
+  );
+  check(
+    "locked cards stay disabled after reveal",
+    (await aliceInception.isDisabled()) && (await aliceInterstellar.isDisabled()),
+  );
   await alice.waitForTimeout(2500);
   check(
-    "the final pick stays manual",
+    "the final roll stays manual",
     await alice.getByRole("button", { name: /Roll the pick/ }).isVisible(),
   );
   check(
-    "the winner is not rolled automatically",
+    "the winners are not rolled automatically",
     (await alice.locator(".premiere-winner").count()) === 0,
   );
   await alice.screenshot({ path: `${out}/06-final-picks.png`, fullPage: true });
 
   await alice.getByRole("button", { name: /Roll the pick/ }).click();
-  await alice
-    .locator(".premiere-winner")
-    .getByRole("heading", { name: "Inception" })
-    .waitFor({ timeout: 10_000 });
-  await bob
-    .locator(".premiere-winner")
-    .getByRole("heading", { name: "Inception" })
-    .waitFor({ timeout: 10_000 });
-  check(
-    "winner shows two picks",
-    (await alice.locator(".premiere-picked").innerText()).includes("2 of 2"),
+  await alice.locator(".premiere-winner-entry").first().waitFor({ timeout: 10_000 });
+  await bob.locator(".premiere-winner-entry").first().waitFor({ timeout: 10_000 });
+  const winnerEntries = alice.locator(".premiere-winner-entry");
+  const winnerTitles = (await winnerEntries.locator(".premiere-title").allInnerTexts()).map(
+    (text) => text.trim(),
   );
-  check("group winner is on the watchlist", await alice.getByText("On the watchlist").isVisible());
+  check(
+    "finished room shows both unanimous winners equally",
+    (await winnerEntries.count()) === 2 &&
+      JSON.stringify(winnerTitles) === JSON.stringify(["Inception", "Interstellar"]),
+    JSON.stringify(winnerTitles),
+  );
+  const winnerHeadings = await winnerEntries
+    .locator(".premiere-title")
+    .evaluateAll((nodes) => nodes.map((node) => node.tagName));
+  check(
+    "every winner uses the same heading level",
+    winnerHeadings.length === 2 && winnerHeadings.every((tag) => tag === "H2"),
+    JSON.stringify(winnerHeadings),
+  );
+  const winnerPicks = (await winnerEntries.locator(".premiere-picked").allInnerTexts()).map(
+    (text) => text.trim(),
+  );
+  check(
+    "both winners show two of two picks",
+    winnerPicks.length === 2 && winnerPicks.every((text) => text.includes("2 of 2 picked it")),
+    JSON.stringify(winnerPicks),
+  );
+  const winnerWatch = (await winnerEntries.locator(".watch-compact").allInnerTexts()).map((text) =>
+    text.trim(),
+  );
+  check(
+    "both winners show watch availability",
+    winnerWatch.length === 2 &&
+      winnerWatch.every(
+        (text) => text.toLowerCase().includes("where to watch") && text.includes("Netflix"),
+      ),
+    JSON.stringify(winnerWatch),
+  );
+  const winnerWatchlistLinks = alice.getByRole("link", { name: /On the watchlist/ });
+  check(
+    "winner room has one group watchlist link",
+    (await winnerWatchlistLinks.count()) === 1 &&
+      (await winnerWatchlistLinks.getAttribute("href")) === `/groups/${seedGroup.id}`,
+  );
+  check(
+    "winner room has no tie banner",
+    (await alice.locator(".premiere-winner").getByText(/tie/i).count()) === 0,
+  );
+  check(
+    "both winners offer About",
+    (await alice.getByRole("button", { name: "About the movie" }).count()) === 2,
+  );
+  for (const [index, title] of ["Inception", "Interstellar"].entries()) {
+    await winnerEntries.nth(index).getByRole("button", { name: "About the movie" }).click();
+    const winnerDialog = alice.getByRole("dialog");
+    await winnerDialog.waitFor({ timeout: 10_000 });
+    check(
+      `${title} opens from the winner room with the winner badge`,
+      (await winnerDialog.getByRole("heading", { name: title }).isVisible()) &&
+        (await winnerDialog.getByText("Tonight's pick", { exact: true }).isVisible()) &&
+        (await winnerDialog.getByText("The room has spoken", { exact: true }).isVisible()),
+    );
+    await alice.keyboard.press("Escape");
+    await winnerDialog.waitFor({ state: "detached" });
+  }
   await settle(alice);
+  const winnerViewport = await alice.evaluate(() => {
+    const shell = document.querySelector(".lobby-shell");
+    return {
+      shellClientHeight: shell?.clientHeight ?? 0,
+      shellScrollHeight: shell?.scrollHeight ?? 0,
+      documentScrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+    };
+  });
+  check(
+    "winner room fits the viewport without scrolling",
+    winnerViewport.shellScrollHeight <= winnerViewport.shellClientHeight &&
+      winnerViewport.documentScrollHeight <= winnerViewport.innerHeight,
+    JSON.stringify(winnerViewport),
+  );
+  await alice.mouse.move(720, 500);
+  await alice.mouse.wheel(0, 600);
+  await alice.waitForTimeout(100);
+  const winnerScroll = await alice.evaluate(() => ({
+    shell: document.querySelector(".lobby-shell")?.scrollTop ?? 0,
+    window: window.scrollY,
+  }));
+  check(
+    "winner room ignores mouse wheel scrolling",
+    winnerScroll.shell === 0 && winnerScroll.window === 0,
+    JSON.stringify(winnerScroll),
+  );
   await alice.screenshot({ path: `${out}/07-winner.png`, fullPage: true });
 
   const oldPath = new URL(alice.url()).pathname;
@@ -662,20 +852,32 @@ try {
   );
 
   await alice.goto(`${base}/groups/${seedGroup.id}`, { waitUntil: "networkidle" });
-  const winnerCard = alice.locator(".watch-card").filter({ hasText: "Inception" }).first();
-  await winnerCard.waitFor({ timeout: 10_000 });
-  const winnerAdded = await winnerCard.locator(".watch-card-added").innerText();
-  check(
-    "group watchlist labels the movie-night winner",
-    winnerAdded.includes("Winner ·"),
-    winnerAdded,
-  );
-  check(
-    "group watchlist does not credit the lobby creator",
-    !winnerAdded.includes("alice") &&
+  for (const title of ["Inception", "Interstellar"]) {
+    const winnerCard = alice.locator(".watch-card").filter({ hasText: title }).first();
+    await winnerCard.waitFor({ timeout: 10_000 });
+    const winnerAdded = await winnerCard.locator(".watch-card-added").innerText();
+    check(
+      `group watchlist labels ${title} as a movie-night winner`,
+      winnerAdded.includes("Winner ·") && !winnerAdded.includes("alice"),
+      winnerAdded,
+    );
+    check(
+      `group watchlist does not credit the lobby creator for ${title}`,
       (await winnerCard.locator(".watch-card-added .avatar").count()) === 0,
-    winnerAdded,
+      winnerAdded,
+    );
+  }
+  const winnerFilms = await apiGroupWatchlist(aliceContext, seedGroup.id);
+  const winnerFilmById = new Map(winnerFilms.map((film) => [film.movie.id, film]));
+  check(
+    "both unanimous winners were added as movie-night entries",
+    [inceptionId, interstellarId].every((movieId) => {
+      const film = winnerFilmById.get(movieId);
+      return film?.source === "movie_night" && film.added_by === null;
+    }),
+    JSON.stringify(watchlistSnapshot(winnerFilms)),
   );
+  const winnerCard = alice.locator(".watch-card").filter({ hasText: "Inception" }).first();
   await runAxe(alice, "group-winner");
   await winnerCard.getByRole("button", { name: /About Inception/ }).click();
   const winnerSheet = alice.getByRole("dialog");
@@ -687,6 +889,85 @@ try {
   await runAxe(alice, "group-winner-sheet");
   await alice.keyboard.press("Escape");
   await winnerSheet.waitFor({ state: "detached" });
+
+  const watchlistBeforeSplit = watchlistSnapshot(winnerFilms);
+  await alice.goto(`${base}/`, { waitUntil: "networkidle" });
+  await alice.getByRole("button", { name: /Start a movie night/i }).click();
+  const splitDialog = alice.getByRole("dialog");
+  await splitDialog.waitFor();
+  await splitDialog.locator('fieldset[aria-label="Choose a group"] .choice').first().click();
+  await splitDialog.getByRole("button", { name: /Start a night/i }).click();
+  await alice.waitForURL(/\/lobby\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+  const splitLobbyId = new URL(alice.url()).pathname.split("/").pop();
+  lobbyIds.push(splitLobbyId);
+  setLobbyPool(splitLobbyId, [darkKnightId, inceptionId]);
+  await alice.getByText("What should we watch?").waitFor();
+  await bob.goto(`${base}/lobby/${splitLobbyId}`, { waitUntil: "networkidle" });
+  await bob.getByText("What should we watch?").waitFor();
+
+  await alice.getByRole("button", { name: /alice you, waiting/ }).click();
+  await bob.getByRole("button", { name: "I'm in", exact: true }).click();
+  await alice.locator(".players-head").getByText("2 of 3 ready").waitFor({ timeout: 10_000 });
+  await alice.getByRole("button", { name: /Start with 2 ready/i }).click();
+  await alice.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
+  await bob.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
+
+  await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
+  await alice
+    .locator(".reel-copy")
+    .getByRole("heading", { name: "Inception", exact: true })
+    .waitFor({
+      timeout: 10_000,
+    });
+  await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
+  await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
+  await alice.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
+  await bob.getByRole("heading", { name: /2 movies. One stage./ }).waitFor({ timeout: 10_000 });
+
+  await alice.getByRole("button", { name: "Select Inception" }).click();
+  await alice.getByRole("button", { name: "Lock in 1 movie" }).click();
+  await bob.getByRole("button", { name: "Select The Dark Knight" }).click();
+  await bob.getByRole("button", { name: "Lock in 1 movie" }).click();
+  await alice.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
+  await bob.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
+  const splitPickCounts = (await alice.locator(".premiere-pick-count").allInnerTexts()).map(
+    (text) => text.trim(),
+  );
+  check(
+    "split finalists each show one pick",
+    splitPickCounts.length === 2 && splitPickCounts.every((text) => text === "1 pick"),
+    JSON.stringify(splitPickCounts),
+  );
+  await alice.getByRole("button", { name: /Roll the pick/ }).click();
+  await alice.getByRole("heading", { name: "No unanimous pick." }).waitFor({ timeout: 10_000 });
+  await bob.getByRole("heading", { name: "No unanimous pick." }).waitFor({ timeout: 10_000 });
+  const noWinnerBody =
+    "No movie got everyone's pick tonight, so nothing was added to the watchlist.";
+  check(
+    "no-unanimous room shows the group copy",
+    await alice.getByText(noWinnerBody, { exact: true }).isVisible(),
+  );
+  check(
+    "no-unanimous room has no winner entries or watchlist link",
+    (await alice.locator(".premiere-winner-entry").count()) === 0 &&
+      (await alice.getByRole("link", { name: /On the watchlist/ }).count()) === 0,
+  );
+  const filmsAfterSplit = await apiGroupWatchlist(aliceContext, seedGroup.id);
+  check(
+    "split night leaves the group watchlist unchanged",
+    JSON.stringify(watchlistSnapshot(filmsAfterSplit)) === JSON.stringify(watchlistBeforeSplit) &&
+      !filmsAfterSplit.some((film) => film.movie.id === darkKnightId),
+    JSON.stringify(watchlistSnapshot(filmsAfterSplit)),
+  );
+  await settle(alice);
+  await alice.screenshot({ path: `${out}/09-no-unanimous.png`, fullPage: true });
+  await bob.getByRole("button", { name: "Back home" }).click();
+  await bob.waitForURL(`${base}/`, { timeout: 10_000 });
+  await alice.getByRole("button", { name: "Back home" }).click();
+  await alice.waitForURL(`${base}/`, { timeout: 10_000 });
 
   const inviteResponse = await aliceContext.request.post(
     `${base}/api/groups/${seedGroup.id}/invite`,
@@ -705,6 +986,8 @@ try {
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
 } finally {
   deleteLobbies(lobbyIds);
+  deleteWatchProviders(inceptionId);
+  deleteWatchProviders(interstellarId);
   await browser.close();
 }
 

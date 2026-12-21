@@ -94,6 +94,14 @@ export async function apiGroups(context) {
   return (await response.json()).groups;
 }
 
+export async function apiGroupWatchlist(context, groupId) {
+  const response = await context.request.get(`${base}/api/groups/${groupId}/watchlist`);
+  if (!response.ok()) {
+    throw new Error(`GET /api/groups/${groupId}/watchlist: ${response.status()}`);
+  }
+  return (await response.json()).films;
+}
+
 export async function createGroupFromApi(context, name) {
   const response = await context.request.post(`${base}/api/groups`, {
     headers: await csrfHeaders(context),

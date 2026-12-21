@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Film, Info, Loader2, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { RoomBackdrop } from "../../components/RoomBackdrop";
@@ -22,17 +22,17 @@ export function FinalRoom({
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
   onLeave: () => void;
 }) {
-  const [selectedId, setSelectedId] = useState<number | null>(lobby.viewerPick);
-
-  useEffect(() => {
-    if (lobby.viewerPick !== null) setSelectedId(lobby.viewerPick);
-  }, [lobby.viewerPick]);
-
   const finalists = lobby.finalists;
-  const myPick = lobby.viewerPick;
+  const locked = lobby.viewerPicks.length > 0;
+  const [localSelectedIds, setLocalSelectedIds] = useState<Set<number>>(() => new Set());
+  const selectedIds = locked ? new Set(lobby.viewerPicks) : localSelectedIds;
+  const pickPending = pendingAction === "pick";
   const picksRevealed = lobby.picksRevealed;
   const canFinalize = lobby.capabilities.canFinalize;
-  const selectedFinalist = finalists.find((finalist) => finalist.movie.id === selectedId);
+  const selectedMovieIds = finalists
+    .map((finalist) => finalist.movie.id)
+    .filter((id) => selectedIds.has(id));
+  const selectedCount = selectedMovieIds.length;
 
   if (!finalists.length) {
     return (
@@ -68,33 +68,34 @@ export function FinalRoom({
           </h1>
           <p className="lede">
             {finalists.length === 1
-              ? "One movie made it through. It still needs the room's pick."
-              : `${finalists.length} movies made it through. Choose the one you want to see; the room will do the rest.`}
+              ? "One movie made it through. Pick it if you'd watch it — a movie needs everyone's pick to win."
+              : `${finalists.length} movies made it through. Pick every movie you'd watch — a movie needs everyone's pick to win.`}
           </p>
         </header>
 
         <div className="premiere-lineup">
           {finalists.map((finalist, index) => {
             const movie = finalist.movie;
-            const selected = selectedId === movie.id;
+            const selected = selectedIds.has(movie.id);
             return (
               <article
                 key={movie.id}
-                className={cx(
-                  "premiere-card",
-                  selected && "is-selected",
-                  myPick !== null && "is-locked",
-                )}
+                className={cx("premiere-card", selected && "is-selected", locked && "is-locked")}
               >
                 <button
                   type="button"
                   className="premiere-select"
                   onClick={() => {
-                    if (myPick === null) setSelectedId(movie.id);
+                    setLocalSelectedIds((current) => {
+                      const next = new Set(current);
+                      if (next.has(movie.id)) next.delete(movie.id);
+                      else next.add(movie.id);
+                      return next;
+                    });
                   }}
                   aria-pressed={selected}
                   aria-label={`Select ${movie.title}`}
-                  disabled={myPick !== null}
+                  disabled={locked || pickPending}
                 >
                   <span className="premiere-num">{String(index + 1).padStart(2, "0")}</span>
                   <span className="premiere-poster">
@@ -160,10 +161,14 @@ export function FinalRoom({
 
       <div className="premiere-bar">
         <div className="premiere-status" role="status" aria-live="polite">
-          {myPick === null ? (
+          {!locked ? (
             <>
               <Sparkles size={15} aria-hidden="true" />
-              <span>{selectedId ? "Lock it in when you're ready." : "Pick a movie to begin."}</span>
+              <span>
+                {selectedCount > 0
+                  ? `${selectedCount} selected. Lock in when you're ready.`
+                  : "Pick at least one movie to lock in."}
+              </span>
             </>
           ) : !picksRevealed ? (
             <>
@@ -181,18 +186,22 @@ export function FinalRoom({
           )}
         </div>
 
-        {myPick === null ? (
+        {!locked ? (
           <Button
-            onClick={() => selectedId !== null && void send("pick", { movie_id: selectedId })}
-            disabled={selectedId === null || pendingAction === "pick"}
+            onClick={() => {
+              if (!selectedCount) return;
+              void send("pick", { movie_ids: selectedMovieIds });
+            }}
+            disabled={selectedCount === 0 || pickPending}
           >
-            {pendingAction === "pick" ? (
+            {pickPending ? (
               <>
                 <Loader2 className="spin" size={15} /> Locking in…
               </>
             ) : (
               <>
-                Lock in {selectedFinalist?.movie.title ?? "your movie"} <ArrowRight size={15} />
+                Lock in {selectedCount} {selectedCount === 1 ? "movie" : "movies"}{" "}
+                <ArrowRight size={15} />
               </>
             )}
           </Button>

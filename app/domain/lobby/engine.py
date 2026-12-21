@@ -48,9 +48,9 @@ class Game:
     pool_index: int
     current: int | None = None
     votes: dict[int, dict[str, str]] = field(default_factory=dict)
-    picks: dict[str, int] = field(default_factory=dict)
+    picks: dict[str, frozenset[int]] = field(default_factory=dict)
     candidates: tuple[int, ...] = ()
-    winner: int | None = None
+    winners: tuple[int, ...] = ()
     revealed: bool = False
     picks_revealed: bool = False
 
@@ -66,7 +66,7 @@ def new_game(players: Iterable[str], pool: Iterable[int]) -> Game:
         votes={},
         picks={},
         candidates=(),
-        winner=None,
+        winners=(),
         revealed=False,
         picks_revealed=False,
     )
@@ -89,7 +89,7 @@ def start(game: Game, players: Iterable[str] | None = None) -> Game:
         return game
     selected = frozenset(user for user in (players if players is not None else game.players) if user in game.players)
     if not selected:
-        return replace(game, status=FINISHED, ready=frozenset(), current=None, winner=None)
+        return replace(game, status=FINISHED, ready=frozenset(), current=None, winners=())
     if not game.pool:
         return replace(
             game,
@@ -97,7 +97,7 @@ def start(game: Game, players: Iterable[str] | None = None) -> Game:
             players=selected,
             ready=selected,
             current=None,
-            winner=None,
+            winners=(),
             revealed=False,
             picks_revealed=False,
         )
@@ -111,7 +111,7 @@ def start(game: Game, players: Iterable[str] | None = None) -> Game:
         votes={},
         picks={},
         candidates=(),
-        winner=None,
+        winners=(),
         revealed=False,
         picks_revealed=False,
     )
@@ -150,16 +150,17 @@ def next_round(game: Game) -> Game:
     return _next_film(replace(game, revealed=False), game.votes, game.candidates)
 
 
-def pick(game: Game, user_id: str, movie_id: int) -> Game:
+def pick(game: Game, user_id: str, movie_ids: Iterable[int]) -> Game:
     if game.status != FINAL_ROUND or game.picks_revealed or user_id not in game.players:
         return game
-    if movie_id not in game.candidates:
+    if game.picks.get(user_id):
         return game
-    picks = {user: movie for user, movie in game.picks.items() if user in game.players}
-    if picks.get(user_id) == movie_id:
+    selected = frozenset(movie_ids)
+    if not selected or any(movie_id not in game.candidates for movie_id in selected):
         return game
-    picks[user_id] = movie_id
-    if len(picks) == len(game.players):
+    picks = {user: movies for user, movies in game.picks.items() if user in game.players and movies}
+    picks[user_id] = selected
+    if _all_players_picked(game.players, picks):
         return replace(game, picks=picks, picks_revealed=True)
     return replace(game, picks=picks)
 
@@ -167,13 +168,27 @@ def pick(game: Game, user_id: str, movie_id: int) -> Game:
 def finalize(game: Game) -> Game:
     if game.status != FINAL_ROUND:
         return game
-    return _resolve_winner(game, dict(game.picks))
+    picks: dict[str, frozenset[int]] = {}
+    for user, movie_ids in game.picks.items():
+        if user not in game.players:
+            continue
+        kept = frozenset(movie_id for movie_id in movie_ids if movie_id in game.candidates)
+        if kept:
+            picks[user] = kept
+    return _resolve_winners(game, picks)
 
 
 def end(game: Game) -> Game:
     if game.status == FINISHED:
         return game
-    return replace(game, status=FINISHED, current=None, winner=None, revealed=False, picks_revealed=False)
+    return replace(
+        game,
+        status=FINISHED,
+        current=None,
+        winners=(),
+        revealed=False,
+        picks_revealed=False,
+    )
 
 
 def reconcile(game: Game) -> Game:
@@ -186,11 +201,17 @@ def reconcile(game: Game) -> Game:
         pruned = {user: choice for user, choice in user_votes.items() if user in players}
         if pruned:
             votes[movie_id] = pruned
-    picks = {user: movie for user, movie in game.picks.items() if user in players and movie in game.candidates}
+    picks: dict[str, frozenset[int]] = {}
+    for user, movie_ids in game.picks.items():
+        if user not in players:
+            continue
+        pruned = frozenset(movie_id for movie_id in movie_ids if movie_id in game.candidates)
+        if pruned:
+            picks[user] = pruned
     cleaned = replace(game, ready=ready, votes=votes, picks=picks)
 
     if not players:
-        return replace(cleaned, status=FINISHED, current=None, winner=None, revealed=False, picks_revealed=False)
+        return replace(cleaned, status=FINISHED, current=None, winners=(), revealed=False, picks_revealed=False)
     if cleaned.status == READY:
         return cleaned
     if cleaned.status == PLAYING:
@@ -201,8 +222,8 @@ def reconcile(game: Game) -> Game:
         return cleaned
     if cleaned.status == FINAL_ROUND:
         if not cleaned.candidates:
-            return replace(cleaned, status=FINISHED, current=None, winner=None, revealed=False, picks_revealed=False)
-        if not cleaned.picks_revealed and len(cleaned.picks) == len(players):
+            return replace(cleaned, status=FINISHED, current=None, winners=(), revealed=False, picks_revealed=False)
+        if not cleaned.picks_revealed and _all_players_picked(players, cleaned.picks):
             return replace(cleaned, picks_revealed=True)
         return cleaned
     return cleaned
@@ -233,26 +254,31 @@ def _next_film(game: Game, votes: dict[int, dict[str, str]], candidates: tuple[i
 
 def _end_playing(game: Game) -> Game:
     if game.candidates:
-        return replace(game, status=FINAL_ROUND, current=None, winner=None, revealed=False, picks_revealed=False)
-    return replace(game, status=FINISHED, current=None, winner=None, revealed=False, picks_revealed=False)
+        return replace(
+            game,
+            status=FINAL_ROUND,
+            current=None,
+            winners=(),
+            revealed=False,
+            picks_revealed=False,
+        )
+    return replace(game, status=FINISHED, current=None, winners=(), revealed=False, picks_revealed=False)
 
 
-def _resolve_winner(game: Game, picks: dict[str, int]) -> Game:
-    counts = {movie_id: 0 for movie_id in game.candidates}
-    for user_id, movie_id in picks.items():
-        if user_id in game.players and movie_id in counts:
-            counts[movie_id] += 1
-    winner = min(
-        (movie_id for movie_id, count in counts.items() if count > 0),
-        key=lambda movie_id: (-counts[movie_id], movie_id),
-        default=None,
-    )
+def _all_players_picked(players: frozenset[str], picks: dict[str, frozenset[int]]) -> bool:
+    return bool(players) and all(picks.get(user) for user in players)
+
+
+def _resolve_winners(game: Game, picks: dict[str, frozenset[int]]) -> Game:
+    submitted = list(picks.values())
+    common = frozenset.intersection(*submitted) if submitted else frozenset()
+    winners = tuple(movie_id for movie_id in game.candidates if movie_id in common)
     return replace(
         game,
         status=FINISHED,
         picks=picks,
         current=None,
-        winner=winner,
+        winners=winners,
         revealed=False,
         picks_revealed=True,
     )

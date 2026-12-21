@@ -38,6 +38,12 @@ class FinalistRef(BaseModel):
     watch: WatchAvailability | None = None
 
 
+class WinnerRef(BaseModel):
+    movie: MovieSummary
+    pick_count: int
+    watch: WatchAvailability | None = None
+
+
 class LobbyIdeaIn(BaseModel):
     kind: str
     value: str
@@ -110,10 +116,8 @@ class LobbyState(BaseModel):
     ballot: list[BallotEntry]
     finalists: list[FinalistRef]
     picks_revealed: bool
-    tie: bool
-    viewer_pick: int | None
-    winner: MovieSummary | None
-    winner_watch: WatchAvailability | None = None
+    viewer_picks: list[int]
+    winners: list[WinnerRef]
     capabilities: Capabilities
 
 
@@ -124,6 +128,7 @@ class LobbyStateEnvelope(BaseModel):
 
 class LobbyActionRequest(BaseModel):
     movie_id: int | None = None
+    movie_ids: list[int] | None = None
     choice: str | None = None
 
 

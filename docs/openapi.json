@@ -1486,10 +1486,6 @@
             "title": "Submitted Count",
             "type": "integer"
           },
-          "tie": {
-            "title": "Tie",
-            "type": "boolean"
-          },
           "type": {
             "title": "Type",
             "type": "string"
@@ -1518,16 +1514,12 @@
             "title": "Viewer Is Host",
             "type": "boolean"
           },
-          "viewer_pick": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Viewer Pick"
+          "viewer_picks": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Viewer Picks",
+            "type": "array"
           },
           "viewer_ready": {
             "title": "Viewer Ready",
@@ -1554,25 +1546,12 @@
               }
             ]
           },
-          "winner": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MovieSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "winner_watch": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WatchAvailability"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "winners": {
+            "items": {
+              "$ref": "#/components/schemas/WinnerRef"
+            },
+            "title": "Winners",
+            "type": "array"
           },
           "word_cloud": {
             "items": {
@@ -1616,9 +1595,8 @@
           "ballot",
           "finalists",
           "picks_revealed",
-          "tie",
-          "viewer_pick",
-          "winner",
+          "viewer_picks",
+          "winners",
           "capabilities"
         ],
         "title": "LobbyState",
@@ -3066,6 +3044,33 @@
           "priority"
         ],
         "title": "WatchProviderRef",
+        "type": "object"
+      },
+      "WinnerRef": {
+        "properties": {
+          "movie": {
+            "$ref": "#/components/schemas/MovieSummary"
+          },
+          "pick_count": {
+            "title": "Pick Count",
+            "type": "integer"
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchAvailability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "movie",
+          "pick_count"
+        ],
+        "title": "WinnerRef",
         "type": "object"
       },
       "WordCloudEntry": {
@@ -4617,6 +4622,20 @@
                       }
                     ],
                     "title": "Movie Id"
+                  },
+                  "movie_ids": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Movie Ids"
                   }
                 },
                 "title": "LobbyActionRequest",

@@ -95,6 +95,67 @@ async def test_save_game_replaces_vote_rows_through_the_plan(db_session: AsyncSe
     assert [(row.movie_id, row.participant_id, row.choice) for row in rows] == [(other.id, players[1].id, "interested")]
 
 
+async def test_game_round_trips_multiple_picks_per_participant(db_session: AsyncSession) -> None:
+    lobby, players, movie = await _playing_lobby(db_session)
+    other = Movie(tmdb_id=900011, title="Arrival", media_type="movie")
+    db_session.add(other)
+    await db_session.flush()
+    before = await load_game(db_session, lobby, players)
+    after = replace(
+        before,
+        status="final_round",
+        candidates=(movie.id, other.id),
+        picks={
+            str(players[0].id): frozenset({movie.id, other.id}),
+            str(players[1].id): frozenset({other.id}),
+        },
+    )
+
+    await save_game(db_session, lobby, players, before, after, "pick")
+
+    rows = list(await db_session.scalars(select(LobbyPick).where(LobbyPick.lobby_id == lobby.id)))
+    assert {(row.participant_id, row.movie_id) for row in rows} == {
+        (players[0].id, movie.id),
+        (players[0].id, other.id),
+        (players[1].id, other.id),
+    }
+    loaded = await load_game(db_session, lobby, players)
+    assert loaded.picks == {
+        str(players[0].id): frozenset({movie.id, other.id}),
+        str(players[1].id): frozenset({other.id}),
+    }
+
+
+async def test_game_round_trips_winner_list(db_session: AsyncSession) -> None:
+    lobby, players, movie = await _playing_lobby(db_session)
+    other = Movie(tmdb_id=900013, title="Arrival", media_type="movie")
+    db_session.add(other)
+    await db_session.flush()
+    before = await load_game(db_session, lobby, players)
+    after = replace(
+        before,
+        status="finished",
+        candidates=(movie.id, other.id),
+        picks={
+            str(players[0].id): frozenset({movie.id, other.id}),
+            str(players[1].id): frozenset({movie.id, other.id}),
+        },
+        winners=(movie.id, other.id),
+        picks_revealed=True,
+    )
+
+    await save_game(db_session, lobby, players, before, after, "finalize")
+
+    assert lobby.winner_movie_ids == [movie.id, other.id]
+    loaded = await load_game(db_session, lobby, players)
+    assert loaded.winners == (movie.id, other.id)
+
+    cleared = replace(loaded, status="finished", winners=(), picks={})
+    await save_game(db_session, lobby, players, loaded, cleared, "clear")
+    assert lobby.winner_movie_ids == []
+    assert (await load_game(db_session, lobby, players)).winners == ()
+
+
 async def test_save_game_is_a_noop_without_force(db_session: AsyncSession) -> None:
     lobby, players, _ = await _playing_lobby(db_session)
     game = await load_game(db_session, lobby, players)
@@ -180,8 +241,14 @@ async def test_remove_participants_returns_and_publishes_its_event(db_session: A
     assert published[0].reason == "leave"
 
 
-async def test_merge_participant_drops_duplicate_votes_and_picks(db_session: AsyncSession) -> None:
+async def test_merge_participant_unions_picks_and_drops_duplicate_votes_and_picks(
+    db_session: AsyncSession,
+) -> None:
     lobby, players, movie = await _playing_lobby(db_session)
+    other = Movie(tmdb_id=900012, title="Arrival", media_type="movie")
+    target_only = Movie(tmdb_id=900014, title="Moonlight", media_type="movie")
+    db_session.add_all([other, target_only])
+    await db_session.flush()
     db_session.add(
         LobbyVote(
             lobby_id=lobby.id,
@@ -193,7 +260,9 @@ async def test_merge_participant_drops_duplicate_votes_and_picks(db_session: Asy
     db_session.add_all(
         [
             LobbyPick(lobby_id=lobby.id, participant_id=players[0].id, movie_id=movie.id),
+            LobbyPick(lobby_id=lobby.id, participant_id=players[0].id, movie_id=target_only.id),
             LobbyPick(lobby_id=lobby.id, participant_id=players[1].id, movie_id=movie.id),
+            LobbyPick(lobby_id=lobby.id, participant_id=players[1].id, movie_id=other.id),
         ]
     )
     await db_session.flush()
@@ -204,7 +273,11 @@ async def test_merge_participant_drops_duplicate_votes_and_picks(db_session: Asy
     votes = list(await db_session.scalars(select(LobbyVote).where(LobbyVote.lobby_id == lobby.id)))
     picks = list(await db_session.scalars(select(LobbyPick).where(LobbyPick.lobby_id == lobby.id)))
     assert [vote.participant_id for vote in votes] == [players[0].id]
-    assert [pick.participant_id for pick in picks] == [players[0].id]
+    assert {(pick.participant_id, pick.movie_id) for pick in picks} == {
+        (players[0].id, movie.id),
+        (players[0].id, other.id),
+        (players[0].id, target_only.id),
+    }
     assert await db_session.get(LobbyParticipant, players[1].id) is None
 
 
@@ -279,7 +352,7 @@ def test_save_game_sync_records_a_group_winner(sync_session: Session) -> None:
         pool=[movie.id],
         pool_index=0,
         finalists=[movie.id],
-        winner_movie_id=movie.id,
+        winner_movie_ids=[movie.id],
         version=0,
     )
     sync_session.add(lobby)

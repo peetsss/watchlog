@@ -9,7 +9,7 @@ class GameUpdate:
     after: engine.Game
     changed: bool
     finished: bool
-    winner: int | None
+    winners: tuple[int, ...]
 
 
 def prepare_update(
@@ -24,5 +24,5 @@ def prepare_update(
         after=after,
         changed=changed,
         finished=changed and after.status == rules.FINISHED,
-        winner=after.winner if changed and after.status == rules.FINISHED else None,
+        winners=after.winners if changed and after.status == rules.FINISHED else (),
     )
