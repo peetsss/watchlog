@@ -5,6 +5,8 @@ import {
   ChevronRight,
   ChevronUp,
   Eye,
+  EyeOff,
+  Filter,
   Loader2,
   Lock,
   type LucideIcon,
@@ -24,6 +26,7 @@ import {
 } from "react";
 import { Button } from "../components/Button";
 import { MoviePoster } from "../components/MoviePoster";
+import { PersonalMovieSheet } from "../components/PersonalMovieSheet";
 import { PersonalScoreEditor } from "../components/PersonalScoreEditor";
 import { ScreenState } from "../components/ScreenState";
 import { type MovieSearchView, movieMeta } from "../lib/adapters";
@@ -41,10 +44,12 @@ import {
 } from "../lib/model/personal";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { usePageTitle } from "../lib/usePageTitle";
+import { useToast } from "../state/Toast";
 import "./list.css";
 
 type SectionKey = "want" | "seen" | "watched";
 type EntryTarget = PersonalEntryView;
+const SECTION_KEYS: SectionKey[] = ["want", "seen", "watched"];
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -75,6 +80,7 @@ function PersonalEntryCard({
   index,
   disabled,
   editingScore,
+  onOpenDetails,
   onSetStatus,
   onStartScore,
   onCancelScore,
@@ -85,6 +91,7 @@ function PersonalEntryCard({
   index: number;
   disabled: boolean;
   editingScore: boolean;
+  onOpenDetails: () => void;
   onSetStatus: (status: PersonalStatus) => void;
   onStartScore: () => void;
   onCancelScore: () => void;
@@ -94,13 +101,21 @@ function PersonalEntryCard({
   const title = entry.movie.title;
   const watched = entry.status === "watched";
   const score = entry.score;
+  const locked = disabled || editingScore;
 
   return (
     <article
-      className="personal-card reels-card"
+      className={cx("personal-card reels-card", editingScore && "is-editing")}
       style={cardStyle(index)}
       aria-labelledby={`personal-title-${entry.id}`}
     >
+      <button
+        type="button"
+        className="reels-card-open"
+        aria-label={`Details for ${title}`}
+        onClick={onOpenDetails}
+      />
+
       <div className="reels-card-poster">
         <MoviePoster src={entry.movie.poster} title={title} />
         {watched && score !== null ? (
@@ -110,6 +125,16 @@ function PersonalEntryCard({
             <span>Your score</span>
           </p>
         ) : null}
+        <button
+          type="button"
+          className="icon-button personal-card-remove reels-remove"
+          disabled={locked}
+          aria-label={`Remove ${title} from My list`}
+          title="Remove from My list"
+          onClick={onRemove}
+        >
+          <Trash2 size={15} aria-hidden="true" />
+        </button>
       </div>
 
       <div className="reels-card-body">
@@ -127,7 +152,7 @@ function PersonalEntryCard({
               <button
                 type="button"
                 className="btn reels-action-primary"
-                disabled={disabled}
+                disabled={locked}
                 aria-label={`Mark seen: ${title}`}
                 onClick={() => onSetStatus("seen")}
               >
@@ -135,13 +160,13 @@ function PersonalEntryCard({
               </button>
               <button
                 type="button"
-                className="btn reels-action-icon"
-                disabled={disabled || editingScore}
+                className="btn reels-action-link"
+                disabled={locked}
                 aria-label={`Score ${title}`}
-                title="Score"
+                title="Score this film"
                 onClick={onStartScore}
               >
-                <Star size={15} aria-hidden="true" />
+                <Star size={14} aria-hidden="true" /> Score
               </button>
             </>
           ) : null}
@@ -151,7 +176,7 @@ function PersonalEntryCard({
               <button
                 type="button"
                 className="btn reels-action-primary"
-                disabled={disabled || editingScore}
+                disabled={locked}
                 aria-label={`Score ${title}`}
                 onClick={onStartScore}
               >
@@ -159,13 +184,13 @@ function PersonalEntryCard({
               </button>
               <button
                 type="button"
-                className="btn reels-action-icon"
-                disabled={disabled}
+                className="btn reels-action-link"
+                disabled={locked}
                 aria-label={`Move ${title} to Want to watch`}
                 title="Move to Want to watch"
                 onClick={() => onSetStatus("want_to_watch")}
               >
-                <Bookmark size={15} aria-hidden="true" />
+                <Bookmark size={14} aria-hidden="true" /> Want
               </button>
             </>
           ) : null}
@@ -175,7 +200,7 @@ function PersonalEntryCard({
               <button
                 type="button"
                 className="btn reels-action-primary"
-                disabled={disabled || editingScore}
+                disabled={locked}
                 aria-label={`Edit score for ${title}`}
                 onClick={onStartScore}
               >
@@ -183,37 +208,26 @@ function PersonalEntryCard({
               </button>
               <button
                 type="button"
-                className="btn reels-action-icon"
-                disabled={disabled}
+                className="btn reels-action-link"
+                disabled={locked}
                 aria-label={`Clear score for ${title} and mark seen`}
-                title="Clear score"
+                title="Clear score and move to Seen"
                 onClick={() => onSetStatus("seen")}
               >
-                <Eye size={15} aria-hidden="true" />
+                <EyeOff size={14} aria-hidden="true" /> Clear
               </button>
               <button
                 type="button"
-                className="btn reels-action-icon"
-                disabled={disabled}
+                className="btn reels-action-link"
+                disabled={locked}
                 aria-label={`Move ${title} to Want to watch`}
                 title="Move to Want to watch"
                 onClick={() => onSetStatus("want_to_watch")}
               >
-                <Bookmark size={15} aria-hidden="true" />
+                <Bookmark size={14} aria-hidden="true" /> Want
               </button>
             </>
           ) : null}
-
-          <button
-            type="button"
-            className="icon-button personal-card-remove reels-remove"
-            disabled={disabled}
-            aria-label={`Remove ${title} from My list`}
-            title="Remove from My list"
-            onClick={onRemove}
-          >
-            <Trash2 size={15} aria-hidden="true" />
-          </button>
         </div>
       </div>
 
@@ -240,10 +254,11 @@ function ReelsSection({
   emptyHint,
   filterQuery,
   expanded,
-  disabled,
+  busyEntryId,
   scoringEntryId,
   onFilterChange,
   onToggleExpanded,
+  onOpenDetails,
   onSetStatus,
   onStartScore,
   onCancelScore,
@@ -259,10 +274,11 @@ function ReelsSection({
   emptyHint: string;
   filterQuery: string;
   expanded: boolean;
-  disabled: boolean;
+  busyEntryId: number | null;
   scoringEntryId: number | null;
   onFilterChange: (value: string) => void;
   onToggleExpanded: () => void;
+  onOpenDetails: (entry: PersonalEntryView) => void;
   onSetStatus: (entry: PersonalEntryView, status: PersonalStatus) => void;
   onStartScore: (entry: PersonalEntryView) => void;
   onCancelScore: () => void;
@@ -326,6 +342,22 @@ function ReelsSection({
     });
   };
 
+  const cards = filteredEntries.map((entry, index) => (
+    <PersonalEntryCard
+      key={entry.id}
+      entry={entry}
+      index={index}
+      disabled={busyEntryId === entry.id}
+      editingScore={scoringEntryId === entry.id}
+      onOpenDetails={() => onOpenDetails(entry)}
+      onSetStatus={(status) => onSetStatus(entry, status)}
+      onStartScore={() => onStartScore(entry)}
+      onCancelScore={onCancelScore}
+      onSaveScore={(score) => onSaveScore(entry, score)}
+      onRemove={() => onRemove(entry)}
+    />
+  ));
+
   return (
     <section
       className={cx("list-section reels-section", `is-${sectionKey}`)}
@@ -339,18 +371,20 @@ function ReelsSection({
           <h2 className="display list-section-title reels-section-title" id={headingId}>
             {title}
           </h2>
-          <span className="list-section-count reels-count">{entries.length}</span>
+          <span className="list-section-count reels-count">
+            {trimmedFilter ? `${filteredEntries.length} of ${entries.length}` : entries.length}
+          </span>
           <span className="reels-note">{note}</span>
         </div>
 
         {entries.length > 0 ? (
           <>
             <div className="reels-section-search">
-              <Search size={14} aria-hidden="true" />
+              <Filter size={14} aria-hidden="true" />
               <input
                 type="search"
-                aria-label={`Search ${title}`}
-                placeholder={`Search ${title}`}
+                aria-label={`Filter ${title}`}
+                placeholder={`Filter ${title}`}
                 value={filterQuery}
                 onChange={(event) => onFilterChange(event.target.value)}
                 onKeyDown={(event) => {
@@ -364,7 +398,7 @@ function ReelsSection({
                 <button
                   type="button"
                   className="reels-section-clear"
-                  aria-label={`Clear ${title} search`}
+                  aria-label={`Clear ${title} filter`}
                   onClick={() => onFilterChange("")}
                 >
                   <X size={13} aria-hidden="true" />
@@ -415,58 +449,32 @@ function ReelsSection({
         ) : null}
       </header>
 
-      {hasMatches ? (
-        expanded ? (
-          <div id={shelfId} className="personal-grid reels-grid">
-            {filteredEntries.map((entry, index) => (
-              <PersonalEntryCard
-                key={entry.id}
-                entry={entry}
-                index={index}
-                disabled={disabled}
-                editingScore={scoringEntryId === entry.id}
-                onSetStatus={(status) => onSetStatus(entry, status)}
-                onStartScore={() => onStartScore(entry)}
-                onCancelScore={onCancelScore}
-                onSaveScore={(score) => onSaveScore(entry, score)}
-                onRemove={() => onRemove(entry)}
-              />
-            ))}
-          </div>
+      <div id={shelfId} className={cx("reels-shelf", expanded && "is-grid")}>
+        {hasMatches ? (
+          expanded ? (
+            <div className="personal-grid reels-grid">{cards}</div>
+          ) : (
+            <div ref={railRef} className="reels-rail">
+              {cards}
+              {showAddTile && onAddFilm ? (
+                <button type="button" className="reels-add-tile" onClick={onAddFilm}>
+                  <span className="reels-add-icon" aria-hidden="true">
+                    <Plus size={20} />
+                  </span>
+                  <span className="reels-add-title">Add a film</span>
+                  <span className="reels-add-sub">Search the catalogue</span>
+                </button>
+              ) : null}
+            </div>
+          )
         ) : (
-          <div id={shelfId} ref={railRef} className="reels-rail">
-            {filteredEntries.map((entry, index) => (
-              <PersonalEntryCard
-                key={entry.id}
-                entry={entry}
-                index={index}
-                disabled={disabled}
-                editingScore={scoringEntryId === entry.id}
-                onSetStatus={(status) => onSetStatus(entry, status)}
-                onStartScore={() => onStartScore(entry)}
-                onCancelScore={onCancelScore}
-                onSaveScore={(score) => onSaveScore(entry, score)}
-                onRemove={() => onRemove(entry)}
-              />
-            ))}
-            {showAddTile && onAddFilm ? (
-              <button type="button" className="reels-add-tile" onClick={onAddFilm}>
-                <span className="reels-add-icon" aria-hidden="true">
-                  <Plus size={20} />
-                </span>
-                <span className="reels-add-title">Add a film</span>
-                <span className="reels-add-sub">Search the catalogue</span>
-              </button>
-            ) : null}
-          </div>
-        )
-      ) : (
-        <p className="list-empty-hint reels-empty">
-          {entries.length === 0
-            ? emptyHint
-            : `No films in ${title} match “${trimmedFilter}”. Clear the search to see all ${entries.length}.`}
-        </p>
-      )}
+          <p className="list-empty-hint reels-empty">
+            {entries.length === 0
+              ? emptyHint
+              : `No films in ${title} match “${trimmedFilter}”. Clear the filter to see all ${entries.length}.`}
+          </p>
+        )}
+      </div>
     </section>
   );
 }
@@ -476,6 +484,7 @@ export function ListPage() {
   const listQuery = usePersonalList();
   const setEntry = useSetPersonalEntry();
   const deleteEntry = useDeletePersonalEntry();
+  const { showToast } = useToast();
   const [query, setQuery] = useState("");
   const trimmedQuery = query.trim();
   const debouncedQuery = useDebouncedValue(trimmedQuery, 350);
@@ -485,6 +494,7 @@ export function ListPage() {
   const [busyEntryId, setBusyEntryId] = useState<number | null>(null);
   const [busySearchKey, setBusySearchKey] = useState<string | null>(null);
   const [scoringEntryId, setScoringEntryId] = useState<number | null>(null);
+  const [detailEntryId, setDetailEntryId] = useState<number | null>(null);
   const [sectionFilters, setSectionFilters] = useState<Record<SectionKey, string>>({
     want: "",
     seen: "",
@@ -499,7 +509,6 @@ export function ListPage() {
   const searchWrapRef = useRef<HTMLDivElement>(null);
 
   const entries = listQuery.data ?? [];
-  const actionsDisabled = busyEntryId !== null || scoringEntryId !== null;
   const wantEntries = entries.filter((entry) => entry.status === "want_to_watch");
   const seenEntries = entries.filter((entry) => entry.status === "seen");
   const watchedEntries = entries.filter((entry) => entry.status === "watched");
@@ -507,9 +516,15 @@ export function ListPage() {
   const averageScore = scoredEntries.length
     ? scoredEntries.reduce((total, entry) => total + (entry.score ?? 0), 0) / scoredEntries.length
     : null;
+  const detailEntry = entries.find((entry) => entry.id === detailEntryId) ?? null;
   const wantCount = wantEntries.length;
   const seenCount = seenEntries.length;
   const watchedCount = watchedEntries.length;
+
+  const updateAddQuery = (value: string) => {
+    setQuery(value);
+    setSearchActionError(null);
+  };
 
   const sections: {
     sectionKey: SectionKey;
@@ -552,43 +567,33 @@ export function ListPage() {
   const showSearchPanel = trimmedQuery.length > 0;
 
   useEffect(() => {
-    if (wantCount === 0 && sectionFilters.want) {
-      setSectionFilters((current) => (current.want ? { ...current, want: "" } : current));
-    }
-    if (seenCount === 0 && sectionFilters.seen) {
-      setSectionFilters((current) => (current.seen ? { ...current, seen: "" } : current));
-    }
-    if (watchedCount === 0 && sectionFilters.watched) {
-      setSectionFilters((current) => (current.watched ? { ...current, watched: "" } : current));
-    }
-    if (wantCount === 0 && expandedSections.want) {
-      setExpandedSections((current) => (current.want ? { ...current, want: false } : current));
-    }
-    if (seenCount === 0 && expandedSections.seen) {
-      setExpandedSections((current) => (current.seen ? { ...current, seen: false } : current));
-    }
-    if (watchedCount === 0 && expandedSections.watched) {
-      setExpandedSections((current) =>
-        current.watched ? { ...current, watched: false } : current,
-      );
-    }
-  }, [
-    wantCount,
-    seenCount,
-    watchedCount,
-    sectionFilters.want,
-    sectionFilters.seen,
-    sectionFilters.watched,
-    expandedSections.want,
-    expandedSections.seen,
-    expandedSections.watched,
-  ]);
+    const counts: Record<SectionKey, number> = {
+      want: wantCount,
+      seen: seenCount,
+      watched: watchedCount,
+    };
+    const prune = <T,>(current: Record<SectionKey, T>, emptyValue: T) => {
+      let next = current;
+      for (const key of SECTION_KEYS) {
+        if (counts[key] === 0 && current[key] !== emptyValue) {
+          if (next === current) next = { ...current };
+          next[key] = emptyValue;
+        }
+      }
+      return next;
+    };
+    setSectionFilters((current) => prune(current, ""));
+    setExpandedSections((current) => prune(current, false));
+  }, [wantCount, seenCount, watchedCount]);
 
   useEffect(() => {
     if (!trimmedQuery) return;
     const onPointerDown = (event: PointerEvent) => {
       const wrap = searchWrapRef.current;
-      if (wrap && !wrap.contains(event.target as Node)) setQuery("");
+      if (wrap && !wrap.contains(event.target as Node)) {
+        setQuery("");
+        setSearchActionError(null);
+      }
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
@@ -629,6 +634,24 @@ export function ListPage() {
       async () => {
         await deleteEntry.mutateAsync(entry.movie.id);
         setScoringEntryId((current) => (current === entry.id ? null : current));
+        showToast(`Removed ${entry.movie.title} from My list.`, {
+          label: "Undo",
+          onClick: () => {
+            const target = personalEntryTarget(entryTarget(entry));
+            if (!target) return;
+            void runEntryAction(
+              entry,
+              async () => {
+                await setEntry.mutateAsync({
+                  target,
+                  status: entry.status,
+                  score: entry.status === "watched" ? (entry.score ?? 8) : undefined,
+                });
+              },
+              "Couldn't restore the movie. Try again.",
+            );
+          },
+        });
       },
       "Couldn't remove the movie. Try again.",
     );
@@ -676,7 +699,9 @@ export function ListPage() {
     if (!input) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     input.focus({ preventScroll: true });
-    input.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    if (typeof input.scrollIntoView === "function") {
+      input.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    }
   };
 
   const changeSectionFilter = (sectionKey: SectionKey, value: string) => {
@@ -741,12 +766,12 @@ export function ListPage() {
               ref={searchInputRef}
               type="search"
               aria-label="Search titles to add to My list"
-              placeholder="Find a film to add…"
+              placeholder="Add a film to your list…"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => updateAddQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
-                  if (query) setQuery("");
+                  if (query) updateAddQuery("");
                   else event.currentTarget.blur();
                 }
               }}
@@ -757,7 +782,7 @@ export function ListPage() {
                 className="reels-search-clear"
                 aria-label="Clear title search"
                 onClick={() => {
-                  setQuery("");
+                  updateAddQuery("");
                   searchInputRef.current?.focus();
                 }}
               >
@@ -871,10 +896,11 @@ export function ListPage() {
             emptyHint={section.emptyHint}
             filterQuery={sectionFilters[section.sectionKey]}
             expanded={expandedSections[section.sectionKey]}
-            disabled={actionsDisabled}
+            busyEntryId={busyEntryId}
             scoringEntryId={scoringEntryId}
             onFilterChange={(value) => changeSectionFilter(section.sectionKey, value)}
             onToggleExpanded={() => toggleExpanded(section.sectionKey)}
+            onOpenDetails={(entry) => setDetailEntryId(entry.id)}
             onSetStatus={setStatus}
             onStartScore={startScore}
             onCancelScore={cancelScore}
@@ -888,6 +914,14 @@ export function ListPage() {
       <p className="reels-foot">
         <Lock size={13} aria-hidden="true" /> Only you can see this list.
       </p>
+
+      <PersonalMovieSheet
+        entry={detailEntry}
+        open={detailEntry !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailEntryId(null);
+        }}
+      />
     </div>
   );
 }

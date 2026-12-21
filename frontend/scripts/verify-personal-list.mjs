@@ -316,31 +316,62 @@ try {
     JSON.stringify(desktopShelfSummary),
   );
 
-  await wantSection.getByLabel("Search Want to watch", { exact: true }).fill("inception");
-  await wantSection.locator(".personal-card").first().waitFor();
+  await wantSection.getByLabel("Filter Want to watch", { exact: true }).fill("inception");
+  await page.waitForFunction(() => {
+    const section = document.getElementById("list-section-want")?.closest(".reels-section");
+    return section?.querySelectorAll(".personal-card").length === 1;
+  });
   check(
-    "per-section search filters Want to watch",
+    "per-section filter filters Want to watch and updates the count",
     (await wantSection.locator(".personal-card").count()) === 1 &&
       (await wantSection.locator(".personal-card").innerText()).includes("Inception") &&
-      (await wantSection.locator(".list-section-count").innerText()).trim() === "2",
+      (await wantSection.locator(".list-section-count").innerText()).trim() === "1 of 2",
   );
-  await wantSection.getByRole("button", { name: "Clear Want to watch search" }).click();
+  await wantSection.getByRole("button", { name: "Clear Want to watch filter" }).click();
+  await page.waitForFunction(() => {
+    const section = document.getElementById("list-section-want")?.closest(".reels-section");
+    return section?.querySelectorAll(".personal-card").length === 2;
+  });
+
   await wantSection
     .locator(".personal-card")
-    .filter({ hasText: "The Dark Knight" })
-    .waitFor({ timeout: 10_000 });
+    .filter({ hasText: "Inception" })
+    .getByRole("button", {
+      name: "Details for Inception",
+    })
+    .click();
+  const listDetailDialog = page.getByRole("dialog");
+  await listDetailDialog.waitFor({ timeout: 10_000 });
+  check(
+    "a My list card opens its film details",
+    await listDetailDialog.getByRole("heading", { name: "Inception" }).isVisible(),
+  );
+  await listDetailDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await listDetailDialog.waitFor({ state: "detached" });
 
   await wantSection.getByRole("button", { name: "See all Want to watch films" }).click();
-  const desktopGridColumns = await wantSection
-    .locator(".personal-grid")
-    .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
+  const gridColumnCount = () =>
+    wantSection
+      .locator(".personal-grid")
+      .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
+  const desktopGridColumns = await gridColumnCount();
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await settle(page, 200);
+  const wideGridColumns = await gridColumnCount();
+  await page.setViewportSize({ width: 1100, height: 1000 });
+  await settle(page, 200);
+  const midGridColumns = await gridColumnCount();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await settle(page, 200);
   check(
     "See all expands a shelf into a four-column grid on desktop",
     desktopGridColumns === 4 &&
+      wideGridColumns === 4 &&
+      midGridColumns === 4 &&
       (await wantSection
         .getByRole("button", { name: "Show less of Want to watch" })
         .getAttribute("aria-expanded")) === "true",
-    String(desktopGridColumns),
+    JSON.stringify({ desktopGridColumns, wideGridColumns, midGridColumns }),
   );
   await settle(page, 200);
   await page.screenshot({ path: `${out}/03b-list-see-all.png`, fullPage: true });
@@ -535,15 +566,55 @@ try {
     "mobile bottom nav shows My list as active",
     (await page.locator(".bottom-nav-link.is-active").innerText()).trim() === "My list",
   );
+  const mobileRail = wantSection.locator(".reels-rail");
+  const mobileRailBefore = await mobileRail.evaluate((rail) => rail.scrollLeft);
+  await wantSection.getByRole("button", { name: "Scroll Want to watch right" }).click();
+  await settle(page, 450);
+  const mobileRailAfter = await mobileRail.evaluate((rail) => rail.scrollLeft);
+  check(
+    "rail arrows scroll the shelf horizontally",
+    mobileRailAfter > mobileRailBefore,
+    JSON.stringify({ mobileRailBefore, mobileRailAfter }),
+  );
+  await mobileRail.evaluate((rail) => {
+    rail.scrollLeft = 0;
+  });
+
+  await wantSection.getByLabel("Filter Want to watch", { exact: true }).fill("dark");
+  await wantSection.locator(".reels-section-clear").waitFor();
+  check(
+    "mobile shelf filter updates its count",
+    (await wantSection.locator(".list-section-count").innerText()).trim() === "1 of 1",
+  );
+  await assertTargets(page, "mobile shelf filter controls are 44px targets", [
+    ".reels-section-search",
+    ".reels-section-clear",
+    ".reels-see-all",
+  ]);
+  await wantSection.getByRole("button", { name: "Clear Want to watch filter" }).click();
+  await wantSection.locator(".reels-section-clear").waitFor({ state: "detached" });
+
   await wantSection.getByRole("button", { name: "See all Want to watch films" }).click();
   const mobileGridColumns = await wantSection
     .locator(".personal-grid")
     .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await settle(page, 250);
+  const narrowGridColumns = await wantSection
+    .locator(".personal-grid")
+    .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
   check(
     "See all expands a shelf into a two-column grid on mobile",
-    mobileGridColumns === 2,
-    String(mobileGridColumns),
+    mobileGridColumns === 2 && narrowGridColumns === 2,
+    JSON.stringify({ mobileGridColumns, narrowGridColumns }),
   );
+  await assertNoOverflow(page, "narrow phone expanded grid has no horizontal overflow");
+  await assertTargets(page, "mobile expanded grid controls are 44px targets", [
+    ".personal-card-actions .btn",
+    ".personal-card-remove",
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page, 250);
   await wantSection.getByRole("button", { name: "Show less of Want to watch" }).click();
   await wantSection.locator(".reels-rail").waitFor();
   await assertNoOverflow(page, "populated My list has no horizontal overflow on mobile");
@@ -592,6 +663,13 @@ try {
     JSON.stringify(narrowEditorBounds),
   );
   await assertNoOverflow(page, "narrow phone My list score editor has no horizontal overflow");
+  await assertTargets(page, "narrow phone My list controls are 44px targets", [
+    ".reels-section-search",
+    ".reels-see-all",
+    ".reels-arrow",
+    ".personal-card-remove",
+    ".personal-score-actions .btn",
+  ]);
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page, 250);
   await mobileSeenCard.getByRole("button", { name: "Cancel" }).click();
@@ -608,6 +686,8 @@ try {
     ".reels-section-search",
     ".reels-see-all",
     ".reels-arrow",
+    ".reels-search-clear",
+    ".reels-add-tile",
   ]);
   await page.getByLabel("Search titles to add to My list").fill("");
   await page.locator(".list-search-item").first().waitFor({ state: "detached", timeout: 10_000 });
