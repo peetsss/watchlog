@@ -56,7 +56,7 @@ async def select_normal_pool(
     )
     excluded = set(exclude_movie_ids)
     if group_id is not None:
-        excluded |= await recommendations.watched_movie_ids(db, group_id)
+        excluded |= await recommendations.group_lobby_excluded_movie_ids(db, group_id)
         taste_vector = None
         if config.model is not None and config.model_digest is not None:
             taste_vector = await _group_room_taste_vector(
@@ -415,7 +415,7 @@ async def select_idea_pool(
     )
 
     if lobby.group_id is not None:
-        excluded = await recommendations.watched_movie_ids(db, lobby.group_id)
+        excluded = await recommendations.group_lobby_excluded_movie_ids(db, lobby.group_id)
         seated_member_ids: list[int] = []
     else:
         seated_member_ids = await lobby_seated_member_ids(db, lobby.id)

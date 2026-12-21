@@ -21,6 +21,7 @@ from app.services.recommendations import (
     blend_taste_vectors,
     diverse_popular_pool,
     genre_diversity,
+    group_lobby_excluded_movie_ids,
     group_taste_vector,
     member_average_vector,
     personal_taste_vector,
@@ -1103,27 +1104,48 @@ async def _switch_group_fixture(
     return group, winner, personal, group_close, member_close, blend_close, up_next, alice
 
 
-async def test_group_pool_keeps_personal_seen_and_watched_films_unless_group_watched(
+async def test_group_lobby_exclusions_include_watched_and_member_scored_group_films(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
     group, winner, personal, _group_close, _member_close, _blend_close, up_next, alice = await _switch_group_fixture(
         db_session, test_settings
     )
+    bob = User(username="bob", password_hash="unused")
+    outsider = User(username="outsider", password_hash="unused")
+    inactive = User(username="inactive", password_hash="unused", is_active=False)
     seen_movie = Movie(tmdb_id=2107, title="Personal seen", media_type="movie", adult=False, popularity=5.0)
+    scored_up_next = Movie(tmdb_id=2109, title="Scored up next", media_type="movie", adult=False, popularity=6.0)
     group_watched = Movie(tmdb_id=2108, title="Group watched", media_type="movie", adult=False, popularity=1.0)
-    db_session.add_all([seen_movie, group_watched])
+    outsider_scored = Movie(tmdb_id=2110, title="Outsider scored", media_type="movie", adult=False, popularity=7.0)
+    inactive_scored = Movie(tmdb_id=2114, title="Inactive scored", media_type="movie", adult=False, popularity=8.0)
+    db_session.add_all(
+        [bob, outsider, inactive, seen_movie, scored_up_next, group_watched, outsider_scored, inactive_scored]
+    )
     await db_session.flush()
+    await _join(db_session, group, bob)
+    await _join(db_session, group, inactive)
     db_session.add_all(
         [
-            GroupMovie(group_id=group.id, movie_id=personal.id, status="up_next"),
             GroupMovie(group_id=group.id, movie_id=seen_movie.id, status="up_next"),
+            GroupMovie(group_id=group.id, movie_id=scored_up_next.id, status="up_next"),
             GroupMovie(group_id=group.id, movie_id=group_watched.id, status="watched"),
+            GroupMovie(group_id=group.id, movie_id=outsider_scored.id, status="up_next"),
+            GroupMovie(group_id=group.id, movie_id=inactive_scored.id, status="up_next"),
             PersonalEntry(user_id=alice.id, movie_id=seen_movie.id, status="seen"),
+            PersonalEntry(user_id=alice.id, movie_id=scored_up_next.id, status="watched", score=6),
             PersonalEntry(user_id=alice.id, movie_id=group_watched.id, status="watched", score=9),
+            PersonalEntry(user_id=outsider.id, movie_id=outsider_scored.id, status="watched", score=9),
+            PersonalEntry(user_id=inactive.id, movie_id=inactive_scored.id, status="watched", score=9),
         ]
     )
     await db_session.flush()
+
+    assert await group_lobby_excluded_movie_ids(db_session, group.id) == {
+        winner.id,
+        scored_up_next.id,
+        group_watched.id,
+    }
 
     selection = await select_normal_pool(
         db_session,
@@ -1139,6 +1161,9 @@ async def test_group_pool_keeps_personal_seen_and_watched_films_unless_group_wat
     assert personal.id in selection.movie_ids
     assert seen_movie.id in selection.movie_ids
     assert up_next.id in selection.movie_ids
+    assert outsider_scored.id in selection.movie_ids
+    assert inactive_scored.id in selection.movie_ids
+    assert scored_up_next.id not in selection.movie_ids
     assert group_watched.id not in selection.movie_ids
     assert winner.id not in selection.movie_ids
 
@@ -1363,6 +1388,68 @@ async def test_group_idea_fill_uses_current_taste_switches(
     assert popular.movie_ids[0] == idea_movie.id
     assert popular.movie_ids[1] == up_next.id
     assert popular.strategy == rules.POOL_POPULAR
+
+
+async def test_group_idea_pool_excludes_group_films_scored_by_members(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    group = Group(name="Friday Film Club")
+    alice = User(username="alice", password_hash="unused")
+    bob = User(username="bob", password_hash="unused")
+    scored_idea = Movie(tmdb_id=2160, title="Idea Scored", media_type="movie", adult=False, popularity=100.0)
+    unscored = Movie(tmdb_id=2161, title="Idea Unscored", media_type="movie", adult=False, popularity=1.0)
+    db_session.add_all([group, alice, bob, scored_idea, unscored])
+    await db_session.flush()
+    await _join(db_session, group, alice)
+    await _join(db_session, group, bob)
+    db_session.add_all(
+        [
+            GroupMovie(group_id=group.id, movie_id=scored_idea.id, status="up_next"),
+            GroupMovie(group_id=group.id, movie_id=unscored.id, status="up_next"),
+            PersonalEntry(user_id=alice.id, movie_id=scored_idea.id, status="watched", score=6),
+        ]
+    )
+    lobby = Lobby(
+        type="group",
+        group_id=group.id,
+        status="ready",
+        pool=[],
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=False,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=alice.id, display_name=alice.username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    db_session.add(
+        LobbyIdea(
+            lobby_id=lobby.id,
+            participant_id=seat.id,
+            kind="title",
+            value="Idea Scored",
+            normalized_value="title:idea scored",
+            position=0,
+        )
+    )
+    await db_session.flush()
+
+    selection = await select_idea_pool(
+        db_session,
+        lobby,
+        size=6,
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    assert selection is not None
+    assert scored_idea.id not in selection.movie_ids
+    assert selection.movie_ids == [unscored.id]
+    assert selection.strategy == rules.POOL_POPULAR
 
 
 async def _open_pool_fixture(

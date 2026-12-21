@@ -918,6 +918,42 @@ async def test_group_lobby_pool_keeps_up_next_and_excludes_watched(
     assert started["current_movie"]["id"] == up_next
 
 
+async def test_group_lobby_pool_excludes_group_film_scored_by_a_member(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    async with new_client(app) as bob_client:
+        await register_member(bob_client, "bob")
+        await join_group(bob_client, group["id"])
+    scored = movie_factory(tmdb_id=504, title="Scored up next", media_type="movie", adult=False)
+    unscored = movie_factory(tmdb_id=505, title="Unscored up next", media_type="movie", adult=False)
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group["id"], scored),
+        )
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group["id"], unscored),
+        )
+        user_id = connection.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()[0]
+        connection.execute(
+            "INSERT INTO personal_entries (user_id, movie_id, status, score) VALUES (%s, %s, 'watched', 6)",
+            (user_id, scored),
+        )
+
+    lobby = await create_group_lobby(client, group["id"])
+
+    assert lobby["pool_strategy"] == "popular"
+    assert lobby["pool_size"] == 1
+    started = await lobby_action(client, lobby["uuid"], "start")
+    assert started["current_movie"]["id"] == unscored
+
+
 async def test_group_lobby_falls_back_to_popular_without_taste_signals(
     client: AsyncClient,
     movie_factory: Callable[..., int],

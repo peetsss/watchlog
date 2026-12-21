@@ -193,9 +193,11 @@ votes, reveals or winners.
 - `group` rooms are members-only; `open` rooms allow guests. Group rooms seat
   every active member; members may rejoin while `ready`, then seats lock.
 - The normal deck is 25 non-adult movies. Group rooms compute their pool at
-  creation and restart from active members, excluding only group films with
-  status `watched`; `up_next` watchlist films stay eligible and personal entries
-  never exclude candidates. Open rooms compute and rebuild their pool from
+  creation and restart from active members, excluding group films with status
+  `watched` and any group film scored by an active member (any 1–10 score,
+  regardless of group-watched threshold); unscored `up_next` watchlist films
+  stay eligible, and personal entries on movies outside the group never exclude
+  candidates. Open rooms compute and rebuild their pool from
   seated signed-in participants with active accounts (guests and members without
   usable vectors contribute nothing), always excluding every movie that any
   seated signed-in member has in personal status `seen` or `watched` —
@@ -264,9 +266,10 @@ votes, reveals or winners.
   Idea matches fill up to 20 of the 25 deck slots, leaving at least the last
   five for the normal mix (a deck of five or fewer uses only normal fill);
   short decks top up from the normal pool using the room's current switches,
-  exclusions and fallback (group/member blend and group-watched exclusions for
-  group rooms; Players' taste and seated seen/watched exclusions for open
-  rooms). With no ideas, open rooms set a freshly computed pool and strategy
+  exclusions and fallback (group/member blend and group lobby exclusions
+  — watched or member-scored group films — for group rooms; Players' taste and
+  seated seen/watched exclusions for open rooms). With no ideas, open rooms set
+  a freshly computed pool and strategy
   from the final remaining players, while group rooms keep their creation-time
   pool. Titles resolve first and consume the
   20-film idea block; extra titles are skipped. Genre/decade ideas are weighted
@@ -617,7 +620,10 @@ one Redis; WebSockets are best-effort with REST recovery.
   **seen**, and a lobby “Seen it” vote ensures `seen` without downgrading.
 - **Club score** — the average of active group members' personal scores for a
   group film; **group watched** means more than half of active members have a
-  personal score for it.
+  personal score for it. **Group lobby exclusion** means a group film with
+  status `watched` or any personal score from an active group member; such
+  films never enter that group's lobby deck, while non-group scored films and
+  unscored group films remain eligible.
 - **Group comment** — a member's group-scoped comment and spoiler flag on a
   group film, preserved without owning a score.
 - **Lobby idea** — a participant's pre-start `genre`, `decade` (or exact year) or

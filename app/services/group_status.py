@@ -66,6 +66,17 @@ def status_for(score_count: int, member_count: int) -> str:
     return WATCHED if is_watched(score_count, member_count) else UP_NEXT
 
 
+async def scored_movie_ids(db: AsyncSession, group_id: UUID) -> set[int]:
+    active_scores = active_score_rows(group_id=group_id).subquery()
+    rows = await db.scalars(
+        select(GroupMovie.movie_id)
+        .join(active_scores, active_scores.c.group_movie_id == GroupMovie.id)
+        .where(GroupMovie.group_id == group_id)
+        .distinct()
+    )
+    return {int(movie_id) for movie_id in rows}
+
+
 async def member_count(db: AsyncSession, group_id: UUID) -> int:
     return int(
         await db.scalar(

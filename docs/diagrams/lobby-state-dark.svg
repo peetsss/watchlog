@@ -98,8 +98,8 @@
         <!-- Rules callout -->
         <rect x="60" y="250" width="306" height="120" rx="6" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="0.8" fill-opacity="0.03" stroke-opacity="0.16"/>
         <text x="78" y="272" fill="#949eb2" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">RULES</text>
-        <text x="78" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">25 non-adult; group watched / open seen+watched out.</text>
-        <text x="78" y="310" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Group/member switches; open Players' taste; fallback.</text>
+        <text x="78" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">25 non-adult; group scored+watched / open seen+watched out.</text>
+        <text x="78" y="310" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Group/member switches; open Players' taste; popular fallback.</text>
         <text x="78" y="328" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Open pool rebuilds on seat/switch; start recomputes, freezes.</text>
         <text x="78" y="346" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Unanimous interested → finalist, cap 10; all-picked wins.</text>
         <text x="78" y="364" fill="#bfc0c0" font-size="9" font-family="'Geist', sans-serif">Votes/picks hidden until all act; ties → lower id.</text>

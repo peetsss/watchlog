@@ -405,6 +405,11 @@ async def watched_movie_ids(db: AsyncSession, group_id: UUID) -> set[int]:
     )
 
 
+async def group_lobby_excluded_movie_ids(db: AsyncSession, group_id: UUID) -> set[int]:
+    watched = await watched_movie_ids(db, group_id)
+    return watched | await group_status.scored_movie_ids(db, group_id)
+
+
 def rank_by_centroid_statement(
     centroid: Sequence[float],
     *,
