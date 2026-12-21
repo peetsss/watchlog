@@ -103,7 +103,7 @@ export function filmParamId(search: string | URLSearchParams): number | null {
 }
 
 const ROUTE_FALLBACK_METADATA = {
-  home: () => ROUTE_METADATA.home,
+  home: () => ROUTE_METADATA.landing,
   groups: () => ROUTE_METADATA.groups,
   group: () => groupPageMetadata(null),
   search: () => ROUTE_METADATA.search,

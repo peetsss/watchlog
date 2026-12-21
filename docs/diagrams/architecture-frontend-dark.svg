@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-frontend-dark-title architecture-frontend-dark-desc">
 <title id="architecture-frontend-dark-title">watchlog frontend shell architecture</title>
-<desc id="architecture-frontend-dark-desc">FastAPI and Vite share the SPA route allowlist to deliver the document shell, boot-preload fetches session and lobby data, the React SPA lazy-loads routes with metadata fallbacks, bounded TMDB media sizes apply across images, and the waiting cloud runs pure physics on one coalesced animation frame.</desc>
+<desc id="architecture-frontend-dark-desc">FastAPI and Vite share the SPA route allowlist to deliver the document shell, FastAPI injects shared route metadata, boot-preload reads shared route and media config and fetches session and lobby data, the React SPA lazy-loads routes, bounded TMDB media sizes prioritise above-fold posters while deferring decorative imagery, and the waiting cloud runs pure physics on one coalesced animation frame.</desc>
 <defs>
   <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
   <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -101,7 +101,7 @@
   <rect x="422" y="372" width="26" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.50)" stroke-width="0.8"/>
   <text x="435" y="381" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">IMG</text>
   <text x="480" y="402" fill="#f5f5f5" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Bounded media</text>
-  <text x="480" y="418" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">w342–w1280 · lazy</text>
+  <text x="480" y="418" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">w342–w1280 · priority</text>
 </g>
 <g>
   <rect x="601" y="364" width="132" height="64" rx="6" fill="#2d3142"/>
@@ -109,7 +109,7 @@
   <rect x="609" y="372" width="38" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.50)" stroke-width="0.8"/>
   <text x="628" y="381" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ROUTE</text>
   <text x="667" y="402" fill="#f5f5f5" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Route &amp; metadata</text>
-  <text x="667" y="418" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">lazyRoute · fallbacks</text>
+  <text x="667" y="418" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">shared metadata · lazy</text>
 </g>
 
 <!-- Legend strip -->

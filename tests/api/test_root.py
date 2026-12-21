@@ -1,7 +1,6 @@
 import json
 from html import unescape
 from pathlib import Path
-from urllib.parse import unquote
 
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
@@ -9,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from app import __version__
 from app.core.config import Settings
 from app.core.sessions import MemorySessionStore
-from app.main import PAGE_METADATA_CONFIG, _shell_metadata_key, create_app
+from app.main import PAGE_METADATA_CONFIG, create_app
 from app.realtime.hub import MemoryLobbyHub
 
 
@@ -175,6 +174,7 @@ async def test_spa_shell_metadata_matrix_matches_shared_config(test_database: Se
     <meta property="og:description" content="Default description" />
     <meta name="twitter:title" content="Movie nights · watchlog" />
     <meta name="twitter:description" content="Default description" />
+    <meta name="robots" content="index" />
     <link rel="canonical" href="https://watchlog.org/" />
   </head>
   <body><div id="root"></div></body>
@@ -226,6 +226,7 @@ async def test_spa_shell_metadata_matrix_matches_shared_config(test_database: Se
         assert f'<meta name="twitter:title" content="{page_title}" />' in text, path
         assert f'<meta name="twitter:description" content="{metadata.description}" />' in text, path
         if metadata.noindex:
+            assert text.count('name="robots"') == 1, path
             assert '<meta name="robots" content="noindex" />' in text, path
             assert 'rel="canonical"' not in text, path
             assert 'property="og:url"' not in text, path
@@ -235,11 +236,37 @@ async def test_spa_shell_metadata_matrix_matches_shared_config(test_database: Se
             assert f'<meta property="og:url" content="{canonical_url}" />' in text, path
 
 
-def test_shell_metadata_patterns_cover_every_known_spa_route() -> None:
-    for path in SPA_ROUTE_CASES["known_routes"]:
-        key = _shell_metadata_key(unquote(path).lstrip("/"))
-        assert key != "notFound", path
-        assert key in PAGE_METADATA_CONFIG.routes, (path, key)
+async def test_every_known_spa_route_renders_configured_metadata(test_database: Settings, tmp_path: Path) -> None:
+    shell_html = """<!doctype html>
+<html>
+  <head>
+    <title>Movie nights · watchlog</title>
+    <meta name="description" content="Default description" />
+    <meta name="robots" content="index" />
+    <link rel="canonical" href="https://watchlog.org/" />
+  </head>
+  <body><div id="root"></div></body>
+</html>"""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(shell_html, encoding="utf-8")
+    (dist / "lobby.html").write_text(shell_html, encoding="utf-8")
+
+    settings = test_database.model_copy(update={"frontend_dir": str(dist)})
+    app = create_app(settings, session_store=MemorySessionStore(), hub=MemoryLobbyHub())
+
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            responses = {path: await client.get(path) for path in SPA_ROUTE_CASES["known_routes"]}
+
+    for path, response in responses.items():
+        assert response.status_code == 200, path
+        text = unescape(response.text)
+        assert "<title>Page not found · watchlog</title>" not in text, path
+        if path == "/":
+            assert "<title>Movie nights · watchlog</title>" in text, path
+        assert 'content="Default description"' not in text, path
 
 
 async def test_built_spa_shell_and_text_assets_are_gzipped_for_gzip_clients(

@@ -135,7 +135,7 @@ describe("routeFallbackMetadata", () => {
       notFound: "/not-a-page",
     };
     const expectedTitles: Record<string, string> = {
-      home: "Home",
+      home: "Movie nights",
       groups: "Groups",
       group: "Group",
       search: "Search",

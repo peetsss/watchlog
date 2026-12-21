@@ -44,9 +44,11 @@ paths listed below are the authority if a diagram and the code disagree.
 
 ## Sources
 
-- Frontend shell and cloud: `app/spa_routes.json`, `frontend/index.html`,
-  `frontend/public/boot-preload.js`, `frontend/vite-plugin-spa-dev.js`,
-  `frontend/src/lib/{app-routes,route-loaders,page-metadata,startup,tmdb-image}.ts`,
+- Frontend shell and cloud: `app/main.py`, `app/spa_routes.json`,
+  `app/page_metadata.json`, `frontend/index.html`,
+  `frontend/public/boot-preload.js`, `frontend/vite.config.ts`,
+  `frontend/vite-plugin-{spa-dev,boot-config,lobby-shell}.js`,
+  `frontend/src/lib/{app-routes,route-loaders,page-metadata,startup,media-policy,tmdb-image}.ts`,
   `frontend/src/pages/lobby/{WordCloud.tsx,word-cloud.ts}`.
 - Runtime and request path: `app/main.py`, `app/core/session_middleware.py`,
   `app/core/csrf.py`, `app/api/deps.py`,

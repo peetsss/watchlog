@@ -4,12 +4,7 @@ import bootPreloadSource from "../../public/boot-preload.js?raw";
 import { BOOT_CONFIG } from "../lib/boot-config";
 import spaRouteCases from "../lib/spa-route-cases.json";
 import { lobbyIdFromPath } from "../lib/spa-routes";
-import {
-  ROOM_BACKDROP_SIZES,
-  TMDB_IMAGE_URL,
-  tmdbImageSrcSet,
-  tmdbImageUrl,
-} from "../lib/tmdb-image";
+import { ROOM_BACKDROP_SIZES, tmdbImageSrcSet, tmdbImageUrl } from "../lib/tmdb-image";
 import { finalistRef, lobbyState, movieSummary } from "./fixtures";
 
 type BootWindow = Window & {
@@ -202,16 +197,23 @@ describe("boot-preload", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("uses the configured backdrop sizes and TMDB pattern", async () => {
-    const { lobby, expected } = stageCases[0];
+  it("uses configured lobby prefix, route patterns, backdrop sizes and TMDB pattern", async () => {
+    const customBackdrop = "https://cdn.example.test/t/p/original/custom.jpg";
+    const lobby = lobbyState({
+      status: "final_round",
+      current_movie: null,
+      finalists: [finalistRef({ movie: movieSummary({ backdrop_path: customBackdrop }) })],
+    });
     const config = {
       ...BOOT_CONFIG,
+      lobbyShellPrefix: "rooms/",
+      spaPatterns: ["rooms/[^/]+"],
+      tmdbImagePattern: "^(https?://cdn\\.example\\.test/t/p/)([^/]+)(/.+)$",
+      tmdbImageFlags: "",
       backdropSizes: ["w500", "w780"],
-      tmdbImagePattern: TMDB_IMAGE_URL.source,
-      tmdbImageFlags: TMDB_IMAGE_URL.flags,
     };
     const fetchMock = fetchFor(lobby);
-    window.history.replaceState({}, "", "/lobby/configured-sizes");
+    window.history.replaceState({}, "", "/rooms/room-1");
     const run = new Function("window", "document", "fetch", bootPreloadSource) as (
       targetWindow: Window,
       targetDocument: Document,
@@ -224,13 +226,36 @@ describe("boot-preload", () => {
     const boot = (window as BootWindow).__watchlogBoot;
     await boot?.ready;
 
+    expect(boot?.lobbyId).toBe("room-1");
+    expect(boot?.lobby).toEqual(lobby);
+    expect(fetchMock).toHaveBeenCalledWith("/api/lobby/room-1/", expect.any(Object));
     const links = preloadLinks();
     expect(links).toHaveLength(1);
     expect(linkAttributes(links[0])).toEqual({
-      href: tmdbImageUrl(backdrop, "w780") ?? "",
-      srcSet: tmdbImageSrcSet(backdrop, ["w500", "w780"]) ?? "",
-      sizes: expected.sizes,
+      href: "https://cdn.example.test/t/p/w780/custom.jpg",
+      srcSet:
+        "https://cdn.example.test/t/p/w500/custom.jpg 500w, https://cdn.example.test/t/p/w780/custom.jpg 780w",
+      sizes: "100vw",
     });
+  });
+
+  it.each([
+    ["missing fields", JSON.stringify({ lobbyShellPrefix: "lobby/" })],
+    ["an invalid TMDB pattern", JSON.stringify({ ...BOOT_CONFIG, tmdbImagePattern: "([" })],
+    ["an invalid size token", JSON.stringify({ ...BOOT_CONFIG, backdropSizes: ["large"] })],
+  ])("ignores boot config with %s", (_label, rawConfig) => {
+    const fetchMock = vi.fn();
+    window.history.replaceState({}, "", "/lobby/invalid-config");
+    const run = new Function("window", "document", "fetch", bootPreloadSource) as (
+      targetWindow: Window,
+      targetDocument: Document,
+      targetFetch: typeof fetch,
+    ) => void;
+    withBootConfig(() => run(window, document, fetchMock as unknown as typeof fetch), rawConfig);
+
+    expect((window as BootWindow).__watchlogBoot).toBeUndefined();
+    expect((window as BootWindow).__watchlogBootDone).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("does nothing when boot data is already superseded", () => {

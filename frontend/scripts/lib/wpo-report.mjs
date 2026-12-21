@@ -59,6 +59,7 @@ export function buildRouteChecks({ profileName, route, measured, attempts }) {
     }),
   });
   const eagerPolicy = eagerImagePolicyResult({
+    routeKey: route.key,
     lcpEntry: measured.lcpEntry,
     eagerImages: measured.eagerImages,
   });

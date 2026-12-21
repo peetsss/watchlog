@@ -7,9 +7,12 @@ import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { cx } from "../../lib/cx";
+import { priorityPosterLimit } from "../../lib/media-policy";
 import { prefetchMovieDetailSheet } from "../../lib/movie-detail-loader";
 import { tmdbImageUrl } from "../../lib/tmdb-image";
 import "./premiere.css";
+
+const PRIORITY_POSTER_LIMIT = priorityPosterLimit("lobby-final", "premiere-poster");
 
 export function FinalRoom({
   lobby,
@@ -117,9 +120,9 @@ export function FinalRoom({
                         alt={`${movie.title} poster`}
                         width={300}
                         height={450}
-                        loading={index < 3 ? "eager" : "lazy"}
+                        loading={index < PRIORITY_POSTER_LIMIT ? "eager" : "lazy"}
                         decoding="async"
-                        fetchPriority={index < 3 ? "high" : "low"}
+                        fetchPriority={index < PRIORITY_POSTER_LIMIT ? "high" : "low"}
                       />
                     ) : (
                       <span className="movie-poster-fallback" aria-hidden="true">

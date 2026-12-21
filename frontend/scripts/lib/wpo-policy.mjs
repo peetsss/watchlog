@@ -1,3 +1,5 @@
+import mediaPolicy from "../../src/lib/media-policy.json" with { type: "json" };
+
 export const LCP_TARGET_MS = 2500;
 export const CLS_TARGET = 0.05;
 export const FPS_TARGET = 55;
@@ -132,11 +134,18 @@ const PRIORITY_POSTER_CONTEXTS = new Set([
   "premiere-winner-poster",
 ]);
 
-function isPriorityPosterImage(image) {
+function priorityPosterLimit(routeKey, context) {
+  const limits = mediaPolicy.priorityPosterLimits[routeKey];
+  return limits?.[context] ?? 0;
+}
+
+function isPriorityPosterImage(image, routeKey) {
   return (
+    Boolean(routeKey) &&
     PRIORITY_POSTER_CONTEXTS.has(image?.context) &&
     image.loading === "eager" &&
-    image.fetchPriority === "high"
+    image.fetchPriority === "high" &&
+    priorityPosterLimit(routeKey, image.context) > 0
   );
 }
 
@@ -172,23 +181,38 @@ export function preloadPolicyResult({
   return { ok, allowsBackdropPreload: backdropAllowed, lcpIsBackdrop };
 }
 
-export function eagerImagePolicyResult({ lcpEntry = null, eagerImages = [] } = {}) {
+function allowPriorityPoster(image, routeKey, counts) {
+  if (!isPriorityPosterImage(image, routeKey)) return false;
+  const limit = priorityPosterLimit(routeKey, image.context);
+  const used = counts.get(image.context) ?? 0;
+  if (used >= limit) return false;
+  counts.set(image.context, used + 1);
+  return true;
+}
+
+export function eagerImagePolicyResult({
+  routeKey = null,
+  lcpEntry = null,
+  eagerImages = [],
+} = {}) {
   const lcpImageSrc = lcpEntry?.tag === "IMG" ? lcpEntry.src : null;
-  const offLcpEager = eagerImages.filter(
-    (image) => !isPriorityPosterImage(image) && (!lcpImageSrc || image.src !== lcpImageSrc),
-  );
+  const counts = new Map();
+  const offLcpEager = eagerImages.filter((image) => {
+    if (lcpImageSrc && image.src === lcpImageSrc) return false;
+    return !allowPriorityPoster(image, routeKey, counts);
+  });
   return { ok: offLcpEager.length === 0, lcpImageSrc, offLcpEager };
 }
 
 export function imagePriorityPolicyResult({ routeKey, images = [] } = {}) {
   const allowedBackdrop = (image) =>
     allowsBackdropPreload(routeKey) && image.context === "room-backdrop-image";
-  const disallowedPriority = images.filter(
-    (image) =>
-      !allowedBackdrop(image) &&
-      !isPriorityPosterImage(image) &&
-      (image.loading !== "lazy" || image.fetchPriority !== "low"),
-  );
+  const counts = new Map();
+  const disallowedPriority = images.filter((image) => {
+    if (allowedBackdrop(image)) return false;
+    if (allowPriorityPoster(image, routeKey, counts)) return false;
+    return image.loading !== "lazy" || image.fetchPriority !== "low";
+  });
   const posterImages = images.filter((image) => POSTER_CONTEXTS.has(image.context));
   return { ok: disallowedPriority.length === 0, disallowedPriority, posterImages };
 }

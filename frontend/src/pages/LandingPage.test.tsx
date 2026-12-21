@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-
+import { ROUTE_METADATA } from "../lib/page-metadata";
 import {
   canonicalHref,
   metaContent,
@@ -19,8 +19,8 @@ describe("LandingPage", () => {
     resetPageMetadata("/");
     renderWithProviders(<LandingPage />);
 
-    expect(document.title).toBe("Movie nights · watchlog");
-    expect(metaContent("name", "description")).toBeTruthy();
+    expect(document.title).toBe(`${ROUTE_METADATA.landing.title} · watchlog`);
+    expect(metaContent("name", "description")).toBe(ROUTE_METADATA.landing.description);
     expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
     expect(metaContent("name", "robots")).toBeNull();
     expect(canonicalHref()).toBe("https://watchlog.org/");

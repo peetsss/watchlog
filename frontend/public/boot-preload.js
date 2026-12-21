@@ -14,11 +14,30 @@
   } catch {
     config = null;
   }
-  if (!config) {
+  const validConfig =
+    config &&
+    typeof config === "object" &&
+    typeof config.lobbyShellPrefix === "string" &&
+    Array.isArray(config.spaPatterns) &&
+    config.spaPatterns.every((pattern) => typeof pattern === "string") &&
+    typeof config.tmdbImagePattern === "string" &&
+    typeof config.tmdbImageFlags === "string" &&
+    Array.isArray(config.backdropSizes) &&
+    config.backdropSizes.length > 0 &&
+    config.backdropSizes.every((size) => typeof size === "string" && /^w\d+$/.test(size));
+  if (!validConfig) {
     markDone();
     return;
   }
-  const routePatterns = config.spaPatterns.map((pattern) => new RegExp(`^(?:${pattern})$`));
+  let routePatterns;
+  let TMDB_IMAGE_URL;
+  try {
+    routePatterns = config.spaPatterns.map((pattern) => new RegExp(`^(?:${pattern})$`));
+    TMDB_IMAGE_URL = new RegExp(config.tmdbImagePattern, config.tmdbImageFlags);
+  } catch {
+    markDone();
+    return;
+  }
   const lobbyIdFromPath = (pathname) => {
     let decoded = null;
     try {
@@ -88,7 +107,6 @@
 
   boot.ready = Promise.all([sessionReady, lobbyReady]).then(() => boot);
 
-  const TMDB_IMAGE_URL = new RegExp(config.tmdbImagePattern, config.tmdbImageFlags);
   const backdropSizes = config.backdropSizes;
 
   function sizedImage(url, size) {

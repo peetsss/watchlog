@@ -24,6 +24,7 @@ import { getGroupInviteLink, useSetFilmScore } from "../../lib/api-groups";
 import { copyText } from "../../lib/copy";
 import { cx } from "../../lib/cx";
 import type { GroupSort } from "../../lib/group-view";
+import { priorityPosterLimit } from "../../lib/media-policy";
 import { groupFilmProvenance } from "../../lib/model/group";
 import { nightAction } from "../../lib/night-view";
 import { groupPageMetadata } from "../../lib/page-metadata";
@@ -33,6 +34,8 @@ import { GroupFilmSheet } from "./GroupFilmSheet";
 import { GroupScoreDialog } from "./GroupScoreDialog";
 import { useGroupScreen } from "./useGroupScreen";
 import "./group.css";
+
+const PRIORITY_POSTER_LIMIT = priorityPosterLimit("group", "movie-poster");
 
 export function GroupPage() {
   const { id } = useParams<{ id: string }>();
@@ -266,7 +269,11 @@ export function GroupPage() {
                     }, ${film.scoreCount} ${film.scoreCount === 1 ? "score" : "scores"}`}
                   />
                   <div className="watch-card-poster">
-                    <MoviePoster src={movie.poster} title={movie.title} priority={index < 3} />
+                    <MoviePoster
+                      src={movie.poster}
+                      title={movie.title}
+                      priority={index < PRIORITY_POSTER_LIMIT}
+                    />
                     <span className={cx("watch-card-status", `is-${film.status}`)}>
                       {watched ? "Watched" : "Up next"}
                     </span>

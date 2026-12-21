@@ -435,7 +435,13 @@ describe("eagerImagePolicyResult", () => {
       src: "https://image.tmdb.org/t/p/w342/poster.jpg",
     };
     const headingLcp = { tag: "H1", src: null };
-    expect(eagerImagePolicyResult({ lcpEntry: headingLcp, eagerImages: [poster] })).toEqual({
+    expect(
+      eagerImagePolicyResult({
+        routeKey: "home",
+        lcpEntry: headingLcp,
+        eagerImages: [poster],
+      }),
+    ).toEqual({
       ok: true,
       lcpImageSrc: null,
       offLcpEager: [],
@@ -447,8 +453,27 @@ describe("eagerImagePolicyResult", () => {
       src: "https://example.com/logo.jpg",
     };
     expect(
-      eagerImagePolicyResult({ lcpEntry: headingLcp, eagerImages: [nonPoster] }),
+      eagerImagePolicyResult({
+        routeKey: "home",
+        lcpEntry: headingLcp,
+        eagerImages: [nonPoster],
+      }),
     ).toMatchObject({ ok: false, offLcpEager: [nonPoster] });
+    const extraPoster = {
+      ...poster,
+      src: "https://image.tmdb.org/t/p/w342/extra.jpg",
+    };
+    expect(
+      eagerImagePolicyResult({
+        routeKey: "home",
+        lcpEntry: headingLcp,
+        eagerImages: [poster, extraPoster],
+      }),
+    ).toMatchObject({ ok: false, offLcpEager: [extraPoster] });
+    expect(eagerImagePolicyResult({ lcpEntry: headingLcp, eagerImages: [poster] })).toMatchObject({
+      ok: false,
+      offLcpEager: [poster],
+    });
   });
 });
 
@@ -488,12 +513,14 @@ describe("imagePriorityPolicyResult", () => {
     expect(home.posterImages).toHaveLength(posterContexts.length);
   });
 
-  it("allows explicit eager/high priority content poster contexts", () => {
-    for (const context of [
-      "movie-poster",
-      "reel-poster",
-      "premiere-poster",
-      "premiere-winner-poster",
+  it("allows explicit eager/high posters only on configured routes and limits", () => {
+    for (const [routeKey, context] of [
+      ["home", "movie-poster"],
+      ["group", "movie-poster"],
+      ["search", "movie-poster"],
+      ["lobby-playing", "reel-poster"],
+      ["lobby-final", "premiere-poster"],
+      ["lobby-winner", "premiere-winner-poster"],
     ]) {
       const priorityPoster = {
         context,
@@ -501,12 +528,31 @@ describe("imagePriorityPolicyResult", () => {
         fetchPriority: "high",
       };
       const result = imagePriorityPolicyResult({
-        routeKey: "home",
+        routeKey,
         images: [priorityPoster, lazyLow("movie-poster")],
       });
-      expect(result.ok, context).toBe(true);
-      expect(result.disallowedPriority, context).toEqual([]);
+      expect(result.ok, `${routeKey}:${context}`).toBe(true);
+      expect(result.disallowedPriority, `${routeKey}:${context}`).toEqual([]);
     }
+    const overflow = Array.from({ length: 4 }, () => ({
+      context: "movie-poster",
+      loading: "eager",
+      fetchPriority: "high",
+    }));
+    const overflowResult = imagePriorityPolicyResult({ routeKey: "group", images: overflow });
+    expect(overflowResult.ok).toBe(false);
+    expect(overflowResult.disallowedPriority).toHaveLength(1);
+    const wrongRoute = imagePriorityPolicyResult({
+      routeKey: "home",
+      images: [
+        {
+          context: "premiere-winner-poster",
+          loading: "eager",
+          fetchPriority: "high",
+        },
+      ],
+    });
+    expect(wrongRoute.ok).toBe(false);
     const decorative = {
       context: "reel-bg",
       loading: "eager",
