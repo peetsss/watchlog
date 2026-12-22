@@ -205,7 +205,7 @@ try {
   check(
     "Want shelf add tile links to personal Search",
     (await wantSection
-      .getByRole("link", { name: "Add a movie Search the catalogue" })
+      .getByRole("link", { name: "Add a movie — Search the catalog" })
       .getAttribute("href")) === "/search?from=list",
   );
   const headerAddMovie = page.getByRole("link", { name: "Add a movie", exact: true });
@@ -249,15 +249,20 @@ try {
   const addInceptionResponse = waitForListWrite(page, "PUT");
   await addInception.click();
   await addInceptionResponse;
-  await inceptionCard
-    .getByRole("button", { name: "In Want to watch: Inception" })
-    .waitFor({ timeout: 10_000 });
+  const addedInception = inceptionCard.getByRole("button", {
+    name: "In Want to watch: Inception",
+  });
+  await addedInception.waitFor({ timeout: 10_000 });
   check(
     "personal Search result marks Inception as added to Want to watch",
-    (await inceptionCard
-      .getByRole("button", { name: "In Want to watch: Inception" })
-      .isDisabled()) && (await page.getByText("Added Inception to Want to watch.").isVisible()),
+    (await addedInception.getAttribute("aria-disabled")) === "true" &&
+      (await page.getByText("Added Inception to Want to watch.").isVisible()),
   );
+  check(
+    "personal Search keeps focus on the Want action after adding",
+    await addedInception.evaluate((element) => document.activeElement === element),
+  );
+  await runAxe(page, "personal Search added state");
 
   await page.getByLabel("Search movies and series by title").fill("The Dark Knight");
   const darkKnightCard = page
@@ -274,6 +279,9 @@ try {
     JSON.stringify(dialogFooterLabels.map((label) => label.trim())) === JSON.stringify(["Close"]),
     JSON.stringify(dialogFooterLabels),
   );
+  await settle(page);
+  await runAxe(page, "personal Search dialog");
+  await page.screenshot({ path: `${out}/01c-personal-search-dialog.png`, fullPage: true });
   const addDarkKnight = searchDialog.getByRole("button", {
     name: "Add to Want to watch: The Dark Knight",
   });
@@ -287,8 +295,16 @@ try {
     "personal Search dialog adds The Dark Knight to Want to watch and stays open",
     (await searchDialog
       .getByRole("button", { name: "In Want to watch: The Dark Knight" })
-      .isDisabled()) && (await searchDialog.isVisible()),
+      .getAttribute("aria-disabled")) === "true" &&
+      (await searchDialog.isVisible()) &&
+      (await searchDialog.getByRole("status").innerText()).includes(
+        "Added The Dark Knight to Want to watch.",
+      ),
   );
+  await page.screenshot({
+    path: `${out}/01d-personal-search-dialog-added.png`,
+    fullPage: true,
+  });
   await searchDialog.getByRole("button", { name: "Close", exact: true }).click();
   await searchDialog.waitFor({ state: "detached" });
   await backToList.click();
@@ -587,6 +603,8 @@ try {
     (await wantSection.locator(".list-section-count").innerText()).trim() === "0" &&
       (await wantSection.locator(".list-empty-hint").isVisible()),
   );
+  const removeToastDismiss = page.getByRole("button", { name: "Dismiss notification" });
+  if (await removeToastDismiss.isVisible()) await removeToastDismiss.click();
 
   check(
     "empty Want to watch hint points to Add a movie",
@@ -594,16 +612,65 @@ try {
   );
   await page.getByRole("link", { name: "Add a movie", exact: true }).click();
   await page.waitForURL(`${base}/search?from=list`, { timeout: 10_000 });
+  await page.getByLabel("Search movies and series by title").fill("Interstellar");
+  const watchedCard = page.locator(".search-card").filter({ hasText: "Interstellar" }).first();
+  await watchedCard.waitFor({ timeout: 15_000 });
+  await watchedCard
+    .getByRole("button", { name: "Edit score for Interstellar: 8.0" })
+    .waitFor({ timeout: 10_000 });
+  await settle(page);
+  await runAxe(page, "personal Search watched status");
+  await page.screenshot({ path: `${out}/03d-personal-search-watched.png`, fullPage: true });
+
+  await page.getByLabel("Search movies and series by title").fill("Inception");
+  const seenCard = page.locator(".search-card").filter({ hasText: "Inception" }).first();
+  await seenCard.waitFor({ timeout: 15_000 });
+  await seenCard.locator(".personal-status-chip.is-seen").waitFor({ timeout: 10_000 });
+  check(
+    "personal Search shows Seen as a status with Score as the primary action",
+    (await seenCard.getByRole("button", { name: "Score Inception" }).isVisible()) &&
+      (await seenCard.getByRole("button", { name: "Add to Want to watch: Inception" }).count()) ===
+        0,
+  );
+  await page.screenshot({ path: `${out}/03e-personal-search-seen.png`, fullPage: true });
+
   await page.getByLabel("Search movies and series by title").fill("The Dark Knight");
   const readdCard = page.locator(".search-card").filter({ hasText: "The Dark Knight" }).first();
   await readdCard.waitFor({ timeout: 15_000 });
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page);
   await assertNoOverflow(page, "personal Search mode has no horizontal overflow on mobile");
+  await runAxe(page, "personal Search mode mobile");
   await assertTargets(page, "mobile personal Search actions are 44px targets", [
     ".personal-actions.is-list .personal-action",
   ]);
   await page.screenshot({ path: `${out}/03c-personal-search-mobile.png`, fullPage: true });
+  await readdCard.getByRole("button", { name: "Details for The Dark Knight" }).click();
+  const mobileSearchDialog = page.getByRole("dialog");
+  await mobileSearchDialog.waitFor({ timeout: 10_000 });
+  await settle(page);
+  await runAxe(page, "personal Search dialog mobile");
+  await assertTargets(page, "mobile personal Search dialog actions are 44px targets", [
+    ".search-detail-personal .personal-action",
+  ]);
+  await page.screenshot({
+    path: `${out}/03c-personal-search-mobile-dialog.png`,
+    fullPage: true,
+  });
+  await mobileSearchDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await mobileSearchDialog.waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await settle(page, 200);
+  await assertNoOverflow(page, "personal Search mode has no horizontal overflow at 320px");
+  const narrowSearchColumns = await page
+    .locator(".search-grid")
+    .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
+  check(
+    "personal Search uses a single card column at 320px",
+    narrowSearchColumns === 1,
+    JSON.stringify({ narrowSearchColumns }),
+  );
+  await page.screenshot({ path: `${out}/03c-personal-search-320.png`, fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   const readdAdd = readdCard.getByRole("button", {
     name: "Add to Want to watch: The Dark Knight",
@@ -643,19 +710,16 @@ try {
     "mobile bottom nav shows My list as active",
     (await page.locator(".bottom-nav-link.is-active").innerText()).trim() === "My list",
   );
-  const mobileRail = wantSection.locator(".reels-rail");
-  const mobileRailBefore = await mobileRail.evaluate((rail) => rail.scrollLeft);
-  await wantSection.getByRole("button", { name: "Scroll Want to watch right" }).click();
-  await settle(page, 450);
-  const mobileRailAfter = await mobileRail.evaluate((rail) => rail.scrollLeft);
+  const mobileRailFits = await wantSection.locator(".reels-rail").evaluate((rail) => ({
+    clientWidth: rail.clientWidth,
+    scrollWidth: rail.scrollWidth,
+  }));
   check(
-    "rail arrows scroll the shelf horizontally",
-    mobileRailAfter > mobileRailBefore,
-    JSON.stringify({ mobileRailBefore, mobileRailAfter }),
+    "mobile rail arrows are disabled when the single-card shelf fits",
+    (await wantSection.getByRole("button", { name: "Scroll Want to watch right" }).isDisabled()) &&
+      mobileRailFits.scrollWidth <= mobileRailFits.clientWidth + 1,
+    JSON.stringify(mobileRailFits),
   );
-  await mobileRail.evaluate((rail) => {
-    rail.scrollLeft = 0;
-  });
 
   await wantSection.getByLabel("Filter Want to watch", { exact: true }).fill("dark");
   await wantSection.locator(".reels-section-clear").waitFor();
@@ -761,11 +825,11 @@ try {
     ".reels-see-all",
     ".reels-arrow",
     ".reels-add-link",
-    ".reels-add-tile",
   ]);
   check(
-    "mobile My list has no inline add search",
-    (await page.getByLabel("Search titles to add to My list").count()) === 0,
+    "mobile My list uses the header CTA instead of the shelf add tile",
+    (await page.getByLabel("Search titles to add to My list").count()) === 0 &&
+      (await page.locator(".reels-add-tile").isVisible()) === false,
   );
 
   await runAxe(page, "My list populated mobile");

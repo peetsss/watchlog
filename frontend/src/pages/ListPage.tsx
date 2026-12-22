@@ -250,7 +250,6 @@ function ReelsSection({
   onCancelScore,
   onSaveScore,
   onRemove,
-  showAddLink,
 }: {
   sectionKey: SectionKey;
   title: string;
@@ -270,7 +269,6 @@ function ReelsSection({
   onCancelScore: () => void;
   onSaveScore: (entry: PersonalEntryView, score: number) => Promise<void>;
   onRemove: (entry: PersonalEntryView) => void;
-  showAddLink?: boolean;
 }) {
   const railRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
@@ -283,7 +281,7 @@ function ReelsSection({
     : entries;
   const hasMatches = filteredEntries.length > 0;
   const showRail = hasMatches && !expanded;
-  const showAddTile = sectionKey === "want" && showRail && !trimmedFilter && Boolean(showAddLink);
+  const showAddTile = sectionKey === "want" && showRail && !trimmedFilter;
   const railItemCount = showRail ? filteredEntries.length + (showAddTile ? 1 : 0) : 0;
 
   const syncEdges = useCallback(() => {
@@ -443,12 +441,18 @@ function ReelsSection({
             <div ref={railRef} className="reels-rail">
               {cards}
               {showAddTile ? (
-                <Link to="/search?from=list" className="reels-add-tile">
+                <Link
+                  to="/search?from=list"
+                  className="reels-add-tile"
+                  aria-label="Add a movie — Search the catalog"
+                >
                   <span className="reels-add-icon" aria-hidden="true">
                     <Plus size={20} />
                   </span>
-                  <span className="reels-add-title">Add a movie</span>{" "}
-                  <span className="reels-add-sub">Search the catalogue</span>
+                  <span className="reels-add-copy">
+                    <span className="reels-add-title">Add a movie</span>{" "}
+                    <span className="reels-add-sub">Search the catalog</span>
+                  </span>
                 </Link>
               ) : null}
             </div>
@@ -513,7 +517,7 @@ export function ListPage() {
       note: "Saved for later",
       icon: Bookmark,
       entries: wantEntries,
-      emptyHint: "Nothing queued yet. Use Add a movie to search the catalogue.",
+      emptyHint: "Nothing queued yet. Use Add a movie to search the catalog.",
     },
     {
       sectionKey: "seen",
@@ -673,7 +677,7 @@ export function ListPage() {
           </p>
           <dl className="reels-summary" aria-label="List summary">
             <div className="reels-summary-item">
-              <dt>movies</dt>
+              <dt>{entries.length === 1 ? "movie" : "movies"}</dt>
               <dd>{entries.length}</dd>
             </div>
             <div className="reels-summary-item">
@@ -721,7 +725,6 @@ export function ListPage() {
             onCancelScore={cancelScore}
             onSaveScore={saveScore}
             onRemove={removeEntry}
-            showAddLink={section.sectionKey === "want"}
           />
         ))}
       </div>

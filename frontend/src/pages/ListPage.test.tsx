@@ -87,11 +87,35 @@ describe("ListPage", () => {
       "/search?from=list",
     );
     expect(screen.queryByLabelText("Search titles to add to My list")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\bfilms?\b/i);
 
     const summary = within(screen.getByLabelText("List summary"));
     expect(summaryStat(summary, "movies")).toBe("0");
     expect(summaryStat(summary, "scored")).toBe("0");
     expect(summaryStat(summary, "average")).toBe("—");
+  });
+
+  it("uses singular movie copy and movie tooltips for a single entry", () => {
+    mocks.list.current = {
+      ...defaultList(),
+      data: [
+        view({
+          id: 1,
+          movie: movieSummary({ id: 1, tmdb_id: 27205, title: "Inception" }),
+          status: "want_to_watch",
+        }),
+      ],
+    };
+    renderWithProviders(<ListPage />);
+
+    const summary = within(screen.getByLabelText("List summary"));
+    expect(summaryStat(summary, "movie")).toBe("1");
+    expect(summary.queryByText("movies")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Score Inception" })).toHaveAttribute(
+      "title",
+      "Score this movie",
+    );
+    expect(document.body.textContent).not.toMatch(/\bfilms?\b/i);
   });
 
   it("filters each section with its own search", async () => {
@@ -182,7 +206,7 @@ describe("ListPage", () => {
     expect(wantRegion.querySelector(".reels-rail")).toBeInTheDocument();
     expect(wantRegion.querySelector(".personal-grid")).not.toBeInTheDocument();
     expect(
-      within(wantRegion).getByRole("link", { name: "Add a movie Search the catalogue" }),
+      within(wantRegion).getByRole("link", { name: "Add a movie — Search the catalog" }),
     ).toHaveAttribute("href", "/search?from=list");
 
     const seeAll = within(wantRegion).getByRole("button", { name: "See all Want to watch movies" });
@@ -195,7 +219,7 @@ describe("ListPage", () => {
     expect(wantRegion.querySelector(".personal-grid")).toBeInTheDocument();
     expect(wantRegion.querySelector(".reels-rail")).not.toBeInTheDocument();
     expect(
-      within(wantRegion).queryByRole("link", { name: "Add a movie Search the catalogue" }),
+      within(wantRegion).queryByRole("link", { name: "Add a movie — Search the catalog" }),
     ).not.toBeInTheDocument();
     expect(within(wantRegion).getByText("Inception")).toBeInTheDocument();
     expect(within(wantRegion).getByText("The Dark Knight")).toBeInTheDocument();
@@ -427,30 +451,6 @@ describe("ListPage", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
-
-  it("links the header and Want shelf add controls to personal Search", () => {
-    mocks.list.current = {
-      ...defaultList(),
-      data: [
-        view({
-          id: 1,
-          movie: movieSummary({ id: 1, tmdb_id: 27205, title: "Inception" }),
-          status: "want_to_watch",
-        }),
-      ],
-    };
-    renderWithProviders(<ListPage />);
-
-    expect(screen.getByRole("link", { name: "Add a movie" })).toHaveAttribute(
-      "href",
-      "/search?from=list",
-    );
-    const wantRegion = screen.getByRole("region", { name: "Want to watch" });
-    expect(
-      within(wantRegion).getByRole("link", { name: "Add a movie Search the catalogue" }),
-    ).toHaveAttribute("href", "/search?from=list");
-    expect(screen.queryByLabelText("Search titles to add to My list")).not.toBeInTheDocument();
   });
 
   it("scores seen entries inline and moves them to watched", async () => {

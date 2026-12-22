@@ -5,27 +5,32 @@ import { Modal } from "./Modal";
 import { MoviePoster } from "./MoviePoster";
 import { PersonalActions } from "./PersonalActions";
 
-export function SearchMovieDialog({
-  movie,
-  group,
-  added,
-  pending,
-  listMode = false,
-  open,
-  onOpenChange,
-  onAdd,
-  onPersonalWantAdded,
-}: {
+type SearchMovieDialogBase = {
   movie: MovieSearchView | null;
-  group: GroupSummaryView | null;
-  added: boolean;
-  pending: boolean;
-  listMode?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdd: () => void;
   onPersonalWantAdded?: () => void;
-}) {
+  personalNotice?: string | null;
+};
+
+type SearchMovieDialogProps = SearchMovieDialogBase &
+  (
+    | {
+        mode?: "group";
+        group: GroupSummaryView | null;
+        added: boolean;
+        pending: boolean;
+        onAdd: () => void;
+      }
+    | {
+        mode: "list";
+      }
+  );
+
+export function SearchMovieDialog(props: SearchMovieDialogProps) {
+  const { movie, open, onOpenChange, onPersonalWantAdded, personalNotice } = props;
+  const listMode = props.mode === "list";
+
   if (!movie) return null;
 
   return (
@@ -41,19 +46,19 @@ export function SearchMovieDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Close
           </Button>
-          {!listMode ? (
-            <Button onClick={onAdd} disabled={added || pending || !group}>
-              {pending ? (
+          {props.mode !== "list" ? (
+            <Button onClick={props.onAdd} disabled={props.added || props.pending || !props.group}>
+              {props.pending ? (
                 <>
                   <Loader2 className="spin" size={15} /> Adding…
                 </>
-              ) : added ? (
+              ) : props.added ? (
                 <>
                   <Check size={15} /> Added
                 </>
               ) : (
                 <>
-                  <Plus size={15} /> Add to {group?.name ?? "group"}
+                  <Plus size={15} /> Add to {props.group?.name ?? "group"}
                 </>
               )}
             </Button>
@@ -92,6 +97,9 @@ export function SearchMovieDialog({
           }}
           onWantAdded={onPersonalWantAdded}
         />
+        <p className="search-detail-personal-notice" role="status" aria-live="polite">
+          {personalNotice ?? ""}
+        </p>
       </div>
     </Modal>
   );

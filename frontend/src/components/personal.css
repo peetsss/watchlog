@@ -39,14 +39,14 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .personal-action:hover:not(:disabled) {
+  .personal-action:hover:not(:disabled):not([aria-disabled="true"]) {
     border-color: var(--border-strong);
     background: rgba(244, 239, 230, 0.05);
     color: var(--text);
   }
 }
 
-.personal-action:active:not(:disabled) {
+.personal-action:active:not(:disabled):not([aria-disabled="true"]) {
   transform: scale(0.97);
 }
 
@@ -60,12 +60,14 @@
   color: currentColor;
 }
 
-.personal-action:disabled {
+.personal-action:disabled,
+.personal-action[aria-disabled="true"] {
   opacity: 0.48;
   cursor: not-allowed;
 }
 
-.personal-action.is-active:disabled {
+.personal-action.is-active:disabled,
+.personal-action.is-active[aria-disabled="true"] {
   opacity: 1;
   cursor: default;
 }
@@ -92,7 +94,7 @@
   gap: 6px;
   min-height: 38px;
   border-color: var(--border-strong);
-  background: rgba(244, 239, 230, 0.055);
+  background: rgba(244, 239, 230, 0.07);
   color: var(--text);
   font-size: 11.5px;
 }
@@ -101,23 +103,52 @@
   color: var(--amber);
 }
 
+.personal-actions.is-list .personal-action.is-quiet {
+  flex: 1 1 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.personal-actions.is-list .personal-action.is-quiet svg {
+  color: var(--muted-2);
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .personal-actions.is-list .personal-action.is-primary:hover:not(:disabled) {
+  .personal-actions.is-list
+    .personal-action.is-primary:hover:not(:disabled):not([aria-disabled="true"]) {
     border-color: rgba(231, 180, 90, 0.5);
     background: rgba(231, 180, 90, 0.09);
     color: var(--text);
   }
+
+  .personal-actions.is-list
+    .personal-action.is-quiet:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: var(--border);
+    background: rgba(244, 239, 230, 0.04);
+    color: var(--text);
+  }
+
+  .personal-actions.is-list
+    .personal-action.is-quiet:hover:not(:disabled):not([aria-disabled="true"])
+    svg {
+    color: var(--text-soft);
+  }
 }
 
-.personal-actions.is-list .personal-action.is-primary:active:not(:disabled) {
+.personal-actions.is-list
+  .personal-action.is-primary:active:not(:disabled):not([aria-disabled="true"]) {
   transform: scale(0.98);
 }
 
-.personal-actions.is-list .personal-action.is-primary.is-active:disabled {
+.personal-actions.is-list .personal-action.is-primary.is-active:disabled,
+.personal-actions.is-list .personal-action.is-primary.is-active[aria-disabled="true"] {
   border-color: rgba(231, 180, 90, 0.4);
   background: rgba(231, 180, 90, 0.09);
   color: var(--amber);
   opacity: 1;
+  cursor: default;
 }
 
 .personal-actions.is-list .personal-action.is-primary.is-active svg {
@@ -140,6 +171,18 @@
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
+}
+
+.personal-actions.is-list .personal-status-chip.is-seen {
+  border-color: rgba(155, 179, 154, 0.4);
+  background: rgba(155, 179, 154, 0.09);
+  color: var(--sage);
+}
+
+.personal-actions.is-list .personal-status-chip.is-watched {
+  border-color: rgba(208, 154, 131, 0.4);
+  background: rgba(208, 154, 131, 0.09);
+  color: var(--rose);
 }
 
 .personal-actions.is-list .personal-status-chip svg {
@@ -264,12 +307,28 @@
   text-transform: uppercase;
 }
 
-.search-detail-personal .personal-actions.is-list .personal-action {
+.search-detail-personal .personal-actions.is-list .personal-action,
+.search-detail-personal .personal-actions.is-list .personal-action.is-primary {
   min-height: 40px;
+  padding: 0 13px;
+  font-size: 12px;
 }
 
-.search-detail-personal .personal-status-chip {
+.search-detail-personal .personal-actions.is-list .personal-status-chip {
   min-height: 40px;
+  font-size: 12px;
+}
+
+.search-detail-personal-notice {
+  margin: 10px 0 0;
+  color: var(--sage);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.search-detail-personal-notice:empty {
+  margin: 0;
 }
 
 @media (max-width: 1024px) {
@@ -282,7 +341,8 @@
   .personal-actions.is-list .personal-action.is-primary,
   .personal-actions.is-list .personal-status-chip,
   .search-detail-personal .personal-actions.is-list .personal-action,
-  .search-detail-personal .personal-status-chip {
+  .search-detail-personal .personal-actions.is-list .personal-action.is-primary,
+  .search-detail-personal .personal-actions.is-list .personal-status-chip {
     min-height: 44px;
   }
 

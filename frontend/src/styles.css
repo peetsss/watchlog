@@ -1783,6 +1783,18 @@ button {
   margin: 0 0 16px;
 }
 
+.search-personal-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.search-personal-error .field-error {
+  margin: 0;
+}
+
 .search-toolbar {
   display: flex;
   align-items: flex-end;
@@ -5101,6 +5113,12 @@ body.has-open-overlay .toast {
   .search-meta,
   .search-director {
     font-size: 9.5px;
+  }
+}
+
+@media (max-width: 360px) {
+  .search-grid {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -181,7 +181,7 @@ describe("PersonalActions", () => {
     const add = screen.getByRole("button", { name: "Add to Want to watch: Inception" });
     expect(add).toHaveClass("is-primary");
     expect(screen.getByRole("button", { name: "Mark seen: Inception" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Score Inception" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Score Inception" })).toHaveClass("is-quiet");
     await userEvent.click(add);
 
     expect(mocks.setEntry).toHaveBeenCalledWith({
@@ -206,7 +206,10 @@ describe("PersonalActions", () => {
     mocks.entries.current = [view({ status: "want_to_watch" })];
     render(<PersonalActions variant="list" movie={movie} />);
 
-    expect(screen.getByRole("button", { name: "In Want to watch: Inception" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "In Want to watch: Inception" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByRole("button", { name: "Mark seen: Inception" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Score Inception" })).toBeEnabled();
     expect(
@@ -214,11 +217,12 @@ describe("PersonalActions", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows Seen as a status and Score as the primary action in the list variant", async () => {
+  it("shows Seen as a sage status and Score as the primary action in the list variant", async () => {
     mocks.entries.current = [view({ status: "seen" })];
     render(<PersonalActions variant="list" movie={movie} />);
 
-    expect(screen.getByText("Seen")).toBeInTheDocument();
+    const chip = screen.getByText("Seen").closest(".personal-status-chip");
+    expect(chip).toHaveClass("is-seen");
     expect(
       screen.queryByRole("button", { name: "Add to Want to watch: Inception" }),
     ).not.toBeInTheDocument();
@@ -234,6 +238,7 @@ describe("PersonalActions", () => {
     render(<PersonalActions variant="list" movie={movie} />);
 
     expect(screen.getByText("Watched")).toBeInTheDocument();
+    expect(screen.getByText("Watched").closest(".personal-status-chip")).toHaveClass("is-watched");
     expect(screen.getByText("8.5")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Add to Want to watch: Inception" }),
@@ -243,5 +248,61 @@ describe("PersonalActions", () => {
     expect(edit).toHaveClass("is-primary");
     await userEvent.click(edit);
     expect(screen.getByLabelText("Score for Inception")).toHaveValue("8.5");
+  });
+
+  it("shows Adding… while a list-variant Want add is pending", async () => {
+    let resolveAdd: (() => void) | undefined;
+    mocks.setEntry.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveAdd = resolve;
+        }),
+    );
+    render(<PersonalActions variant="list" movie={movie} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add to Want to watch: Inception" }));
+
+    const add = screen.getByRole("button", { name: "Add to Want to watch: Inception" });
+    expect(add).toHaveAttribute("aria-disabled", "true");
+    expect(add).toHaveTextContent("Adding…");
+    resolveAdd?.();
+    await waitFor(() => expect(add).toHaveTextContent("Add to Want to watch"));
+  });
+
+  it("does not notify the Want-added callback for Seen or Score actions", async () => {
+    const onWantAdded = vi.fn();
+    const { unmount } = render(
+      <PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Mark seen: Inception" }));
+    expect(mocks.setEntry).toHaveBeenLastCalledWith({
+      target: { movieId: 1 },
+      status: "seen",
+    });
+    expect(onWantAdded).not.toHaveBeenCalled();
+    unmount();
+
+    mocks.setEntry.mockClear();
+    render(<PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />);
+    await userEvent.click(screen.getByRole("button", { name: "Score Inception" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save score" }));
+    await waitFor(() =>
+      expect(mocks.setEntry).toHaveBeenCalledWith({
+        target: { movieId: 1 },
+        status: "watched",
+        score: 8,
+      }),
+    );
+    expect(onWantAdded).not.toHaveBeenCalled();
+  });
+
+  it("suppresses the list query error when the page handles it", () => {
+    mocks.listError.current = new Error("Your list is unavailable.");
+    render(<PersonalActions variant="list" movie={movie} suppressListError />);
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to Want to watch: Inception" })).toBeDisabled();
   });
 });

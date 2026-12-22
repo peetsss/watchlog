@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { MoviePoster } from "../components/MoviePoster";
@@ -10,6 +10,7 @@ import type { MovieSearchView } from "../lib/adapters";
 import { ApiError } from "../lib/api";
 import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
 import { recordSearchEvent, useMovieSearch } from "../lib/api-movies";
+import { usePersonalList } from "../lib/api-personal";
 import { cx } from "../lib/cx";
 import { resolveTargetGroupId } from "../lib/group-selection";
 import { priorityPosterLimit } from "../lib/media-policy";
@@ -37,6 +38,9 @@ export function SearchPage() {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [detailMovie, setDetailMovie] = useState<MovieSearchView | null>(null);
+  const [dialogNotice, setDialogNotice] = useState<string | null>(null);
+  const recordedPersonalAddsRef = useRef<Set<string>>(new Set());
+  const dialogOpenRef = useRef(false);
 
   const groups = groupsQuery.data ?? [];
   const debouncedQuery = useDebouncedValue(query.trim(), 350);
@@ -44,11 +48,16 @@ export function SearchPage() {
   const year = parsedYear !== null && parsedYear >= 1888 && parsedYear <= 2100 ? parsedYear : null;
   const search = useMovieSearch(debouncedQuery, year);
   const addFilm = useAddFilm();
+  const personalListQuery = usePersonalList();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the manual pick when the URL group changes
   useEffect(() => {
     setManualGroupId("");
   }, [requestedGroup]);
+
+  useEffect(() => {
+    dialogOpenRef.current = detailMovie !== null;
+  }, [detailMovie]);
 
   const targetGroupId = resolveTargetGroupId({
     manualGroupId,
@@ -67,6 +76,9 @@ export function SearchPage() {
   );
   const movieCount = results.filter((movie) => movie.mediaType === "movie").length;
   const seriesCount = results.filter((movie) => movie.mediaType === "series").length;
+  const detailPosition = detailMovie
+    ? results.findIndex((result) => result.key === detailMovie.key)
+    : -1;
 
   const isAdded = (movie: MovieSearchView) => {
     if (addedKeys.has(`${targetGroupId}:${movie.key}`)) return true;
@@ -114,15 +126,34 @@ export function SearchPage() {
     }
   };
 
-  const handlePersonalWantAdded = (movie: MovieSearchView, position?: number) => {
+  const recordPersonalAdd = (movie: MovieSearchView, position?: number): boolean => {
+    if (recordedPersonalAddsRef.current.has(movie.key)) return false;
+    recordedPersonalAddsRef.current.add(movie.key);
     recordEvent("add", movie, position);
-    showToast(`Added ${movie.title} to Want to watch.`);
+    return true;
+  };
+
+  const handleCardPersonalWantAdded = (movie: MovieSearchView, position?: number) => {
+    if (!recordPersonalAdd(movie, position)) return;
+    if (!dialogOpenRef.current) showToast(`Added ${movie.title} to Want to watch.`);
+  };
+
+  const handleDialogPersonalWantAdded = () => {
+    if (!detailMovie) return;
+    recordPersonalAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
+    setDialogNotice(`Added ${detailMovie.title} to Want to watch.`);
+  };
+
+  const handleDetailOpenChange = (open: boolean) => {
+    if (open) return;
+    setDetailMovie(null);
+    setDialogNotice(null);
   };
 
   const searchError = search.error instanceof ApiError ? search.error : null;
-  const detailPosition = detailMovie
-    ? results.findIndex((result) => result.key === detailMovie.key)
-    : -1;
+  const personalListError = personalListQuery.isError
+    ? personalListQuery.error?.message || "Couldn't load your list. Try again."
+    : null;
 
   return (
     <div className="page-inner search-page">
@@ -238,6 +269,19 @@ export function SearchPage() {
         </p>
       ) : null}
 
+      {fromList && personalListError ? (
+        <div className="search-personal-error" role="alert">
+          <p className="field-error">{personalListError}</p>
+          <button
+            type="button"
+            className="text-button subtle"
+            onClick={() => void personalListQuery.refetch()}
+          >
+            Try again
+          </button>
+        </div>
+      ) : null}
+
       {!debouncedQuery ? (
         <ScreenState
           state="problem"
@@ -304,6 +348,7 @@ export function SearchPage() {
                     className="search-card-open"
                     onClick={() => {
                       recordEvent("click", movie, eventPosition);
+                      setDialogNotice(null);
                       setDetailMovie(movie);
                     }}
                     aria-label={`Details for ${movie.title}`}
@@ -332,7 +377,8 @@ export function SearchPage() {
                       <PersonalActions
                         variant="list"
                         movie={personalMovie}
-                        onWantAdded={() => handlePersonalWantAdded(movie, eventPosition)}
+                        onWantAdded={() => handleCardPersonalWantAdded(movie, eventPosition)}
+                        suppressListError
                       />
                     ) : (
                       <>
@@ -364,7 +410,7 @@ export function SearchPage() {
                         <PersonalActions
                           variant="card"
                           movie={personalMovie}
-                          onWantAdded={() => handlePersonalWantAdded(movie, eventPosition)}
+                          onWantAdded={() => handleCardPersonalWantAdded(movie, eventPosition)}
                         />
                       </>
                     )}
@@ -374,6 +420,12 @@ export function SearchPage() {
             })}
           </div>
         </>
+      ) : results.length === 0 ? (
+        <EmptyState
+          icon={<Search size={24} />}
+          title={`No matches for “${debouncedQuery}”.`}
+          body="Try another title or check the spelling."
+        />
       ) : (
         <EmptyState
           icon={<Search size={24} />}
@@ -395,29 +447,36 @@ export function SearchPage() {
         <p className="search-note">Create a group before adding movies to a watchlist.</p>
       ) : null}
 
-      <SearchMovieDialog
-        movie={detailMovie}
-        group={fromList ? null : (targetGroup ?? null)}
-        added={!fromList && detailMovie ? isAdded(detailMovie) : false}
-        pending={!fromList && detailMovie ? pendingKey === detailMovie.key : false}
-        listMode={fromList}
-        open={Boolean(detailMovie)}
-        onOpenChange={(open) => {
-          if (!open) setDetailMovie(null);
-        }}
-        onAdd={() => {
-          if (!detailMovie) return;
-          void handleAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined).then(
-            (addedMovie) => {
-              if (addedMovie) setDetailMovie(null);
-            },
-          );
-        }}
-        onPersonalWantAdded={() => {
-          if (!detailMovie) return;
-          handlePersonalWantAdded(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
-        }}
-      />
+      {fromList ? (
+        <SearchMovieDialog
+          mode="list"
+          movie={detailMovie}
+          open={Boolean(detailMovie)}
+          onOpenChange={handleDetailOpenChange}
+          onPersonalWantAdded={handleDialogPersonalWantAdded}
+          personalNotice={dialogNotice}
+        />
+      ) : (
+        <SearchMovieDialog
+          mode="group"
+          movie={detailMovie}
+          group={targetGroup ?? null}
+          added={detailMovie ? isAdded(detailMovie) : false}
+          pending={detailMovie ? pendingKey === detailMovie.key : false}
+          open={Boolean(detailMovie)}
+          onOpenChange={handleDetailOpenChange}
+          onAdd={() => {
+            if (!detailMovie) return;
+            void handleAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined).then(
+              (addedMovie) => {
+                if (addedMovie) setDetailMovie(null);
+              },
+            );
+          }}
+          onPersonalWantAdded={handleDialogPersonalWantAdded}
+          personalNotice={dialogNotice}
+        />
+      )}
     </div>
   );
 }
