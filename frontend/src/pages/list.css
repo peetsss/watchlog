@@ -497,7 +497,6 @@
 
 @media (hover: hover) and (pointer: fine) {
   .reels-see-all.is-ghost:hover:not(:disabled) {
-    border-color: var(--border);
     background: rgba(244, 239, 230, 0.04);
     color: var(--text);
   }
@@ -808,7 +807,6 @@
 
 @media (hover: hover) and (pointer: fine) {
   .reels-actions .reels-action-link:hover:not(:disabled) {
-    border-color: var(--border);
     background: rgba(244, 239, 230, 0.04);
     color: var(--text);
     box-shadow: none;
