@@ -162,8 +162,13 @@
       preloadImage(movie && movie.backdrop_path, "100vw", backdropSizes);
       return;
     }
-    if (lobby.status === "finished" && lobby.winner) {
-      preloadImage(lobby.winner.backdrop_path, "100vw", backdropSizes);
+    if (
+      lobby.status === "finished" &&
+      Array.isArray(lobby.winners) &&
+      lobby.winners.length === 1
+    ) {
+      const movie = lobby.winners[0] && lobby.winners[0].movie ? lobby.winners[0].movie : null;
+      preloadImage(movie && movie.backdrop_path, "100vw", backdropSizes);
     }
   }
 

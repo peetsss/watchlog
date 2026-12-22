@@ -215,20 +215,11 @@ describe("FinalRoom", () => {
 
     await user.click(inception);
     rerender({ finalists: twoFinalists, submitted_count: 2 });
-    expect(finalistButton("Inception")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(finalistButton("Inception")).toHaveAttribute("aria-pressed", "true");
 
     rerender({ finalists: twoFinalists, viewer_picks: [2], submitted_count: 1 });
-    expect(finalistButton("Inception")).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(finalistButton("Dune")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(finalistButton("Inception")).toHaveAttribute("aria-pressed", "false");
+    expect(finalistButton("Dune")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("disables cards once locked and shows the waiting status", () => {

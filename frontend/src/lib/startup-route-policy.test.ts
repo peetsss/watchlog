@@ -79,7 +79,7 @@ describe("startRoutePrefetch route table policy", () => {
       host_participant_id: "p1",
       current_movie: null,
       finalists: [],
-      winner: null,
+      winners: [],
       players: [],
       viewer_ready: false,
       viewer_is_host: true,

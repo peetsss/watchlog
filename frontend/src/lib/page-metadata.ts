@@ -51,7 +51,9 @@ const LOBBY_STAGE_COPY: Record<
   winner: {
     title: "Tonight's pick",
     description: (room, lobby) => {
-      const winner = lobby.winner ? `: ${lobby.winner.title}` : "";
+      const winner = lobby.winners.length
+        ? `: ${lobby.winners.map((item) => item.movie.title).join(", ")}`
+        : "";
       return `Tonight's pick for ${room} on watchlog${winner}. See where to watch it and wrap up the night.`;
     },
   },

@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { finalistRef, homeResponse, lobbyState, movieSummary } from "../test/fixtures";
+import { finalistRef, homeResponse, lobbyState, movieSummary, winnerRef } from "../test/fixtures";
 import { prefetchLobbyState, useLobbyState } from "./api-lobby";
 import { routeChunksFor } from "./app-routes";
 import { homeToView, lobbyToView } from "./model";
@@ -118,9 +118,13 @@ function lobbyForStage(stage: "playing" | "final_round" | "finished" | "ready") 
       status: "finished",
       current_movie: null,
       finalists: [],
-      winner: movieSummary({
-        backdrop_path: "https://image.tmdb.org/t/p/original/inception-winner-backdrop.jpg",
-      }),
+      winners: [
+        winnerRef({
+          movie: movieSummary({
+            backdrop_path: "https://image.tmdb.org/t/p/original/inception-winner-backdrop.jpg",
+          }),
+        }),
+      ],
     });
   }
   return lobbyState({

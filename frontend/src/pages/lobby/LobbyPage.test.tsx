@@ -24,7 +24,7 @@ vi.mock("../../lib/movie-detail-loader", () => ({
 
 import { lobbyToView } from "../../lib/adapters";
 import { OverlayProvider } from "../../state/Overlay";
-import { finalistRef, lobbyState, movieSummary } from "../../test/fixtures";
+import { finalistRef, lobbyState, movieSummary, winnerRef } from "../../test/fixtures";
 import {
   canonicalHref,
   metaContent,
@@ -107,7 +107,7 @@ function winnerLobby(backdrop = "winner-backdrop") {
       status: "finished",
       current_movie: null,
       finalists: [],
-      winner: movieSummary({ backdrop_path: backdropPath(backdrop) }),
+      winners: [winnerRef({ movie: movieSummary({ backdrop_path: backdropPath(backdrop) }) })],
     }),
   );
 }
@@ -186,7 +186,7 @@ describe("LobbyPage frames", () => {
       lobby: lobbyToView(
         lobbyState({
           status: "finished",
-          winner: lobbyState().current_movie,
+          winners: [winnerRef({ movie: movieSummary() })],
         }),
       ),
     });

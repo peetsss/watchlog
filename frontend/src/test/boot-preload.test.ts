@@ -5,7 +5,7 @@ import { BOOT_CONFIG } from "../lib/boot-config";
 import spaRouteCases from "../lib/spa-route-cases.json";
 import { lobbyIdFromPath } from "../lib/spa-routes";
 import { ROOM_BACKDROP_SIZES, tmdbImageSrcSet, tmdbImageUrl } from "../lib/tmdb-image";
-import { finalistRef, lobbyState, movieSummary } from "./fixtures";
+import { finalistRef, lobbyState, movieSummary, winnerRef } from "./fixtures";
 
 type BootWindow = Window & {
   __watchlogBoot?: {
@@ -90,7 +90,7 @@ const stageCases = [
       status: "finished",
       current_movie: null,
       finalists: [],
-      winner: movieSummary({ backdrop_path: backdrop }),
+      winners: [winnerRef({ movie: movieSummary({ backdrop_path: backdrop }) })],
     }),
     expected: {
       href: tmdbImageUrl(backdrop, "w1280") ?? "",

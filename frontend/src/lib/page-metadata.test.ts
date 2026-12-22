@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import wpoExpectations from "../../scripts/lib/wpo-expectations.json" with { type: "json" };
-import { lobbyState } from "../test/fixtures";
+import { lobbyState, movieSummary, winnerRef } from "../test/fixtures";
 import { lobbyToView } from "./adapters";
 import { APP_ROUTE_PATHS } from "./app-routes";
 import metadataPolicy from "./metadata-policy.json" with { type: "json" };
@@ -45,7 +45,12 @@ describe("lobbyPageMetadata", () => {
   });
 
   it("includes the group name and each stage in the description", () => {
-    const stages = [
+    const stages: {
+      status: "ready" | "playing" | "final_round" | "finished";
+      overrides: Parameters<typeof lobbyState>[0];
+      title: string;
+      stage: RegExp;
+    }[] = [
       {
         status: "ready",
         overrides: {},
@@ -67,24 +72,23 @@ describe("lobbyPageMetadata", () => {
       {
         status: "finished",
         overrides: {
-          winner: {
-            id: 1,
-            tmdb_id: 27205,
-            title: "Inception",
-            media_type: "movie",
-            release_date: "2010-07-15",
-            runtime: 148,
-            genres: "Action",
-            director: "Christopher Nolan",
-            description: "",
-            poster_path: null,
-            backdrop_path: null,
-          },
+          winners: [
+            winnerRef({
+              movie: movieSummary({
+                id: 1,
+                title: "Inception",
+                genres: "Action",
+                description: "",
+                poster_path: null,
+                backdrop_path: null,
+              }),
+            }),
+          ],
         },
         title: "Tonight's pick · Friday Film Club",
         stage: /tonight's pick/i,
       },
-    ] as const;
+    ];
 
     const titles = new Set<string>();
     const descriptions = new Set<string>();

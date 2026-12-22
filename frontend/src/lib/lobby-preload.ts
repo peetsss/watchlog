@@ -12,7 +12,9 @@ export const LOBBY_PRELOAD_OWNER = "lobby";
 export function lobbyPreloadBackdrop(lobby: LobbyView | null): string | null {
   if (!lobby) return null;
   if (lobby.stage === "final") return lobby.finalists[0]?.movie.backdrop ?? null;
-  if (lobby.stage === "winner") return lobby.winner?.backdrop ?? null;
+  if (lobby.stage === "winner") {
+    return lobby.winners.length === 1 ? (lobby.winners[0]?.movie.backdrop ?? null) : null;
+  }
   return null;
 }
 
