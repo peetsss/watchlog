@@ -447,6 +447,10 @@ describe("ListPage", () => {
     expect(within(dialog).getByRole("heading", { name: "Interstellar" })).toBeInTheDocument();
     expect(within(dialog).getByText("8.5 your score")).toBeInTheDocument();
     expect(within(dialog).getByRole("heading", { name: "My list" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "The story" })).toBeInTheDocument();
+    expect(within(dialog).getByText("A thief steals secrets from dreams.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "The credits" })).toBeInTheDocument();
+    expect(within(dialog).getByText("Director")).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

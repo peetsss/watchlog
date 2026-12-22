@@ -416,8 +416,11 @@ try {
   const listDetailDialog = page.getByRole("dialog");
   await listDetailDialog.waitFor({ timeout: 10_000 });
   check(
-    "a My list card opens its movie details",
-    await listDetailDialog.getByRole("heading", { name: "Inception" }).isVisible(),
+    "a My list card opens the full movie detail sheet",
+    (await listDetailDialog.getByRole("heading", { name: "Inception" }).isVisible()) &&
+      (await listDetailDialog.getByRole("heading", { name: "The story" }).isVisible()) &&
+      (await listDetailDialog.getByRole("heading", { name: "The credits" }).isVisible()) &&
+      (await listDetailDialog.getByRole("heading", { name: "My list" }).isVisible()),
   );
   await listDetailDialog.getByRole("button", { name: "Close", exact: true }).click();
   await listDetailDialog.waitFor({ state: "detached" });
@@ -437,10 +440,10 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await settle(page, 200);
   check(
-    "See all expands a shelf into a four-column grid on desktop",
-    desktopGridColumns === 4 &&
-      wideGridColumns === 4 &&
-      midGridColumns === 4 &&
+    "See all expands a shelf into a three-column grid on desktop",
+    desktopGridColumns === 3 &&
+      wideGridColumns === 3 &&
+      midGridColumns === 3 &&
       (await wantSection
         .getByRole("button", { name: "Show less of Want to watch" })
         .getAttribute("aria-expanded")) === "true",

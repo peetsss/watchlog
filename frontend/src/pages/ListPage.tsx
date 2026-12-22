@@ -95,6 +95,10 @@ function PersonalEntryCard({
       style={cardStyle(index)}
       aria-labelledby={`personal-title-${entry.id}`}
     >
+      <div className="reels-card-poster">
+        <MoviePoster src={entry.movie.poster} title={title} priority={index < 6} />
+        <span className="reels-card-shade" aria-hidden="true" />
+      </div>
       <button
         type="button"
         className="reels-card-open"
@@ -102,15 +106,34 @@ function PersonalEntryCard({
         onClick={onOpenDetails}
       />
 
-      <div className="reels-card-poster">
-        <MoviePoster src={entry.movie.poster} title={title} />
+      <div className="reels-card-top">
         {watched && score !== null ? (
           <p className="personal-card-score reels-score">
-            <Star size={12} fill="currentColor" aria-hidden="true" />
+            <Star size={11} fill="currentColor" aria-hidden="true" />
             <strong>{score.toFixed(1)}</strong>
             <span>Your score</span>
           </p>
-        ) : null}
+        ) : (
+          <span
+            className={cx(
+              "reels-status",
+              entry.status === "want_to_watch" && "is-want",
+              entry.status === "seen" && "is-seen",
+            )}
+          >
+            {entry.status === "want_to_watch" ? (
+              <Bookmark size={11} aria-hidden="true" />
+            ) : (
+              <Eye size={11} aria-hidden="true" />
+            )}
+            <span className="reels-status-long">
+              {entry.status === "want_to_watch" ? "Want to watch" : "Seen"}
+            </span>
+            <span className="reels-status-short">
+              {entry.status === "want_to_watch" ? "Want" : "Seen"}
+            </span>
+          </span>
+        )}
         <button
           type="button"
           className="icon-button personal-card-remove reels-remove"
@@ -124,13 +147,19 @@ function PersonalEntryCard({
       </div>
 
       <div className="reels-card-body">
+        <p className="personal-card-meta reels-card-meta">{movieMeta(entry.movie)}</p>
         <h3
           className="display personal-card-title reels-card-title"
           id={`personal-title-${entry.id}`}
         >
           {title}
         </h3>
-        <p className="personal-card-meta reels-card-meta">{movieMeta(entry.movie)}</p>
+        {entry.movie.director ? (
+          <p className="reels-card-byline">Directed by {entry.movie.director}</p>
+        ) : null}
+        {entry.movie.description ? (
+          <p className="reels-card-overview">{entry.movie.description}</p>
+        ) : null}
 
         <div className="personal-card-actions reels-actions">
           {entry.status === "want_to_watch" ? (
@@ -142,7 +171,8 @@ function PersonalEntryCard({
                 aria-label={`Mark seen: ${title}`}
                 onClick={() => onSetStatus("seen")}
               >
-                <Eye size={14} aria-hidden="true" /> Mark seen
+                <Eye size={14} aria-hidden="true" />
+                <span>Mark seen</span>
               </button>
               <button
                 type="button"
@@ -152,7 +182,8 @@ function PersonalEntryCard({
                 title="Score this movie"
                 onClick={onStartScore}
               >
-                <Star size={14} aria-hidden="true" /> Score
+                <Star size={14} aria-hidden="true" />
+                <span>Score</span>
               </button>
             </>
           ) : null}
@@ -166,7 +197,8 @@ function PersonalEntryCard({
                 aria-label={`Score ${title}`}
                 onClick={onStartScore}
               >
-                <Star size={14} aria-hidden="true" /> Score
+                <Star size={14} aria-hidden="true" />
+                <span>Score</span>
               </button>
               <button
                 type="button"
@@ -176,7 +208,8 @@ function PersonalEntryCard({
                 title="Move to Want to watch"
                 onClick={() => onSetStatus("want_to_watch")}
               >
-                <Bookmark size={14} aria-hidden="true" /> Want
+                <Bookmark size={14} aria-hidden="true" />
+                <span>Want</span>
               </button>
             </>
           ) : null}
@@ -190,7 +223,8 @@ function PersonalEntryCard({
                 aria-label={`Edit score for ${title}`}
                 onClick={onStartScore}
               >
-                <Star size={14} aria-hidden="true" /> Edit score
+                <Star size={14} aria-hidden="true" />
+                <span>Edit score</span>
               </button>
               <button
                 type="button"
@@ -200,7 +234,8 @@ function PersonalEntryCard({
                 title="Clear score and move to Seen"
                 onClick={() => onSetStatus("seen")}
               >
-                <EyeOff size={14} aria-hidden="true" /> Clear
+                <EyeOff size={14} aria-hidden="true" />
+                <span>Clear</span>
               </button>
               <button
                 type="button"
@@ -210,7 +245,8 @@ function PersonalEntryCard({
                 title="Move to Want to watch"
                 onClick={() => onSetStatus("want_to_watch")}
               >
-                <Bookmark size={14} aria-hidden="true" /> Want
+                <Bookmark size={14} aria-hidden="true" />
+                <span>Want</span>
               </button>
             </>
           ) : null}
