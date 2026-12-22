@@ -10,13 +10,14 @@ type SearchMovieDialogBase = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPersonalWantAdded?: () => void;
+  onPersonalActionError?: (message: string) => void;
   personalNotice?: string | null;
 };
 
 type SearchMovieDialogProps = SearchMovieDialogBase &
   (
     | {
-        mode?: "group";
+        mode: "group";
         group: GroupSummaryView | null;
         added: boolean;
         pending: boolean;
@@ -33,6 +34,25 @@ export function SearchMovieDialog(props: SearchMovieDialogProps) {
 
   if (!movie) return null;
 
+  const groupFooter =
+    props.mode === "group" ? (
+      <Button onClick={props.onAdd} disabled={props.added || props.pending || !props.group}>
+        {props.pending ? (
+          <>
+            <Loader2 className="spin" size={15} /> Adding…
+          </>
+        ) : props.added ? (
+          <>
+            <Check size={15} /> Added
+          </>
+        ) : (
+          <>
+            <Plus size={15} /> Add to {props.group?.name ?? "group"}
+          </>
+        )}
+      </Button>
+    ) : null;
+
   return (
     <Modal
       open={open}
@@ -43,26 +63,14 @@ export function SearchMovieDialog(props: SearchMovieDialogProps) {
         .join(" · ")}
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="ghost"
+            className="search-dialog-close"
+            onClick={() => onOpenChange(false)}
+          >
             Close
           </Button>
-          {props.mode !== "list" ? (
-            <Button onClick={props.onAdd} disabled={props.added || props.pending || !props.group}>
-              {props.pending ? (
-                <>
-                  <Loader2 className="spin" size={15} /> Adding…
-                </>
-              ) : props.added ? (
-                <>
-                  <Check size={15} /> Added
-                </>
-              ) : (
-                <>
-                  <Plus size={15} /> Add to {props.group?.name ?? "group"}
-                </>
-              )}
-            </Button>
-          ) : null}
+          {groupFooter}
         </>
       }
     >
@@ -96,9 +104,15 @@ export function SearchMovieDialog(props: SearchMovieDialogProps) {
             mediaType: movie.mediaType,
           }}
           onWantAdded={onPersonalWantAdded}
+          onActionError={props.onPersonalActionError}
         />
         <p className="search-detail-personal-notice" role="status" aria-live="polite">
-          {personalNotice ?? ""}
+          {personalNotice ? (
+            <>
+              <Check size={13} aria-hidden="true" />
+              <span>{personalNotice}</span>
+            </>
+          ) : null}
         </p>
       </div>
     </Modal>

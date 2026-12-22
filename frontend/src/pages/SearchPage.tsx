@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { MoviePoster } from "../components/MoviePoster";
@@ -18,6 +18,7 @@ import { ROUTE_METADATA } from "../lib/page-metadata";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { usePageMetadata } from "../lib/usePageMetadata";
 import { useToast } from "../state/Toast";
+import { useSearchPersonalAdds } from "./useSearchPersonalAdds";
 
 type MediaFilter = "all" | "movie" | "series";
 
@@ -38,9 +39,6 @@ export function SearchPage() {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [detailMovie, setDetailMovie] = useState<MovieSearchView | null>(null);
-  const [dialogNotice, setDialogNotice] = useState<string | null>(null);
-  const recordedPersonalAddsRef = useRef<Set<string>>(new Set());
-  const dialogOpenRef = useRef(false);
 
   const groups = groupsQuery.data ?? [];
   const debouncedQuery = useDebouncedValue(query.trim(), 350);
@@ -54,10 +52,6 @@ export function SearchPage() {
   useEffect(() => {
     setManualGroupId("");
   }, [requestedGroup]);
-
-  useEffect(() => {
-    dialogOpenRef.current = detailMovie !== null;
-  }, [detailMovie]);
 
   const targetGroupId = resolveTargetGroupId({
     manualGroupId,
@@ -126,28 +120,24 @@ export function SearchPage() {
     }
   };
 
-  const recordPersonalAdd = (movie: MovieSearchView, position?: number): boolean => {
-    if (recordedPersonalAddsRef.current.has(movie.key)) return false;
-    recordedPersonalAddsRef.current.add(movie.key);
-    recordEvent("add", movie, position);
-    return true;
-  };
-
-  const handleCardPersonalWantAdded = (movie: MovieSearchView, position?: number) => {
-    if (!recordPersonalAdd(movie, position)) return;
-    if (!dialogOpenRef.current) showToast(`Added ${movie.title} to Want to watch.`);
-  };
-
-  const handleDialogPersonalWantAdded = () => {
-    if (!detailMovie) return;
-    recordPersonalAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
-    setDialogNotice(`Added ${detailMovie.title} to Want to watch.`);
-  };
+  const {
+    dialogNotice,
+    clearDialogNotice,
+    handleCardAdded,
+    handleDialogAdded,
+    handleDialogError,
+    openDialog,
+    closeDialog,
+  } = useSearchPersonalAdds({
+    recordAdd: (movie, position) => recordEvent("add", movie, position),
+    notify: (message) => showToast(message),
+    setError: setAddError,
+  });
 
   const handleDetailOpenChange = (open: boolean) => {
     if (open) return;
+    closeDialog();
     setDetailMovie(null);
-    setDialogNotice(null);
   };
 
   const searchError = search.error instanceof ApiError ? search.error : null;
@@ -156,7 +146,7 @@ export function SearchPage() {
     : null;
 
   return (
-    <div className="page-inner search-page">
+    <div className={cx("page-inner search-page", fromList && "is-list-mode")}>
       <header className="page-head">
         <div>
           <p className="eyebrow">{fromList ? "Add to My list" : "Find the next one"}</p>
@@ -340,6 +330,9 @@ export function SearchPage() {
                 tmdbId: movie.tmdbId,
                 mediaType: movie.mediaType,
               };
+              const meta = [movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
+                .filter(Boolean)
+                .join(" · ");
 
               return (
                 <article className="search-card" key={movie.key}>
@@ -348,7 +341,9 @@ export function SearchPage() {
                     className="search-card-open"
                     onClick={() => {
                       recordEvent("click", movie, eventPosition);
-                      setDialogNotice(null);
+                      setAddError(null);
+                      clearDialogNotice();
+                      openDialog();
                       setDetailMovie(movie);
                     }}
                     aria-label={`Details for ${movie.title}`}
@@ -363,21 +358,19 @@ export function SearchPage() {
                   <div className="search-card-body">
                     <h2 className="display">{movie.title}</h2>
                     <p className="search-meta">
-                      {[movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {meta}
+                      {movie.tmdbScore !== null ? (
+                        <>
+                          {" · "}TMDB <strong>{movie.tmdbScore.toFixed(1)}</strong>
+                        </>
+                      ) : null}
                     </p>
                     {movie.overview ? <p className="search-overview">{movie.overview}</p> : null}
-                    {movie.tmdbScore !== null ? (
-                      <p className="search-rating">
-                        TMDB <strong>{movie.tmdbScore.toFixed(1)}</strong>
-                      </p>
-                    ) : null}
                     {fromList ? (
                       <PersonalActions
                         variant="list"
                         movie={personalMovie}
-                        onWantAdded={() => handleCardPersonalWantAdded(movie, eventPosition)}
+                        onWantAdded={() => handleCardAdded(movie, eventPosition)}
                         suppressListError
                       />
                     ) : (
@@ -410,7 +403,7 @@ export function SearchPage() {
                         <PersonalActions
                           variant="card"
                           movie={personalMovie}
-                          onWantAdded={() => handleCardPersonalWantAdded(movie, eventPosition)}
+                          onWantAdded={() => handleCardAdded(movie, eventPosition)}
                         />
                       </>
                     )}
@@ -453,7 +446,12 @@ export function SearchPage() {
           movie={detailMovie}
           open={Boolean(detailMovie)}
           onOpenChange={handleDetailOpenChange}
-          onPersonalWantAdded={handleDialogPersonalWantAdded}
+          onPersonalWantAdded={() => {
+            if (detailMovie) {
+              handleDialogAdded(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
+            }
+          }}
+          onPersonalActionError={handleDialogError}
           personalNotice={dialogNotice}
         />
       ) : (
@@ -469,11 +467,18 @@ export function SearchPage() {
             if (!detailMovie) return;
             void handleAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined).then(
               (addedMovie) => {
-                if (addedMovie) setDetailMovie(null);
+                if (!addedMovie) return;
+                closeDialog();
+                setDetailMovie(null);
               },
             );
           }}
-          onPersonalWantAdded={handleDialogPersonalWantAdded}
+          onPersonalWantAdded={() => {
+            if (detailMovie) {
+              handleDialogAdded(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
+            }
+          }}
+          onPersonalActionError={handleDialogError}
           personalNotice={dialogNotice}
         />
       )}

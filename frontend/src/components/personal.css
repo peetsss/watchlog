@@ -80,7 +80,7 @@
 
 .personal-actions.is-list .personal-action-group {
   align-items: stretch;
-  gap: 8px;
+  gap: 6px;
 }
 
 .personal-actions.is-list .personal-action {
@@ -103,15 +103,14 @@
   color: var(--amber);
 }
 
-.personal-actions.is-list .personal-action.is-quiet {
-  flex: 1 1 0;
+.personal-actions.is-list .personal-action:not(.is-primary) {
   border-color: transparent;
   background: transparent;
   color: var(--muted);
   font-weight: 500;
 }
 
-.personal-actions.is-list .personal-action.is-quiet svg {
+.personal-actions.is-list .personal-action:not(.is-primary) svg {
   color: var(--muted-2);
 }
 
@@ -124,14 +123,14 @@
   }
 
   .personal-actions.is-list
-    .personal-action.is-quiet:hover:not(:disabled):not([aria-disabled="true"]) {
+    .personal-action:not(.is-primary):hover:not(:disabled):not([aria-disabled="true"]) {
     border-color: var(--border);
     background: rgba(244, 239, 230, 0.04);
     color: var(--text);
   }
 
   .personal-actions.is-list
-    .personal-action.is-quiet:hover:not(:disabled):not([aria-disabled="true"])
+    .personal-action:not(.is-primary):hover:not(:disabled):not([aria-disabled="true"])
     svg {
     color: var(--text-soft);
   }
@@ -163,10 +162,8 @@
   flex: 0 0 auto;
   min-height: 34px;
   padding: 0 11px;
-  border: 1px solid rgba(231, 180, 90, 0.4);
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: rgba(231, 180, 90, 0.09);
-  color: var(--amber);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -281,7 +278,40 @@
 }
 
 .search-card .personal-actions.is-list {
+  position: static;
   margin-top: auto;
+}
+
+.search-card .personal-actions.is-list .personal-action-group {
+  gap: 6px;
+}
+
+.search-card .personal-actions.is-list .personal-action {
+  position: relative;
+  z-index: 2;
+  padding: 0 6px;
+  gap: 4px;
+  font-size: 10.5px;
+}
+
+.search-card .personal-actions.is-list .personal-status-chip {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  height: 28px;
+  min-height: 0;
+  padding: 0 9px;
+  background: rgba(15, 16, 18, 0.82);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.search-card .personal-actions.is-list .personal-status-chip strong {
+  font-size: 14px;
 }
 
 .search-card .personal-actions.is-card .personal-action {
@@ -320,15 +350,45 @@
 }
 
 .search-detail-personal-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   margin: 10px 0 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(155, 179, 154, 0.32);
+  border-radius: 9px;
+  background: rgba(155, 179, 154, 0.09);
   color: var(--sage);
   font-size: 12px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 
 .search-detail-personal-notice:empty {
   margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.search-detail-personal-notice svg {
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.search-dialog-close.btn {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(244, 239, 230, 0.04);
+  min-height: 44px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .search-dialog-close.btn:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: rgba(244, 239, 230, 0.07);
+  }
 }
 
 @media (max-width: 1024px) {
@@ -348,5 +408,16 @@
 
   .personal-score-range {
     height: 44px;
+  }
+}
+
+@media (max-width: 380px) {
+  .search-card .personal-actions.is-list .personal-action-group {
+    gap: 5px;
+  }
+
+  .search-card .personal-actions.is-list .personal-action {
+    padding: 0 4px;
+    font-size: 10px;
   }
 }

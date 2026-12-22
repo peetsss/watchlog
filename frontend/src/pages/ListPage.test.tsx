@@ -87,6 +87,9 @@ describe("ListPage", () => {
       "/search?from=list",
     );
     expect(screen.queryByLabelText("Search titles to add to My list")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Nothing queued yet. Use Add a movie to search the catalog."),
+    ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\bfilms?\b/i);
 
     const summary = within(screen.getByLabelText("List summary"));

@@ -272,6 +272,7 @@ function ReelsSection({
 }) {
   const railRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
+  const [overflow, setOverflow] = useState(false);
   const headingId = `list-section-${sectionKey}`;
   const shelfId = `list-shelf-${sectionKey}`;
   const trimmedFilter = filterQuery.trim();
@@ -287,15 +288,18 @@ function ReelsSection({
   const syncEdges = useCallback(() => {
     const rail = railRef.current;
     if (!rail) return;
+    const hasOverflow = rail.scrollWidth > rail.clientWidth + 4;
+    setOverflow(hasOverflow);
     setEdges({
       left: rail.scrollLeft > 4,
-      right: rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 4,
+      right: hasOverflow && rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 4,
     });
   }, []);
 
   useLayoutEffect(() => {
     if (railItemCount === 0) {
       setEdges({ left: false, right: false });
+      setOverflow(false);
       return;
     }
     syncEdges();
@@ -392,7 +396,7 @@ function ReelsSection({
 
             <button
               type="button"
-              className="reels-see-all"
+              className={cx("reels-see-all", !overflow && !expanded && "is-ghost")}
               aria-expanded={expanded}
               aria-controls={shelfId}
               aria-label={expanded ? `Show less of ${title}` : `See all ${title} movies`}
@@ -407,7 +411,7 @@ function ReelsSection({
               )}
             </button>
 
-            {showRail ? (
+            {showRail && overflow ? (
               <div className="reels-arrows">
                 <button
                   type="button"
@@ -502,6 +506,7 @@ export function ListPage() {
   const wantCount = wantEntries.length;
   const seenCount = seenEntries.length;
   const watchedCount = watchedEntries.length;
+  const isEmpty = entries.length === 0;
 
   const sections: {
     sectionKey: SectionKey;
@@ -667,7 +672,7 @@ export function ListPage() {
   }
 
   return (
-    <div className="page-inner list-page reels-page">
+    <div className={cx("page-inner list-page reels-page", isEmpty && "is-empty")}>
       <header className="reels-head">
         <div className="reels-heading">
           <p className="eyebrow">Private to you</p>
@@ -703,7 +708,25 @@ export function ListPage() {
         </p>
       ) : null}
 
-      <div className="reels-sections">
+      <div className={cx("reels-sections", isEmpty && "is-empty-board")}>
+        {isEmpty ? (
+          <div className="reels-empty-intro">
+            <div className="reels-empty-motif" aria-hidden="true">
+              <span className="reels-ghost-poster" />
+              <span className="reels-ghost-poster" />
+              <span className="reels-ghost-poster" />
+            </div>
+            <div className="reels-empty-copy">
+              <p className="eyebrow">Your private reel</p>
+              <h2 className="display reels-empty-title">
+                A blank marquee, ready for its first movie.
+              </h2>
+              <p className="reels-empty-lede">
+                Add a movie to Want to watch, then mark it Seen and score it as you go.
+              </p>
+            </div>
+          </div>
+        ) : null}
         {sections.map((section) => (
           <ReelsSection
             key={section.sectionKey}

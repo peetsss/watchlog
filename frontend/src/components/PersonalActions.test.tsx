@@ -181,7 +181,7 @@ describe("PersonalActions", () => {
     const add = screen.getByRole("button", { name: "Add to Want to watch: Inception" });
     expect(add).toHaveClass("is-primary");
     expect(screen.getByRole("button", { name: "Mark seen: Inception" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Score Inception" })).toHaveClass("is-quiet");
+    expect(screen.getByRole("button", { name: "Score Inception" })).not.toHaveClass("is-primary");
     await userEvent.click(add);
 
     expect(mocks.setEntry).toHaveBeenCalledWith({
@@ -191,15 +191,27 @@ describe("PersonalActions", () => {
     expect(onWantAdded).toHaveBeenCalledOnce();
   });
 
-  it("does not notify when adding to Want to watch fails", async () => {
+  it("does not notify when adding to Want to watch fails and reports the error", async () => {
     const onWantAdded = vi.fn();
+    const onActionError = vi.fn();
     mocks.setEntry.mockRejectedValue(new ApiError("Could not save.", "server_error", 500));
-    render(<PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />);
+    render(
+      <PersonalActions
+        variant="list"
+        movie={movie}
+        onWantAdded={onWantAdded}
+        onActionError={onActionError}
+      />,
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "Add to Want to watch: Inception" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save.");
     expect(onWantAdded).not.toHaveBeenCalled();
+    expect(onActionError).toHaveBeenCalledWith("Could not save.");
+    const add = screen.getByRole("button", { name: "Add to Want to watch: Inception" });
+    expect(add).toHaveTextContent("Add to Want to watch");
+    expect(add).toHaveAttribute("aria-disabled", "false");
   });
 
   it("shows the Want state with forward actions in the list variant", () => {
@@ -250,7 +262,7 @@ describe("PersonalActions", () => {
     expect(screen.getByLabelText("Score for Inception")).toHaveValue("8.5");
   });
 
-  it("shows Adding… while a list-variant Want add is pending", async () => {
+  it("shows Adding… while pending and ignores repeat clicks", async () => {
     let resolveAdd: (() => void) | undefined;
     mocks.setEntry.mockImplementation(
       () =>
@@ -260,13 +272,34 @@ describe("PersonalActions", () => {
     );
     render(<PersonalActions variant="list" movie={movie} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Add to Want to watch: Inception" }));
-
     const add = screen.getByRole("button", { name: "Add to Want to watch: Inception" });
+    await userEvent.click(add);
+    await userEvent.click(add);
+
+    expect(mocks.setEntry).toHaveBeenCalledTimes(1);
     expect(add).toHaveAttribute("aria-disabled", "true");
     expect(add).toHaveTextContent("Adding…");
     resolveAdd?.();
     await waitFor(() => expect(add).toHaveTextContent("Add to Want to watch"));
+  });
+
+  it("shows Saving… while marking a list-variant entry seen", async () => {
+    let resolveSeen: (() => void) | undefined;
+    mocks.setEntry.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSeen = resolve;
+        }),
+    );
+    render(<PersonalActions variant="list" movie={movie} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Mark seen: Inception" }));
+
+    const seen = screen.getByRole("button", { name: "Mark seen: Inception" });
+    expect(seen).toBeDisabled();
+    expect(seen).toHaveTextContent("Saving…");
+    resolveSeen?.();
+    await waitFor(() => expect(seen).toHaveTextContent("Mark seen"));
   });
 
   it("does not notify the Want-added callback for Seen or Score actions", async () => {

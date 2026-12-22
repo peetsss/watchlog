@@ -1,4 +1,4 @@
-import { Bookmark, Eye, Loader2, Star } from "lucide-react";
+import { Bookmark, Eye, Star } from "lucide-react";
 import { useState } from "react";
 import { ApiError } from "../lib/api";
 import { usePersonalList, useSetPersonalEntry } from "../lib/api-personal";
@@ -8,6 +8,7 @@ import {
   type PersonalMovieTarget,
   personalEntryTarget,
 } from "../lib/model/personal";
+import { ListPersonalActionButtons } from "./ListPersonalActionButtons";
 import { PersonalScoreEditor } from "./PersonalScoreEditor";
 import "./personal.css";
 
@@ -15,11 +16,13 @@ export function PersonalActions({
   movie,
   variant = "panel",
   onWantAdded,
+  onActionError,
   suppressListError = false,
 }: {
   movie: PersonalMovieTarget & { title: string };
   variant?: "card" | "panel" | "list";
   onWantAdded?: () => void;
+  onActionError?: (message: string) => void;
   suppressListError?: boolean;
 }) {
   const listQuery = usePersonalList();
@@ -49,11 +52,12 @@ export function PersonalActions({
       setEditingScore(false);
       if (addingToWant) onWantAdded?.();
     } catch (updateError) {
-      setError(
+      const message =
         updateError instanceof ApiError
           ? updateError.message
-          : "Couldn't update your list. Try again.",
-      );
+          : "Couldn't update your list. Try again.";
+      setError(message);
+      onActionError?.(message);
     } finally {
       setPendingAction(null);
     }
@@ -79,42 +83,6 @@ export function PersonalActions({
     setEditingScore(true);
   };
 
-  const markSeenButton = (
-    <button
-      type="button"
-      className="personal-action"
-      disabled={unavailable}
-      aria-label={`Mark seen: ${movie.title}`}
-      onClick={() => void applyState("seen")}
-    >
-      {pendingAction === "seen" ? (
-        <>
-          <Loader2 className="spin" size={13} aria-hidden="true" />
-          <span>Saving…</span>
-        </>
-      ) : (
-        <>
-          <Eye size={13} aria-hidden="true" />
-          <span>Mark seen</span>
-        </>
-      )}
-    </button>
-  );
-
-  const scoreAction = (className: string) => (
-    <button
-      type="button"
-      className={cx("personal-action", className)}
-      disabled={unavailable}
-      aria-label={`Score ${movie.title}`}
-      aria-expanded={editingScore}
-      onClick={openScoreEditor}
-    >
-      <Star size={13} aria-hidden="true" />
-      <span>Score</span>
-    </button>
-  );
-
   return (
     <div
       className={cx(
@@ -130,74 +98,19 @@ export function PersonalActions({
         aria-busy={pending}
       >
         {listMode ? (
-          status === null ? (
-            <>
-              <button
-                type="button"
-                className="personal-action is-primary"
-                disabled={hardUnavailable}
-                aria-disabled={unavailable}
-                aria-label={`Add to Want to watch: ${movie.title}`}
-                onClick={() => void applyState("want_to_watch")}
-              >
-                {pendingAction === "want_to_watch" ? (
-                  <>
-                    <Loader2 className="spin" size={13} aria-hidden="true" />
-                    <span>Adding…</span>
-                  </>
-                ) : (
-                  <>
-                    <Bookmark size={13} aria-hidden="true" />
-                    <span>Add to Want to watch</span>
-                  </>
-                )}
-              </button>
-              {markSeenButton}
-              {scoreAction("is-quiet")}
-            </>
-          ) : status === "want_to_watch" ? (
-            <>
-              <button
-                type="button"
-                className="personal-action is-primary is-active"
-                aria-disabled="true"
-                aria-pressed="true"
-                aria-label={`In Want to watch: ${movie.title}`}
-              >
-                <Bookmark size={13} aria-hidden="true" />
-                <span>In Want to watch</span>
-              </button>
-              {markSeenButton}
-              {scoreAction("is-quiet")}
-            </>
-          ) : status === "seen" ? (
-            <>
-              <span className="personal-status-chip is-seen">
-                <Eye size={13} aria-hidden="true" />
-                <span>Seen</span>
-              </span>
-              {scoreAction("is-primary")}
-            </>
-          ) : (
-            <>
-              <span className="personal-status-chip is-watched">
-                <Star size={13} aria-hidden="true" />
-                <span>Watched</span>
-                {watchedScore !== null ? <strong>{watchedScore.toFixed(1)}</strong> : null}
-              </span>
-              <button
-                type="button"
-                className="personal-action is-primary"
-                disabled={unavailable}
-                aria-expanded={editingScore}
-                aria-label={scoreLabel}
-                onClick={openScoreEditor}
-              >
-                <Star size={13} aria-hidden="true" />
-                <span>Edit score</span>
-              </button>
-            </>
-          )
+          <ListPersonalActionButtons
+            title={movie.title}
+            status={status}
+            watchedScore={watchedScore}
+            pendingAction={pendingAction}
+            unavailable={unavailable}
+            hardUnavailable={hardUnavailable}
+            editingScore={editingScore}
+            scoreLabel={scoreLabel}
+            onWant={() => void applyState("want_to_watch")}
+            onSeen={() => void applyState("seen")}
+            onOpenScore={openScoreEditor}
+          />
         ) : (
           <>
             <button

@@ -209,10 +209,6 @@ try {
       .getAttribute("href")) === "/search?from=list",
   );
   const headerAddMovie = page.getByRole("link", { name: "Add a movie", exact: true });
-  check(
-    "My list header links to personal Search",
-    (await headerAddMovie.getAttribute("href")) === "/search?from=list",
-  );
   await headerAddMovie.click();
   await page.waitForURL(`${base}/search?from=list`, { timeout: 10_000 });
   const backToList = page.getByRole("link", { name: "Back to My list" });
@@ -715,8 +711,8 @@ try {
     scrollWidth: rail.scrollWidth,
   }));
   check(
-    "mobile rail arrows are disabled when the single-card shelf fits",
-    (await wantSection.getByRole("button", { name: "Scroll Want to watch right" }).isDisabled()) &&
+    "mobile shelf hides arrows when the single-card rail fits without overflow",
+    (await wantSection.locator(".reels-arrows").count()) === 0 &&
       mobileRailFits.scrollWidth <= mobileRailFits.clientWidth + 1,
     JSON.stringify(mobileRailFits),
   );
@@ -807,7 +803,6 @@ try {
   await assertTargets(page, "narrow phone My list controls are 44px targets", [
     ".reels-section-search",
     ".reels-see-all",
-    ".reels-arrow",
     ".personal-card-remove",
     ".personal-score-actions .btn",
   ]);
@@ -823,7 +818,6 @@ try {
     ".personal-card-remove",
     ".reels-section-search",
     ".reels-see-all",
-    ".reels-arrow",
     ".reels-add-link",
   ]);
   check(
