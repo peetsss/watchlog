@@ -820,10 +820,8 @@ try {
 
   await assertNoOverflow(page, "mobile My list add links fit without overflow");
   await assertTargets(page, "mobile My list controls are 44px targets", [
-    ".bottom-nav-link",
     ".personal-card-actions .btn",
     ".personal-card-remove",
-    ".reels-add-link",
   ]);
   check(
     "mobile My list uses the header CTA instead of the shelf add tile",

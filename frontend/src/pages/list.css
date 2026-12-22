@@ -606,7 +606,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: auto;
   min-width: 0;
   animation: reelsCardIn 240ms var(--ease-out) both;
   animation-delay: min(calc(var(--card-index, 0) * 24ms), 96ms);
@@ -720,6 +720,7 @@
 .reels-card-title {
   display: -webkit-box;
   overflow: hidden;
+  min-height: 2.1em;
   margin: 0 0 3px;
   color: var(--text);
   font-size: 21px;

@@ -760,11 +760,15 @@ describe("SearchPage", () => {
     resolveCard?.(entry);
     resolveDialog?.(entry);
 
-    await waitFor(() => expect(recordSearchEventMock).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(within(dialog).getByRole("status")).toHaveTextContent(
         "Added Inception to Want to watch.",
       ),
+    );
+    await waitFor(() =>
+      expect(
+        recordSearchEventMock.mock.calls.filter(([event]) => event.event_type === "add"),
+      ).toHaveLength(1),
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(showToastMock).not.toHaveBeenCalled();
@@ -873,6 +877,37 @@ describe("SearchPage", () => {
       ),
     );
     expect(showToastMock).toHaveBeenCalledWith("Added Inception to Want to watch.");
+  });
+
+  it("notifies and records analytics when Seen moves to Want again later on the same Search page", async () => {
+    const movie = movieSummary({ id: 1, tmdb_id: 27205, title: "Inception" });
+    personalEntriesState.current = [personalView({ movie, status: "seen" })];
+    const { rerender } = renderWithProviders(<SearchPage />, {
+      route: "/search?group=group-1",
+    });
+    await search();
+
+    await userEvent.click(screen.getByRole("button", { name: "Add Inception to Want to watch" }));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
+
+    personalEntriesState.current = [personalView({ movie, status: "want_to_watch" })];
+    rerender(<SearchPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Mark Inception as seen" }));
+    await waitFor(() =>
+      expect(setPersonalEntry).toHaveBeenLastCalledWith({
+        target: { movieId: 1 },
+        status: "seen",
+      }),
+    );
+
+    personalEntriesState.current = [personalView({ movie, status: "seen" })];
+    rerender(<SearchPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Add Inception to Want to watch" }));
+
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(2));
+    expect(
+      recordSearchEventMock.mock.calls.filter(([event]) => event.event_type === "add"),
+    ).toHaveLength(2);
   });
 
   it("shows the list query error inside a list-mode dialog", async () => {
@@ -988,12 +1023,9 @@ describe("SearchPage", () => {
     const secondDialog = await screen.findByRole("dialog");
     rejectAdd?.(new ApiError("Couldn't add.", "server_error", 500));
 
-    await waitFor(() =>
-      expect(document.querySelector(".search-add-error")).toHaveTextContent("Couldn't add."),
-    );
     expect(within(secondDialog).queryByRole("alert")).not.toBeInTheDocument();
     await userEvent.click(within(secondDialog).getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't add.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add.");
   });
 
   it("defers a toast when a closed dialog add resolves after reopening the same movie", async () => {
@@ -1054,12 +1086,9 @@ describe("SearchPage", () => {
     const reopenedDialog = await screen.findByRole("dialog");
     rejectAdd?.(new ApiError("Couldn't add.", "server_error", 500));
 
-    await waitFor(() =>
-      expect(document.querySelector(".search-add-error")).toHaveTextContent("Couldn't add."),
-    );
     expect(within(reopenedDialog).queryByRole("alert")).not.toBeInTheDocument();
     await userEvent.click(within(reopenedDialog).getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't add.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add.");
   });
 
   it("shows the dialog notice when a card add resolves for the open dialog movie", async () => {
@@ -1115,5 +1144,77 @@ describe("SearchPage", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(showToastMock).toHaveBeenCalledWith("Added Inception to Want to watch.");
+  });
+
+  it("flushes a queued toast when Search unmounts with a dialog open", async () => {
+    let resolveCard: ((value: unknown) => void) | undefined;
+    setPersonalEntry.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCard = resolve;
+        }),
+    );
+    const { unmount } = renderWithProviders(<SearchPage />, { route: "/search?from=list" });
+    await search();
+    await userEvent.click(screen.getByRole("button", { name: "Add to Want to watch: Inception" }));
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception Series" }));
+    await screen.findByRole("dialog");
+    resolveCard?.(wantEntry());
+
+    await waitFor(() =>
+      expect(recordSearchEventMock).toHaveBeenCalledWith(
+        expect.objectContaining({ event_type: "add", movie_id: 1 }),
+      ),
+    );
+    expect(showToastMock).not.toHaveBeenCalled();
+
+    unmount();
+    expect(showToastMock).toHaveBeenCalledWith("Added Inception to Want to watch.");
+  });
+
+  it("shows a toast when a dialog add resolves after Search unmounts", async () => {
+    let resolveAdd: ((value: unknown) => void) | undefined;
+    setPersonalEntry.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAdd = resolve;
+        }),
+    );
+    const { unmount } = renderWithProviders(<SearchPage />, { route: "/search?from=list" });
+    await search();
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Add to Want to watch: Inception" }),
+    );
+
+    unmount();
+    resolveAdd?.(wantEntry());
+
+    await waitFor(() =>
+      expect(showToastMock).toHaveBeenCalledWith("Added Inception to Want to watch."),
+    );
+  });
+
+  it("shows an error toast when a dialog add fails after Search unmounts", async () => {
+    let rejectAdd: ((reason?: unknown) => void) | undefined;
+    setPersonalEntry.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectAdd = reject;
+        }),
+    );
+    const { unmount } = renderWithProviders(<SearchPage />, { route: "/search?from=list" });
+    await search();
+    await userEvent.click(screen.getByRole("button", { name: "Details for Inception" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Add to Want to watch: Inception" }),
+    );
+
+    unmount();
+    rejectAdd?.(new ApiError("Couldn't add.", "server_error", 500));
+
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith("Couldn't add."));
   });
 });

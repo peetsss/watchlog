@@ -6,6 +6,7 @@ import { cx } from "../lib/cx";
 import {
   findPersonalEntry,
   type PersonalMovieTarget,
+  type PersonalStatus,
   personalEntryTarget,
 } from "../lib/model/personal";
 import { ListPersonalActionButtons } from "./ListPersonalActionButtons";
@@ -17,12 +18,14 @@ export function PersonalActions({
   variant = "panel",
   onWantAdded,
   onActionError,
+  onStatusCommitted,
   suppressListError = false,
 }: {
   movie: PersonalMovieTarget & { title: string };
   variant?: "card" | "panel" | "list";
   onWantAdded?: () => void;
   onActionError?: (message: string) => void;
+  onStatusCommitted?: (status: PersonalStatus) => void;
   suppressListError?: boolean;
 }) {
   const listQuery = usePersonalList();
@@ -51,6 +54,7 @@ export function PersonalActions({
       await setEntry.mutateAsync({ target, status: nextStatus });
       setEditingScore(false);
       if (addingToWant) onWantAdded?.();
+      onStatusCommitted?.(nextStatus);
     } catch (updateError) {
       const message =
         updateError instanceof ApiError
@@ -71,6 +75,7 @@ export function PersonalActions({
     setError(null);
     await setEntry.mutateAsync({ target, status: "watched", score });
     setEditingScore(false);
+    onStatusCommitted?.("watched");
   };
 
   const scoreLabel =

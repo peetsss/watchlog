@@ -1,5 +1,6 @@
 import { Check, Loader2, Plus, Star } from "lucide-react";
 import type { GroupSummaryView, MovieSearchView } from "../lib/adapters";
+import type { PersonalStatus } from "../lib/model/personal";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 import { MoviePoster } from "./MoviePoster";
@@ -11,6 +12,7 @@ type SearchMovieDialogBase = {
   onOpenChange: (open: boolean) => void;
   onPersonalWantAdded?: () => void;
   onPersonalActionError?: (message: string) => void;
+  onPersonalStatusCommitted?: (status: PersonalStatus) => void;
   personalNotice?: string | null;
 };
 
@@ -105,6 +107,7 @@ export function SearchMovieDialog(props: SearchMovieDialogProps) {
           }}
           onWantAdded={onPersonalWantAdded}
           onActionError={props.onPersonalActionError}
+          onStatusCommitted={props.onPersonalStatusCommitted}
         />
         <p className="search-detail-personal-notice" role="status" aria-live="polite">
           {personalNotice ? (

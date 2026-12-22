@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { MoviePoster } from "../components/MoviePoster";
@@ -40,7 +40,6 @@ export function SearchPage() {
   const [addError, setAddError] = useState<string | null>(null);
   const [detailMovie, setDetailMovie] = useState<MovieSearchView | null>(null);
   const [dialogSession, setDialogSession] = useState(0);
-  const dialogSessionRef = useRef(0);
 
   const groups = groupsQuery.data ?? [];
   const debouncedQuery = useDebouncedValue(query.trim(), 350);
@@ -127,6 +126,7 @@ export function SearchPage() {
     handleCardAdded,
     handleDialogAdded,
     handleDialogError,
+    handleStatusCommitted,
     openDialog,
     closeDialog,
   } = useSearchPersonalAdds({
@@ -146,10 +146,7 @@ export function SearchPage() {
   };
 
   const openDetailDialog = (movie: MovieSearchView) => {
-    const session = dialogSessionRef.current + 1;
-    dialogSessionRef.current = session;
-    setDialogSession(session);
-    openDialog(session, movie.key);
+    setDialogSession(openDialog(movie.key));
     setDetailMovie(movie);
   };
 
@@ -168,6 +165,9 @@ export function SearchPage() {
     },
     onPersonalActionError: (message: string) => {
       if (detailMovie) handleDialogError(message, dialogSession);
+    },
+    onPersonalStatusCommitted: (status: Parameters<typeof handleStatusCommitted>[1]) => {
+      if (detailMovie) handleStatusCommitted(detailMovie.key, status);
     },
     personalNotice: dialogNotice,
   };
@@ -401,6 +401,7 @@ export function SearchPage() {
                         variant="list"
                         movie={personalMovie}
                         onWantAdded={() => handleCardAdded(movie, eventPosition)}
+                        onStatusCommitted={(status) => handleStatusCommitted(movie.key, status)}
                         suppressListError
                       />
                     ) : (
@@ -434,6 +435,7 @@ export function SearchPage() {
                           variant="card"
                           movie={personalMovie}
                           onWantAdded={() => handleCardAdded(movie, eventPosition)}
+                          onStatusCommitted={(status) => handleStatusCommitted(movie.key, status)}
                         />
                       </>
                     )}
