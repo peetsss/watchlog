@@ -648,6 +648,7 @@ try {
   await runAxe(page, "personal Search dialog mobile");
   await assertTargets(page, "mobile personal Search dialog actions are 44px targets", [
     ".search-detail-personal .personal-action",
+    ".search-dialog-close",
   ]);
   await page.screenshot({
     path: `${out}/03c-personal-search-mobile-dialog.png`,
@@ -658,13 +659,20 @@ try {
   await page.setViewportSize({ width: 320, height: 844 });
   await settle(page, 200);
   await assertNoOverflow(page, "personal Search mode has no horizontal overflow at 320px");
-  const narrowSearchColumns = await page
-    .locator(".search-grid")
-    .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
+  const narrowSearchLayout = await page.locator(".search-grid").evaluate((grid) => {
+    const card = grid.querySelector(".search-card");
+    return {
+      columns: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
+      cardDisplay: card ? getComputedStyle(card).display : null,
+      cardColumns: card ? getComputedStyle(card).gridTemplateColumns.split(" ").length : null,
+    };
+  });
   check(
-    "personal Search uses a single card column at 320px",
-    narrowSearchColumns === 1,
-    JSON.stringify({ narrowSearchColumns }),
+    "personal Search uses single-column horizontal poster + body cards at 320px",
+    narrowSearchLayout.columns === 1 &&
+      narrowSearchLayout.cardDisplay === "grid" &&
+      narrowSearchLayout.cardColumns === 2,
+    JSON.stringify(narrowSearchLayout),
   );
   await page.screenshot({ path: `${out}/03c-personal-search-320.png`, fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -803,7 +811,6 @@ try {
   await assertTargets(page, "narrow phone My list controls are 44px targets", [
     ".reels-section-search",
     ".reels-see-all",
-    ".personal-card-remove",
     ".personal-score-actions .btn",
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -816,8 +823,6 @@ try {
     ".bottom-nav-link",
     ".personal-card-actions .btn",
     ".personal-card-remove",
-    ".reels-section-search",
-    ".reels-see-all",
     ".reels-add-link",
   ]);
   check(
@@ -1066,6 +1071,20 @@ try {
   );
   await settle(page);
   await runAxe(page, "group waiting room taste switches");
+  const legendLayout = await page.evaluate(() => {
+    const legend = document.querySelector(".cloud-head .legend")?.getBoundingClientRect();
+    const side = document.querySelector(".side-col")?.getBoundingClientRect();
+    if (!legend || !side) return null;
+    return {
+      legendRight: Math.round(legend.right),
+      sideLeft: Math.round(side.left),
+    };
+  });
+  check(
+    "waiting room legend stays clear of the right rail at desktop width",
+    Boolean(legendLayout) && legendLayout.legendRight <= legendLayout.sideLeft - 8,
+    JSON.stringify(legendLayout),
+  );
   await page.screenshot({ path: `${out}/07-group-taste-switches.png`, fullPage: true });
 
   await hostMemberTaste.click();

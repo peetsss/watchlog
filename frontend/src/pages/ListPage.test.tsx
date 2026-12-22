@@ -31,10 +31,6 @@ vi.mock("../state/Toast", () => ({
   useToast: () => ({ showToast: mocks.showToast }),
 }));
 
-vi.mock("../lib/useDebouncedValue", () => ({
-  useDebouncedValue: (value: string) => value,
-}));
-
 import { ApiError } from "../lib/api";
 import { type PersonalEntryView, personalEntryToView } from "../lib/model/personal";
 import { movieSummary, personalEntry } from "../test/fixtures";
@@ -454,6 +450,66 @@ describe("ListPage", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("shows shelf arrows only on overflow and tracks the rail edges", async () => {
+    mocks.list.current = {
+      ...defaultList(),
+      data: [
+        view({
+          id: 1,
+          movie: movieSummary({ id: 1, tmdb_id: 27205, title: "Inception" }),
+          status: "want_to_watch",
+        }),
+        view({
+          id: 2,
+          movie: movieSummary({ id: 2, tmdb_id: 155, title: "The Dark Knight" }),
+          status: "want_to_watch",
+        }),
+      ],
+    };
+    renderWithProviders(<ListPage />);
+    const wantRegion = screen.getByRole("region", { name: "Want to watch" });
+    const seeAll = within(wantRegion).getByRole("button", { name: "See all Want to watch movies" });
+    expect(seeAll).toHaveClass("is-ghost");
+    expect(
+      within(wantRegion).queryByRole("button", { name: "Scroll Want to watch right" }),
+    ).not.toBeInTheDocument();
+
+    const rail = wantRegion.querySelector(".reels-rail") as HTMLDivElement;
+    let scrollLeft = 0;
+    Object.defineProperty(rail, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(rail, "scrollWidth", { configurable: true, value: 900 });
+    Object.defineProperty(rail, "scrollLeft", {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (value: number) => {
+        scrollLeft = value;
+      },
+    });
+    const scrollBy = vi.fn();
+    Object.defineProperty(rail, "scrollBy", { configurable: true, value: scrollBy });
+    fireEvent(window, new Event("resize"));
+
+    const left = await within(wantRegion).findByRole("button", {
+      name: "Scroll Want to watch left",
+    });
+    const right = within(wantRegion).getByRole("button", { name: "Scroll Want to watch right" });
+    expect(left).toBeDisabled();
+    expect(right).toBeEnabled();
+    expect(seeAll).not.toHaveClass("is-ghost");
+
+    await userEvent.click(right);
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
+
+    scrollLeft = 120;
+    fireEvent.scroll(rail);
+    await waitFor(() => expect(left).toBeEnabled());
+    expect(right).toBeEnabled();
+
+    scrollLeft = 500;
+    fireEvent.scroll(rail);
+    await waitFor(() => expect(right).toBeDisabled());
   });
 
   it("scores seen entries inline and moves them to watched", async () => {

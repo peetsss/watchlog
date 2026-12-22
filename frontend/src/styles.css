@@ -5161,7 +5161,7 @@ body.has-open-overlay .toast {
 }
 
 @media (max-width: 360px) {
-  .search-grid {
+  .search-page.is-list-mode .search-grid {
     grid-template-columns: 1fr;
   }
 

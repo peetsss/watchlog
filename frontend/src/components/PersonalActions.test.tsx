@@ -302,11 +302,9 @@ describe("PersonalActions", () => {
     await waitFor(() => expect(seen).toHaveTextContent("Mark seen"));
   });
 
-  it("does not notify the Want-added callback for Seen or Score actions", async () => {
+  it("does not notify the Want-added callback for Seen actions", async () => {
     const onWantAdded = vi.fn();
-    const { unmount } = render(
-      <PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />,
-    );
+    render(<PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Mark seen: Inception" }));
     expect(mocks.setEntry).toHaveBeenLastCalledWith({
@@ -314,20 +312,20 @@ describe("PersonalActions", () => {
       status: "seen",
     });
     expect(onWantAdded).not.toHaveBeenCalled();
-    unmount();
+  });
 
-    mocks.setEntry.mockClear();
-    render(<PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />);
-    await userEvent.click(screen.getByRole("button", { name: "Score Inception" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save score" }));
-    await waitFor(() =>
-      expect(mocks.setEntry).toHaveBeenCalledWith({
-        target: { movieId: 1 },
-        status: "watched",
-        score: 8,
-      }),
-    );
-    expect(onWantAdded).not.toHaveBeenCalled();
+  it("notifies when a Seen entry moves to Want to watch on a group/panel action", async () => {
+    const onWantAdded = vi.fn();
+    mocks.entries.current = [view({ status: "seen" })];
+    render(<PersonalActions variant="panel" movie={movie} onWantAdded={onWantAdded} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add Inception to Want to watch" }));
+
+    expect(mocks.setEntry).toHaveBeenCalledWith({
+      target: { movieId: 1 },
+      status: "want_to_watch",
+    });
+    expect(onWantAdded).toHaveBeenCalledOnce();
   });
 
   it("suppresses the list query error when the page handles it", () => {

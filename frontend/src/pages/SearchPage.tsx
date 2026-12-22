@@ -122,7 +122,6 @@ export function SearchPage() {
 
   const {
     dialogNotice,
-    clearDialogNotice,
     handleCardAdded,
     handleDialogAdded,
     handleDialogError,
@@ -342,8 +341,7 @@ export function SearchPage() {
                     onClick={() => {
                       recordEvent("click", movie, eventPosition);
                       setAddError(null);
-                      clearDialogNotice();
-                      openDialog();
+                      openDialog(movie.key);
                       setDetailMovie(movie);
                     }}
                     aria-label={`Details for ${movie.title}`}
@@ -451,7 +449,9 @@ export function SearchPage() {
               handleDialogAdded(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
             }
           }}
-          onPersonalActionError={handleDialogError}
+          onPersonalActionError={(message) => {
+            if (detailMovie) handleDialogError(message, detailMovie.key);
+          }}
           personalNotice={dialogNotice}
         />
       ) : (
@@ -478,7 +478,9 @@ export function SearchPage() {
               handleDialogAdded(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
             }
           }}
-          onPersonalActionError={handleDialogError}
+          onPersonalActionError={(message) => {
+            if (detailMovie) handleDialogError(message, detailMovie.key);
+          }}
           personalNotice={dialogNotice}
         />
       )}

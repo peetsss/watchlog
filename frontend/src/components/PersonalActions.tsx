@@ -45,7 +45,7 @@ export function PersonalActions({
   const applyState = async (nextStatus: "want_to_watch" | "seen") => {
     if (!target || unavailable || pendingAction !== null) return;
     setError(null);
-    const addingToWant = nextStatus === "want_to_watch" && status === null;
+    const addingToWant = nextStatus === "want_to_watch" && status !== "want_to_watch";
     setPendingAction(nextStatus);
     try {
       await setEntry.mutateAsync({ target, status: nextStatus });
