@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MovieSearchView } from "../lib/adapters";
 
 export function useSearchPersonalAdds({
@@ -11,9 +11,23 @@ export function useSearchPersonalAdds({
   setError: (message: string | null) => void;
 }) {
   const recordedRef = useRef<Set<string>>(new Set());
-  const dialogMovieKeyRef = useRef<string | null>(null);
+  const activeDialogRef = useRef<{ session: number; movieKey: string } | null>(null);
   const pendingToastsRef = useRef<string[]>([]);
+  const notifyRef = useRef(notify);
   const [dialogNotice, setDialogNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    notifyRef.current = notify;
+  }, [notify]);
+
+  useEffect(
+    () => () => {
+      const pending = pendingToastsRef.current;
+      pendingToastsRef.current = [];
+      for (const message of pending) notifyRef.current(message);
+    },
+    [],
+  );
 
   const recordPersonalAdd = (movie: MovieSearchView, position?: number): boolean => {
     if (recordedRef.current.has(movie.key)) return false;
@@ -23,11 +37,12 @@ export function useSearchPersonalAdds({
   };
 
   const notifyOrDefer = (movieKey: string, message: string) => {
-    if (dialogMovieKeyRef.current === movieKey) {
+    const active = activeDialogRef.current;
+    if (active?.movieKey === movieKey) {
       setDialogNotice(message);
       return;
     }
-    if (dialogMovieKeyRef.current) {
+    if (active) {
       pendingToastsRef.current.push(message);
       return;
     }
@@ -40,24 +55,38 @@ export function useSearchPersonalAdds({
     notifyOrDefer(movie.key, `Added ${movie.title} to Want to watch.`);
   };
 
-  const handleDialogAdded = (movie: MovieSearchView, position?: number) => {
+  const handleDialogAdded = (
+    movie: MovieSearchView,
+    position: number | undefined,
+    session: number,
+  ) => {
     recordPersonalAdd(movie, position);
     setError(null);
-    notifyOrDefer(movie.key, `Added ${movie.title} to Want to watch.`);
+    const message = `Added ${movie.title} to Want to watch.`;
+    const active = activeDialogRef.current;
+    if (active?.session === session) {
+      setDialogNotice(message);
+      return;
+    }
+    if (active) {
+      pendingToastsRef.current.push(message);
+      return;
+    }
+    notify(message);
   };
 
-  const handleDialogError = (message: string, movieKey: string) => {
-    if (dialogMovieKeyRef.current === movieKey) return;
+  const handleDialogError = (message: string, session: number) => {
+    if (activeDialogRef.current?.session === session) return;
     setError(message);
   };
 
-  const openDialog = (movieKey: string) => {
-    dialogMovieKeyRef.current = movieKey;
+  const openDialog = (session: number, movieKey: string) => {
+    activeDialogRef.current = { session, movieKey };
     setDialogNotice(null);
   };
 
   const closeDialog = () => {
-    dialogMovieKeyRef.current = null;
+    activeDialogRef.current = null;
     setDialogNotice(null);
     const pending = pendingToastsRef.current;
     pendingToastsRef.current = [];

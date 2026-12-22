@@ -314,6 +314,23 @@ describe("PersonalActions", () => {
     expect(onWantAdded).not.toHaveBeenCalled();
   });
 
+  it("does not notify the Want-added callback when saving a score", async () => {
+    const onWantAdded = vi.fn();
+    render(<PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Score Inception" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save score" }));
+
+    await waitFor(() =>
+      expect(mocks.setEntry).toHaveBeenCalledWith({
+        target: { movieId: 1 },
+        status: "watched",
+        score: 8,
+      }),
+    );
+    expect(onWantAdded).not.toHaveBeenCalled();
+  });
+
   it("notifies when a Seen entry moves to Want to watch on a group/panel action", async () => {
     const onWantAdded = vi.fn();
     mocks.entries.current = [view({ status: "seen" })];

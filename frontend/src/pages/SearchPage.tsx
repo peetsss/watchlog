@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { MoviePoster } from "../components/MoviePoster";
@@ -39,6 +39,8 @@ export function SearchPage() {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [detailMovie, setDetailMovie] = useState<MovieSearchView | null>(null);
+  const [dialogSession, setDialogSession] = useState(0);
+  const dialogSessionRef = useRef(0);
 
   const groups = groupsQuery.data ?? [];
   const debouncedQuery = useDebouncedValue(query.trim(), 350);
@@ -133,10 +135,41 @@ export function SearchPage() {
     setError: setAddError,
   });
 
-  const handleDetailOpenChange = (open: boolean) => {
-    if (open) return;
+  const closeDetailDialog = () => {
     closeDialog();
     setDetailMovie(null);
+    setDialogSession(0);
+  };
+
+  const handleDetailOpenChange = (open: boolean) => {
+    if (!open) closeDetailDialog();
+  };
+
+  const openDetailDialog = (movie: MovieSearchView) => {
+    const session = dialogSessionRef.current + 1;
+    dialogSessionRef.current = session;
+    setDialogSession(session);
+    openDialog(session, movie.key);
+    setDetailMovie(movie);
+  };
+
+  const dialogBaseProps = {
+    movie: detailMovie,
+    open: Boolean(detailMovie),
+    onOpenChange: handleDetailOpenChange,
+    onPersonalWantAdded: () => {
+      if (detailMovie) {
+        handleDialogAdded(
+          detailMovie,
+          detailPosition >= 0 ? detailPosition : undefined,
+          dialogSession,
+        );
+      }
+    },
+    onPersonalActionError: (message: string) => {
+      if (detailMovie) handleDialogError(message, dialogSession);
+    },
+    personalNotice: dialogNotice,
   };
 
   const searchError = search.error instanceof ApiError ? search.error : null;
@@ -341,8 +374,7 @@ export function SearchPage() {
                     onClick={() => {
                       recordEvent("click", movie, eventPosition);
                       setAddError(null);
-                      openDialog(movie.key);
-                      setDetailMovie(movie);
+                      openDetailDialog(movie);
                     }}
                     aria-label={`Details for ${movie.title}`}
                   />
@@ -439,49 +471,22 @@ export function SearchPage() {
       ) : null}
 
       {fromList ? (
-        <SearchMovieDialog
-          mode="list"
-          movie={detailMovie}
-          open={Boolean(detailMovie)}
-          onOpenChange={handleDetailOpenChange}
-          onPersonalWantAdded={() => {
-            if (detailMovie) {
-              handleDialogAdded(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
-            }
-          }}
-          onPersonalActionError={(message) => {
-            if (detailMovie) handleDialogError(message, detailMovie.key);
-          }}
-          personalNotice={dialogNotice}
-        />
+        <SearchMovieDialog mode="list" {...dialogBaseProps} />
       ) : (
         <SearchMovieDialog
           mode="group"
-          movie={detailMovie}
+          {...dialogBaseProps}
           group={targetGroup ?? null}
           added={detailMovie ? isAdded(detailMovie) : false}
           pending={detailMovie ? pendingKey === detailMovie.key : false}
-          open={Boolean(detailMovie)}
-          onOpenChange={handleDetailOpenChange}
           onAdd={() => {
             if (!detailMovie) return;
             void handleAdd(detailMovie, detailPosition >= 0 ? detailPosition : undefined).then(
               (addedMovie) => {
-                if (!addedMovie) return;
-                closeDialog();
-                setDetailMovie(null);
+                if (addedMovie) closeDetailDialog();
               },
             );
           }}
-          onPersonalWantAdded={() => {
-            if (detailMovie) {
-              handleDialogAdded(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
-            }
-          }}
-          onPersonalActionError={(message) => {
-            if (detailMovie) handleDialogError(message, detailMovie.key);
-          }}
-          personalNotice={dialogNotice}
         />
       )}
     </div>
