@@ -10,17 +10,21 @@ export function SearchMovieDialog({
   group,
   added,
   pending,
+  listMode = false,
   open,
   onOpenChange,
   onAdd,
+  onPersonalWantAdded,
 }: {
   movie: MovieSearchView | null;
   group: GroupSummaryView | null;
   added: boolean;
   pending: boolean;
+  listMode?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: () => void;
+  onPersonalWantAdded?: () => void;
 }) {
   if (!movie) return null;
 
@@ -37,21 +41,23 @@ export function SearchMovieDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Close
           </Button>
-          <Button onClick={onAdd} disabled={added || pending || !group}>
-            {pending ? (
-              <>
-                <Loader2 className="spin" size={15} /> Adding…
-              </>
-            ) : added ? (
-              <>
-                <Check size={15} /> Added
-              </>
-            ) : (
-              <>
-                <Plus size={15} /> Add to {group?.name ?? "group"}
-              </>
-            )}
-          </Button>
+          {!listMode ? (
+            <Button onClick={onAdd} disabled={added || pending || !group}>
+              {pending ? (
+                <>
+                  <Loader2 className="spin" size={15} /> Adding…
+                </>
+              ) : added ? (
+                <>
+                  <Check size={15} /> Added
+                </>
+              ) : (
+                <>
+                  <Plus size={15} /> Add to {group?.name ?? "group"}
+                </>
+              )}
+            </Button>
+          ) : null}
         </>
       }
     >
@@ -67,20 +73,24 @@ export function SearchMovieDialog({
             </p>
           ) : null}
           <p className="search-detail-overview">
-            {movie.overview || "No synopsis yet. Add it to a watchlist to load the full details."}
+            {movie.overview ||
+              (listMode
+                ? "No synopsis yet. Add it to My list to load the full details."
+                : "No synopsis yet. Add it to a watchlist to load the full details.")}
           </p>
         </div>
       </div>
       <div className="search-detail-personal">
         <p className="search-detail-personal-label">My list</p>
         <PersonalActions
-          variant="panel"
+          variant={listMode ? "list" : "panel"}
           movie={{
             title: movie.title,
             movieId: movie.movieId,
             tmdbId: movie.tmdbId,
             mediaType: movie.mediaType,
           }}
+          onWantAdded={onPersonalWantAdded}
         />
       </div>
     </Modal>

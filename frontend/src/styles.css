@@ -1993,7 +1993,7 @@ button {
 }
 
 .filter-chip.is-active .chip-count {
-  color: rgba(231, 180, 90, 0.65);
+  color: var(--amber);
 }
 
 .results-head {

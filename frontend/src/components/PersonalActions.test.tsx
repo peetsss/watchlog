@@ -173,4 +173,75 @@ describe("PersonalActions", () => {
 
     expect(screen.getByRole("button", { name: /Edit score for Remote Series/ })).toBeVisible();
   });
+
+  it("adds from the list variant and notifies after a new Want add succeeds", async () => {
+    const onWantAdded = vi.fn();
+    render(<PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />);
+
+    const add = screen.getByRole("button", { name: "Add to Want to watch: Inception" });
+    expect(add).toHaveClass("is-primary");
+    expect(screen.getByRole("button", { name: "Mark seen: Inception" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Score Inception" })).toBeEnabled();
+    await userEvent.click(add);
+
+    expect(mocks.setEntry).toHaveBeenCalledWith({
+      target: { movieId: 1 },
+      status: "want_to_watch",
+    });
+    expect(onWantAdded).toHaveBeenCalledOnce();
+  });
+
+  it("does not notify when adding to Want to watch fails", async () => {
+    const onWantAdded = vi.fn();
+    mocks.setEntry.mockRejectedValue(new ApiError("Could not save.", "server_error", 500));
+    render(<PersonalActions variant="list" movie={movie} onWantAdded={onWantAdded} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add to Want to watch: Inception" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save.");
+    expect(onWantAdded).not.toHaveBeenCalled();
+  });
+
+  it("shows the Want state with forward actions in the list variant", () => {
+    mocks.entries.current = [view({ status: "want_to_watch" })];
+    render(<PersonalActions variant="list" movie={movie} />);
+
+    expect(screen.getByRole("button", { name: "In Want to watch: Inception" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Mark seen: Inception" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Score Inception" })).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Add to Want to watch: Inception" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows Seen as a status and Score as the primary action in the list variant", async () => {
+    mocks.entries.current = [view({ status: "seen" })];
+    render(<PersonalActions variant="list" movie={movie} />);
+
+    expect(screen.getByText("Seen")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add to Want to watch: Inception" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark seen: Inception" })).not.toBeInTheDocument();
+    const score = screen.getByRole("button", { name: "Score Inception" });
+    expect(score).toHaveClass("is-primary");
+    await userEvent.click(score);
+    expect(screen.getByLabelText("Score for Inception")).toBeInTheDocument();
+  });
+
+  it("protects a Watched entry by showing only status and Edit score in the list variant", async () => {
+    mocks.entries.current = [view({ status: "watched", score: 8.5 })];
+    render(<PersonalActions variant="list" movie={movie} />);
+
+    expect(screen.getByText("Watched")).toBeInTheDocument();
+    expect(screen.getByText("8.5")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add to Want to watch: Inception" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark seen: Inception" })).not.toBeInTheDocument();
+    const edit = screen.getByRole("button", { name: "Edit score for Inception: 8.5" });
+    expect(edit).toHaveClass("is-primary");
+    await userEvent.click(edit);
+    expect(screen.getByLabelText("Score for Inception")).toHaveValue("8.5");
+  });
 });

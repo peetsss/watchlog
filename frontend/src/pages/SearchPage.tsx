@@ -27,7 +27,8 @@ export function SearchPage() {
   const groupsQuery = useGroupList();
   const { showToast } = useToast();
   const [params] = useSearchParams();
-  const requestedGroup = params.get("group");
+  const fromList = params.get("from") === "list";
+  const requestedGroup = fromList ? null : params.get("group");
   const [query, setQuery] = useState("");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [yearInput, setYearInput] = useState("");
@@ -56,7 +57,7 @@ export function SearchPage() {
   });
 
   const targetGroup = groups.find((group) => group.id === targetGroupId);
-  const watchlist = useGroupWatchlist(targetGroup?.id);
+  const watchlist = useGroupWatchlist(fromList ? undefined : targetGroup?.id);
 
   const results = search.data ?? [];
   const filtered = useMemo(
@@ -113,6 +114,11 @@ export function SearchPage() {
     }
   };
 
+  const handlePersonalWantAdded = (movie: MovieSearchView, position?: number) => {
+    recordEvent("add", movie, position);
+    showToast(`Added ${movie.title} to Want to watch.`);
+  };
+
   const searchError = search.error instanceof ApiError ? search.error : null;
   const detailPosition = detailMovie
     ? results.findIndex((result) => result.key === detailMovie.key)
@@ -122,12 +128,18 @@ export function SearchPage() {
     <div className="page-inner search-page">
       <header className="page-head">
         <div>
-          <p className="eyebrow">Find the next one</p>
+          <p className="eyebrow">{fromList ? "Add to My list" : "Find the next one"}</p>
           <h1 className="display page-title">Search</h1>
           <p className="lede page-lede">
-            Look something up, then drop it straight into a watchlist.
+            {fromList
+              ? "Find a movie or series to save to Want to watch."
+              : "Look something up, then drop it straight into a watchlist."}
           </p>
-          {requestedGroup && targetGroup ? (
+          {fromList ? (
+            <Link to="/list" className="text-link search-back-link">
+              <ArrowLeft size={13} /> Back to My list
+            </Link>
+          ) : requestedGroup && targetGroup ? (
             <Link to={`/groups/${targetGroup.id}`} className="text-link search-back-link">
               <ArrowLeft size={13} /> Back to {targetGroup.name}
             </Link>
@@ -175,24 +187,26 @@ export function SearchPage() {
           />
         </label>
 
-        <label className="group-select">
-          <span>Adding to</span>
-          <span className="select-wrap">
-            <select
-              value={targetGroupId}
-              onChange={(event) => setManualGroupId(event.target.value)}
-              aria-label="Choose a group to add movies to"
-              disabled={!groups.length}
-            >
-              {groups.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={15} aria-hidden="true" />
-          </span>
-        </label>
+        {!fromList ? (
+          <label className="group-select">
+            <span>Adding to</span>
+            <span className="select-wrap">
+              <select
+                value={targetGroupId}
+                onChange={(event) => setManualGroupId(event.target.value)}
+                aria-label="Choose a group to add movies to"
+                disabled={!groups.length}
+              >
+                {groups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={15} aria-hidden="true" />
+            </span>
+          </label>
+        ) : null}
       </div>
 
       {results.length ? (
@@ -229,7 +243,11 @@ export function SearchPage() {
           state="problem"
           icon={<Search size={24} />}
           title="Start with a title."
-          body="Search the catalog for a movie or series, then add it to the watchlist you're planning for."
+          body={
+            fromList
+              ? "Search the catalog for a movie or series, then add it to Want to watch."
+              : "Search the catalog for a movie or series, then add it to the watchlist you're planning for."
+          }
         />
       ) : search.isPending ? (
         <ScreenState state="loading" label="Searching the catalog…" />
@@ -268,10 +286,16 @@ export function SearchPage() {
 
           <div className="search-grid">
             {filtered.map((movie, index) => {
-              const added = isAdded(movie);
-              const pending = pendingKey === movie.key;
+              const added = !fromList && isAdded(movie);
+              const pending = !fromList && pendingKey === movie.key;
               const position = results.findIndex((result) => result.key === movie.key);
               const eventPosition = position >= 0 ? position : undefined;
+              const personalMovie = {
+                title: movie.title,
+                movieId: movie.movieId,
+                tmdbId: movie.tmdbId,
+                mediaType: movie.mediaType,
+              };
 
               return (
                 <article className="search-card" key={movie.key}>
@@ -304,40 +328,46 @@ export function SearchPage() {
                         TMDB <strong>{movie.tmdbScore.toFixed(1)}</strong>
                       </p>
                     ) : null}
-                    <button
-                      type="button"
-                      className={cx("add-button", added && "is-added")}
-                      onClick={() => handleAdd(movie, eventPosition)}
-                      disabled={added || pending || !targetGroup}
-                      aria-label={
-                        added
-                          ? `${movie.title} added to ${targetGroup?.name ?? "your group"}`
-                          : `Add ${movie.title} to ${targetGroup?.name ?? "your group"}`
-                      }
-                    >
-                      {pending ? (
-                        <>
-                          <Loader2 className="spin" size={15} /> Adding…
-                        </>
-                      ) : added ? (
-                        <>
-                          <Check size={15} /> Added
-                        </>
-                      ) : (
-                        <>
-                          <Plus size={15} /> Add
-                        </>
-                      )}
-                    </button>
-                    <PersonalActions
-                      variant="card"
-                      movie={{
-                        title: movie.title,
-                        movieId: movie.movieId,
-                        tmdbId: movie.tmdbId,
-                        mediaType: movie.mediaType,
-                      }}
-                    />
+                    {fromList ? (
+                      <PersonalActions
+                        variant="list"
+                        movie={personalMovie}
+                        onWantAdded={() => handlePersonalWantAdded(movie, eventPosition)}
+                      />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={cx("add-button", added && "is-added")}
+                          onClick={() => handleAdd(movie, eventPosition)}
+                          disabled={added || pending || !targetGroup}
+                          aria-label={
+                            added
+                              ? `${movie.title} added to ${targetGroup?.name ?? "your group"}`
+                              : `Add ${movie.title} to ${targetGroup?.name ?? "your group"}`
+                          }
+                        >
+                          {pending ? (
+                            <>
+                              <Loader2 className="spin" size={15} /> Adding…
+                            </>
+                          ) : added ? (
+                            <>
+                              <Check size={15} /> Added
+                            </>
+                          ) : (
+                            <>
+                              <Plus size={15} /> Add
+                            </>
+                          )}
+                        </button>
+                        <PersonalActions
+                          variant="card"
+                          movie={personalMovie}
+                          onWantAdded={() => handlePersonalWantAdded(movie, eventPosition)}
+                        />
+                      </>
+                    )}
                   </div>
                 </article>
               );
@@ -361,15 +391,16 @@ export function SearchPage() {
         />
       )}
 
-      {!groupsQuery.isPending && !groups.length ? (
+      {!fromList && !groupsQuery.isPending && !groups.length ? (
         <p className="search-note">Create a group before adding movies to a watchlist.</p>
       ) : null}
 
       <SearchMovieDialog
         movie={detailMovie}
-        group={targetGroup ?? null}
-        added={detailMovie ? isAdded(detailMovie) : false}
-        pending={detailMovie ? pendingKey === detailMovie.key : false}
+        group={fromList ? null : (targetGroup ?? null)}
+        added={!fromList && detailMovie ? isAdded(detailMovie) : false}
+        pending={!fromList && detailMovie ? pendingKey === detailMovie.key : false}
+        listMode={fromList}
         open={Boolean(detailMovie)}
         onOpenChange={(open) => {
           if (!open) setDetailMovie(null);
@@ -381,6 +412,10 @@ export function SearchPage() {
               if (addedMovie) setDetailMovie(null);
             },
           );
+        }}
+        onPersonalWantAdded={() => {
+          if (!detailMovie) return;
+          handlePersonalWantAdded(detailMovie, detailPosition >= 0 ? detailPosition : undefined);
         }}
       />
     </div>

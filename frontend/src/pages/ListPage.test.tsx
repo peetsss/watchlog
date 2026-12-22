@@ -12,15 +12,6 @@ const mocks = vi.hoisted(() => ({
       refetch: vi.fn(),
     },
   },
-  search: {
-    current: {
-      data: [] as unknown[] | undefined,
-      isPending: false,
-      isError: false,
-      error: null as Error | null,
-      refetch: vi.fn(),
-    },
-  },
   setEntry: vi.fn(),
   deleteEntry: vi.fn(),
   showToast: vi.fn(),
@@ -33,7 +24,6 @@ vi.mock("../lib/api-personal", () => ({
 }));
 
 vi.mock("../lib/api-movies", () => ({
-  useMovieSearch: () => mocks.search.current,
   useMovieDetail: () => ({ data: undefined, isPending: false }),
 }));
 
@@ -72,13 +62,6 @@ function summaryStat(summary: ReturnType<typeof within>, label: string): string 
 describe("ListPage", () => {
   beforeEach(() => {
     mocks.list.current = defaultList();
-    mocks.search.current = {
-      data: [],
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    };
     mocks.setEntry.mockReset();
     mocks.setEntry.mockResolvedValue(undefined);
     mocks.deleteEntry.mockReset();
@@ -86,7 +69,7 @@ describe("ListPage", () => {
     mocks.showToast.mockReset();
   });
 
-  it("shows the three sections with counts, empty hints and a title search", () => {
+  it("shows the three sections with counts, empty hints and a link to Search", () => {
     renderWithProviders(<ListPage />);
 
     expect(screen.getByRole("heading", { name: "My list", level: 1 })).toBeInTheDocument();
@@ -99,10 +82,14 @@ describe("ListPage", () => {
       expect(within(region).getByText("0")).toBeInTheDocument();
       expect(within(region).getByText(hint)).toBeInTheDocument();
     }
-    expect(screen.getByLabelText("Search titles to add to My list")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add a movie" })).toHaveAttribute(
+      "href",
+      "/search?from=list",
+    );
+    expect(screen.queryByLabelText("Search titles to add to My list")).not.toBeInTheDocument();
 
     const summary = within(screen.getByLabelText("List summary"));
-    expect(summaryStat(summary, "films")).toBe("0");
+    expect(summaryStat(summary, "movies")).toBe("0");
     expect(summaryStat(summary, "scored")).toBe("0");
     expect(summaryStat(summary, "average")).toBe("—");
   });
@@ -152,7 +139,7 @@ describe("ListPage", () => {
     expect(within(seenRegion).getByText("Interstellar")).toBeInTheDocument();
 
     await userEvent.type(wantFilter, "zzz");
-    expect(within(wantRegion).getByText(/No films in Want to watch match/)).toHaveClass(
+    expect(within(wantRegion).getByText(/No movies in Want to watch match/)).toHaveClass(
       "list-empty-hint",
     );
 
@@ -194,9 +181,11 @@ describe("ListPage", () => {
     const wantRegion = screen.getByRole("region", { name: "Want to watch" });
     expect(wantRegion.querySelector(".reels-rail")).toBeInTheDocument();
     expect(wantRegion.querySelector(".personal-grid")).not.toBeInTheDocument();
-    expect(within(wantRegion).getByRole("button", { name: /Add a film/ })).toBeInTheDocument();
+    expect(
+      within(wantRegion).getByRole("link", { name: "Add a movie Search the catalogue" }),
+    ).toHaveAttribute("href", "/search?from=list");
 
-    const seeAll = within(wantRegion).getByRole("button", { name: "See all Want to watch films" });
+    const seeAll = within(wantRegion).getByRole("button", { name: "See all Want to watch movies" });
     expect(seeAll).toHaveAttribute("aria-expanded", "false");
     expect(document.getElementById(seeAll.getAttribute("aria-controls") ?? "")).toBeInTheDocument();
     await userEvent.click(seeAll);
@@ -206,7 +195,7 @@ describe("ListPage", () => {
     expect(wantRegion.querySelector(".personal-grid")).toBeInTheDocument();
     expect(wantRegion.querySelector(".reels-rail")).not.toBeInTheDocument();
     expect(
-      within(wantRegion).queryByRole("button", { name: /Add a film/ }),
+      within(wantRegion).queryByRole("link", { name: "Add a movie Search the catalogue" }),
     ).not.toBeInTheDocument();
     expect(within(wantRegion).getByText("Inception")).toBeInTheDocument();
     expect(within(wantRegion).getByText("The Dark Knight")).toBeInTheDocument();
@@ -218,16 +207,16 @@ describe("ListPage", () => {
     expect(within(wantRegion).queryByText("Inception")).not.toBeInTheDocument();
 
     await userEvent.type(gridFilter, "zzz");
-    expect(within(wantRegion).getByText(/No films in Want to watch match/)).toBeInTheDocument();
+    expect(within(wantRegion).getByText(/No movies in Want to watch match/)).toBeInTheDocument();
     expect(showLess).toBeEnabled();
     expect(document.getElementById(seeAll.getAttribute("aria-controls") ?? "")).toBeInTheDocument();
 
     await userEvent.click(showLess);
     expect(wantRegion.querySelector(".reels-rail")).not.toBeInTheDocument();
     expect(wantRegion.querySelector(".personal-grid")).not.toBeInTheDocument();
-    expect(within(wantRegion).getByText(/No films in Want to watch match/)).toBeInTheDocument();
+    expect(within(wantRegion).getByText(/No movies in Want to watch match/)).toBeInTheDocument();
     expect(
-      within(wantRegion).getByRole("button", { name: "See all Want to watch films" }),
+      within(wantRegion).getByRole("button", { name: "See all Want to watch movies" }),
     ).toBeDisabled();
 
     await userEvent.click(
@@ -269,7 +258,7 @@ describe("ListPage", () => {
     renderWithProviders(<ListPage />);
 
     const summary = within(screen.getByLabelText("List summary"));
-    expect(summaryStat(summary, "films")).toBe("4");
+    expect(summaryStat(summary, "movies")).toBe("4");
     expect(summaryStat(summary, "scored")).toBe("2");
     expect(summaryStat(summary, "average")).toBe("7.8");
   });
@@ -324,7 +313,7 @@ describe("ListPage", () => {
     expect(within(watchedRegion).getByText("Your score")).toBeInTheDocument();
 
     const summary = within(screen.getByLabelText("List summary"));
-    expect(summaryStat(summary, "films")).toBe("3");
+    expect(summaryStat(summary, "movies")).toBe("3");
     expect(summaryStat(summary, "scored")).toBe("1");
     expect(summaryStat(summary, "average")).toBe("8.5");
   });
@@ -416,7 +405,7 @@ describe("ListPage", () => {
     expect(screen.getByRole("button", { name: "Mark seen: Inception" })).toBeEnabled();
   });
 
-  it("opens and closes film details from a card", async () => {
+  it("opens and closes movie details from a card", async () => {
     mocks.list.current = {
       ...defaultList(),
       data: [
@@ -440,7 +429,7 @@ describe("ListPage", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("focuses the add search from the Want to watch add tile", async () => {
+  it("links the header and Want shelf add controls to personal Search", () => {
     mocks.list.current = {
       ...defaultList(),
       data: [
@@ -453,101 +442,15 @@ describe("ListPage", () => {
     };
     renderWithProviders(<ListPage />);
 
-    await userEvent.click(screen.getByRole("button", { name: /Add a film/ }));
-    expect(screen.getByLabelText("Search titles to add to My list")).toHaveFocus();
-  });
-
-  it("dismisses the add search on Escape and outside pointer down", async () => {
-    renderWithProviders(<ListPage />);
-    const input = screen.getByLabelText("Search titles to add to My list");
-    await userEvent.type(input, "dune");
-    expect(screen.getByText(/No matches for/)).toBeInTheDocument();
-
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(input).toHaveValue("");
-    expect(screen.queryByText(/No matches for/)).not.toBeInTheDocument();
-
-    await userEvent.type(input, "dune");
-    expect(screen.getByText(/No matches for/)).toBeInTheDocument();
-    fireEvent.pointerDown(document.body);
-    expect(input).toHaveValue("");
-    expect(screen.queryByText(/No matches for/)).not.toBeInTheDocument();
-  });
-
-  it("shows loading and empty states for the add search", async () => {
-    mocks.search.current = {
-      data: undefined,
-      isPending: true,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    };
-    const { unmount } = renderWithProviders(<ListPage />);
-    await userEvent.type(screen.getByLabelText("Search titles to add to My list"), "dune");
-    expect(screen.getByRole("status")).toHaveTextContent("Searching the catalogue…");
-    unmount();
-
-    mocks.search.current = {
-      data: [],
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    };
-    renderWithProviders(<ListPage />);
-    await userEvent.type(screen.getByLabelText("Search titles to add to My list"), "zzz");
-    expect(screen.getByText(/No matches for/)).toBeInTheDocument();
-  });
-
-  it("shows an add-search error and retries the search", async () => {
-    const refetch = vi.fn();
-    mocks.search.current = {
-      data: undefined,
-      isPending: false,
-      isError: true,
-      error: new ApiError("Search is down.", "tmdb_unavailable", 503),
-      refetch,
-    };
-    renderWithProviders(<ListPage />);
-
-    await userEvent.type(screen.getByLabelText("Search titles to add to My list"), "dune");
-    expect(screen.getByRole("alert")).toHaveTextContent("Movie search is offline.");
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(refetch).toHaveBeenCalledOnce();
-  });
-
-  it("shows add failures and clears the error when the query changes", async () => {
-    mocks.search.current = {
-      data: [
-        {
-          key: "movie:693134",
-          tmdbId: 693134,
-          movieId: 1,
-          title: "Dune",
-          year: "2024",
-          poster: null,
-          mediaType: "movie",
-          overview: "",
-          tmdbScore: null,
-        },
-      ],
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    };
-    mocks.setEntry.mockRejectedValue(new ApiError("Couldn't add.", "server_error", 500));
-    renderWithProviders(<ListPage />);
-
-    const input = screen.getByLabelText("Search titles to add to My list");
-    await userEvent.type(input, "dune");
-    await userEvent.click(screen.getByRole("button", { name: "Add Dune to Want to watch" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add.");
-    expect(screen.getByRole("button", { name: "Add Dune to Want to watch" })).toBeEnabled();
-
-    fireEvent.change(input, { target: { value: "dune 2" } });
-    expect(screen.queryByText("Couldn't add.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add a movie" })).toHaveAttribute(
+      "href",
+      "/search?from=list",
+    );
+    const wantRegion = screen.getByRole("region", { name: "Want to watch" });
+    expect(
+      within(wantRegion).getByRole("link", { name: "Add a movie Search the catalogue" }),
+    ).toHaveAttribute("href", "/search?from=list");
+    expect(screen.queryByLabelText("Search titles to add to My list")).not.toBeInTheDocument();
   });
 
   it("scores seen entries inline and moves them to watched", async () => {
@@ -639,39 +542,6 @@ describe("ListPage", () => {
     });
   });
 
-  it("adds titles from the My list search, including TMDB-only results", async () => {
-    mocks.search.current = {
-      data: [
-        {
-          key: "series:1399",
-          tmdbId: 1399,
-          movieId: null,
-          title: "Game of Thrones",
-          year: "2011",
-          poster: null,
-          mediaType: "series",
-          overview: "",
-          tmdbScore: null,
-        },
-      ],
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    };
-    renderWithProviders(<ListPage />);
-
-    await userEvent.type(screen.getByLabelText("Search titles to add to My list"), "thrones");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Add Game of Thrones to Want to watch" }),
-    );
-
-    expect(mocks.setEntry).toHaveBeenCalledWith({
-      target: { tmdbId: 1399, mediaType: "series" },
-      status: "want_to_watch",
-    });
-  });
-
   it("resets shelf filter and expanded state when the shelf becomes empty", async () => {
     mocks.list.current = {
       ...defaultList(),
@@ -686,7 +556,7 @@ describe("ListPage", () => {
     const { rerender } = renderWithProviders(<ListPage />);
     const wantRegion = screen.getByRole("region", { name: "Want to watch" });
     await userEvent.click(
-      within(wantRegion).getByRole("button", { name: "See all Want to watch films" }),
+      within(wantRegion).getByRole("button", { name: "See all Want to watch movies" }),
     );
     await userEvent.type(within(wantRegion).getByLabelText("Filter Want to watch"), "zzz");
 
@@ -711,7 +581,7 @@ describe("ListPage", () => {
     expect(within(freshWant).getByLabelText("Filter Want to watch")).toHaveValue("");
     expect(freshWant.querySelector(".reels-rail")).toBeInTheDocument();
     expect(
-      within(freshWant).getByRole("button", { name: "See all Want to watch films" }),
+      within(freshWant).getByRole("button", { name: "See all Want to watch movies" }),
     ).toHaveAttribute("aria-expanded", "false");
   });
 

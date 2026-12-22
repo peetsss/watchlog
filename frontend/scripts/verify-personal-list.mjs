@@ -143,6 +143,12 @@ try {
       .getByRole("link", { name: "My list" })
       .getAttribute("href")) === "/list",
   );
+  check(
+    "My list links to personal Search instead of inline add search",
+    (await page.getByRole("link", { name: "Add a movie", exact: true }).getAttribute("href")) ===
+      "/search?from=list" &&
+      (await page.getByLabel("Search titles to add to My list").count()) === 0,
+  );
 
   const sectionHeadings = await page.locator(".list-section-title").allInnerTexts();
   check(
@@ -178,7 +184,10 @@ try {
     (await mobileListLink.getAttribute("class"))?.includes("is-active") ?? false,
   );
   await assertNoOverflow(page, "empty My list has no horizontal overflow on mobile");
-  await assertTargets(page, "mobile bottom nav targets are 44px", [".bottom-nav-link"]);
+  await assertTargets(page, "mobile bottom nav and add link targets are 44px", [
+    ".bottom-nav-link",
+    ".reels-add-link",
+  ]);
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   const group = await createGroupFromApi(context, `Verify List ${Date.now()}`);
@@ -193,22 +202,61 @@ try {
       !(await wantSection.locator(".personal-card").innerText()).includes("Your score"),
   );
 
-  await page.goto(`${base}/search`, { waitUntil: "networkidle" });
+  check(
+    "Want shelf add tile links to personal Search",
+    (await wantSection
+      .getByRole("link", { name: "Add a movie Search the catalogue" })
+      .getAttribute("href")) === "/search?from=list",
+  );
+  const headerAddMovie = page.getByRole("link", { name: "Add a movie", exact: true });
+  check(
+    "My list header links to personal Search",
+    (await headerAddMovie.getAttribute("href")) === "/search?from=list",
+  );
+  await headerAddMovie.click();
+  await page.waitForURL(`${base}/search?from=list`, { timeout: 10_000 });
+  const backToList = page.getByRole("link", { name: "Back to My list" });
+  await backToList.waitFor({ timeout: 10_000 });
+  const personalModeSummary = await page.evaluate(() => ({
+    hasGroupSelector: document.querySelector(".group-select") !== null,
+    hasGroupNote: document.querySelector(".search-note") !== null,
+    lede: document.querySelector(".page-lede")?.textContent?.trim(),
+  }));
+  check(
+    "My list Add a movie opens personal Search mode",
+    !personalModeSummary.hasGroupSelector &&
+      !personalModeSummary.hasGroupNote &&
+      personalModeSummary.lede === "Find a movie or series to save to Want to watch." &&
+      (await backToList.getAttribute("href")) === "/list",
+    JSON.stringify(personalModeSummary),
+  );
+
   await page.getByLabel("Search movies and series by title").fill("Inception");
   const inceptionCard = page.locator(".search-card").filter({ hasText: "Inception" }).first();
   await inceptionCard.waitFor({ timeout: 15_000 });
+  await settle(page);
+  await assertNoOverflow(page, "personal Search mode has no horizontal overflow on desktop");
+  await runAxe(page, "personal Search mode");
+  await page.screenshot({ path: `${out}/01b-personal-search.png`, fullPage: true });
   const addInception = inceptionCard.getByRole("button", {
-    name: "Add Inception to Want to watch",
+    name: "Add to Want to watch: Inception",
   });
+  check(
+    "personal Search makes Want to watch the card's primary action",
+    (await addInception.evaluate((element) => element.classList.contains("is-primary"))) &&
+      (await inceptionCard.locator(".add-button").count()) === 0,
+  );
   const addInceptionResponse = waitForListWrite(page, "PUT");
   await addInception.click();
   await addInceptionResponse;
   await inceptionCard
-    .getByRole("button", { name: "Inception is in Want to watch" })
+    .getByRole("button", { name: "In Want to watch: Inception" })
     .waitFor({ timeout: 10_000 });
   check(
-    "search result marks Inception as added to Want to watch",
-    await inceptionCard.getByRole("button", { name: "Inception is in Want to watch" }).isDisabled(),
+    "personal Search result marks Inception as added to Want to watch",
+    (await inceptionCard
+      .getByRole("button", { name: "In Want to watch: Inception" })
+      .isDisabled()) && (await page.getByText("Added Inception to Want to watch.").isVisible()),
   );
 
   await page.getByLabel("Search movies and series by title").fill("The Dark Knight");
@@ -220,23 +268,36 @@ try {
   await darkKnightCard.getByRole("button", { name: "Details for The Dark Knight" }).click();
   const searchDialog = page.getByRole("dialog");
   await searchDialog.waitFor({ timeout: 10_000 });
+  const dialogFooterLabels = await searchDialog.locator(".dialog-footer button").allInnerTexts();
+  check(
+    "personal Search dialog keeps only Close in its footer",
+    JSON.stringify(dialogFooterLabels.map((label) => label.trim())) === JSON.stringify(["Close"]),
+    JSON.stringify(dialogFooterLabels),
+  );
   const addDarkKnight = searchDialog.getByRole("button", {
-    name: "Add The Dark Knight to Want to watch",
+    name: "Add to Want to watch: The Dark Knight",
   });
   const addDarkKnightResponse = waitForListWrite(page, "PUT");
   await addDarkKnight.click();
   await addDarkKnightResponse;
   await searchDialog
-    .getByRole("button", { name: "The Dark Knight is in Want to watch" })
+    .getByRole("button", { name: "In Want to watch: The Dark Knight" })
     .waitFor({ timeout: 10_000 });
   check(
-    "search dialog adds The Dark Knight to Want to watch",
-    await searchDialog
-      .getByRole("button", { name: "The Dark Knight is in Want to watch" })
-      .isDisabled(),
+    "personal Search dialog adds The Dark Knight to Want to watch and stays open",
+    (await searchDialog
+      .getByRole("button", { name: "In Want to watch: The Dark Knight" })
+      .isDisabled()) && (await searchDialog.isVisible()),
   );
   await searchDialog.getByRole("button", { name: "Close", exact: true }).click();
   await searchDialog.waitFor({ state: "detached" });
+  await backToList.click();
+  await page.waitForURL(`${base}/list`, { timeout: 10_000 });
+  await page.getByRole("heading", { name: "My list", level: 1 }).waitFor({ timeout: 10_000 });
+  check(
+    "Back to My list returns to My list after personal Search adds",
+    (await wantSection.locator(".list-section-count").innerText()).trim() === "3",
+  );
 
   await page.goto(`${base}/groups/${group.id}`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /About Interstellar/ }).click();
@@ -343,13 +404,13 @@ try {
   const listDetailDialog = page.getByRole("dialog");
   await listDetailDialog.waitFor({ timeout: 10_000 });
   check(
-    "a My list card opens its film details",
+    "a My list card opens its movie details",
     await listDetailDialog.getByRole("heading", { name: "Inception" }).isVisible(),
   );
   await listDetailDialog.getByRole("button", { name: "Close", exact: true }).click();
   await listDetailDialog.waitFor({ state: "detached" });
 
-  await wantSection.getByRole("button", { name: "See all Want to watch films" }).click();
+  await wantSection.getByRole("button", { name: "See all Want to watch movies" }).click();
   const gridColumnCount = () =>
     wantSection
       .locator(".personal-grid")
@@ -527,25 +588,41 @@ try {
       (await wantSection.locator(".list-empty-hint").isVisible()),
   );
 
-  await page.getByLabel("Search titles to add to My list").fill("The Dark Knight");
-  const searchResult = page
-    .locator(".list-search-item")
-    .filter({ hasText: "The Dark Knight" })
-    .first();
-  await searchResult.waitFor({ timeout: 15_000 });
-  const searchAddResponse = waitForListWrite(page, "PUT");
-  await searchResult.getByRole("button", { name: "Add The Dark Knight to Want to watch" }).click();
-  await searchAddResponse;
-  await page
-    .locator(".list-search-state")
-    .filter({ hasText: "On your list · Want to watch" })
+  check(
+    "empty Want to watch hint points to Add a movie",
+    (await wantSection.locator(".list-empty-hint").innerText()).includes("Add a movie"),
+  );
+  await page.getByRole("link", { name: "Add a movie", exact: true }).click();
+  await page.waitForURL(`${base}/search?from=list`, { timeout: 10_000 });
+  await page.getByLabel("Search movies and series by title").fill("The Dark Knight");
+  const readdCard = page.locator(".search-card").filter({ hasText: "The Dark Knight" }).first();
+  await readdCard.waitFor({ timeout: 15_000 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page);
+  await assertNoOverflow(page, "personal Search mode has no horizontal overflow on mobile");
+  await assertTargets(page, "mobile personal Search actions are 44px targets", [
+    ".personal-actions.is-list .personal-action",
+  ]);
+  await page.screenshot({ path: `${out}/03c-personal-search-mobile.png`, fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const readdAdd = readdCard.getByRole("button", {
+    name: "Add to Want to watch: The Dark Knight",
+  });
+  const readdResponse = waitForListWrite(page, "PUT");
+  await readdAdd.click();
+  await readdResponse;
+  await readdCard
+    .getByRole("button", { name: "In Want to watch: The Dark Knight" })
     .waitFor({ timeout: 10_000 });
+  await page.getByRole("link", { name: "Back to My list" }).click();
+  await page.waitForURL(`${base}/list`, { timeout: 10_000 });
+  await page.getByRole("heading", { name: "My list", level: 1 }).waitFor({ timeout: 10_000 });
   await wantSection
     .locator(".personal-card")
     .filter({ hasText: "The Dark Knight" })
     .waitFor({ timeout: 10_000 });
   check(
-    "My list search adds a title to Want to watch",
+    "My list Add a movie adds a title to Want to watch",
     (await wantSection.locator(".list-section-count").innerText()).trim() === "1",
   );
 
@@ -594,7 +671,7 @@ try {
   await wantSection.getByRole("button", { name: "Clear Want to watch filter" }).click();
   await wantSection.locator(".reels-section-clear").waitFor({ state: "detached" });
 
-  await wantSection.getByRole("button", { name: "See all Want to watch films" }).click();
+  await wantSection.getByRole("button", { name: "See all Want to watch movies" }).click();
   const mobileGridColumns = await wantSection
     .locator(".personal-grid")
     .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
@@ -675,22 +752,21 @@ try {
   await mobileSeenCard.getByRole("button", { name: "Cancel" }).click();
   await mobileEditor.waitFor({ state: "detached", timeout: 10_000 });
 
-  await page.getByLabel("Search titles to add to My list").fill("The Dark Knight");
-  await page.locator(".list-search-item .btn").first().waitFor({ timeout: 15_000 });
-  await assertNoOverflow(page, "mobile My list search has no horizontal overflow");
+  await assertNoOverflow(page, "mobile My list add links fit without overflow");
   await assertTargets(page, "mobile My list controls are 44px targets", [
     ".bottom-nav-link",
     ".personal-card-actions .btn",
     ".personal-card-remove",
-    ".list-search-item .btn",
     ".reels-section-search",
     ".reels-see-all",
     ".reels-arrow",
-    ".reels-search-clear",
+    ".reels-add-link",
     ".reels-add-tile",
   ]);
-  await page.getByLabel("Search titles to add to My list").fill("");
-  await page.locator(".list-search-item").first().waitFor({ state: "detached", timeout: 10_000 });
+  check(
+    "mobile My list has no inline add search",
+    (await page.getByLabel("Search titles to add to My list").count()) === 0,
+  );
 
   await runAxe(page, "My list populated mobile");
   await page.screenshot({ path: `${out}/04-list-mobile.png`, fullPage: true });
@@ -822,6 +898,7 @@ try {
   check("the second member joins the group", joinedGroup.ok(), `${joinedGroup.status()}`);
 
   seedMovieEmbedding(interstellarId, [1]);
+  seedMovieEmbedding(darkKnightId, [1]);
 
   await page.goto(`${base}/`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /Start a movie night/i }).click();
@@ -851,10 +928,11 @@ try {
   const groupTasteOn = (await groupTasteOnResponse.json()).lobby;
   const groupTasteOnPool = lobbyPool(groupLobbyId);
   check(
-    "the group room with both taste switches on ranks the taste candidate first",
+    "the group room with both taste switches on ranks the eligible taste candidate first",
     groupTasteOn.pool_strategy === "taste" &&
-      groupTasteOnPool[0] === interstellarId &&
-      groupTasteOnPool.includes(interstellarId),
+      groupTasteOnPool[0] === darkKnightId &&
+      groupTasteOnPool.includes(darkKnightId) &&
+      !groupTasteOnPool.includes(interstellarId),
     JSON.stringify({ strategy: groupTasteOn.pool_strategy, pool: groupTasteOnPool }),
   );
 
@@ -892,7 +970,7 @@ try {
     memberOnlyState.use_group_taste === false &&
       memberOnlyState.use_member_taste === true &&
       memberOnlyState.pool_strategy === "taste" &&
-      memberOnlyPool[0] === interstellarId,
+      memberOnlyPool[0] === darkKnightId,
     JSON.stringify({ state: memberOnlyState, pool: memberOnlyPool }),
   );
 
@@ -960,7 +1038,7 @@ try {
     restoredTasteState.use_group_taste === true &&
       restoredTasteState.use_member_taste === true &&
       restoredTasteState.pool_strategy === "taste" &&
-      restoredTastePool[0] === interstellarId &&
+      restoredTastePool[0] === darkKnightId &&
       JSON.stringify(restoredTastePool) === JSON.stringify(groupTasteOnPool),
     JSON.stringify({ state: restoredTasteState, pool: restoredTastePool }),
   );

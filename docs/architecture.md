@@ -136,7 +136,8 @@ authority for the retrieval tables.
   group-watched status.
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
-- **Search** — `search_events` for query, click and add analytics.
+- **Search** — `search_events` for query, click and add analytics (group and
+  personal-list adds).
 - **Lobby** — `lobbies` (including `pool_strategy`, `use_group_taste`,
   `use_member_taste`, `finalists` and the JSONB `winner_movie_ids` list; winners
   may be empty), `lobby_participants`, `lobby_ideas`, `lobby_votes`,

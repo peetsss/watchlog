@@ -7,11 +7,9 @@ import {
   Eye,
   EyeOff,
   Filter,
-  Loader2,
   Lock,
   type LucideIcon,
   Plus,
-  Search,
   Star,
   Trash2,
   X,
@@ -24,25 +22,21 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button } from "../components/Button";
+import { Link } from "react-router-dom";
 import { MoviePoster } from "../components/MoviePoster";
 import { PersonalMovieSheet } from "../components/PersonalMovieSheet";
 import { PersonalScoreEditor } from "../components/PersonalScoreEditor";
 import { ScreenState } from "../components/ScreenState";
-import { type MovieSearchView, movieMeta } from "../lib/adapters";
+import { movieMeta } from "../lib/adapters";
 import { ApiError } from "../lib/api";
-import { useMovieSearch } from "../lib/api-movies";
 import { useDeletePersonalEntry, usePersonalList, useSetPersonalEntry } from "../lib/api-personal";
 import { cx } from "../lib/cx";
 import {
-  findPersonalEntry,
   type PersonalEntryView,
   type PersonalMovieTarget,
   type PersonalStatus,
   personalEntryTarget,
-  personalStatusLabel,
 } from "../lib/model/personal";
-import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { usePageTitle } from "../lib/usePageTitle";
 import { useToast } from "../state/Toast";
 import "./list.css";
@@ -60,14 +54,6 @@ function entryTarget(entry: EntryTarget): PersonalMovieTarget {
     movieId: entry.movie.id,
     tmdbId: entry.movie.tmdbId,
     mediaType: entry.movie.mediaType,
-  };
-}
-
-function searchTarget(movie: MovieSearchView): PersonalMovieTarget {
-  return {
-    movieId: movie.movieId,
-    tmdbId: movie.tmdbId,
-    mediaType: movie.mediaType,
   };
 }
 
@@ -163,7 +149,7 @@ function PersonalEntryCard({
                 className="btn reels-action-link"
                 disabled={locked}
                 aria-label={`Score ${title}`}
-                title="Score this film"
+                title="Score this movie"
                 onClick={onStartScore}
               >
                 <Star size={14} aria-hidden="true" /> Score
@@ -264,7 +250,7 @@ function ReelsSection({
   onCancelScore,
   onSaveScore,
   onRemove,
-  onAddFilm,
+  showAddLink,
 }: {
   sectionKey: SectionKey;
   title: string;
@@ -284,7 +270,7 @@ function ReelsSection({
   onCancelScore: () => void;
   onSaveScore: (entry: PersonalEntryView, score: number) => Promise<void>;
   onRemove: (entry: PersonalEntryView) => void;
-  onAddFilm?: () => void;
+  showAddLink?: boolean;
 }) {
   const railRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
@@ -297,7 +283,7 @@ function ReelsSection({
     : entries;
   const hasMatches = filteredEntries.length > 0;
   const showRail = hasMatches && !expanded;
-  const showAddTile = sectionKey === "want" && showRail && !trimmedFilter && Boolean(onAddFilm);
+  const showAddTile = sectionKey === "want" && showRail && !trimmedFilter && Boolean(showAddLink);
   const railItemCount = showRail ? filteredEntries.length + (showAddTile ? 1 : 0) : 0;
 
   const syncEdges = useCallback(() => {
@@ -411,7 +397,7 @@ function ReelsSection({
               className="reels-see-all"
               aria-expanded={expanded}
               aria-controls={shelfId}
-              aria-label={expanded ? `Show less of ${title}` : `See all ${title} films`}
+              aria-label={expanded ? `Show less of ${title}` : `See all ${title} movies`}
               disabled={!expanded && !hasMatches}
               onClick={onToggleExpanded}
             >
@@ -456,14 +442,14 @@ function ReelsSection({
           ) : (
             <div ref={railRef} className="reels-rail">
               {cards}
-              {showAddTile && onAddFilm ? (
-                <button type="button" className="reels-add-tile" onClick={onAddFilm}>
+              {showAddTile ? (
+                <Link to="/search?from=list" className="reels-add-tile">
                   <span className="reels-add-icon" aria-hidden="true">
                     <Plus size={20} />
                   </span>
-                  <span className="reels-add-title">Add a film</span>
+                  <span className="reels-add-title">Add a movie</span>{" "}
                   <span className="reels-add-sub">Search the catalogue</span>
-                </button>
+                </Link>
               ) : null}
             </div>
           )
@@ -471,7 +457,7 @@ function ReelsSection({
           <p className="list-empty-hint reels-empty">
             {entries.length === 0
               ? emptyHint
-              : `No films in ${title} match “${trimmedFilter}”. Clear the filter to see all ${entries.length}.`}
+              : `No movies in ${title} match “${trimmedFilter}”. Clear the filter to see all ${entries.length}.`}
           </p>
         )}
       </div>
@@ -485,14 +471,8 @@ export function ListPage() {
   const setEntry = useSetPersonalEntry();
   const deleteEntry = useDeletePersonalEntry();
   const { showToast } = useToast();
-  const [query, setQuery] = useState("");
-  const trimmedQuery = query.trim();
-  const debouncedQuery = useDebouncedValue(trimmedQuery, 350);
-  const search = useMovieSearch(debouncedQuery);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [searchActionError, setSearchActionError] = useState<string | null>(null);
   const [busyEntryId, setBusyEntryId] = useState<number | null>(null);
-  const [busySearchKey, setBusySearchKey] = useState<string | null>(null);
   const [scoringEntryId, setScoringEntryId] = useState<number | null>(null);
   const [detailEntryId, setDetailEntryId] = useState<number | null>(null);
   const [sectionFilters, setSectionFilters] = useState<Record<SectionKey, string>>({
@@ -505,8 +485,6 @@ export function ListPage() {
     seen: false,
     watched: false,
   });
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchWrapRef = useRef<HTMLDivElement>(null);
 
   const entries = listQuery.data ?? [];
   const wantEntries = entries.filter((entry) => entry.status === "want_to_watch");
@@ -520,11 +498,6 @@ export function ListPage() {
   const wantCount = wantEntries.length;
   const seenCount = seenEntries.length;
   const watchedCount = watchedEntries.length;
-
-  const updateAddQuery = (value: string) => {
-    setQuery(value);
-    setSearchActionError(null);
-  };
 
   const sections: {
     sectionKey: SectionKey;
@@ -540,7 +513,7 @@ export function ListPage() {
       note: "Saved for later",
       icon: Bookmark,
       entries: wantEntries,
-      emptyHint: "Nothing queued yet. Search the catalogue above or add a film from Search.",
+      emptyHint: "Nothing queued yet. Use Add a movie to search the catalogue.",
     },
     {
       sectionKey: "seen",
@@ -560,11 +533,6 @@ export function ListPage() {
       emptyHint: "No scores yet. Give a Seen or Want to watch movie a score from 1 to 10.",
     },
   ];
-  const searchResults = search.data ?? [];
-  const searchFailure = search.error instanceof ApiError ? search.error : null;
-  const searchSettled = debouncedQuery === trimmedQuery;
-  const searchPending = !searchSettled || search.isPending;
-  const showSearchPanel = trimmedQuery.length > 0;
 
   useEffect(() => {
     const counts: Record<SectionKey, number> = {
@@ -585,19 +553,6 @@ export function ListPage() {
     setSectionFilters((current) => prune(current, ""));
     setExpandedSections((current) => prune(current, false));
   }, [wantCount, seenCount, watchedCount]);
-
-  useEffect(() => {
-    if (!trimmedQuery) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const wrap = searchWrapRef.current;
-      if (wrap && !wrap.contains(event.target as Node)) {
-        setQuery("");
-        setSearchActionError(null);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [trimmedQuery]);
 
   const runEntryAction = async (
     entry: PersonalEntryView,
@@ -677,33 +632,6 @@ export function ListPage() {
 
   const cancelScore = () => setScoringEntryId(null);
 
-  const addFromSearch = async (movie: MovieSearchView) => {
-    const target = personalEntryTarget(searchTarget(movie));
-    if (!target) {
-      setSearchActionError("This title can't be added right now.");
-      return;
-    }
-    setSearchActionError(null);
-    setBusySearchKey(movie.key);
-    try {
-      await setEntry.mutateAsync({ target, status: "want_to_watch" });
-    } catch (error) {
-      setSearchActionError(errorMessage(error, "Couldn't add the movie. Try again."));
-    } finally {
-      setBusySearchKey(null);
-    }
-  };
-
-  const focusAddSearch = () => {
-    const input = searchInputRef.current;
-    if (!input) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    input.focus({ preventScroll: true });
-    if (typeof input.scrollIntoView === "function") {
-      input.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
-    }
-  };
-
   const changeSectionFilter = (sectionKey: SectionKey, value: string) => {
     setSectionFilters((current) => ({ ...current, [sectionKey]: value }));
   };
@@ -745,7 +673,7 @@ export function ListPage() {
           </p>
           <dl className="reels-summary" aria-label="List summary">
             <div className="reels-summary-item">
-              <dt>films</dt>
+              <dt>movies</dt>
               <dd>{entries.length}</dd>
             </div>
             <div className="reels-summary-item">
@@ -759,123 +687,10 @@ export function ListPage() {
           </dl>
         </div>
 
-        <div className="reels-search-wrap" ref={searchWrapRef}>
-          <div className="reels-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              aria-label="Search titles to add to My list"
-              placeholder="Add a film to your list…"
-              value={query}
-              onChange={(event) => updateAddQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  if (query) updateAddQuery("");
-                  else event.currentTarget.blur();
-                }
-              }}
-            />
-            {query ? (
-              <button
-                type="button"
-                className="reels-search-clear"
-                aria-label="Clear title search"
-                onClick={() => {
-                  updateAddQuery("");
-                  searchInputRef.current?.focus();
-                }}
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-
-          {showSearchPanel ? (
-            <section
-              className="list-search-results reels-search-results"
-              aria-label="Search results"
-            >
-              {searchPending ? (
-                <p className="list-search-status" role="status">
-                  <Loader2 className="spin" size={14} aria-hidden="true" /> Searching the catalogue…
-                </p>
-              ) : search.isError ? (
-                <div className="list-search-status is-error" role="alert">
-                  <span>
-                    {searchFailure?.code === "tmdb_unavailable"
-                      ? "Movie search is offline."
-                      : (searchFailure?.message ?? "Search didn't answer.")}
-                  </span>
-                  <button
-                    type="button"
-                    className="text-button subtle"
-                    onClick={() => void search.refetch()}
-                  >
-                    Try again
-                  </button>
-                </div>
-              ) : searchResults.length ? (
-                <ul className="list-search-list">
-                  {searchResults.map((movie) => {
-                    const existing = findPersonalEntry(entries, searchTarget(movie));
-                    const pending = busySearchKey === movie.key;
-                    return (
-                      <li className="list-search-item" key={movie.key}>
-                        <div className="list-search-main">
-                          <span className="list-search-poster" aria-hidden="true">
-                            <MoviePoster src={movie.poster} title={movie.title} priority />
-                          </span>
-                          <div className="list-search-copy">
-                            <strong>{movie.title}</strong>
-                            <span>
-                              {[movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </span>
-                          </div>
-                        </div>
-                        {existing ? (
-                          <span className="list-search-state">
-                            On your list · {personalStatusLabel(existing.status)}
-                            {existing.status === "watched" && existing.score !== null
-                              ? ` ${existing.score.toFixed(1)}`
-                              : ""}
-                          </span>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            className="reels-result-add"
-                            disabled={busySearchKey !== null}
-                            aria-label={`Add ${movie.title} to Want to watch`}
-                            onClick={() => void addFromSearch(movie)}
-                          >
-                            {pending ? (
-                              <Loader2 className="spin" size={14} aria-hidden="true" />
-                            ) : (
-                              <Plus size={14} aria-hidden="true" />
-                            )}
-                            Add
-                          </Button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="list-search-empty">
-                  No matches for &ldquo;{debouncedQuery}&rdquo;. Try another title.
-                </p>
-              )}
-              {searchActionError ? (
-                <p className="field-error list-search-error" role="alert">
-                  {searchActionError}
-                </p>
-              ) : null}
-            </section>
-          ) : null}
-        </div>
+        <Link to="/search?from=list" className="reels-add-link">
+          <Plus size={16} aria-hidden="true" />
+          <span>Add a movie</span>
+        </Link>
       </header>
 
       {actionError ? (
@@ -906,7 +721,7 @@ export function ListPage() {
             onCancelScore={cancelScore}
             onSaveScore={saveScore}
             onRemove={removeEntry}
-            onAddFilm={section.sectionKey === "want" ? focusAddSearch : undefined}
+            showAddLink={section.sectionKey === "want"}
           />
         ))}
       </div>
