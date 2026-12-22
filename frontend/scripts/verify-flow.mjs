@@ -1289,6 +1289,9 @@ try {
     .waitFor({
       timeout: 10_000,
     });
+  await bob.locator(".reel-copy").getByRole("heading", { name: "Inception", exact: true }).waitFor({
+    timeout: 10_000,
+  });
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
