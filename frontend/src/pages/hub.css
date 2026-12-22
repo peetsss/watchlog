@@ -177,16 +177,30 @@
   text-align: left;
   cursor: pointer;
   appearance: none;
-  transition: border-color 0.18s ease;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .hub-board-last.is-link:hover {
     border-top-color: var(--border-strong);
+    background: rgba(244, 239, 230, 0.035);
   }
 
   .hub-board-last.is-link:hover .hub-board-last-title {
     color: var(--amber);
+    text-decoration: underline;
+    text-decoration-color: rgba(231, 180, 90, 0.65);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hub-board-last.is-link:hover {
+    transform: translateY(-1px);
   }
 }
 
@@ -327,6 +341,10 @@
   transition: color 0.18s ease;
 }
 
+.hub-board-crews svg {
+  transition: transform 0.18s var(--ease-out);
+}
+
 button.hub-board-account {
   padding: 0;
   border: 0;
@@ -339,6 +357,16 @@ button.hub-board-account {
 @media (hover: hover) and (pointer: fine) {
   .hub-board-crews:hover {
     color: var(--amber);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hub-board-crews:hover::after {
+    transform: scaleX(1);
+  }
+
+  .hub-board-crews:hover svg {
+    transform: translate(2px, -2px);
   }
 }
 
@@ -479,6 +507,12 @@ button.hub-board-account {
   .hub-log-feature:hover,
   .hub-log-archive-entry:hover {
     border-color: var(--border-strong);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hub-log-feature:hover,
+  .hub-log-archive-entry:hover {
     transform: translateY(-2px);
   }
 }

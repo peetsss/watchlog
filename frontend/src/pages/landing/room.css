@@ -83,6 +83,7 @@
   cursor: pointer;
   transition:
     background 0.16s ease,
+    box-shadow 0.16s ease,
     color 0.16s ease;
 }
 
@@ -95,11 +96,13 @@
 @media (hover: hover) and (pointer: fine) {
   .landing-room-tab:not([aria-pressed="true"]):hover {
     background: rgba(244, 239, 230, 0.05);
+    box-shadow: inset 0 0 0 1px var(--border);
     color: var(--text-soft);
   }
 
   .landing-room-tab[aria-pressed="true"]:hover {
     background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
 }
 
@@ -233,6 +236,11 @@
   .landing-room-primary:hover {
     border-color: rgba(231, 180, 90, 0.6);
     background: rgba(231, 180, 90, 0.18);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-room-primary:hover {
     transform: translateY(-1px);
   }
 }
@@ -348,24 +356,38 @@
   transition:
     border-color 0.15s ease,
     background 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    transform 0.14s var(--ease-out);
 }
 
 .landing-vote-button svg {
   flex-shrink: 0;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .landing-vote-button:hover {
-    border-color: var(--border-strong);
-    color: var(--text-soft);
-  }
-}
-
 .landing-vote-button[aria-pressed="true"] {
   border-color: rgba(231, 180, 90, 0.48);
   background: rgba(231, 180, 90, 0.12);
   color: var(--amber);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .landing-vote-button:hover {
+    border-color: var(--border-strong);
+    background: rgba(244, 239, 230, 0.05);
+    color: var(--text-soft);
+  }
+
+  .landing-vote-button[aria-pressed="true"]:hover {
+    border-color: rgba(231, 180, 90, 0.65);
+    background: rgba(231, 180, 90, 0.18);
+    color: var(--amber);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-vote-button:hover {
+    transform: translateY(-1px);
+  }
 }
 
 .landing-vote-hint {
@@ -428,6 +450,12 @@
 @media (hover: hover) and (pointer: fine) {
   .landing-finalist:not(:disabled):hover {
     border-color: var(--border-strong);
+    background: rgba(244, 239, 230, 0.045);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-finalist:not(:disabled):hover {
     transform: translateY(-2px);
   }
 }
@@ -437,9 +465,23 @@
   background: rgba(231, 180, 90, 0.08);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .landing-finalist[aria-pressed="true"]:not(:disabled):hover {
+    border-color: rgba(231, 180, 90, 0.74);
+    background: rgba(231, 180, 90, 0.14);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-finalist[aria-pressed="true"]:not(:disabled):hover {
+    transform: translateY(-2px);
+  }
+}
+
 .landing-finalist:disabled {
-  cursor: default;
-  opacity: 0.86;
+  cursor: not-allowed;
+  filter: saturate(0.7);
+  opacity: 0.55;
   transform: none;
 }
 
@@ -543,11 +585,12 @@
   cursor: pointer;
   transition:
     background 0.15s ease,
+    box-shadow 0.15s ease,
     transform 0.14s var(--ease-out);
 }
 
 .landing-pick-lock:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.45;
   transform: none;
 }
@@ -555,6 +598,13 @@
 @media (hover: hover) and (pointer: fine) {
   .landing-pick-lock:not(:disabled):hover {
     background: var(--amber-strong);
+    box-shadow: 0 10px 22px rgba(231, 180, 90, 0.2);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-pick-lock:not(:disabled):hover {
+    transform: translateY(-1px);
   }
 }
 
@@ -625,12 +675,22 @@
   font-size: 10px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.14s var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .landing-winner-reset:hover {
     border-color: var(--border-strong);
+    background: rgba(244, 239, 230, 0.06);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-winner-reset:hover {
+    transform: translateY(-1px);
   }
 }
 

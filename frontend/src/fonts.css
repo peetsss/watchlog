@@ -1,6 +1,18 @@
 /* Preloaded latin variable fonts, served from /fonts so index.html can preload them. */
 
 @font-face {
+  font-family: "Baloo 2 Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Helvetica Neue"), local("Helvetica");
+  size-adjust: 91.6%;
+}
+
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Helvetica Neue"), local("Helvetica");
+  size-adjust: 105.3%;
+}
+
+@font-face {
   font-family: "Baloo 2 Variable";
   font-style: normal;
   font-display: swap;

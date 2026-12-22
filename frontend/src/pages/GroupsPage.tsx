@@ -11,10 +11,11 @@ import { StartNightDialog } from "../components/StartNightDialog";
 import { useGroupCards } from "../lib/api-groups";
 import { cx } from "../lib/cx";
 import { nightAction } from "../lib/night-view";
-import { usePageTitle } from "../lib/usePageTitle";
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import { usePageMetadata } from "../lib/usePageMetadata";
 
 export function GroupsPage() {
-  usePageTitle("Groups");
+  usePageMetadata(ROUTE_METADATA.groups);
   const groupsQuery = useGroupCards();
   const [createOpen, setCreateOpen] = useState(false);
   const [startGroupId, setStartGroupId] = useState<string | null>(null);

@@ -5,7 +5,8 @@ import { Button } from "../components/Button";
 import { InvitePage } from "../components/InvitePage";
 import { ApiError } from "../lib/api";
 import { useGroupInvitePreview, useJoinGroupInvite } from "../lib/api-groups";
-import { usePageTitle } from "../lib/usePageTitle";
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import { usePageMetadata } from "../lib/usePageMetadata";
 
 export function GroupJoinPage() {
   const { token } = useParams<{ token: string }>();
@@ -15,11 +16,10 @@ export function GroupJoinPage() {
   const [error, setError] = useState<string | null>(null);
 
   const group = preview.data ?? null;
-  usePageTitle(
-    group ? `Join ${group.name}` : "Join a group",
-    "You're invited to a watchlog group. Open the link to see the crew and its watchlist.",
-    { canonical: false },
-  );
+  usePageMetadata({
+    ...ROUTE_METADATA.groupJoin,
+    title: group ? `Join ${group.name}` : ROUTE_METADATA.groupJoin.title,
+  });
 
   if (preview.isPending) return <InvitePage state="pending" />;
 

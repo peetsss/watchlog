@@ -6,7 +6,8 @@ import { InvitePage } from "../components/InvitePage";
 import { ApiError } from "../lib/api";
 import { joinLobby, useLobbyPreview } from "../lib/api-lobby";
 import { joinStatusLabel } from "../lib/night-view";
-import { usePageTitle } from "../lib/usePageTitle";
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { useSession } from "../state/Session";
 
 export function JoinPage() {
@@ -22,11 +23,10 @@ export function JoinPage() {
   const host = room?.hostUsername
     ? `${room.hostUsername.charAt(0).toUpperCase()}${room.hostUsername.slice(1)}`
     : null;
-  usePageTitle(
-    host ? `Join ${host}'s movie night` : "Join a movie night",
-    "You have a seat in a watchlog movie night. Open the link, pick a name and join the room.",
-    { canonical: false },
-  );
+  usePageMetadata({
+    ...ROUTE_METADATA.join,
+    title: host ? `Join ${host}'s movie night` : ROUTE_METADATA.join.title,
+  });
 
   if (preview.isPending) return <InvitePage state="pending" />;
 

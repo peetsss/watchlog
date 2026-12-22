@@ -4,10 +4,12 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, unwrap } from "../lib/api";
 import { createGuest } from "../lib/api-session";
@@ -15,6 +17,7 @@ import type { components } from "../lib/api-types";
 import type { Person } from "../lib/person";
 import { invalidateSession } from "../lib/query-policy";
 import { clearSession, SESSION_QUERY_KEY, writeSession } from "../lib/session-cache";
+import { sessionQueryOptions } from "../lib/session-query";
 
 type ViewerStats = components["schemas"]["ViewerStats"];
 type SessionViewer = components["schemas"]["SessionViewer"];
@@ -51,10 +54,6 @@ type SessionContextValue = {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
-async function loadSession(): Promise<SessionEnvelope> {
-  return unwrap<SessionEnvelope>(api.GET("/api/auth/session"));
-}
-
 function toPerson(viewer: SessionViewer | null): Person | null {
   if (!viewer) return null;
   return {
@@ -70,13 +69,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutRedirect, setSignOutRedirect] = useState(false);
   const signOutInFlight = useRef<Promise<void> | null>(null);
-  const session = useQuery({
-    queryKey: SESSION_QUERY_KEY,
-    queryFn: loadSession,
-    retry: false,
-    staleTime: 60_000,
-  });
+  const session = useQuery(sessionQueryOptions());
 
   const signIn = useCallback(
     async (identifier: string, password: string) => {
@@ -113,7 +108,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(() => {
     if (signOutInFlight.current) return signOutInFlight.current;
     const operation = (async () => {
-      setSigningOut(true);
+      flushSync(() => setSigningOut(true));
       void queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
       clearSession(queryClient);
       try {
@@ -126,8 +121,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       } finally {
         await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY });
         clearSession(queryClient);
-        setSigningOut(false);
-        if (location.pathname !== "/") navigate("/auth", { replace: true });
+        if (location.pathname === "/") {
+          setSigningOut(false);
+        } else {
+          setSignOutRedirect(true);
+          navigate("/auth", { replace: true });
+        }
       }
     })();
     signOutInFlight.current = operation.finally(() => {
@@ -135,6 +134,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     return signOutInFlight.current;
   }, [location.pathname, navigate, queryClient]);
+
+  useEffect(() => {
+    if (!signOutRedirect || location.pathname !== "/auth") return;
+    setSignOutRedirect(false);
+    setSigningOut(false);
+  }, [location.pathname, signOutRedirect]);
 
   const retry = useCallback(() => {
     void session.refetch();
@@ -154,7 +159,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       emailVerified: session.data?.viewer?.email_verified ?? false,
       person: toPerson(session.data?.viewer ?? null),
       error: session.error instanceof Error ? session.error : null,
-      signingOut,
+      signingOut: signingOut || signOutRedirect,
       signIn,
       register,
       signInAsGuest,
@@ -167,6 +172,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     session.data,
     session.error,
     signingOut,
+    signOutRedirect,
     signIn,
     register,
     signInAsGuest,

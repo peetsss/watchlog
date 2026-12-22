@@ -10,6 +10,12 @@ vi.mock("../lib/api-groups", () => ({
 
 import { ApiError } from "../lib/api";
 import { useGroupInvitePreview, useJoinGroupInvite } from "../lib/api-groups";
+import {
+  canonicalHref,
+  metaContent,
+  OLD_DEFAULT_DESCRIPTION,
+  resetPageMetadata,
+} from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { GroupJoinPage } from "./GroupJoinPage";
 
@@ -62,7 +68,7 @@ function respondWithError(error: ApiError) {
 
 describe("GroupJoinPage", () => {
   beforeEach(() => {
-    document.title = "";
+    resetPageMetadata("/join/group/opaque-token");
     previewMock.mockReset();
     joinGroup.mockReset();
     joinGroupMock.mockReturnValue({ mutateAsync: joinGroup, isPending: false } as never);
@@ -111,6 +117,11 @@ describe("GroupJoinPage", () => {
     renderJoin();
 
     expect(document.title).toBe("Join Friday Film Club · watchlog");
+    expect(metaContent("name", "description")).toBeTruthy();
+    expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
+    expect(metaContent("name", "robots")).toBe("noindex");
+    expect(metaContent("property", "og:url")).toBeNull();
+    expect(canonicalHref()).toBeNull();
     expect(document.body).not.toHaveTextContent("watchlog.app");
     expect(screen.getByRole("contentinfo")).toHaveTextContent("watchlog");
     const main = screen.getByRole("main");

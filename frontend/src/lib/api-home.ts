@@ -10,11 +10,15 @@ async function fetchHome(): Promise<HomeView> {
   return homeToView(payload);
 }
 
-export function useHome() {
-  return useQuery({
+export function homeQueryOptions() {
+  return {
     queryKey: homeKeys.all,
     queryFn: fetchHome,
     staleTime: 15_000,
     retry: retryUnlessDenied,
-  });
+  };
+}
+
+export function useHome() {
+  return useQuery(homeQueryOptions());
 }

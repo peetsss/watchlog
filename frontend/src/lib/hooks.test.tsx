@@ -1,8 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter, type NavigateFunction, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useDebouncedValue } from "./useDebouncedValue";
-import { usePageTitle } from "./usePageTitle";
+import { useDocumentMetadata, usePageMetadata } from "./usePageMetadata";
 
 describe("useDebouncedValue", () => {
   afterEach(() => {
@@ -58,39 +60,88 @@ describe("useDebouncedValue", () => {
   });
 });
 
-describe("usePageTitle", () => {
-  afterEach(() => {
-    document.title = "";
-    document.head
-      .querySelectorAll(
-        'link[rel="canonical"], meta[name="description"], meta[property^="og:"], meta[name^="twitter:"]',
-      )
-      .forEach((node) => {
-        node.remove();
-      });
-    window.history.replaceState({}, "", "/");
-  });
+function CaptureNavigate({
+  navigateRef,
+  children,
+}: {
+  navigateRef: { current: NavigateFunction | null };
+  children: ReactNode;
+}) {
+  navigateRef.current = useNavigate();
+  return <>{children}</>;
+}
 
-  it("sets and updates the document title", () => {
-    const { rerender } = renderHook(({ title }) => usePageTitle(title), {
-      initialProps: { title: "Search" },
+function routerAt(initialPath: string) {
+  const navigateRef: { current: NavigateFunction | null } = { current: null };
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <MemoryRouter initialEntries={[initialPath]}>
+      <CaptureNavigate navigateRef={navigateRef}>{children}</CaptureNavigate>
+    </MemoryRouter>
+  );
+  return {
+    wrapper,
+    navigate: (to: string) => {
+      act(() => {
+        navigateRef.current?.(to);
+      });
+    },
+  };
+}
+
+const meta = (attribute: string, key: string) =>
+  document.head
+    .querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`)
+    ?.getAttribute("content") ?? null;
+const canonicalHref = () =>
+  document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.getAttribute("href") ??
+  null;
+
+afterEach(() => {
+  document.title = "";
+  document.head
+    .querySelectorAll(
+      'link[rel="canonical"], meta[name="description"], meta[name="robots"], meta[property^="og:"], meta[name^="twitter:"]',
+    )
+    .forEach((node) => {
+      node.remove();
     });
+});
+
+describe("useDocumentMetadata", () => {
+  it("sets and updates the title and description", () => {
+    const { wrapper } = routerAt("/");
+    const { rerender } = renderHook(
+      ({ title, description }) => useDocumentMetadata(title, description),
+      {
+        wrapper,
+        initialProps: { title: "Search", description: "Search copy" },
+      },
+    );
 
     expect(document.title).toBe("Search · watchlog");
+    expect(meta("name", "description")).toBe("Search copy");
 
-    rerender({ title: "Groups" });
+    rerender({ title: "Groups", description: "Groups copy" });
     expect(document.title).toBe("Groups · watchlog");
+    expect(meta("name", "description")).toBe("Groups copy");
   });
 
-  it("writes the description, canonical and social metadata", () => {
-    window.history.pushState({}, "", "/about");
+  it("updates canonical and og:url after SPA navigation with the same metadata inputs", () => {
+    const { wrapper, navigate } = routerAt("/groups/one");
+    renderHook(() => useDocumentMetadata("Friday Film Club", "Friday Film Club copy"), { wrapper });
 
-    renderHook(() => usePageTitle("About", "About copy"));
+    expect(canonicalHref()).toBe("https://watchlog.org/groups/one");
+    expect(meta("property", "og:url")).toBe("https://watchlog.org/groups/one");
 
-    const meta = (attribute: string, key: string) =>
-      document.head
-        .querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`)
-        ?.getAttribute("content");
+    navigate("/groups/two");
+
+    expect(canonicalHref()).toBe("https://watchlog.org/groups/two");
+    expect(meta("property", "og:url")).toBe("https://watchlog.org/groups/two");
+  });
+
+  it("writes the description, canonical and social metadata for indexable pages", () => {
+    const { wrapper } = routerAt("/about");
+    renderHook(() => useDocumentMetadata("About", "About copy"), { wrapper });
 
     expect(meta("name", "description")).toBe("About copy");
     expect(meta("property", "og:title")).toBe("About · watchlog");
@@ -98,36 +149,90 @@ describe("usePageTitle", () => {
     expect(meta("property", "og:url")).toBe("https://watchlog.org/about");
     expect(meta("name", "twitter:title")).toBe("About · watchlog");
     expect(meta("name", "twitter:description")).toBe("About copy");
-    expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
-      "https://watchlog.org/about",
-    );
+    expect(meta("name", "robots")).toBeNull();
+    expect(canonicalHref()).toBe("https://watchlog.org/about");
   });
 
-  it("can leave the canonical and og:url off tokenised pages", () => {
-    window.history.pushState({}, "", "/join/secret-token");
+  it("marks noindex pages and removes canonical and og:url", () => {
+    const { wrapper } = routerAt("/account");
+    renderHook(() => useDocumentMetadata("Account", "Account copy", { noindex: true }), {
+      wrapper,
+    });
 
-    renderHook(() => usePageTitle("Invite", "Invite copy", { canonical: false }));
+    expect(meta("name", "robots")).toBe("noindex");
+    expect(meta("name", "description")).toBe("Account copy");
+    expect(meta("property", "og:title")).toBe("Account · watchlog");
+    expect(meta("property", "og:description")).toBe("Account copy");
+    expect(meta("name", "twitter:title")).toBe("Account · watchlog");
+    expect(meta("name", "twitter:description")).toBe("Account copy");
+    expect(document.head.querySelector("link[rel=canonical]")).toBeNull();
+    expect(meta("property", "og:url")).toBeNull();
+  });
 
-    expect(document.head.querySelector('link[rel="canonical"]')).toBeNull();
-    expect(document.head.querySelector('meta[property="og:url"]')).toBeNull();
-    expect(document.head.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(
-      "Invite copy",
-    );
+  it("can leave the canonical and og:url off tokenised pages without noindex", () => {
+    const { wrapper } = routerAt("/join/secret-token");
+    renderHook(() => useDocumentMetadata("Invite", "Invite copy", { canonical: false }), {
+      wrapper,
+    });
+
+    expect(canonicalHref()).toBeNull();
+    expect(meta("property", "og:url")).toBeNull();
+    expect(meta("name", "robots")).toBeNull();
+    expect(meta("name", "description")).toBe("Invite copy");
   });
 
   it("removes a previous canonical when a page opts out", () => {
-    window.history.pushState({}, "", "/start");
-
+    const { wrapper } = routerAt("/start");
     const { rerender } = renderHook(
-      ({ canonical }) => usePageTitle("Invite", "Invite copy", { canonical }),
-      { initialProps: { canonical: true } },
+      ({ canonical }) => useDocumentMetadata("Invite", "Invite copy", { canonical }),
+      { wrapper, initialProps: { canonical: true } },
     );
 
-    expect(document.head.querySelector('link[rel="canonical"]')).not.toBeNull();
+    expect(canonicalHref()).not.toBeNull();
 
     rerender({ canonical: false });
 
-    expect(document.head.querySelector('link[rel="canonical"]')).toBeNull();
-    expect(document.head.querySelector('meta[property="og:url"]')).toBeNull();
+    expect(canonicalHref()).toBeNull();
+    expect(meta("property", "og:url")).toBeNull();
+  });
+
+  it("removes stale robots and restores canonical when moving from noindex to an indexable page", () => {
+    const { wrapper, navigate } = routerAt("/account");
+    const { rerender } = renderHook(
+      ({ noindex, title }) => useDocumentMetadata(title, `${title} copy`, { noindex }),
+      { wrapper, initialProps: { noindex: true, title: "Account" } },
+    );
+
+    expect(meta("name", "robots")).toBe("noindex");
+    expect(canonicalHref()).toBeNull();
+
+    navigate("/about");
+    rerender({ noindex: false, title: "About" });
+
+    expect(meta("name", "robots")).toBeNull();
+    expect(canonicalHref()).toBe("https://watchlog.org/about");
+    expect(meta("property", "og:url")).toBe("https://watchlog.org/about");
+    expect(document.title).toBe("About · watchlog");
+  });
+});
+
+describe("usePageMetadata", () => {
+  it("takes noindex from page metadata without per-page options", () => {
+    const { wrapper } = routerAt("/account");
+    renderHook(
+      () =>
+        usePageMetadata({
+          title: "Account",
+          description: "Account metadata copy",
+          noindex: true,
+        }),
+      { wrapper },
+    );
+
+    expect(document.title).toBe("Account · watchlog");
+    expect(meta("name", "description")).toBe("Account metadata copy");
+    expect(meta("name", "robots")).toBe("noindex");
+    expect(canonicalHref()).toBeNull();
+    expect(meta("property", "og:url")).toBeNull();
   });
 });

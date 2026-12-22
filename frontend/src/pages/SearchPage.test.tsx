@@ -21,7 +21,7 @@ const {
         movieId: 1,
         title: "Inception",
         year: "2010",
-        poster: null,
+        poster: null as string | null,
         mediaType: "movie",
         overview: "",
         tmdbScore: 8.4,
@@ -32,7 +32,7 @@ const {
         movieId: 2,
         title: "Inception Series",
         year: "2024",
-        poster: null,
+        poster: null as string | null,
         mediaType: "series",
         overview: "",
         tmdbScore: null,
@@ -43,7 +43,7 @@ const {
         movieId: 3,
         title: "Other Movie",
         year: "2022",
-        poster: null,
+        poster: null as string | null,
         mediaType: "movie",
         overview: "",
         tmdbScore: null,
@@ -95,7 +95,7 @@ vi.mock("../lib/api-groups", () => ({
             genres: ["Action"],
             director: "Christopher Nolan",
             description: "",
-            poster: null,
+            poster: null as string | null,
             backdrop: null,
           },
           status: "up_next",
@@ -131,6 +131,7 @@ vi.mock("../state/Toast", () => ({
 }));
 
 import { ApiError } from "../lib/api";
+import { canonicalHref, metaContent, resetPageMetadata } from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { SearchPage } from "./SearchPage";
 
@@ -146,6 +147,18 @@ describe("SearchPage", () => {
     recordSearchEventMock.mockReset();
     recordSearchEventMock.mockResolvedValue(undefined);
     searchState.current = defaultSearch();
+  });
+
+  it("sets route-specific indexable search metadata", () => {
+    resetPageMetadata("/search");
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+
+    expect(document.title).toBe("Search · watchlog");
+    expect(metaContent("name", "description")).toMatch(/search movies and series/i);
+    expect(metaContent("name", "description")).not.toContain("lobby-first movie club");
+    expect(metaContent("name", "robots")).toBeNull();
+    expect(canonicalHref()).toBe("https://watchlog.org/search");
+    resetPageMetadata();
   });
 
   it("distinguishes a movie and a series with the same TMDB id", async () => {
@@ -192,6 +205,32 @@ describe("SearchPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(searchRefetch).toHaveBeenCalledOnce();
+  });
+
+  it("prioritises the first six result posters and lazy-loads later cards", async () => {
+    searchState.current = {
+      ...defaultSearch(),
+      data: Array.from({ length: 8 }, (_, index) => ({
+        key: `movie:poster-${index}`,
+        tmdbId: 1000 + index,
+        movieId: index + 1,
+        title: `Poster Film ${index}`,
+        year: "2020",
+        poster: `https://image.tmdb.org/t/p/w500/poster-${index}.jpg`,
+        mediaType: "movie",
+        overview: "",
+        tmdbScore: null,
+      })),
+    };
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    const posters = screen.getAllByAltText(/^Poster Film \d+ poster$/);
+    expect(posters).toHaveLength(8);
+    posters.forEach((poster, index) => {
+      expect(poster).toHaveAttribute("loading", index < 6 ? "eager" : "lazy");
+      expect(poster).toHaveAttribute("fetchpriority", index < 6 ? "high" : "low");
+    });
   });
 
   it("filters results by media type", async () => {

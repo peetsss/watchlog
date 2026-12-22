@@ -1,15 +1,10 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { RouteBoundary } from "../components/ErrorBoundary";
-import { SessionError, SessionLoading } from "../components/RequireMember";
-import { ScreenState } from "../components/ScreenState";
+import { RouteLoading, SessionError, SessionLoading } from "../components/RequireMember";
+import { ROUTE_COMPONENTS } from "../lib/route-loaders";
 import { sessionGate } from "../lib/session-gate";
 import { useSession } from "../state/Session";
-import { LandingPage } from "./LandingPage";
-
-const AppShell = lazy(() =>
-  import("../components/AppShell").then((module) => ({ default: module.AppShell })),
-);
 
 export function AppEntry() {
   const { status, signingOut } = useSession();
@@ -18,18 +13,24 @@ export function AppEntry() {
   const gate = sessionGate(status, signingOut, location, "entry");
   if (gate.kind === "loading") return <SessionLoading label={gate.label} />;
   if (gate.kind === "error") return <SessionError />;
-  if (gate.kind === "landing") return <LandingPage />;
+  if (gate.kind === "landing") {
+    return (
+      <Suspense fallback={<SessionLoading />}>
+        <ROUTE_COMPONENTS.LandingPage />
+      </Suspense>
+    );
+  }
   if (gate.kind === "redirect") return <Navigate to={gate.to} replace />;
 
   return (
     <Suspense fallback={<SessionLoading />}>
-      <AppShell>
+      <ROUTE_COMPONENTS.AppShell>
         <RouteBoundary>
-          <Suspense fallback={<ScreenState state="loading" label="Loading…" />}>
+          <Suspense fallback={<RouteLoading label="Loading…" />}>
             <Outlet />
           </Suspense>
         </RouteBoundary>
-      </AppShell>
+      </ROUTE_COMPONENTS.AppShell>
     </Suspense>
   );
 }

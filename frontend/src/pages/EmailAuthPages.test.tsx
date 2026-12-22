@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/api-auth", () => ({
   forgotPassword: vi.fn(),
@@ -16,6 +16,12 @@ vi.mock("../state/Session", () => ({
 import { ApiError } from "../lib/api";
 import { forgotPassword, resetPassword, verifyEmail } from "../lib/api-auth";
 import { clearSessionCache } from "../state/Session";
+import {
+  canonicalHref,
+  metaContent,
+  OLD_DEFAULT_DESCRIPTION,
+  resetPageMetadata,
+} from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./EmailAuthPages";
 
@@ -26,10 +32,43 @@ const clearSessionCacheMock = vi.mocked(clearSessionCache);
 
 describe("email auth pages", () => {
   beforeEach(() => {
+    resetPageMetadata();
     resetPasswordMock.mockReset();
     forgotPasswordMock.mockReset();
     verifyEmailMock.mockReset();
     clearSessionCacheMock.mockReset();
+  });
+
+  afterEach(() => {
+    resetPageMetadata();
+  });
+
+  it("marks each email utility page noindex with its own description", () => {
+    const pages = [
+      { route: "/verify-email", Component: VerifyEmailPage },
+      { route: "/forgot-password", Component: ForgotPasswordPage },
+      { route: "/reset-password", Component: ResetPasswordPage },
+    ];
+    const titles = new Set<string>();
+    const descriptions = new Set<string>();
+
+    for (const { route, Component } of pages) {
+      resetPageMetadata(route);
+      const view = renderWithProviders(<Component />, { route });
+
+      expect(document.title).toContain("watchlog");
+      expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
+      expect(metaContent("name", "description")).toBeTruthy();
+      expect(metaContent("name", "robots")).toBe("noindex");
+      expect(canonicalHref()).toBeNull();
+      expect(metaContent("property", "og:url")).toBeNull();
+      titles.add(document.title);
+      descriptions.add(metaContent("name", "description") ?? "");
+      view.unmount();
+    }
+
+    expect(titles.size).toBe(pages.length);
+    expect(descriptions.size).toBe(pages.length);
   });
 
   it("confirms a valid email token", async () => {

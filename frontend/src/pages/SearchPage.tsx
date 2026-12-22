@@ -11,14 +11,18 @@ import { useAddFilm, useGroupList, useGroupWatchlist } from "../lib/api-groups";
 import { recordSearchEvent, useMovieSearch } from "../lib/api-movies";
 import { cx } from "../lib/cx";
 import { resolveTargetGroupId } from "../lib/group-selection";
+import { priorityPosterLimit } from "../lib/media-policy";
+import { ROUTE_METADATA } from "../lib/page-metadata";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
-import { usePageTitle } from "../lib/usePageTitle";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { useToast } from "../state/Toast";
 
 type MediaFilter = "all" | "movie" | "series";
 
+const PRIORITY_POSTER_LIMIT = priorityPosterLimit("search", "movie-poster");
+
 export function SearchPage() {
-  usePageTitle("Search");
+  usePageMetadata(ROUTE_METADATA.search);
   const groupsQuery = useGroupList();
   const { showToast } = useToast();
   const [params] = useSearchParams();
@@ -280,7 +284,11 @@ export function SearchPage() {
                     aria-label={`Details for ${movie.title}`}
                   />
                   <div className="search-poster">
-                    <MoviePoster src={movie.poster} title={movie.title} priority={index < 6} />
+                    <MoviePoster
+                      src={movie.poster}
+                      title={movie.title}
+                      priority={index < PRIORITY_POSTER_LIMIT}
+                    />
                   </div>
                   <div className="search-card-body">
                     <h2 className="display">{movie.title}</h2>

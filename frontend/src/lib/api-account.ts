@@ -10,12 +10,16 @@ async function fetchAccount(): Promise<AccountEnvelope> {
   return unwrap<AccountEnvelope>(api.GET("/api/account"));
 }
 
-export function useAccount() {
-  return useQuery({
+export function accountQueryOptions() {
+  return {
     queryKey: accountKeys.all,
     queryFn: fetchAccount,
     staleTime: 30_000,
-  });
+  };
+}
+
+export function useAccount() {
+  return useQuery(accountQueryOptions());
 }
 
 export async function resendVerification(email: string): Promise<void> {

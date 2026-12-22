@@ -1,0 +1,103 @@
+{
+  "site_url": "https://watchlog.org",
+  "route_patterns": [
+    { "pattern": "", "route": "landing" },
+    { "pattern": "auth|login", "route": "auth" },
+    { "pattern": "about", "route": "about" },
+    { "pattern": "privacy", "route": "privacy" },
+    { "pattern": "terms", "route": "terms" },
+    { "pattern": "verify-email", "route": "verifyEmail" },
+    { "pattern": "forgot-password", "route": "forgotPassword" },
+    { "pattern": "reset-password", "route": "resetPassword" },
+    { "pattern": "start", "route": "start" },
+    { "pattern": "search", "route": "search" },
+    { "pattern": "account", "route": "account" },
+    { "pattern": "groups", "route": "groups" },
+    { "pattern": "groups/[^/]+", "route": "group" },
+    { "pattern": "lobby/[^/]+", "route": "lobby" },
+    { "pattern": "join/group/[^/]+", "route": "groupJoin" },
+    { "pattern": "join/(?!group(?:/|$))[^/]+", "route": "join" }
+  ],
+  "routes": {
+    "landing": {
+      "title": "Movie nights",
+      "description": "A quieter place for movie people. Open a room, send one link, and let the club settle tonight's film."
+    },
+    "home": {
+      "title": "Home",
+      "description": "Your watchlog home: jump into tonight's room, start a movie night and catch up on your clubs' latest picks."
+    },
+    "groups": {
+      "title": "Groups",
+      "description": "Your watchlog crews, their shared watchlists and the movie nights you've settled together."
+    },
+    "group": {
+      "title": "Group",
+      "description": "A watchlog group: its shared watchlist, club scores and movie nights, all in one place."
+    },
+    "search": {
+      "title": "Search",
+      "description": "Search movies and series on watchlog, check ratings and add a title to a group's watchlist."
+    },
+    "account": {
+      "title": "Account",
+      "description": "Manage your watchlog account: email address, password, verification status and a download of your data.",
+      "noindex": true
+    },
+    "auth": {
+      "title": "Sign in",
+      "description": "Sign in to your clubs, watchlists and tonight's pick."
+    },
+    "about": {
+      "title": "About & credits",
+      "description": "What watchlog is, how a movie night works, and the data and credits behind it."
+    },
+    "privacy": {
+      "title": "Privacy",
+      "description": "What watchlog keeps, why it keeps it, and the choices you have."
+    },
+    "terms": {
+      "title": "Terms",
+      "description": "The house rules for using watchlog."
+    },
+    "verifyEmail": {
+      "title": "Confirm email",
+      "description": "Confirm your watchlog email address to unlock groups, invitations and movie nights.",
+      "noindex": true
+    },
+    "forgotPassword": {
+      "title": "Reset password",
+      "description": "Request a password reset link for your watchlog account.",
+      "noindex": true
+    },
+    "resetPassword": {
+      "title": "Choose a new password",
+      "description": "Choose a new password for your watchlog account to get back to your clubs and watchlists.",
+      "noindex": true
+    },
+    "start": {
+      "title": "Start a movie night",
+      "description": "Open a movie-night room, share one link and let everyone vote. No account needed."
+    },
+    "groupJoin": {
+      "title": "Join a group",
+      "description": "You're invited to a watchlog group. Open the link to see the crew and its watchlist.",
+      "noindex": true
+    },
+    "join": {
+      "title": "Join a movie night",
+      "description": "You have a seat in a watchlog movie night. Open the link, pick a name and join the room.",
+      "noindex": true
+    },
+    "notFound": {
+      "title": "Page not found",
+      "description": "This page isn't in the log. Head home, start a movie night or search for a film on watchlog.",
+      "noindex": true
+    },
+    "lobby": {
+      "title": "Movie night",
+      "description": "A watchlog movie-night room for readying up, voting on films and settling tonight's pick together.",
+      "noindex": true
+    }
+  }
+}

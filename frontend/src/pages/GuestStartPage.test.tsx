@@ -19,6 +19,12 @@ vi.mock("../state/Session", () => ({
 import { ApiError } from "../lib/api";
 import { createLobby, useActiveLobby } from "../lib/api-lobby";
 import { useSession } from "../state/Session";
+import {
+  canonicalHref,
+  metaContent,
+  OLD_DEFAULT_DESCRIPTION,
+  resetPageMetadata,
+} from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { GuestStartPage } from "./GuestStartPage";
 
@@ -63,6 +69,18 @@ describe("GuestStartPage", () => {
     signInAsGuestMock.mockReset();
     useActiveLobbyMock.mockReturnValue({ data: null } as never);
     useSessionMock.mockReturnValue(session());
+  });
+
+  it("sets indexable metadata for starting a night", () => {
+    resetPageMetadata("/start");
+    renderStart();
+
+    expect(document.title).toBe("Start a movie night · watchlog");
+    expect(metaContent("name", "description")).toBeTruthy();
+    expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
+    expect(metaContent("name", "robots")).toBeNull();
+    expect(canonicalHref()).toBe("https://watchlog.org/start");
+    resetPageMetadata();
   });
 
   it("creates the guest session before opening the room", async () => {

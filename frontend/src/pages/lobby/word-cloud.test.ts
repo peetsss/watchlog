@@ -8,9 +8,12 @@ import {
   fontSizeFor,
   greyExited,
   greyTargetFor,
+  pushOutOfNote,
   separatePair,
   serverKey,
+  settleStaticBody,
   spawnPosition,
+  stepCloudBodies,
   topNFor,
 } from "./word-cloud";
 
@@ -138,6 +141,158 @@ describe("separatePair", () => {
   });
 });
 
+describe("pushOutOfNote", () => {
+  const note = { x: 200, y: 80, w: 60, h: 60 };
+
+  it("leaves bodies clear of the note when there is no note or no overlap", () => {
+    const clear = { x: 10, y: 10, w: 40, h: 40, vx: 3, vy: 4 };
+    pushOutOfNote(clear, null);
+    expect(clear).toEqual({ x: 10, y: 10, w: 40, h: 40, vx: 3, vy: 4 });
+
+    pushOutOfNote(clear, note);
+    expect(clear).toEqual({ x: 10, y: 10, w: 40, h: 40, vx: 3, vy: 4 });
+  });
+
+  it("pushes along the smaller overlap axis and reflects that velocity", () => {
+    const fromLeft = { x: 180, y: 90, w: 40, h: 40, vx: 5, vy: 1 };
+    pushOutOfNote(fromLeft, note);
+    expect(fromLeft.x).toBe(160);
+    expect(fromLeft.vx).toBe(-5);
+
+    const fromBelow = { x: 210, y: 125, w: 40, h: 40, vx: 2, vy: 7 };
+    pushOutOfNote(fromBelow, note);
+    expect(fromBelow.y).toBe(140);
+    expect(fromBelow.vy).toBe(7);
+  });
+
+  it("chooses a side inside the bounds when the preferred push leaves a narrow field", () => {
+    const bounds = { minX: 0, minY: 0, maxX: 390, maxY: 400 };
+    const narrowNote = { x: 135, y: 120, w: 120, h: 140 };
+    const body = { x: 100, y: 130, w: 150, h: 40, vx: 12, vy: 6 };
+
+    pushOutOfNote(body, narrowNote, bounds);
+
+    expect(body.x).toBe(100);
+    expect(body.y).toBe(80);
+    expect(body.vx).toBe(12);
+    expect(body.vy).toBe(-6);
+    expect(body.x).toBeGreaterThanOrEqual(bounds.minX);
+    expect(body.x + body.w).toBeLessThanOrEqual(bounds.maxX);
+    expect(body.y).toBeGreaterThanOrEqual(bounds.minY);
+    expect(body.y + body.h).toBeLessThanOrEqual(bounds.maxY);
+    expect(
+      body.x < narrowNote.x + narrowNote.w &&
+        body.x + body.w > narrowNote.x &&
+        body.y < narrowNote.y + narrowNote.h &&
+        body.y + body.h > narrowNote.y,
+    ).toBe(false);
+  });
+
+  it("falls back to bounds containment when no side can fit clear of the note", () => {
+    const bounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+    const fullNote = { x: 0, y: 0, w: 100, h: 100 };
+    const body = { x: 10, y: 10, w: 40, h: 40, vx: 5, vy: 5 };
+
+    pushOutOfNote(body, fullNote, bounds);
+
+    expect(body.x).toBeGreaterThanOrEqual(bounds.minX);
+    expect(body.x + body.w).toBeLessThanOrEqual(bounds.maxX);
+    expect(body.y).toBeGreaterThanOrEqual(bounds.minY);
+    expect(body.y + body.h).toBeLessThanOrEqual(bounds.maxY);
+  });
+
+  it("pushes a slightly out-of-bounds body clear of the note instead of clamping it into the note", () => {
+    const bounds = { minX: 0, minY: 0, maxX: 390, maxY: 844 };
+    const centerNote = { x: 69.5, y: 436.09375, w: 251, h: 116.75 };
+    const body = { x: -0.004, y: 522, w: 89, h: 40, vx: 1, vy: 2 };
+
+    pushOutOfNote(body, centerNote, bounds);
+
+    expect(body.x).toBeGreaterThanOrEqual(bounds.minX);
+    expect(body.x + body.w).toBeLessThanOrEqual(bounds.maxX);
+    expect(body.y).toBeGreaterThanOrEqual(bounds.minY);
+    expect(body.y + body.h).toBeLessThanOrEqual(bounds.maxY);
+    expect(
+      body.x < centerNote.x + centerNote.w &&
+        body.x + body.w > centerNote.x &&
+        body.y < centerNote.y + centerNote.h &&
+        body.y + body.h > centerNote.y,
+    ).toBe(false);
+  });
+
+  it("uses full field extents when squeezed safe bounds cannot fit a clear side", () => {
+    const bounds = { minX: 6, minY: 300, maxX: 384, maxY: 360, fw: 390, fh: 844 };
+    const squeezedNote = { x: 60, y: 310, w: 270, h: 100 };
+    const body = { x: 100, y: 320, w: 80, h: 40, vx: 5, vy: -2 };
+
+    pushOutOfNote(body, squeezedNote, bounds);
+
+    expect(body.y).toBe(270);
+    expect(body.x).toBe(100);
+    expect(body.vy).toBe(-2);
+    expect(body.x).toBeGreaterThanOrEqual(0);
+    expect(body.x + body.w).toBeLessThanOrEqual(390);
+    expect(body.y).toBeGreaterThanOrEqual(0);
+    expect(body.y + body.h).toBeLessThanOrEqual(844);
+    expect(
+      body.x < squeezedNote.x + squeezedNote.w &&
+        body.x + body.w > squeezedNote.x &&
+        body.y < squeezedNote.y + squeezedNote.h &&
+        body.y + body.h > squeezedNote.y,
+    ).toBe(false);
+  });
+});
+
+describe("settleStaticBody", () => {
+  const bounds = { minX: 6, minY: 6, maxX: 390, maxY: 844 };
+  const central = centralBounds(bounds);
+  const note = { x: 150, y: 60, w: 90, h: 120 };
+  const inside = (rect: { x: number; y: number; w: number; h: number }, area: typeof bounds) =>
+    rect.x >= area.minX &&
+    rect.y >= area.minY &&
+    rect.x + rect.w <= area.maxX &&
+    rect.y + rect.h <= area.maxY;
+  const overlaps = (
+    rect: { x: number; y: number; w: number; h: number },
+    obstacle: { x: number; y: number; w: number; h: number },
+  ) =>
+    rect.x < obstacle.x + obstacle.w &&
+    rect.x + rect.w > obstacle.x &&
+    rect.y < obstacle.y + obstacle.h &&
+    rect.y + rect.h > obstacle.y;
+
+  it("clamps non-grey bodies to central bounds and pushes them clear of the note there", () => {
+    const clamped = { x: 380, y: 100, w: 80, h: 40, vx: 5, vy: 0, grey: false, wasInside: true };
+    settleStaticBody(clamped, bounds, central, note, false);
+    expect(inside(clamped, central)).toBe(true);
+
+    const blocked = { x: 200, y: 100, w: 80, h: 40, vx: 5, vy: -3, grey: false, wasInside: true };
+    settleStaticBody(blocked, bounds, central, note, false);
+    expect(inside(blocked, central)).toBe(true);
+    expect(overlaps(blocked, note)).toBe(false);
+  });
+
+  it("keeps reduced-motion grey bodies inside field bounds and clear of the note", () => {
+    const offscreen = { x: -20, y: 100, w: 80, h: 40, vx: 0, vy: 0, grey: true, wasInside: false };
+    settleStaticBody(offscreen, bounds, central, note, true);
+    expect(inside(offscreen, bounds)).toBe(true);
+    expect(offscreen.wasInside).toBe(true);
+
+    const blocked = { x: 300, y: 100, w: 80, h: 40, vx: 4, vy: 0, grey: true, wasInside: true };
+    const edgeNote = { x: 250, y: 80, w: 60, h: 80 };
+    settleStaticBody(blocked, bounds, central, edgeNote, true);
+    expect(inside(blocked, bounds)).toBe(true);
+    expect(overlaps(blocked, edgeNote)).toBe(false);
+  });
+
+  it("leaves non-reduced grey bodies unclamped when they are not overlapping the note", () => {
+    const offscreen = { x: -20, y: 100, w: 80, h: 40, vx: 0, vy: 0, grey: true, wasInside: false };
+    settleStaticBody(offscreen, bounds, central, note, false);
+    expect(offscreen.x).toBe(-20);
+    expect(offscreen.wasInside).toBe(false);
+  });
+});
+
 describe("fontSizeFor", () => {
   const voted = (count: number): CloudWord =>
     ({ key: `genre:c${count}`, kind: "genre", label: "Comedy", count, grey: false }) as CloudWord;
@@ -262,5 +417,121 @@ describe("centralBounds and spawnPosition", () => {
       avoided.y < obstacle.y + obstacle.h &&
       avoided.y + avoided.h > obstacle.y;
     expect(overlaps).toBe(false);
+  });
+});
+
+describe("stepCloudBodies", () => {
+  const body = (overrides: Record<string, unknown> = {}) => ({
+    key: "a",
+    x: 100,
+    y: 100,
+    w: 80,
+    h: 40,
+    vx: 10,
+    vy: 0,
+    grey: false,
+    wasInside: true,
+    ...overrides,
+  });
+  const bounds = { minX: 0, minY: 0, maxX: 400, maxY: 300, fw: 400, fh: 300 };
+  const central = centralBounds(bounds);
+  const overlaps = (
+    rect: { x: number; y: number; w: number; h: number },
+    note: { x: number; y: number; w: number; h: number },
+  ) =>
+    rect.x < note.x + note.w &&
+    rect.x + rect.w > note.x &&
+    rect.y < note.y + note.h &&
+    rect.y + rect.h > note.y;
+
+  it("moves free bodies once per step, keeps held bodies put and bounces at bounds", () => {
+    const free = body({ key: "free", x: 100, y: 100, vx: 10, vy: 0 });
+    const held = body({ key: "held", x: 150, y: 150, vx: 10, vy: 0 });
+    const edge = body({ key: "edge", x: central.maxX - 80 + 30, y: central.minY, vx: 10, vy: 0 });
+    const result = stepCloudBodies(
+      [free, held, edge],
+      bounds,
+      central,
+      null,
+      0.05,
+      (body) => body.key === "held",
+    );
+
+    expect(free.x).toBeCloseTo(100.5);
+    expect(free.y).toBeCloseTo(100);
+    expect(held.x).toBe(150);
+    expect(edge.x).toBe(central.maxX - 80);
+    expect(edge.vx).toBeLessThan(0);
+    expect(result.exited).toEqual([]);
+    expect(result.enteredField).toBe(false);
+  });
+
+  it("tracks grey bodies entering and leaving the field", () => {
+    const entering = body({
+      key: "enter",
+      grey: true,
+      wasInside: false,
+      x: -70,
+      y: 100,
+      vx: 10,
+      vy: 0,
+    });
+    const entered = stepCloudBodies([entering], bounds, central, null, 0.05, () => false);
+    expect(entered.enteredField).toBe(true);
+    expect(entering.wasInside).toBe(true);
+
+    const leaving = body({
+      key: "leave",
+      grey: true,
+      wasInside: true,
+      x: 400,
+      y: 100,
+      vx: 50,
+      vy: 0,
+    });
+    const exited = stepCloudBodies([leaving], bounds, central, null, 0.5, () => false);
+    expect(exited.exited).toContain(leaving);
+  });
+
+  it("pushes free bodies around the note obstacle and separates overlapping pairs", () => {
+    const note = { x: 120, y: 80, w: 60, h: 60 };
+    const mover = body({ key: "mover", x: 100, y: 100, vx: 10, vy: 0 });
+    const first = body({ key: "first", x: 200, y: 100, vx: 0, vy: 0 });
+    const second = body({ key: "second", x: 220, y: 100, vx: 0, vy: 0 });
+    const held = body({ key: "held", x: 100, y: 60, vx: 0, vy: 0 });
+    stepCloudBodies(
+      [mover, first, second, held],
+      bounds,
+      central,
+      note,
+      0.05,
+      (body) => body.key === "held",
+    );
+
+    expect(mover.x).toBeGreaterThanOrEqual(central.minX - 0.001);
+    expect(mover.y).toBeGreaterThanOrEqual(central.minY - 0.001);
+    expect(mover.x + mover.w).toBeLessThanOrEqual(central.maxX + 0.001);
+    expect(mover.y + mover.h).toBeLessThanOrEqual(central.maxY + 0.001);
+    const pairOverlapX =
+      Math.min(first.x + first.w, second.x + second.w) - Math.max(first.x, second.x);
+    const pairOverlapY =
+      Math.min(first.y + first.h, second.y + second.h) - Math.max(first.y, second.y);
+    expect(pairOverlapX <= 0 || pairOverlapY <= 0).toBe(true);
+    for (const activeBody of [mover, first, second, held]) {
+      expect(overlaps(activeBody, note)).toBe(false);
+    }
+  });
+
+  it("keeps every body clear of the note after pair separation pushes one into it", () => {
+    const note = { x: 200, y: 80, w: 60, h: 60 };
+    const first = body({ key: "first", x: 140, y: 90, w: 40, h: 40, vx: 0, vy: 0 });
+    const second = body({ key: "second", x: 155, y: 90, w: 40, h: 40, vx: 0, vy: 0 });
+    expect(overlaps(first, note)).toBe(false);
+    expect(overlaps(second, note)).toBe(false);
+    stepCloudBodies([first, second], bounds, central, note, 0, () => false);
+
+    expect(overlaps(first, note)).toBe(false);
+    expect(overlaps(second, note)).toBe(false);
+    expect(second.x).toBeCloseTo(160);
   });
 });

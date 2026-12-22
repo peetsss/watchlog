@@ -10,11 +10,12 @@
     <meta name="color-scheme" content="dark" />
     <meta
       name="description"
-      content="watchlog — a warm, lobby-first movie club. Start a room, share the link, and let the club decide."
+      content="A quieter place for movie people. Open a room, send one link, and let the club settle tonight's film."
     />
     <link rel="icon" type="image/png" href="/brand/watchlog-favicon.png?v=3" />
     <link rel="canonical" href="https://watchlog.org/" />
-    <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+    <link rel="preconnect" href="https://image.tmdb.org" />
+    <script src="/boot-preload.js" async></script>
     <link
       rel="preload"
       as="font"
@@ -98,8 +99,13 @@
         color: inherit;
       }
 
-      .boot-foot a:hover {
-        color: #e7b45a;
+      @media (hover: hover) and (pointer: fine) {
+        .boot-foot a:hover {
+          color: #e7b45a;
+          text-decoration: underline;
+          text-decoration-thickness: 1.5px;
+          text-underline-offset: 3px;
+        }
       }
     </style>
     <meta property="og:type" content="website" />

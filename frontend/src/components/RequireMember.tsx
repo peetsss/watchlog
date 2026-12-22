@@ -1,14 +1,29 @@
 import { WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { routeFallbackMetadata } from "../lib/page-metadata";
 import { sessionGate } from "../lib/session-gate";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { useSession } from "../state/Session";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 import { PublicFrame } from "./PublicFrame";
 import { ScreenState } from "./ScreenState";
 
+function useRouteFallbackMetadata() {
+  const { pathname, search } = useLocation();
+  usePageMetadata(routeFallbackMetadata(pathname, search));
+}
+
+export function RouteLoading({ label = "Loading…" }: { label?: string }) {
+  useRouteFallbackMetadata();
+
+  return <ScreenState state="loading" label={label} />;
+}
+
 export function SessionLoading({ label = "Finding your seat…" }: { label?: string }) {
+  useRouteFallbackMetadata();
+
   return (
     <PublicFrame footer={false}>
       <ScreenState state="loading" label={label} />
@@ -19,6 +34,7 @@ export function SessionLoading({ label = "Finding your seat…" }: { label?: str
 export function SessionError() {
   const { error, retry } = useSession();
   const navigate = useNavigate();
+  useRouteFallbackMetadata();
 
   return (
     <PublicFrame footer={false}>

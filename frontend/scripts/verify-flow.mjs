@@ -1,8 +1,11 @@
-import fs from "node:fs";
-import { createRequire } from "node:module";
 import {
   apiGroups,
   apiGroupWatchlist,
+  assertFocusVisible,
+  assertHoverChanges,
+  assertRatingTargets,
+  assertReducedMotionHover,
+  assertTargets,
   base,
   createRecorder,
   csrfHeaders,
@@ -10,10 +13,14 @@ import {
   deleteWatchProviders,
   launchBrowser,
   login,
+  maxBottom,
+  minBottomClearance,
   movieIdByTmdbId,
   outputDir,
+  rectsOverlap,
   removeGroupFilm,
   resetLobbies,
+  runAxe,
   seedWatchProviders,
   setLobbyPool,
   settle,
@@ -29,10 +36,6 @@ const darkKnightId = movieIdByTmdbId(155);
 const interstellarId = movieIdByTmdbId(157336);
 seedWatchProviders(inceptionId);
 seedWatchProviders(interstellarId);
-const axeSource = fs.readFileSync(
-  createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
-  "utf8",
-);
 
 const watchlistSnapshot = (films) =>
   films
@@ -45,67 +48,97 @@ const watchlistSnapshot = (films) =>
     }))
     .sort((a, b) => a.id - b.id);
 
-const visualStyle = (page, selector) =>
-  page.locator(selector).evaluate((element) => {
-    const style = getComputedStyle(element);
-    return [
-      style.backgroundColor,
-      style.borderColor,
-      style.color,
-      style.transform,
-      style.textDecorationLine,
-      style.opacity,
-    ].join("|");
+const assertWinnerPoster = async (page, label) => {
+  const raw = await page.evaluate(() => {
+    const toRect = (rect) =>
+      rect
+        ? {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          }
+        : null;
+    const img = document.querySelector(".premiere-winner-poster img");
+    if (!img) return { missing: true };
+    const rect = img.getBoundingClientRect();
+    const wrapper = img.parentElement?.getBoundingClientRect() ?? rect;
+    const style = getComputedStyle(img);
+    const title = document.querySelector(".premiere-title");
+    const titleRect = title?.getBoundingClientRect() ?? null;
+    const titleStyle = title ? getComputedStyle(title) : null;
+    return {
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      ratio: rect.height > 0 ? Number((rect.width / rect.height).toFixed(3)) : 0,
+      objectFit: style.objectFit,
+      rect: toRect(rect),
+      wrapperRect: toRect(wrapper),
+      titleRect: toRect(titleRect),
+      titleVisible: Boolean(
+        titleRect &&
+          titleRect.width > 0 &&
+          titleRect.height > 0 &&
+          titleStyle &&
+          titleStyle.visibility !== "hidden" &&
+          titleStyle.display !== "none" &&
+          Number(titleStyle.opacity) > 0,
+      ),
+      viewportWidth: innerWidth,
+      viewportHeight: innerHeight,
+    };
   });
-
-const assertHoverChanges = async (page, label, selector) => {
-  await page.mouse.move(0, 0);
-  await page.waitForTimeout(120);
-  const before = await visualStyle(page, selector);
-  await page.locator(selector).hover();
-  await page.waitForTimeout(300);
-  const after = await visualStyle(page, selector);
-  await page.mouse.move(0, 0);
-  check(`${label} hover is visible`, before !== after, `${selector}: ${before} -> ${after}`);
-};
-
-const assertTargets = async (page, label, selectors) => {
-  const targets = await page.evaluate((selectors) => {
-    return selectors.flatMap((selector) => {
-      const elements = Array.from(document.querySelectorAll(selector));
-      if (!elements.length) return [{ selector, missing: true }];
-      return elements.map((element) => {
-        const rect = element.getBoundingClientRect();
-        return { selector, width: Math.round(rect.width), height: Math.round(rect.height) };
-      });
-    });
-  }, selectors);
+  const centerX = raw.rect ? (raw.rect.left + raw.rect.right) / 2 : 0;
+  const data = raw.missing
+    ? raw
+    : {
+        ...raw,
+        withinViewport: Boolean(
+          raw.rect &&
+            raw.rect.left >= -0.5 &&
+            raw.rect.right <= raw.viewportWidth + 0.5 &&
+            raw.rect.top >= -0.5 &&
+            raw.rect.bottom <= raw.viewportHeight + 0.5,
+        ),
+        centeredInColumn: Boolean(
+          raw.rect &&
+            raw.wrapperRect &&
+            Math.abs(centerX - (raw.wrapperRect.left + raw.wrapperRect.right) / 2) <= 1,
+        ),
+        centeredInViewport: Boolean(raw.rect && Math.abs(centerX - raw.viewportWidth / 2) <= 1),
+        titleInViewport: Boolean(
+          raw.titleRect &&
+            raw.titleRect.top >= -0.5 &&
+            raw.titleRect.bottom <= raw.viewportHeight + 0.5,
+        ),
+        titleClearOfPoster: Boolean(
+          raw.rect && raw.titleRect && !rectsOverlap(raw.rect, raw.titleRect),
+        ),
+        titleBelowPoster: Boolean(
+          raw.rect && raw.titleRect && raw.titleRect.top >= raw.rect.bottom - 0.5,
+        ),
+      };
+  const mobile = data.viewportWidth <= 760;
   check(
-    label,
-    targets.every((target) => !target.missing && target.width >= 24 && target.height >= 24),
-    JSON.stringify(targets),
+    `${label} winner poster shows the full 2:3 poster inside the viewport`,
+    !data.missing &&
+      data.width > 0 &&
+      data.height > 0 &&
+      Math.abs(data.ratio - 2 / 3) <= 0.02 &&
+      data.objectFit === "contain" &&
+      data.withinViewport &&
+      data.centeredInColumn &&
+      data.titleVisible &&
+      data.titleInViewport &&
+      data.titleClearOfPoster &&
+      (!mobile ||
+        (data.centeredInViewport &&
+          data.titleBelowPoster &&
+          data.height <= data.viewportHeight * 0.42 + 1)),
+    JSON.stringify(data),
   );
-};
-
-const runAxe = async (page, label) => {
-  await page.addScriptTag({ content: axeSource });
-  const violations = await page.evaluate(async () => {
-    const result = await window.axe.run(document, {
-      runOnly: {
-        type: "tag",
-        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
-      },
-    });
-    return result.violations.map((violation) => ({
-      id: violation.id,
-      impact: violation.impact,
-      nodes: violation.nodes.map((node) => node.target),
-    }));
-  });
-  const serious = violations.filter(
-    (violation) => violation.impact === "serious" || violation.impact === "critical",
-  );
-  check(`${label} has no serious axe violations`, serious.length === 0, JSON.stringify(serious));
 };
 
 const resetScroll = async (page) => {
@@ -116,9 +149,83 @@ const resetScroll = async (page) => {
   await page.waitForTimeout(250);
 };
 
-const assertReelFits = async (page, label) => {
+const tabToFinalBarButton = async (page) => {
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    window.scrollTo(0, 0);
+  });
+  for (let step = 0; step < 60; step += 1) {
+    await page.keyboard.press("Tab");
+    const active = await page.evaluate(() => {
+      const element = document.activeElement;
+      if (!(element instanceof HTMLElement)) return null;
+      const style = getComputedStyle(element);
+      return {
+        inBar: Boolean(element.closest(".premiere-bar")),
+        isButton: element.classList.contains("btn"),
+        text: element.textContent?.replace(/\s+/g, " ").trim() ?? "",
+        focusVisible: element.matches(":focus-visible"),
+        outlineStyle: style.outlineStyle,
+        outlineWidth: Number.parseFloat(style.outlineWidth) || 0,
+      };
+    });
+    if (active?.inBar && active.isButton) return active;
+  }
+  return null;
+};
+
+const readReelStamp = async (page) => {
+  const raw = await page.evaluate(() => {
+    const toRect = (rect) =>
+      rect
+        ? {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          }
+        : null;
+    const poster = document.querySelector(".reel-poster");
+    const stamp = document.querySelector(".reel-stamp");
+    const stampStyle = stamp ? getComputedStyle(stamp) : null;
+    const posterRect = poster?.getBoundingClientRect();
+    const stampRect = stamp?.getBoundingClientRect();
+    const titleRect = document.querySelector(".reel-copy h2")?.getBoundingClientRect();
+    return {
+      hasStamp: Boolean(stamp),
+      stampVisible: Boolean(
+        stamp &&
+          stampStyle &&
+          stampRect &&
+          stampRect.width > 0 &&
+          stampRect.height > 0 &&
+          stampStyle.display !== "none" &&
+          stampStyle.visibility !== "hidden",
+      ),
+      stampOutsidePoster: Boolean(stamp && poster && !poster.contains(stamp)),
+      stampRect: toRect(stampRect),
+      posterRect: toRect(posterRect),
+      titleRect: toRect(titleRect),
+    };
+  });
+  const { stampRect, posterRect, titleRect, ...rest } = raw;
+  return {
+    ...rest,
+    stampClear: Boolean(
+      stampRect &&
+        posterRect &&
+        titleRect &&
+        !rectsOverlap(stampRect, posterRect) &&
+        !rectsOverlap(stampRect, titleRect),
+    ),
+  };
+};
+
+const assertReelFits = async (page, label, { expectStamp = false } = {}) => {
   await resetScroll(page);
-  const data = await page.evaluate(() => {
+  const layoutData = await page.evaluate(() => {
     const choices = document.querySelector(".reel-choices");
     const info = document.querySelector(".reel-synopsis");
     const panel = document.querySelector(".reel-panel");
@@ -155,6 +262,7 @@ const assertReelFits = async (page, label) => {
       shellScrollHeight: shell?.scrollHeight ?? 0,
     };
   });
+  const data = { ...layoutData, ...(await readReelStamp(page)) };
   const expectsInfo = data.viewport > 400;
   const posterFloor = data.viewport > 400 ? { width: 80, height: 120 } : { width: 24, height: 36 };
   check(
@@ -182,6 +290,13 @@ const assertReelFits = async (page, label) => {
       data.shellScrollHeight <= data.shellClientHeight + 1,
     JSON.stringify(data),
   );
+  if (expectStamp) {
+    check(
+      `${label} reel stamp is visible outside the poster and title`,
+      data.hasStamp && data.stampVisible && data.stampOutsidePoster && data.stampClear,
+      JSON.stringify(data),
+    );
+  }
 };
 
 const assertReelScale = async (page, label, { poster, posterMax, card, title, synopsis }) => {
@@ -219,7 +334,7 @@ const assertReelDetails = async (page, label) => {
 
 const assertRevealFits = async (page, label) => {
   await resetScroll(page);
-  const data = await page.evaluate(() => {
+  const layoutData = await page.evaluate(() => {
     const result = document.querySelector(".reel-result");
     const next = result?.querySelector(".btn");
     const panel = document.querySelector(".reel-panel");
@@ -235,6 +350,7 @@ const assertRevealFits = async (page, label) => {
       shellScrollHeight: shell?.scrollHeight ?? 0,
     };
   });
+  const data = { ...layoutData, ...(await readReelStamp(page)) };
   check(
     `${label} reel reveal controls fit the first screen`,
     data.resultBottom <= data.viewport + 1 &&
@@ -245,32 +361,85 @@ const assertRevealFits = async (page, label) => {
       data.shellScrollHeight <= data.shellClientHeight + 1,
     JSON.stringify(data),
   );
+  check(
+    `${label} reveal stamp is visible outside the poster and title`,
+    data.hasStamp && data.stampVisible && data.stampOutsidePoster && data.stampClear,
+    JSON.stringify(data),
+  );
 };
 
 const assertFinalFits = async (page, label) => {
   await resetScroll(page);
-  const data = await page.evaluate(() => {
+  const raw = await page.evaluate(() => {
+    const rectsOf = (selector) =>
+      [...document.querySelectorAll(selector)].map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      });
     const bar = document.querySelector(".premiere-bar");
-    const about = document.querySelector(".premiere-about");
-    const copy = document.querySelector(".premiere-card-copy");
-    const watch = document.querySelector(".premiere-watch");
+    const barRect = bar.getBoundingClientRect();
     const shell = document.querySelector(".lobby-shell");
+    const lede = document.querySelector(".premiere-final-head .lede");
+    const ledeStyle = lede ? getComputedStyle(lede) : null;
+    const ledeRect = lede?.getBoundingClientRect();
     return {
-      barTop: Math.round(bar.getBoundingClientRect().top),
-      aboutBottom: Math.round(about.getBoundingClientRect().bottom),
-      copyBottom: Math.round(copy.getBoundingClientRect().bottom),
-      watchBottom: Math.round(watch?.getBoundingClientRect().bottom ?? 0),
+      barTop: Math.round(barRect.top),
+      barBottom: Math.round(barRect.bottom),
+      ledeVisible: Boolean(
+        lede &&
+          ledeStyle &&
+          ledeRect &&
+          ledeStyle.display !== "none" &&
+          ledeStyle.visibility !== "hidden" &&
+          Number(ledeStyle.opacity) > 0 &&
+          ledeRect.width > 1 &&
+          ledeRect.height > 1 &&
+          ledeRect.top >= 0 &&
+          ledeRect.bottom <= innerHeight,
+      ),
+      aboutRects: rectsOf(".premiere-about"),
+      copyRects: rectsOf(".premiere-card-copy"),
+      watchRects: rectsOf(".premiere-watch"),
+      cardRects: rectsOf(".premiere-card"),
+      viewport: innerHeight,
+      width: innerWidth,
       scrollY: window.scrollY,
       shellScroll: shell?.scrollTop ?? 0,
+      docScrollWidth: document.documentElement.scrollWidth,
     };
   });
+  const { aboutRects, copyRects, watchRects, cardRects, ...layout } = raw;
+  const data = {
+    ...layout,
+    aboutBottom: maxBottom(aboutRects),
+    copyBottom: maxBottom(copyRects),
+    watchBottom: maxBottom(watchRects),
+    cardBottom: maxBottom(cardRects),
+  };
+  check(
+    `${label} final bar sits fully inside the viewport`,
+    data.barTop >= 0 &&
+      data.barBottom <= data.viewport + 1 &&
+      data.viewport - data.barBottom >= minBottomClearance(data.width) - 1 &&
+      data.docScrollWidth <= data.width,
+    JSON.stringify(data),
+  );
   check(
     `${label} final bar clears the cards`,
-    data.barTop >= Math.max(data.aboutBottom, data.copyBottom, data.watchBottom) &&
+    data.barTop >=
+      Math.max(data.aboutBottom, data.copyBottom, data.watchBottom, data.cardBottom) - 1 &&
       data.scrollY === 0 &&
       data.shellScroll === 0,
     JSON.stringify(data),
   );
+  check(`${label} final lede is visible`, data.ledeVisible, JSON.stringify(data));
 };
 
 const assertSkipLink = async (page, label) => {
@@ -317,16 +486,26 @@ try {
   );
   await settle(alice);
   await alice.screenshot({ path: `${out}/01-home.png`, fullPage: true });
+  await assertFocusVisible(alice, check, "home primary button", ".hub-board-actions .btn-primary");
+  await assertFocusVisible(alice, check, "home side nav link", ".side-nav-link:not(.is-active)");
 
-  await assertTargets(alice, "hub utility links are 24x24", [
+  await assertTargets(alice, check, "hub utility links are 24x24", [
     ".side-label-link",
     ".side-signout",
     ".side-group",
     ".sidebar .legal-links-nav > a",
     ".hub-board-crews",
   ]);
-  await assertHoverChanges(alice, "hub sign-out", ".side-signout");
-  await runAxe(alice, "hub");
+  await assertHoverChanges(alice, check, "hub sign-out", ".side-signout");
+  await assertHoverChanges(alice, check, "active home nav", ".side-nav-link.is-active");
+  await assertHoverChanges(alice, check, "inactive home nav", ".side-nav-link:not(.is-active)");
+  await assertHoverChanges(alice, check, "sidebar groups link", ".side-label-link");
+  await assertHoverChanges(alice, check, "sidebar legal link", ".sidebar .legal-links a");
+  await assertHoverChanges(alice, check, "home crews link", ".hub-board-crews");
+  if ((await alice.locator(".hub-board-last.is-link").count()) > 0) {
+    await assertHoverChanges(alice, check, "home last watched", ".hub-board-last.is-link");
+  }
+  await runAxe(alice, check, "hub");
 
   const seedGroup = (await apiGroups(aliceContext)).find(
     (group) => group.name === "Friday Film Club",
@@ -336,15 +515,52 @@ try {
   removeGroupFilm(seedGroup.id, darkKnightId);
   await alice.goto(`${base}/groups`, { waitUntil: "networkidle" });
   await alice.getByText("Friday Film Club").first().waitFor();
-  await assertTargets(alice, "groups page watchlist link is 24x24", [".group-open-link"]);
+  await assertTargets(alice, check, "groups page watchlist link is 24x24", [".group-open-link"]);
+  await assertHoverChanges(alice, check, "group name link", ".group-name-link h2");
+  await assertHoverChanges(alice, check, "groups open link", ".group-open-link");
   await alice.goto(`${base}/groups/${seedGroup.id}`, { waitUntil: "networkidle" });
   await alice.getByRole("heading", { name: "Friday Film Club" }).waitFor();
-  await assertTargets(alice, "group crumb link is 24x24", [".group-crumbs a"]);
+  await assertTargets(alice, check, "group crumb link is 24x24", [".group-crumbs a"]);
+  await alice.locator(".group-search input").fill("Inception");
+  await assertHoverChanges(alice, check, "group search clear", ".search-clear");
+  await alice.locator(".group-search input").fill("");
   await alice.goto(`${base}/about`, { waitUntil: "networkidle" });
   await alice.getByRole("heading", { name: "A quieter place for movie people." }).waitFor();
-  await assertTargets(alice, "legal links are 24x24", [".legal-body a", ".legal-links-nav > a"]);
+  await assertFocusVisible(alice, check, "legal text link", ".legal-body a:not(.legal-anchor)");
+  await assertFocusVisible(alice, check, "legal back link", ".legal-back");
+  await assertTargets(alice, check, "legal links are 24x24", [
+    ".legal-body a",
+    ".legal-links-nav > a",
+  ]);
+  await alice.goto(`${base}/search?group=${seedGroup.id}`, { waitUntil: "networkidle" });
+  await alice.getByRole("heading", { name: "Search", exact: true }).waitFor();
+  await alice.getByLabel("Search movies and series by title").fill("Inception");
+  await alice.locator(".search-card").first().waitFor({ timeout: 10_000 });
+  await assertReducedMotionHover(
+    alice,
+    check,
+    "search result card",
+    ".search-card",
+    ".search-card",
+    [".search-card .search-poster img"],
+  );
+  await alice.locator(".filter-chip").first().waitFor({ timeout: 10_000 });
+  await assertHoverChanges(alice, check, "search active filter chip", ".filter-chip.is-active");
+  await assertHoverChanges(alice, check, "search filter chip", ".filter-chip:not(.is-active)");
+  await alice.locator(".search-clear").waitFor({ timeout: 10_000 });
+  await assertHoverChanges(alice, check, "search page clear", ".search-clear");
+  await alice.getByLabel("Search movies and series by title").fill("");
+  await assertHoverChanges(alice, check, "active search nav", ".side-nav-link.is-active");
+  await assertHoverChanges(alice, check, "search back link", ".search-back-link");
   await alice.goto(`${base}/`, { waitUntil: "networkidle" });
   await alice.getByRole("button", { name: /Start a movie night/i }).waitFor();
+  await assertHoverChanges(alice, check, "hub primary button", ".hub-board-actions .btn-primary");
+  await assertHoverChanges(
+    alice,
+    check,
+    "hub secondary button",
+    ".hub-board-actions .btn-secondary",
+  );
 
   let releaseGroups;
   const groupsGate = new Promise((resolve) => {
@@ -374,6 +590,19 @@ try {
   check(
     "start dialog has no pool chooser",
     (await dialog.getByText(/How should we pick/).count()) === 0,
+  );
+  await dialog.locator(".choice.is-selected").waitFor({ timeout: 10_000 });
+  await assertHoverChanges(
+    alice,
+    check,
+    "start dialog selected choice",
+    dialog.locator(".choice.is-selected"),
+  );
+  await assertHoverChanges(
+    alice,
+    check,
+    "start dialog cancel",
+    dialog.locator(".dialog-footer .btn-ghost"),
   );
 
   for (let attempt = 0; attempt < 40 && !groupsIntercepted; attempt += 1) {
@@ -443,6 +672,12 @@ try {
     (await alice.locator(".reel-room").getAttribute("data-no-pull")) !== null,
   );
   check("lobby top bar has no room meta", (await alice.locator(".room-meta").count()) === 0);
+  const initialStamp = await readReelStamp(alice);
+  check(
+    "reel has no vote stamp before voting",
+    !initialStamp.hasStamp,
+    JSON.stringify(initialStamp),
+  );
   await assertReelFits(alice, "1440x900");
   await assertReelScale(alice, "1440x900", { poster: 307, card: 1007, title: 57, synopsis: 17 });
   await alice.setViewportSize({ width: 1440, height: 1200 });
@@ -461,6 +696,7 @@ try {
   });
   await assertReelFits(alice, "390x844");
   await assertReelDetails(alice, "390x844");
+  await assertRatingTargets(alice, check, "390x844 playing", ".reel-copy .movie-rating-link");
   await alice.setViewportSize({ width: 375, height: 667 });
   await assertReelFits(alice, "375x667");
   await alice.screenshot({ path: `${out}/04-playing-phone.png`, fullPage: true });
@@ -488,10 +724,12 @@ try {
   await alice.goto(roomUrl, { waitUntil: "networkidle" });
   await alice.getByRole("heading", { name: "The reel." }).waitFor({ timeout: 10_000 });
   await assertSkipLink(alice, "lobby");
-  await assertHoverChanges(alice, "lobby poster", ".reel-poster");
-  await assertHoverChanges(alice, "lobby End", ".room-exit");
-  await assertHoverChanges(alice, "lobby skip film", ".reel-panel .text-button.subtle");
-  await runAxe(alice, "lobby");
+  await assertFocusVisible(alice, check, "reel vote choice", ".reel-choice");
+  await assertHoverChanges(alice, check, "lobby poster", ".reel-poster");
+  await assertHoverChanges(alice, check, "lobby End", ".room-exit");
+  await assertHoverChanges(alice, check, "lobby skip film", ".reel-panel .text-button.subtle");
+  await assertHoverChanges(alice, check, "lobby rating link", ".reel-copy .movie-rating-link");
+  await runAxe(alice, check, "lobby");
 
   const reelPanelVoteHeight = await alice
     .locator(".reel-panel")
@@ -503,6 +741,25 @@ try {
     "vote choices remain available after voting",
     (await alice.locator(".reel-choice").count()) === 3,
   );
+  check(
+    "selected vote choice is marked pressed",
+    (await alice.locator(".reel-choice.is-selected").getAttribute("aria-pressed")) === "true",
+  );
+  await assertHoverChanges(alice, check, "selected vote choice", ".reel-choice.is-selected");
+  await assertReducedMotionHover(alice, check, "selected vote choice", ".reel-choice.is-selected");
+
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await assertReelFits(alice, "390x844 voted", { expectStamp: true });
+  await alice.setViewportSize({ width: 375, height: 667 });
+  await assertReelFits(alice, "375x667 voted", { expectStamp: true });
+  await alice.setViewportSize({ width: 568, height: 320 });
+  await assertReelFits(alice, "568x320 voted", { expectStamp: true });
+  await alice.setViewportSize({ width: 844, height: 390 });
+  await assertReelFits(alice, "844x390 voted", { expectStamp: true });
+  await alice.setViewportSize({ width: 1440, height: 900 });
+  await assertReelFits(alice, "1440x900 voted", { expectStamp: true });
+  await alice.setViewportSize({ width: 1440, height: 1000 });
+  await settle(alice);
 
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.locator(".reel-choice", { hasText: "Seen it" }).click();
@@ -579,6 +836,24 @@ try {
   );
   await settle(alice);
   await alice.screenshot({ path: `${out}/05-final.png`, fullPage: true });
+  const namedFinalist = await alice
+    .getByRole("button", {
+      name: /^01 Inception 2010 · 148 min · Action, Science Fiction Select Inception$/,
+    })
+    .count();
+  check(
+    "finalist buttons name their visible card text and pick action",
+    namedFinalist > 0,
+    String(namedFinalist),
+  );
+  await assertHoverChanges(
+    alice,
+    check,
+    "finalist card",
+    ".premiere-card:not(.is-selected) .premiere-select",
+  );
+  await assertHoverChanges(alice, check, "finalist About", ".premiere-about");
+  await runAxe(alice, check, "final");
 
   await alice.setViewportSize({ width: 1440, height: 900 });
   await assertFinalFits(alice, "1440x900");
@@ -588,6 +863,22 @@ try {
   await assertFinalFits(alice, "900x900");
   await alice.setViewportSize({ width: 390, height: 844 });
   await assertFinalFits(alice, "390x844");
+  await assertTargets(alice, check, "390x844 final bar buttons are 24x24", [".premiere-bar .btn"]);
+  const finalBarPointer = await alice.evaluate(() =>
+    [...document.querySelectorAll(".premiere-bar .btn")].map((button) => {
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return {
+        text: button.textContent?.replace(/\s+/g, " ").trim() ?? "",
+        reachable: Boolean(hit && (hit === button || button.contains(hit))),
+      };
+    }),
+  );
+  check(
+    "390x844 final bar buttons are reachable by pointer",
+    finalBarPointer.length > 0 && finalBarPointer.every((button) => button.reachable),
+    JSON.stringify(finalBarPointer),
+  );
   const mobileFinal = await alice.evaluate(() => {
     const lineup = document.querySelector(".premiere-lineup");
     const style = lineup ? getComputedStyle(lineup) : null;
@@ -691,14 +982,59 @@ try {
       (await aliceInception.locator(".premiere-check").count()) === 1 &&
       (await alice.getByRole("button", { name: "Lock in 2 movies" }).isEnabled()),
   );
-  await alice.getByRole("button", { name: "Lock in 2 movies" }).click();
+  await assertHoverChanges(
+    alice,
+    check,
+    "selected finalist card",
+    ".premiere-card.is-selected .premiere-select",
+  );
+  const lockIn = await tabToFinalBarButton(alice);
+  check(
+    "final bar lock-in is reachable by keyboard and focus-visible",
+    lockIn?.text.includes("Lock in 2 movies") &&
+      lockIn.focusVisible &&
+      lockIn.outlineStyle !== "none" &&
+      lockIn.outlineWidth >= 2,
+    JSON.stringify(lockIn),
+  );
+  await alice.keyboard.press("Enter");
   await alice.getByText(/Locked in\. 1 of 2 picks are in/).waitFor({ timeout: 10_000 });
   check(
     "final cards disable after locking",
     (await aliceInception.isDisabled()) && (await aliceInterstellar.isDisabled()),
   );
-  await bob.getByRole("button", { name: "Select Inception" }).click();
-  await bob.getByRole("button", { name: "Select Interstellar" }).click();
+  const lockedFinalists = await alice.evaluate(() =>
+    [...document.querySelectorAll(".premiere-card")].map((card) => {
+      const select = card.querySelector(".premiere-select");
+      return {
+        title: card.querySelector(".premiere-card-copy strong")?.textContent?.trim() ?? "",
+        selected: card.classList.contains("is-selected"),
+        pressed: select?.getAttribute("aria-pressed"),
+        disabled: select?.disabled === true,
+        opacity: select instanceof HTMLElement ? Number(getComputedStyle(select).opacity) : 0,
+      };
+    }),
+  );
+  const lockedInception = lockedFinalists.find((card) => card.title === "Inception");
+  const lockedInterstellar = lockedFinalists.find((card) => card.title === "Interstellar");
+  check(
+    "locked finalist selection marks both chosen cards pressed and disables every pick",
+    lockedFinalists.length === 2 &&
+      lockedInception?.selected === true &&
+      lockedInception?.pressed === "true" &&
+      lockedInterstellar?.selected === true &&
+      lockedInterstellar?.pressed === "true" &&
+      lockedFinalists.every((card) => card.disabled),
+    JSON.stringify(lockedFinalists),
+  );
+  check(
+    "locked finalist selection keeps selected cards undimmed",
+    lockedFinalists.length === 2 &&
+      lockedFinalists.every((card) => card.selected && card.opacity === 1),
+    JSON.stringify(lockedFinalists),
+  );
+  await bob.getByRole("button", { name: /Inception.*Select Inception/ }).click();
+  await bob.getByRole("button", { name: /Interstellar.*Select Interstellar/ }).click();
   await bob.getByRole("button", { name: "Lock in 2 movies" }).click();
   await alice.getByText("Everyone has picked. Roll the premiere.").waitFor({ timeout: 10_000 });
   const revealedPickCounts = (await alice.locator(".premiere-pick-count").allInnerTexts()).map(
@@ -708,6 +1044,16 @@ try {
     "revealed finalists show their pick counts",
     revealedPickCounts.length === 2 && revealedPickCounts.every((text) => text === "2 picks"),
     JSON.stringify(revealedPickCounts),
+  );
+  const revealedFinalist = await alice
+    .getByRole("button", {
+      name: /^01 Inception 2010 · 148 min · Action, Science Fiction 2 picks Select Inception$/,
+    })
+    .count();
+  check(
+    "revealed finalist buttons include their visible pick count",
+    revealedFinalist > 0,
+    String(revealedFinalist),
   );
   check(
     "locked cards stay disabled after reveal",
@@ -724,7 +1070,16 @@ try {
   );
   await alice.screenshot({ path: `${out}/06-final-picks.png`, fullPage: true });
 
-  await alice.getByRole("button", { name: /Roll the pick/ }).click();
+  const rollPick = await tabToFinalBarButton(alice);
+  check(
+    "final bar roll action is reachable by keyboard and focus-visible",
+    rollPick?.text.includes("Roll the pick") &&
+      rollPick.focusVisible &&
+      rollPick.outlineStyle !== "none" &&
+      rollPick.outlineWidth >= 2,
+    JSON.stringify(rollPick),
+  );
+  await alice.keyboard.press("Space");
   await alice.locator(".premiere-winner-entry").first().waitFor({ timeout: 10_000 });
   await bob.locator(".premiere-winner-entry").first().waitFor({ timeout: 10_000 });
   const winnerEntries = alice.locator(".premiere-winner-entry");
@@ -820,6 +1175,19 @@ try {
     JSON.stringify(winnerScroll),
   );
   await alice.screenshot({ path: `${out}/07-winner.png`, fullPage: true });
+  await runAxe(alice, check, "winner");
+  await assertHoverChanges(alice, check, "winner About the movie", ".premiere-about-film");
+  await assertHoverChanges(alice, check, "winner Start another night", ".premiere-again");
+  await assertWinnerPoster(alice, "1440x1000");
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await settle(alice);
+  await assertWinnerPoster(alice, "390x844");
+  await alice.screenshot({ path: `${out}/07-winner-mobile.png`, fullPage: true });
+  await alice.setViewportSize({ width: 375, height: 667 });
+  await settle(alice);
+  await assertWinnerPoster(alice, "375x667");
+  await alice.setViewportSize({ width: 1440, height: 1000 });
+  await settle(alice);
 
   const oldPath = new URL(alice.url()).pathname;
   await alice.getByRole("button", { name: /Start another night/ }).click();
@@ -878,7 +1246,7 @@ try {
     JSON.stringify(watchlistSnapshot(winnerFilms)),
   );
   const winnerCard = alice.locator(".watch-card").filter({ hasText: "Inception" }).first();
-  await runAxe(alice, "group-winner");
+  await runAxe(alice, check, "group-winner");
   await winnerCard.getByRole("button", { name: /About Inception/ }).click();
   const winnerSheet = alice.getByRole("dialog");
   await winnerSheet.waitFor({ timeout: 10_000 });
@@ -886,7 +1254,7 @@ try {
     "group sheet labels the movie-night winner",
     await winnerSheet.getByText(/Winner ·/).isVisible(),
   );
-  await runAxe(alice, "group-winner-sheet");
+  await runAxe(alice, check, "group-winner-sheet");
   await alice.keyboard.press("Escape");
   await winnerSheet.waitFor({ state: "detached" });
 
@@ -921,6 +1289,9 @@ try {
     .waitFor({
       timeout: 10_000,
     });
+  await bob.locator(".reel-copy").getByRole("heading", { name: "Inception", exact: true }).waitFor({
+    timeout: 10_000,
+  });
   await alice.locator(".reel-choice", { hasText: "I'm in" }).click();
   await bob.locator(".reel-choice", { hasText: "I'm in" }).click();
   await alice.getByText("Everyone was in.").waitFor({ timeout: 10_000 });
@@ -980,7 +1351,7 @@ try {
     timeout: 10_000,
   });
   await assertSkipLink(alice, "join-group");
-  await runAxe(alice, "join-group");
+  await runAxe(alice, check, "join-group");
 
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));

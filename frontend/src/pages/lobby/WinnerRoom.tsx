@@ -6,7 +6,12 @@ import { RoomBackdrop } from "../../components/RoomBackdrop";
 import { WhereToWatch } from "../../components/WhereToWatch";
 import type { LobbyView } from "../../lib/adapters";
 import { cx } from "../../lib/cx";
+import { priorityPosterLimit } from "../../lib/media-policy";
+import { prefetchMovieDetailSheet } from "../../lib/movie-detail-loader";
+import { tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
 import "./premiere.css";
+
+const PRIORITY_POSTER_LIMIT = priorityPosterLimit("lobby-winner", "premiere-winner-poster");
 
 export function WinnerRoom({
   lobby,
@@ -82,19 +87,22 @@ export function WinnerRoom({
         </header>
 
         <div className="premiere-winners-list">
-          {winners.map((winner) => {
+          {winners.map((winner, index) => {
             const film = winner.movie;
             return (
               <article className="premiere-winner-entry" key={film.id}>
                 <div className="premiere-winner-poster">
                   {film.poster ? (
                     <img
-                      src={film.poster}
+                      src={tmdbImageUrl(film.poster, "w500") ?? undefined}
+                      srcSet={tmdbImageSrcSet(film.poster, ["w342", "w500"])}
+                      sizes="(max-width: 760px) 150px, 300px"
                       alt={`${film.title} poster`}
                       width={300}
                       height={450}
+                      loading={index < PRIORITY_POSTER_LIMIT ? "eager" : "lazy"}
                       decoding="async"
-                      fetchPriority="high"
+                      fetchPriority={index < PRIORITY_POSTER_LIMIT ? "high" : "low"}
                     />
                   ) : (
                     <span className="movie-poster-fallback" aria-hidden="true">
@@ -126,6 +134,8 @@ export function WinnerRoom({
                     type="button"
                     className="text-button premiere-about-film"
                     onClick={(event) => onOpenFilm(film.id, event.currentTarget)}
+                    onPointerEnter={prefetchMovieDetailSheet}
+                    onFocus={prefetchMovieDetailSheet}
                   >
                     <Info size={14} /> About the movie
                   </button>

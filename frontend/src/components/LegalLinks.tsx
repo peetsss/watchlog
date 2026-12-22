@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { cx } from "../lib/cx";
+import "./LegalLinks.css";
 
 export function LegalLinks({ className }: { className?: string }) {
   return (

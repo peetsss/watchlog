@@ -1,4 +1,5 @@
 import { LegalLinks } from "./LegalLinks";
+import "./PublicFooter.css";
 
 export function PublicFooter({ className }: { className?: string }) {
   return (

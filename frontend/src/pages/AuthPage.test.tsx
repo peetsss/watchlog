@@ -11,8 +11,25 @@ vi.mock("../state/Toast", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
+vi.mock("../lib/stills", () => ({
+  stills: {
+    pastLives: {
+      id: "past-lives",
+      title: "Past Lives",
+      poster: "https://image.tmdb.org/t/p/original/past-lives-poster.jpg",
+      backdrop: "https://image.tmdb.org/t/p/original/past-lives-backdrop.jpg",
+    },
+  },
+}));
+
 import { ApiError } from "../lib/api";
 import { useSession } from "../state/Session";
+import {
+  canonicalHref,
+  metaContent,
+  OLD_DEFAULT_DESCRIPTION,
+  resetPageMetadata,
+} from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { AuthPage } from "./AuthPage";
 
@@ -48,6 +65,42 @@ function renderAuth(route = "/auth") {
 }
 
 describe("AuthPage", () => {
+  it("sets indexable sign-in metadata", () => {
+    resetPageMetadata("/auth");
+    useSessionMock.mockReturnValue(session());
+
+    renderAuth();
+
+    expect(document.title).toBe("Sign in · watchlog");
+    expect(metaContent("name", "description")).toBeTruthy();
+    expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
+    expect(metaContent("name", "robots")).toBeNull();
+    expect(canonicalHref()).toBe("https://watchlog.org/auth");
+    resetPageMetadata();
+  });
+
+  it("bounds the auth still images to responsive TMDB sizes", () => {
+    useSessionMock.mockReturnValue(session());
+
+    const { container } = renderAuth();
+
+    const backdrop = container.querySelector(".auth-visual-image");
+    const poster = container.querySelector(".auth-visual-poster img");
+    expect(backdrop).toHaveAttribute(
+      "src",
+      "https://image.tmdb.org/t/p/w1280/past-lives-backdrop.jpg",
+    );
+    expect(poster).toHaveAttribute("src", "https://image.tmdb.org/t/p/w342/past-lives-poster.jpg");
+    expect(backdrop?.getAttribute("src")).not.toContain("/original/");
+    expect(poster?.getAttribute("src")).not.toContain("/original/");
+    const stills = container.querySelectorAll(".auth-visual img");
+    expect(stills).toHaveLength(2);
+    for (const still of stills) {
+      expect(still).toHaveAttribute("loading", "lazy");
+      expect(still).toHaveAttribute("fetchpriority", "low");
+    }
+  });
+
   it("shows the signing-out state while logout is pending", () => {
     useSessionMock.mockReturnValue(session({ signingOut: true }));
 

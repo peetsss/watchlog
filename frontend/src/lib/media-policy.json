@@ -1,0 +1,10 @@
+{
+  "priorityPosterLimits": {
+    "search": { "movie-poster": 6 },
+    "home": { "movie-poster": 1 },
+    "group": { "movie-poster": 3 },
+    "lobby-playing": { "reel-poster": 1 },
+    "lobby-final": { "premiere-poster": 3 },
+    "lobby-winner": { "premiere-winner-poster": 1 }
+  }
+}

@@ -4,7 +4,14 @@ import type { ReactElement, ReactNode } from "react";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { useSession } from "../state/Session";
+import {
+  canonicalHref,
+  metaContent,
+  OLD_DEFAULT_DESCRIPTION,
+  resetPageMetadata,
+} from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { AppEntry } from "./AppEntry";
 
@@ -42,6 +49,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetPageMetadata();
 });
 
 function session(overrides: Partial<ReturnType<typeof useSession>> = {}) {
@@ -68,8 +76,17 @@ function LocationProbe() {
   return <div>{`${location.pathname}${location.search}`}</div>;
 }
 
-function renderEntry(route = "/") {
-  return renderWithProviders(
+function AccountMetadataPage() {
+  usePageMetadata({
+    title: "Account",
+    description: "Loaded account page metadata.",
+    noindex: true,
+  });
+  return <div>account page</div>;
+}
+
+function entryRoutes() {
+  return (
     <Routes>
       <Route element={<AppEntry />}>
         <Route
@@ -90,29 +107,37 @@ function renderEntry(route = "/") {
             </>
           }
         />
+        <Route path="/groups/:id" element={<div>group page</div>} />
+        <Route path="/search" element={<div>search page</div>} />
+        <Route path="/account" element={<AccountMetadataPage />} />
         <Route path="/broken" element={<BrokenRoute />} />
       </Route>
       <Route path="/auth" element={<LocationProbe />} />
-    </Routes>,
-    { route },
+    </Routes>
   );
+}
+
+function renderEntry(route = "/") {
+  return renderWithProviders(entryRoutes(), { route });
 }
 
 function BrokenRoute(): ReactElement {
   throw new Error("Route exploded");
 }
 
-function expectLanding() {
-  expect(screen.getByRole("heading", { level: 1, name: "The lobby is open." })).toBeInTheDocument();
+async function expectLanding() {
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "The lobby is open." }),
+  ).toBeInTheDocument();
 }
 
 describe("AppEntry", () => {
-  it("shows the landing page to visitors at the root", () => {
+  it("shows the landing page to visitors at the root", async () => {
     useSessionMock.mockReturnValue(session());
 
     renderEntry();
 
-    expectLanding();
+    await expectLanding();
     expect(screen.queryByTestId("app-shell")).not.toBeInTheDocument();
   });
 
@@ -183,5 +208,71 @@ describe("AppEntry", () => {
     renderEntry("/groups?tab=watched");
 
     expect(screen.getByText("/auth?next=%2Fgroups%3Ftab%3Dwatched")).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      path: "/account",
+      title: "Account · watchlog",
+      indexable: false,
+    },
+    {
+      path: "/groups",
+      title: "Groups · watchlog",
+      indexable: true,
+    },
+    {
+      path: "/groups/friday-film-club",
+      title: "Group · watchlog",
+      indexable: true,
+    },
+    {
+      path: "/search",
+      title: "Search · watchlog",
+      indexable: true,
+    },
+  ])("sets route fallback metadata for the %s gate in pending and error states", (route) => {
+    for (const status of ["loading", "error"] as const) {
+      resetPageMetadata(route.path);
+      useSessionMock.mockReturnValue(
+        session({
+          status,
+          error: status === "error" ? new Error("API is down") : null,
+        }),
+      );
+
+      const view = renderEntry(route.path);
+
+      expect(document.title).toBe(route.title);
+      expect(metaContent("name", "description")).toBeTruthy();
+      expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
+      if (route.indexable) {
+        expect(metaContent("name", "robots")).toBeNull();
+        expect(canonicalHref()).toBe(`https://watchlog.org${route.path}`);
+      } else {
+        expect(metaContent("name", "robots")).toBe("noindex");
+        expect(canonicalHref()).toBeNull();
+        expect(metaContent("property", "og:url")).toBeNull();
+      }
+      view.unmount();
+    }
+  });
+
+  it("replaces the loading fallback metadata after the member page loads", () => {
+    resetPageMetadata("/account");
+    useSessionMock.mockReturnValue(session({ status: "loading" }));
+    const view = renderEntry("/account");
+
+    expect(document.title).toBe("Account · watchlog");
+    expect(metaContent("name", "description")).not.toBe("Loaded account page metadata.");
+
+    useSessionMock.mockReturnValue(session({ status: "member" }));
+    view.rerender(entryRoutes());
+
+    expect(screen.getByText("account page")).toBeInTheDocument();
+    expect(document.title).toBe("Account · watchlog");
+    expect(metaContent("name", "description")).toBe("Loaded account page metadata.");
+    expect(metaContent("name", "robots")).toBe("noindex");
+    expect(canonicalHref()).toBeNull();
   });
 });

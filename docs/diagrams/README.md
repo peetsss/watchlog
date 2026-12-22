@@ -14,6 +14,7 @@ paths listed below are the authority if a diagram and the code disagree.
 | File | What it shows |
 | --- | --- |
 | [`architecture-runtime-dark.svg`](architecture-runtime-dark.svg) · [HTML](architecture-runtime-dark.html) | Runtime topology: browser → proxy → FastAPI, PostgreSQL, Redis, Celery and the external TMDB/Resend edge. |
+| [`architecture-frontend-dark.svg`](architecture-frontend-dark.svg) · [HTML](architecture-frontend-dark.html) | Frontend shell flow: shared routes → shell serving → boot-preload → React SPA → waiting cloud, plus media and metadata policy. |
 | [`dataflow-request-dark.svg`](dataflow-request-dark.svg) · [HTML](dataflow-request-dark.html) | The synchronous request path: middleware, session/CSRF, dependency-resolved viewer, router → service, the service transaction, commit, and the after-commit publish to Redis. |
 | [`identity-sessions-dark.svg`](identity-sessions-dark.svg) · [HTML](identity-sessions-dark.html) | Anonymous, guest and member session states; login, guest start, claim, logout, expiry and password revocation. |
 | [`data-model-dark.svg`](data-model-dark.svg) · [HTML](data-model-dark.html) | The table clusters and the foreign-key edges that carry identity, group, lobby, mail and watch data. |
@@ -43,6 +44,12 @@ paths listed below are the authority if a diagram and the code disagree.
 
 ## Sources
 
+- Frontend shell and cloud: `app/main.py`, `app/spa_routes.json`,
+  `app/page_metadata.json`, `frontend/index.html`,
+  `frontend/public/boot-preload.js`, `frontend/vite.config.ts`,
+  `frontend/vite-plugin-{spa-dev,boot-config,lobby-shell}.js`,
+  `frontend/src/lib/{app-routes,route-loaders,page-metadata,startup,media-policy,tmdb-image}.ts`,
+  `frontend/src/pages/lobby/{WordCloud.tsx,word-cloud.ts}`.
 - Runtime and request path: `app/main.py`, `app/core/session_middleware.py`,
   `app/core/csrf.py`, `app/api/deps.py`,
   `app/services/viewer_session.py`, `app/services/lobby_store.py`.

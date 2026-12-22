@@ -2,11 +2,11 @@
    End of night — the premiere
    -------------------------------------------------------------------------- */
 
-.lobby-shell.stage-final {
-  height: 100dvh;
-  overflow-y: auto;
+:root {
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+.lobby-shell.stage-final,
 .lobby-shell.stage-winner {
   height: 100dvh;
   overflow-y: auto;
@@ -85,13 +85,22 @@
   width: 100%;
   padding: 0;
   border: 0;
+  border-radius: 14px;
   background: none;
   color: var(--text);
   cursor: pointer;
+  transition:
+    transform 0.18s var(--ease-out),
+    background 0.18s ease;
 }
 
 .premiere-select:disabled {
-  cursor: default;
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.premiere-card.is-selected .premiere-select:disabled {
+  opacity: 1;
 }
 
 .premiere-num {
@@ -116,9 +125,33 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .premiere-select:hover:not(:disabled) {
+    background: rgba(244, 239, 230, 0.035);
+  }
+
+  .premiere-card.is-selected .premiere-select:hover:not(:disabled) {
+    background: rgba(231, 180, 90, 0.08);
+  }
+
+  .premiere-select:hover:not(:disabled) .premiere-poster {
+    border-color: var(--border-strong);
+    box-shadow:
+      0 0 0 1px rgba(231, 180, 90, 0.16),
+      0 28px 66px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .premiere-select:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .premiere-card.is-selected .premiere-select:hover:not(:disabled) {
+    transform: translateY(-2px);
+  }
+
   .premiere-select:hover:not(:disabled) .premiere-poster {
     transform: translateY(-5px);
-    border-color: var(--border-strong);
   }
 }
 
@@ -129,6 +162,22 @@
     0 0 0 1px rgba(231, 180, 90, 0.2),
     0 30px 70px rgba(0, 0, 0, 0.5),
     0 0 60px rgba(231, 180, 90, 0.12);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .premiere-card.is-selected .premiere-select:hover:not(:disabled) .premiere-poster {
+    border-color: var(--amber);
+    box-shadow:
+      0 0 0 1px rgba(231, 180, 90, 0.24),
+      0 34px 78px rgba(0, 0, 0, 0.55),
+      0 0 70px rgba(231, 180, 90, 0.18);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .premiere-card.is-selected .premiere-select:hover:not(:disabled) .premiere-poster {
+    transform: translateY(-10px);
+  }
 }
 
 .premiere-poster img {
@@ -233,9 +282,10 @@
   align-items: center;
   gap: 6px;
   min-height: 40px;
-  margin-top: 0;
-  padding: 0;
+  margin: 0 -8px;
+  padding: 0 8px;
   border: 0;
+  border-radius: 8px;
   background: none;
   color: var(--text-soft);
   font-size: 12px;
@@ -243,18 +293,29 @@
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .premiere-about:hover {
+    background: rgba(231, 180, 90, 0.1);
     color: var(--amber);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .premiere-about:hover {
+    transform: translateY(-1px);
   }
 }
 
 .premiere-bar {
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  bottom: 24px;
   z-index: 30;
   display: flex;
   align-items: center;
@@ -341,14 +402,16 @@
 
 .premiere-winner-poster {
   width: 100%;
+  aspect-ratio: 2 / 3;
   animation: premierePosterIn 0.78s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .premiere-winner-poster img {
+  display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
   aspect-ratio: 2 / 3;
-  object-fit: cover;
+  object-fit: contain;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6);
@@ -385,6 +448,23 @@
 
 .premiere-about-film {
   margin-top: 10px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .premiere-about-film:not(:disabled):hover,
+  .premiere-again:not(:disabled):hover {
+    color: var(--amber);
+    text-decoration: underline;
+    text-decoration-color: rgba(231, 180, 90, 0.6);
+    text-underline-offset: 4px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .premiere-about-film:not(:disabled):hover,
+  .premiere-again:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
 }
 
 .premiere-picked {
@@ -525,6 +605,20 @@
 
 .premiere-again {
   display: flex;
+  margin-top: 14px;
+}
+
+.premiere-again:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+  transform: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .premiere-again:disabled:hover {
+    color: var(--muted);
+    text-decoration: none;
+  }
 }
 
 .premiere-winner-tally {
@@ -611,22 +705,9 @@
 }
 
 @media (min-width: 761px) and (max-height: 1020px) {
-  .premiere-final {
-    padding-bottom: 24px;
-  }
-
   .premiere-final-inner {
     padding-top: 64px;
     padding-bottom: 24px;
-  }
-
-  .premiere-bar {
-    position: static;
-    bottom: auto;
-    left: auto;
-    width: min(780px, calc(100% - 48px));
-    margin: 0 auto 24px;
-    transform: none;
   }
 
   .premiere-final-head h1 {
@@ -641,14 +722,20 @@
     max-width: min(250px, 30vw);
   }
 
+  .premiere-select {
+    gap: 8px;
+  }
+
   .premiere-card-copy strong {
     font-size: 20px;
   }
-}
 
-@media (min-width: 1100px) and (max-height: 1020px) {
-  .premiere-card {
-    max-width: min(210px, 22vw);
+  .premiere-about {
+    min-height: 34px;
+  }
+
+  .premiere-watch {
+    margin-top: 4px;
   }
 }
 
@@ -886,7 +973,7 @@
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    bottom: calc(12px + var(--safe-area-bottom));
     padding: 10px 12px;
   }
 
@@ -904,8 +991,16 @@
   }
 
   .premiere-winner-poster {
-    width: 150px;
+    width: min(150px, 28vh);
     max-width: 150px;
+    aspect-ratio: 2 / 3;
+  }
+
+  .premiere-winner-poster img {
+    width: 100%;
+    height: 100%;
+    max-height: 42vh;
+    margin: 0 auto;
   }
 
   .premiere-winner.is-multiple .premiere-winner-entry {
@@ -943,7 +1038,7 @@
   }
 
   .premiere-final-inner {
-    padding: 84px 0 20px;
+    padding: 76px 0 20px;
   }
 
   .premiere-final-head {
@@ -1032,6 +1127,23 @@
 }
 
 @media (min-width: 1100px) and (min-height: 1021px) {
+  .premiere-final-inner {
+    padding-top: 76px;
+  }
+
+  .premiere-final-head .eyebrow {
+    margin-bottom: 8px;
+  }
+
+  .premiere-final-head h1 {
+    margin: 4px 0 8px;
+    font-size: clamp(48px, 5.2vw, 76px);
+  }
+
+  .premiere-lineup {
+    margin-top: 18px;
+  }
+
   .premiere-card {
     max-width: min(330px, 24vw);
   }
@@ -1097,6 +1209,42 @@
   .premiere-lineup:has(> .premiere-card:nth-child(8)) .premiere-card {
     flex: 0 1 176px;
     max-width: 176px;
+  }
+}
+
+@media (min-width: 761px) and (max-height: 980px) {
+  .premiere-final-inner {
+    padding-top: 24px;
+    padding-bottom: 16px;
+  }
+
+  .premiere-final-head .eyebrow {
+    margin-bottom: 6px;
+  }
+
+  .premiere-final-head h1 {
+    margin: 4px 0;
+    font-size: clamp(36px, 4.4vw, 52px);
+  }
+
+  .premiere-lineup {
+    margin-top: 8px;
+  }
+
+  .premiere-select {
+    gap: 6px;
+  }
+
+  .premiere-card-copy {
+    gap: 2px;
+  }
+
+  .premiere-about {
+    min-height: 32px;
+  }
+
+  .premiere-watch {
+    margin-top: 2px;
   }
 }
 

@@ -1,7 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import {
+  canonicalHref,
+  metaContent,
+  OLD_DEFAULT_DESCRIPTION,
+  resetPageMetadata,
+} from "../test/metadata";
 import { renderWithProviders } from "../test/render";
 import { LandingPage } from "./LandingPage";
 
@@ -9,6 +15,18 @@ const HERO_LEDE =
   "Open a room, send one link, and let the room settle tonight's movie. Everyone readies up, votes movie by movie, and lands on one pick.";
 
 describe("LandingPage", () => {
+  it("sets indexable landing metadata", () => {
+    resetPageMetadata("/");
+    renderWithProviders(<LandingPage />);
+
+    expect(document.title).toBe(`${ROUTE_METADATA.landing.title} · watchlog`);
+    expect(metaContent("name", "description")).toBe(ROUTE_METADATA.landing.description);
+    expect(metaContent("name", "description")).not.toBe(OLD_DEFAULT_DESCRIPTION);
+    expect(metaContent("name", "robots")).toBeNull();
+    expect(canonicalHref()).toBe("https://watchlog.org/");
+    resetPageMetadata();
+  });
+
   it("renders the lobby-first landing with its primary routes", () => {
     renderWithProviders(<LandingPage />);
 

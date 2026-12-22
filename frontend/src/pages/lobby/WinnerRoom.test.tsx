@@ -1,6 +1,13 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+
+const prefetchDetail = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/movie-detail-loader", () => ({
+  prefetchMovieDetailSheet: prefetchDetail,
+}));
+
 import { lobbyToView } from "../../lib/adapters";
 import {
   finalistRef,
@@ -205,5 +212,81 @@ describe("WinnerRoom", () => {
     expect(screen.getByText(/Open room/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /On the watchlist/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back home" })).toBeInTheDocument();
+  });
+
+  it("loads the single winner backdrop and poster eagerly at high priority without /original/", () => {
+    renderWinner({
+      winners: [winnerRef({ movie: movieSummary(), pick_count: 2, watch: watchAvailability() })],
+    });
+
+    const backdrop = document.querySelector(".room-backdrop-image");
+    expect(backdrop).toHaveAttribute("loading", "eager");
+    expect(backdrop).toHaveAttribute("fetchpriority", "high");
+    expect(backdrop?.getAttribute("src")).not.toContain("/original/");
+    const poster = screen.getByAltText("Inception poster");
+    expect(poster).toHaveAttribute("loading", "eager");
+    expect(poster).toHaveAttribute("fetchpriority", "high");
+    expect(poster).toHaveAttribute("src", "https://image.tmdb.org/t/p/w500/inception.jpg");
+    expect(poster.getAttribute("srcset")).toContain(
+      "https://image.tmdb.org/t/p/w342/inception.jpg 342w",
+    );
+  });
+
+  it("keeps later winner posters lazy/low when a room has multiple winners", () => {
+    renderWinner({
+      winners: [
+        winnerRef({ movie: movieSummary(), pick_count: 2, watch: watchAvailability() }),
+        winnerRef({
+          movie: movieSummary({
+            id: 8,
+            title: "Arrival",
+            poster_path: "https://image.tmdb.org/t/p/w500/arrival.jpg",
+          }),
+          pick_count: 2,
+          watch: watchAvailability(),
+        }),
+      ],
+    });
+
+    expect(document.querySelector(".room-backdrop-image")).toBeNull();
+    const posters = screen.getAllByRole("img", { name: /poster$/ });
+    expect(posters).toHaveLength(2);
+    expect(posters[0]).toHaveAttribute("loading", "eager");
+    expect(posters[0]).toHaveAttribute("fetchpriority", "high");
+    expect(posters[1]).toHaveAttribute("loading", "lazy");
+    expect(posters[1]).toHaveAttribute("fetchpriority", "low");
+    expect(posters[1]?.getAttribute("src")).not.toContain("/original/");
+  });
+
+  it("prefetches the detail sheet from the About button", () => {
+    prefetchDetail.mockClear();
+    renderWinner({
+      winners: [winnerRef({ movie: movieSummary(), pick_count: 2, watch: watchAvailability() })],
+    });
+
+    const about = screen.getByRole("button", { name: /About the movie/ });
+    fireEvent.pointerEnter(about);
+    fireEvent.focus(about);
+
+    expect(prefetchDetail).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the fallback when the winner has no poster", () => {
+    renderWinner({
+      winners: [
+        winnerRef({
+          movie: movieSummary({ poster_path: null }),
+          pick_count: 1,
+          watch: watchAvailability(),
+        }),
+      ],
+    });
+
+    const posterSlot = document.querySelector(".premiere-winner-poster");
+    expect(posterSlot?.querySelector("img")).toBeNull();
+    expect(posterSlot?.querySelector(".movie-poster-fallback")).toBeInTheDocument();
+    const backdrop = document.querySelector(".room-backdrop-image");
+    expect(backdrop).toHaveAttribute("loading", "eager");
+    expect(backdrop).toHaveAttribute("fetchpriority", "high");
   });
 });

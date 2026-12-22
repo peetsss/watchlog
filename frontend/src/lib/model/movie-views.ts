@@ -1,4 +1,5 @@
 import type { components } from "../api-types";
+import { tmdbImageUrl } from "../tmdb-image";
 
 type ApiMovieSummary = components["schemas"]["MovieSummary"];
 type ApiMovieDetail = components["schemas"]["MovieDetail"];
@@ -108,8 +109,8 @@ function movieFieldsToView(movie: MovieFields): MovieSummaryView {
     genres: splitList(movie.genres),
     director: movie.director,
     description: movie.description ?? "",
-    poster: movie.poster_path,
-    backdrop: movie.backdrop_path,
+    poster: tmdbImageUrl(movie.poster_path, "w342"),
+    backdrop: tmdbImageUrl(movie.backdrop_path, "w780"),
   };
 }
 
@@ -169,7 +170,7 @@ export function movieSearchToView(movie: ApiMovieSearchResult): MovieSearchView 
     movieId: movie.movie_id ?? null,
     title: movie.title,
     year: movie.year,
-    poster: movie.poster_url,
+    poster: tmdbImageUrl(movie.poster_url, "w342"),
     mediaType: movie.media_type,
     overview: movie.overview ?? "",
     tmdbScore: movie.tmdb_score ?? null,

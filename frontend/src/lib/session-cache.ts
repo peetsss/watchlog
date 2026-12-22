@@ -8,6 +8,10 @@ export type SessionEnvelope = components["schemas"]["SessionEnvelope"];
 
 export const SESSION_QUERY_KEY = sessionKeys.me();
 
+export function isParticipantSession(session: SessionEnvelope | null | undefined): boolean {
+  return session?.mode === "member" || session?.mode === "guest";
+}
+
 export const ANONYMOUS_SESSION: SessionEnvelope = {
   mode: "anonymous",
   viewer: null,

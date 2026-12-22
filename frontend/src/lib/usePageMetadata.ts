@@ -1,8 +1,9 @@
 import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import metadataPolicy from "./metadata-policy.json" with { type: "json" };
+import type { PageMetadata } from "./page-metadata";
 
-const SITE_URL = "https://watchlog.org";
-const DEFAULT_DESCRIPTION =
-  "watchlog — a warm, lobby-first movie club. Start a room, share the link, and let the club decide.";
+const SITE_URL = metadataPolicy.siteUrl;
 
 function setMeta(attribute: "name" | "property", key: string, content: string) {
   let tag = document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`);
@@ -32,30 +33,40 @@ function removeCanonical() {
   document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.remove();
 }
 
-export function usePageTitle(
+export function useDocumentMetadata(
   title: string,
-  description?: string,
-  options: { canonical?: boolean } = {},
+  description: string,
+  options: { canonical?: boolean; noindex?: boolean } = {},
 ) {
   const canonical = options.canonical ?? true;
+  const noindex = options.noindex ?? false;
+  const pathname = useLocation().pathname;
 
   useEffect(() => {
     const pageTitle = `${title} · watchlog`;
-    const pageDescription = description ?? DEFAULT_DESCRIPTION;
-    const url = `${SITE_URL}${window.location.pathname}`;
+    const url = `${SITE_URL}${pathname}`;
 
     document.title = pageTitle;
-    setMeta("name", "description", pageDescription);
+    setMeta("name", "description", description);
     setMeta("property", "og:title", pageTitle);
-    setMeta("property", "og:description", pageDescription);
+    setMeta("property", "og:description", description);
     setMeta("name", "twitter:title", pageTitle);
-    setMeta("name", "twitter:description", pageDescription);
-    if (canonical) {
+    setMeta("name", "twitter:description", description);
+    if (noindex) {
+      setMeta("name", "robots", "noindex");
+    } else {
+      removeMeta("name", "robots");
+    }
+    if (canonical && !noindex) {
       setMeta("property", "og:url", url);
       setCanonical(url);
     } else {
       removeMeta("property", "og:url");
       removeCanonical();
     }
-  }, [title, description, canonical]);
+  }, [title, description, canonical, noindex, pathname]);
+}
+
+export function usePageMetadata(metadata: PageMetadata) {
+  useDocumentMetadata(metadata.title, metadata.description, { noindex: metadata.noindex });
 }
