@@ -114,7 +114,7 @@
   color: currentColor;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-add-link:hover {
     border-color: var(--amber-strong);
     background: var(--amber-strong);
@@ -444,7 +444,7 @@
     color 0.16s ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-section-clear:hover {
     background: rgba(244, 239, 230, 0.08);
     color: var(--text);
@@ -475,7 +475,7 @@
     transform 0.16s ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-see-all:hover:not(:disabled) {
     border-color: var(--border-strong);
     background: rgba(244, 239, 230, 0.055);
@@ -495,7 +495,7 @@
   font-weight: 500;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-see-all.is-ghost:hover:not(:disabled) {
     background: rgba(244, 239, 230, 0.04);
     color: var(--text);
@@ -531,7 +531,7 @@
     transform 0.18s ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-arrow:hover:not(:disabled) {
     border-color: var(--border-strong);
     background: var(--surface-2);
@@ -778,7 +778,7 @@
     transform 120ms var(--ease-out);
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-remove:hover:not(:disabled) {
     background: rgba(42, 26, 19, 0.94);
     color: var(--rose);
@@ -921,7 +921,7 @@
   font-weight: 600;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-actions .btn:hover:not(:disabled) {
     background: rgba(38, 40, 45, 0.94);
     color: var(--text);
@@ -978,7 +978,7 @@
   flex-wrap: wrap;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .personal-card:hover {
     border-color: var(--border-strong);
     box-shadow: 0 26px 56px rgba(0, 0, 0, 0.38);
@@ -1020,7 +1020,7 @@
   outline-offset: 3px;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-add-tile:hover {
     background: rgba(231, 180, 90, 0.055);
     color: var(--text);
@@ -1044,7 +1044,7 @@
   transition: background 200ms ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .reels-add-tile:hover .reels-add-icon {
     background: rgba(231, 180, 90, 0.1);
   }

@@ -372,16 +372,16 @@ export function WaitingRoom({
                 </p>
               ) : null}
             </div>
-
-            <TasteSwitches
-              roomType={lobby.type}
-              useGroupTaste={lobby.useGroupTaste}
-              useMemberTaste={lobby.useMemberTaste}
-              canChange={lobby.viewerIsHost && lobby.capabilities.canChangeTaste}
-              disabled={pendingAction === "taste"}
-              onChange={onTasteChange}
-            />
           </header>
+
+          <TasteSwitches
+            roomType={lobby.type}
+            useGroupTaste={lobby.useGroupTaste}
+            useMemberTaste={lobby.useMemberTaste}
+            canChange={lobby.viewerIsHost && lobby.capabilities.canChangeTaste}
+            disabled={pendingAction === "taste"}
+            onChange={onTasteChange}
+          />
 
           <section
             className={cx("dock", ideasExpanded && "is-expanded")}
