@@ -45,6 +45,20 @@ type SectionKey = "want" | "seen" | "watched";
 type EntryTarget = PersonalEntryView;
 const SECTION_KEYS: SectionKey[] = ["want", "seen", "watched"];
 
+const STATUS_BADGE: Record<
+  PersonalStatus,
+  { label: string; shortLabel: string; className: string; icon: LucideIcon }
+> = {
+  want_to_watch: {
+    label: "Want to watch",
+    shortLabel: "Want",
+    className: "is-want",
+    icon: Bookmark,
+  },
+  seen: { label: "Seen", shortLabel: "Seen", className: "is-seen", icon: Eye },
+  watched: { label: "Watched", shortLabel: "Watched", className: "is-watched", icon: Eye },
+};
+
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
 }
@@ -88,6 +102,8 @@ function PersonalEntryCard({
   const watched = entry.status === "watched";
   const score = entry.score;
   const locked = disabled || editingScore;
+  const badge = STATUS_BADGE[entry.status];
+  const BadgeIcon = badge.icon;
 
   return (
     <article
@@ -111,26 +127,14 @@ function PersonalEntryCard({
           <p className="personal-card-score reels-score">
             <Star size={11} fill="currentColor" aria-hidden="true" />
             <strong>{score.toFixed(1)}</strong>
-            <span>Your score</span>
+            <span className="reels-score-label">Your score</span>
           </p>
         ) : (
-          <span
-            className={cx(
-              "reels-status",
-              entry.status === "want_to_watch" && "is-want",
-              entry.status === "seen" && "is-seen",
-            )}
-          >
-            {entry.status === "want_to_watch" ? (
-              <Bookmark size={11} aria-hidden="true" />
-            ) : (
-              <Eye size={11} aria-hidden="true" />
-            )}
-            <span className="reels-status-long">
-              {entry.status === "want_to_watch" ? "Want to watch" : "Seen"}
-            </span>
-            <span className="reels-status-short">
-              {entry.status === "want_to_watch" ? "Want" : "Seen"}
+          <span className={cx("reels-status", badge.className)}>
+            <BadgeIcon size={11} aria-hidden="true" />
+            <span className="reels-status-long">{badge.label}</span>
+            <span className="reels-status-short" aria-hidden="true">
+              {badge.shortLabel}
             </span>
           </span>
         )}

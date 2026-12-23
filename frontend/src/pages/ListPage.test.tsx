@@ -341,6 +341,76 @@ describe("ListPage", () => {
     expect(summaryStat(summary, "average")).toBe("8.5");
   });
 
+  it("renders Premiere card badges, byline and synopsis for each status", () => {
+    mocks.list.current = {
+      ...defaultList(),
+      data: [
+        view({
+          id: 1,
+          movie: movieSummary({
+            id: 1,
+            tmdb_id: 27205,
+            title: "Inception",
+            director: "Christopher Nolan",
+            description: "A thief steals secrets from dreams.",
+          }),
+          status: "want_to_watch",
+        }),
+        view({
+          id: 2,
+          movie: movieSummary({
+            id: 2,
+            tmdb_id: 155,
+            title: "The Dark Knight",
+            director: "Christopher Nolan",
+            description: "Batman faces the Joker.",
+          }),
+          status: "seen",
+        }),
+        view({
+          id: 3,
+          movie: movieSummary({
+            id: 3,
+            tmdb_id: 157336,
+            title: "Interstellar",
+            director: "Christopher Nolan",
+            description: "Explorers travel through a wormhole.",
+          }),
+          status: "watched",
+          score: 9,
+        }),
+      ],
+    };
+    renderWithProviders(<ListPage />);
+
+    const wantRegion = screen.getByRole("region", { name: "Want to watch" });
+    const seenRegion = screen.getByRole("region", { name: "Seen" });
+    const watchedRegion = screen.getByRole("region", { name: "Watched" });
+
+    const wantCard = wantRegion.querySelector(".personal-card") as HTMLElement;
+    expect(
+      within(wantCard).getByText("Want to watch", { selector: "span.reels-status-long" }),
+    ).toBeInTheDocument();
+    expect(
+      within(wantCard).getByText("2010 · 148 min · Action, Science Fiction"),
+    ).toBeInTheDocument();
+    expect(within(wantCard).getByText("Directed by Christopher Nolan")).toBeInTheDocument();
+    expect(within(wantCard).getByText("A thief steals secrets from dreams.")).toBeInTheDocument();
+
+    const seenCard = seenRegion.querySelector(".personal-card") as HTMLElement;
+    expect(
+      within(seenCard).getByText("Seen", { selector: "span.reels-status-long" }),
+    ).toBeInTheDocument();
+    expect(within(seenCard).getByText("Batman faces the Joker.")).toBeInTheDocument();
+
+    const watchedCard = watchedRegion.querySelector(".personal-card") as HTMLElement;
+    expect(watchedCard.querySelector(".personal-card-score")).toHaveTextContent("9.0");
+    expect(within(watchedCard).getByText("Your score")).toBeInTheDocument();
+    expect(
+      within(watchedCard).getByText("Explorers travel through a wormhole."),
+    ).toBeInTheDocument();
+  });
+
   it("marks wanted entries seen and removes entries", async () => {
     mocks.list.current = {
       ...defaultList(),
@@ -451,6 +521,7 @@ describe("ListPage", () => {
     expect(within(dialog).getByText("A thief steals secrets from dreams.")).toBeInTheDocument();
     expect(within(dialog).getByRole("heading", { name: "The credits" })).toBeInTheDocument();
     expect(within(dialog).getByText("Director")).toBeInTheDocument();
+    expect(within(dialog).getByText("Christopher Nolan")).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
