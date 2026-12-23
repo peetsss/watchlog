@@ -253,14 +253,23 @@ async def vote(
     choice = _choice(payload)
     if choice not in rules.VOTE_CHOICES:
         raise InvalidChoiceError("That vote is not valid.")
-    if choice == rules.WATCHED and viewer.user_id is not None:
-        await locks.lock_user(db, viewer.user_id)
-    await locks.lock_movies(db, [movie_id])
-    accepted = False
 
     def precondition(lobby: Lobby, _: LobbyParticipant) -> None:
         if lobby.revealed:
             raise InvalidStateError("This movie has already been revealed.")
+
+    snapshot = await _require_prelock_authorization(
+        db,
+        lobby_id,
+        viewer,
+        action_specs.VOTE,
+        precondition=precondition,
+    )
+    if snapshot is not None:
+        if choice == rules.WATCHED and viewer.user_id is not None:
+            await locks.lock_user(db, viewer.user_id)
+        await locks.lock_movies(db, [movie_id])
+    accepted = False
 
     def apply(game: engine.Game, participant: LobbyParticipant) -> engine.Game | None:
         nonlocal accepted

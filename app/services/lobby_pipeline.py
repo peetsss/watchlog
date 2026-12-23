@@ -89,5 +89,4 @@ async def perform_removal(
     if participant.id == lobby.host_participant_id:
         raise NotAMemberError("The host cannot leave the room.")
     require_status(lobby, *spec.statuses)
-    config = pool_config
-    return await remove_participants(db, lobby, {participant.id}, reason, pool_config=config)
+    return await remove_participants(db, lobby, {participant.id}, reason, pool_config=pool_config)

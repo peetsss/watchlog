@@ -73,7 +73,6 @@ async def apply_eviction(
     *,
     pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    config = pool_config
     events: list[LobbyChanged] = []
     for lobby in plan.deleted:
         events.append(LobbyChanged.deleted(lobby.id, lobby.version))
@@ -85,7 +84,7 @@ async def apply_eviction(
             set(removal.participant_ids),
             reason,
             host_replacement_id=removal.host_replacement_id,
-            pool_config=config,
+            pool_config=pool_config,
         )
         if outcome.event is not None:
             events.append(outcome.event)
@@ -99,7 +98,6 @@ def apply_eviction_sync(
     *,
     pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    config = pool_config
     events: list[LobbyChanged] = []
     for lobby in plan.deleted:
         events.append(LobbyChanged.deleted(lobby.id, lobby.version))
@@ -111,7 +109,7 @@ def apply_eviction_sync(
             set(removal.participant_ids),
             reason,
             host_replacement_id=removal.host_replacement_id,
-            pool_config=config,
+            pool_config=pool_config,
         )
         if event is not None:
             events.append(event)
@@ -125,7 +123,6 @@ async def remove_group_member_from_lobbies(
     *,
     pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    config = pool_config
     lobbies = list(
         await db.scalars(
             select(Lobby)
@@ -150,7 +147,7 @@ async def remove_group_member_from_lobbies(
             )
         )
     plan = plan_eviction(targets, RosterPolicy(live_member_ids=frozenset(active_user_ids)))
-    return await apply_eviction(db, plan, "member_left", pool_config=config)
+    return await apply_eviction(db, plan, "member_left", pool_config=pool_config)
 
 
 def remove_user_from_lobbies_sync(
@@ -160,7 +157,6 @@ def remove_user_from_lobbies_sync(
     *,
     pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    config = pool_config
     lobby_ids = list(
         session.scalars(
             select(LobbyParticipant.lobby_id)
@@ -193,4 +189,4 @@ def remove_user_from_lobbies_sync(
             )
         )
     plan = plan_eviction(targets, RosterPolicy(now=datetime.now(UTC)), session)
-    return apply_eviction_sync(session, plan, reason, pool_config=config)
+    return apply_eviction_sync(session, plan, reason, pool_config=pool_config)

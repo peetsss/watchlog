@@ -1,6 +1,12 @@
 import { Bookmark, Eye, Loader2, Star } from "lucide-react";
 import { cx } from "../lib/cx";
-import { type PersonalStatus, personalStatusActions } from "../lib/model/personal";
+import {
+  type PersonalStatus,
+  personalScoreLabel,
+  personalSeenLabel,
+  personalStatusActions,
+  personalWantLabel,
+} from "../lib/model/personal";
 
 export function ListPersonalActionButtons({
   title,
@@ -10,7 +16,6 @@ export function ListPersonalActionButtons({
   unavailable,
   hardUnavailable,
   editingScore,
-  scoreLabel,
   onWant,
   onSeen,
   onOpenScore,
@@ -22,18 +27,18 @@ export function ListPersonalActionButtons({
   unavailable: boolean;
   hardUnavailable: boolean;
   editingScore: boolean;
-  scoreLabel: string;
   onWant: () => void;
   onSeen: () => void;
   onOpenScore: () => void;
 }) {
   const actions = personalStatusActions(status);
+  const scoreLabel = personalScoreLabel(title, actions.score, watchedScore);
   const markSeenButton = (
     <button
       type="button"
       className="personal-action"
       disabled={unavailable}
-      aria-label={`Mark seen: ${title}`}
+      aria-label={personalSeenLabel(title, actions.seen, "list")}
       onClick={onSeen}
     >
       {pendingAction === "seen" ? (
@@ -76,7 +81,7 @@ export function ListPersonalActionButtons({
           className="personal-action is-primary"
           disabled={hardUnavailable}
           aria-disabled={unavailable}
-          aria-label={`Add to Want to watch: ${title}`}
+          aria-label={personalWantLabel(title, actions.want, "list")}
           onClick={onWant}
         >
           {pendingAction === "want_to_watch" ? (
@@ -92,7 +97,7 @@ export function ListPersonalActionButtons({
           )}
         </button>
         {markSeenButton}
-        {scoreButton("", `Score ${title}`, "Score")}
+        {scoreButton("", scoreLabel)}
       </>
     );
   }
@@ -105,13 +110,13 @@ export function ListPersonalActionButtons({
           className="personal-action is-primary is-active"
           aria-disabled="true"
           aria-pressed="true"
-          aria-label={`In Want to watch: ${title}`}
+          aria-label={personalWantLabel(title, actions.want, "list")}
         >
           <Bookmark size={13} aria-hidden="true" />
           <span>In Want to watch</span>
         </button>
         {markSeenButton}
-        {scoreButton("", `Score ${title}`, "Score")}
+        {scoreButton("", scoreLabel)}
       </>
     );
   }

@@ -55,13 +55,12 @@ class AccountDeletion:
                     f"Transfer or delete the group {name!r} before deleting its last member."
                 )
 
-        config = pool_config
         events = tuple(
             remove_user_from_lobbies_sync(
                 session,
                 user_id,
                 reason="account_deleted",
-                pool_config=config,
+                pool_config=pool_config,
             )
         )
         session.execute(delete(PersonalEntry).where(PersonalEntry.user_id == user_id))

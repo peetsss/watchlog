@@ -852,7 +852,7 @@ describe("SearchPage", () => {
     renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
     await search();
 
-    await userEvent.click(screen.getByRole("button", { name: "Add Inception to Want to watch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move Inception to Want to watch" }));
 
     expect(setPersonalEntry).toHaveBeenCalledWith({
       target: { movieId: 1 },
@@ -874,7 +874,7 @@ describe("SearchPage", () => {
     });
     await search();
 
-    await userEvent.click(screen.getByRole("button", { name: "Add Inception to Want to watch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move Inception to Want to watch" }));
     await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
 
     personalEntriesState.current = [personalView({ movie, status: "want_to_watch" })];
@@ -889,7 +889,7 @@ describe("SearchPage", () => {
 
     personalEntriesState.current = [personalView({ movie, status: "seen" })];
     rerender(<SearchPage />);
-    await userEvent.click(screen.getByRole("button", { name: "Add Inception to Want to watch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move Inception to Want to watch" }));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(2));
     expect(

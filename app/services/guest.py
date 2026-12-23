@@ -1,5 +1,6 @@
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import select
@@ -16,6 +17,8 @@ from app.services.moderation import is_allowed_name
 from app.services.recommendations import PoolConfig
 
 logger = logging.getLogger(__name__)
+
+GUEST_CLAIM_RETRY_LIMIT: Final[int] = 5
 
 
 async def create_guest(db: AsyncSession, display_name: str, ttl_seconds: int) -> Guest:
@@ -40,7 +43,7 @@ class _GuestSeenLogChanged(Exception):
 
 
 async def _lock_guest_and_seen_movies(db: AsyncSession, guest_id: UUID) -> Guest | None:
-    for _ in range(5):
+    for _ in range(GUEST_CLAIM_RETRY_LIMIT):
         try:
             async with db.begin_nested():
                 guest_movie_ids = list(
@@ -101,7 +104,6 @@ async def claim_guest(
         else []
     )
     lobbies_by_id = {lobby.id: lobby for lobby in lobbies}
-    config = pool_config
     await personal_list.merge_guest_seen_entries(db, guest.id, user.id)
     outcomes: list[lobby_store.SaveOutcome] = []
     for lobby_id in lobby_ids:
@@ -133,7 +135,7 @@ async def claim_guest(
             await lobby_store.merge_participant(db, lobby, participant, existing)
         await db.flush()
         remaining = await lobby_store.participants(db, lobby.id)
-        await lobby_pool.rebuild_open_lobby_pool(db, lobby, remaining, pool_config=config)
+        await lobby_pool.rebuild_open_lobby_pool(db, lobby, remaining, pool_config=pool_config)
         after = engine.reconcile(await lobby_store.load_game(db, lobby, remaining))
         outcomes.append(
             await lobby_store.save_game(

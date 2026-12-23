@@ -376,7 +376,6 @@ async def add_participant(
     *,
     pool_config: PoolConfig,
 ) -> SaveOutcome:
-    config = pool_config
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
     db.add(
@@ -393,7 +392,7 @@ async def add_participant(
         db,
         lobby,
         after_participants,
-        pool_config=config,
+        pool_config=pool_config,
     )
     after = engine.reconcile(await load_game(db, lobby, after_participants))
     outcome = await save_game(
@@ -433,7 +432,6 @@ async def remove_participants(
     host_replacement_id: UUID | None = None,
     pool_config: PoolConfig,
 ) -> SaveOutcome:
-    config = pool_config
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = await load_game(db, lobby, before_participants)
@@ -448,7 +446,7 @@ async def remove_participants(
         db,
         lobby,
         after_participants,
-        pool_config=config,
+        pool_config=pool_config,
     )
     after = engine.reconcile(await load_game(db, lobby, after_participants))
     return await save_game(
@@ -471,7 +469,6 @@ def remove_participants_sync(
     host_replacement_id: UUID | None = None,
     pool_config: PoolConfig,
 ) -> LobbyChanged | None:
-    config = pool_config
     before_participants = participants_sync(session, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = load_game_sync(session, lobby, before_participants)
@@ -486,7 +483,7 @@ def remove_participants_sync(
         session,
         lobby,
         after_participants,
-        pool_config=config,
+        pool_config=pool_config,
     )
     after = engine.reconcile(load_game_sync(session, lobby, after_participants))
     return save_game_sync(session, lobby, after_participants, before, after, reason, force=True)

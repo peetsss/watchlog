@@ -44,42 +44,41 @@ async def select_normal_pool(
 ) -> recommendations.PoolSelection:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    config = pool_config
     if group_id is None:
         return await db.run_sync(
             lambda session: select_open_pool_sync(
                 session,
                 seated_member_ids=seated_member_ids,
                 size=size,
-                pool_config=config,
+                pool_config=pool_config,
                 exclude_movie_ids=exclude_movie_ids,
                 use_member_taste=use_member_taste,
             )
         )
     excluded = set(exclude_movie_ids) | await recommendations.group_lobby_excluded_movie_ids(db, group_id)
     taste_vector = None
-    if config.model is not None and config.model_digest is not None:
+    if pool_config.model is not None and pool_config.model_digest is not None:
         taste_vector = await _group_room_taste_vector(
             db,
             group_id,
-            model=config.model,
-            model_digest=config.model_digest,
+            model=pool_config.model,
+            model_digest=pool_config.model_digest,
             use_group_taste=use_group_taste,
             use_member_taste=use_member_taste,
         )
-    if taste_vector is not None and config.model is not None and config.model_digest is not None:
+    if taste_vector is not None and pool_config.model is not None and pool_config.model_digest is not None:
         selection = await select_taste_pool(
             db,
             taste_vector,
             exclude_movie_ids=excluded,
             size=size,
-            model=config.model,
-            model_digest=config.model_digest,
-            pool_options=config.pool_options,
+            model=pool_config.model,
+            model_digest=pool_config.model_digest,
+            pool_options=pool_config.pool_options,
         )
         if selection is not None:
             return selection
-    return await select_popular_pool(db, excluded, size, pool_options=config.pool_options)
+    return await select_popular_pool(db, excluded, size, pool_options=pool_config.pool_options)
 
 
 def seated_user_ids(participants: Iterable[LobbyParticipant]) -> list[int]:
@@ -104,13 +103,12 @@ async def select_lobby_pool(
     size: int = rules.POOL_SIZE,
     pool_config: recommendations.PoolConfig,
 ) -> recommendations.PoolSelection:
-    config = pool_config
     if lobby.group_id is not None:
         return await select_normal_pool(
             db,
             group_id=lobby.group_id,
             size=size,
-            pool_config=config,
+            pool_config=pool_config,
             use_group_taste=lobby.use_group_taste,
             use_member_taste=lobby.use_member_taste,
         )
@@ -121,7 +119,7 @@ async def select_lobby_pool(
         db,
         seated_member_ids=member_ids,
         size=size,
-        pool_config=config,
+        pool_config=pool_config,
         use_group_taste=False,
         use_member_taste=lobby.use_member_taste,
     )
@@ -136,12 +134,11 @@ async def rebuild_open_lobby_pool(
 ) -> recommendations.PoolSelection | None:
     if lobby.type != rules.OPEN_LOBBY or lobby.status != rules.READY:
         return None
-    config = pool_config
     selection = await select_lobby_pool(
         db,
         lobby,
         participants=participants,
-        pool_config=config,
+        pool_config=pool_config,
     )
     lobby.pool = selection.movie_ids
     lobby.pool_strategy = selection.strategy
@@ -157,11 +154,10 @@ def rebuild_open_lobby_pool_sync(
 ) -> recommendations.PoolSelection | None:
     if lobby.type != rules.OPEN_LOBBY or lobby.status != rules.READY:
         return None
-    config = pool_config
     selection = select_open_pool_sync(
         session,
         seated_member_ids=seated_user_ids(participants),
-        pool_config=config,
+        pool_config=pool_config,
         use_member_taste=lobby.use_member_taste,
     )
     lobby.pool = selection.movie_ids
@@ -180,28 +176,27 @@ def select_open_pool_sync(
 ) -> recommendations.PoolSelection:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    config = pool_config
     member_ids = recommendations.active_user_ids_sync(session, seated_member_ids)
     excluded = set(exclude_movie_ids) | recommendations.open_excluded_movie_ids_sync(session, member_ids)
     taste_vector = _open_taste_vector_sync(
         session,
         member_ids,
-        pool_config=config,
+        pool_config=pool_config,
         use_member_taste=use_member_taste,
     )
-    if taste_vector is not None and config.model is not None and config.model_digest is not None:
+    if taste_vector is not None and pool_config.model is not None and pool_config.model_digest is not None:
         selection = select_taste_pool_sync(
             session,
             taste_vector,
             exclude_movie_ids=excluded,
             size=size,
-            model=config.model,
-            model_digest=config.model_digest,
-            pool_options=config.pool_options,
+            model=pool_config.model,
+            model_digest=pool_config.model_digest,
+            pool_options=pool_config.pool_options,
         )
         if selection is not None:
             return selection
-    return select_popular_pool_sync(session, excluded, size, pool_options=config.pool_options)
+    return select_popular_pool_sync(session, excluded, size, pool_options=pool_config.pool_options)
 
 
 def _open_taste_vector_sync(
@@ -343,7 +338,6 @@ async def select_idea_pool(
         return None
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    config = pool_config
 
     if lobby.group_id is not None:
         excluded = await recommendations.group_lobby_excluded_movie_ids(db, lobby.group_id)
@@ -361,7 +355,7 @@ async def select_idea_pool(
             db,
             title.value,
             excluded | set(selected),
-            pool_options=config.pool_options,
+            pool_options=pool_config.pool_options,
         )
         if movie_id is not None:
             selected.append(movie_id)
@@ -375,7 +369,7 @@ async def select_idea_pool(
                 excluded | set(selected),
                 filter_slots,
                 lobby_id=lobby.id,
-                pool_options=config.pool_options,
+                pool_options=pool_config.pool_options,
             )
         )
 
@@ -386,7 +380,7 @@ async def select_idea_pool(
             group_id=lobby.group_id,
             seated_member_ids=seated_member_ids,
             size=fill_slots,
-            pool_config=config,
+            pool_config=pool_config,
             exclude_movie_ids=excluded | set(selected),
             use_group_taste=lobby.use_group_taste if lobby.group_id is not None else False,
             use_member_taste=lobby.use_member_taste,

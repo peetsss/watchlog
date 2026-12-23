@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID
 
 import psycopg
@@ -100,6 +101,44 @@ async def test_ensure_seen_entry_recovers_from_a_concurrent_append(
     assert entry.score is None
     rows = list(await db_session.scalars(select(PersonalEntry).where(PersonalEntry.user_id == user.id)))
     assert [(row.id, row.status) for row in rows] == [(inserted["id"], "seen")]
+
+
+async def test_set_personal_entry_recovers_from_a_concurrent_insert(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    movie = Movie(tmdb_id=8804, title="Dune", media_type="movie")
+    db_session.add_all([user, movie])
+    await db_session.flush()
+    existing = PersonalEntry(user_id=user.id, movie_id=movie.id, status="want_to_watch", score=None)
+    db_session.add(existing)
+    await db_session.commit()
+    existing_id = existing.id
+    real_find = personal_list._find_entry
+    calls = 0
+
+    async def race_find(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+        *,
+        lock: bool = False,
+    ) -> PersonalEntry | None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return None
+        return await real_find(db, user_id, movie_id, lock=lock)
+
+    monkeypatch.setattr(personal_list, "_find_entry", race_find)
+
+    entry = await personal_list.set_personal_entry(db_session, user, movie.id, "watched", 8.5)
+
+    assert entry.id == existing_id
+    assert (entry.status, entry.score) == ("watched", 8.5)
+    rows = list(await db_session.scalars(select(PersonalEntry).where(PersonalEntry.user_id == user.id)))
+    assert [(row.id, row.status, row.score) for row in rows] == [(existing_id, "watched", Decimal("8.5"))]
 
 
 async def test_record_guest_seen_entry_recovers_from_a_duplicate_insert(

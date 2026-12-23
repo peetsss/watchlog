@@ -639,6 +639,12 @@ try {
     "empty Want to watch hint points to Add a movie",
     (await wantSection.locator(".list-empty-hint").innerText()).includes("Add a movie"),
   );
+  const emptyAddTile = wantSection.locator(".reels-rail .reels-add-tile");
+  check(
+    "empty Want to watch keeps the add-a-movie tile",
+    (await emptyAddTile.isVisible()) &&
+      (await emptyAddTile.getAttribute("href")) === "/search?from=list",
+  );
   await page.getByRole("link", { name: "Add a movie", exact: true }).click();
   await page.waitForURL(`${base}/search?from=list`, { timeout: 10_000 });
   await page.getByLabel("Search movies and series by title").fill("Interstellar");

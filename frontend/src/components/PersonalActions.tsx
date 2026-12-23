@@ -8,7 +8,10 @@ import {
   type PersonalMovieTarget,
   type PersonalStatus,
   personalEntryTarget,
+  personalScoreLabel,
+  personalSeenLabel,
   personalStatusActions,
+  personalWantLabel,
 } from "../lib/model/personal";
 import { ListPersonalActionButtons } from "./ListPersonalActionButtons";
 import { PersonalScoreEditor } from "./PersonalScoreEditor";
@@ -80,10 +83,9 @@ export function PersonalActions({
     onStatusCommitted?.("watched");
   };
 
-  const scoreLabel =
-    actions.score === "edit" && watchedScore !== null
-      ? `Edit score for ${movie.title}: ${watchedScore.toFixed(1)}`
-      : `Score ${movie.title}`;
+  const scoreLabel = personalScoreLabel(movie.title, actions.score, watchedScore);
+  const wantLabel = personalWantLabel(movie.title, actions.want);
+  const seenLabel = personalSeenLabel(movie.title, actions.seen);
 
   const openScoreEditor = () => {
     setError(null);
@@ -113,7 +115,6 @@ export function PersonalActions({
             unavailable={unavailable}
             hardUnavailable={hardUnavailable}
             editingScore={editingScore}
-            scoreLabel={scoreLabel}
             onWant={() => void applyState("want_to_watch")}
             onSeen={() => void applyState("seen")}
             onOpenScore={openScoreEditor}
@@ -125,11 +126,7 @@ export function PersonalActions({
               className={cx("personal-action", actions.want === "active" && "is-active")}
               disabled={unavailable || actions.want === "active"}
               aria-pressed={actions.want === "active"}
-              aria-label={
-                actions.want === "active"
-                  ? `${movie.title} is in Want to watch`
-                  : `Add ${movie.title} to Want to watch`
-              }
+              aria-label={wantLabel}
               onClick={() => void applyState("want_to_watch")}
             >
               <Bookmark size={13} aria-hidden="true" />
@@ -140,15 +137,11 @@ export function PersonalActions({
               className={cx("personal-action", actions.seen === "active" && "is-active")}
               disabled={unavailable || actions.seen === "active"}
               aria-pressed={actions.seen === "active"}
-              aria-label={
-                actions.seen === "active"
-                  ? `${movie.title} is marked seen`
-                  : `Mark ${movie.title} as seen`
-              }
+              aria-label={seenLabel}
               onClick={() => void applyState("seen")}
             >
               <Eye size={13} aria-hidden="true" />
-              <span>Seen</span>
+              <span>{actions.seen === "clear" ? "Clear score" : "Seen"}</span>
             </button>
             <button
               type="button"

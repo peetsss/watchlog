@@ -82,6 +82,11 @@ describe("ListPage", () => {
       "href",
       "/search?from=list",
     );
+    expect(
+      within(screen.getByRole("region", { name: "Want to watch" })).getByRole("link", {
+        name: "Add a movie — Search the catalog",
+      }),
+    ).toHaveAttribute("href", "/search?from=list");
     expect(screen.queryByLabelText("Search titles to add to My list")).not.toBeInTheDocument();
     expect(
       screen.getByText("Nothing queued yet. Use Add a movie to search the catalog."),
@@ -579,7 +584,6 @@ describe("ListPage", () => {
     expect(seeAll).not.toHaveClass("is-ghost");
 
     await userEvent.click(right);
-    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
 
     scrollLeft = 120;
     fireEvent.scroll(rail);

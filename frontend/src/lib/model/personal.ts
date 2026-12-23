@@ -75,3 +75,44 @@ export function personalStatusActions(status: PersonalStatus | null): PersonalSt
   if (status === "want_to_watch") return { want: "active", seen: "mark", score: "score" };
   return { want: "add", seen: "mark", score: "score" };
 }
+
+export type PersonalActionSurface = "panel" | "card" | "list";
+
+export function personalWantLabel(
+  title: string,
+  action: PersonalWantAction,
+  surface: PersonalActionSurface = "panel",
+): string {
+  if (surface === "list") {
+    if (action === "active") return `In Want to watch: ${title}`;
+    if (action === "move") return `Move to Want to watch: ${title}`;
+    return `Add to Want to watch: ${title}`;
+  }
+  if (action === "active") return `${title} is in Want to watch`;
+  if (action === "move") return `Move ${title} to Want to watch`;
+  return `Add ${title} to Want to watch`;
+}
+
+export function personalSeenLabel(
+  title: string,
+  action: PersonalSeenAction,
+  surface: PersonalActionSurface = "panel",
+): string {
+  if (action === "active") return `${title} is marked seen`;
+  if (action === "clear") return `Clear score for ${title} and mark seen`;
+  if (surface === "card" || surface === "list") return `Mark seen: ${title}`;
+  return `Mark ${title} as seen`;
+}
+
+export function personalScoreLabel(
+  title: string,
+  action: PersonalScoreAction,
+  score: number | null = null,
+): string {
+  if (action === "edit") {
+    return score !== null
+      ? `Edit score for ${title}: ${score.toFixed(1)}`
+      : `Edit score for ${title}`;
+  }
+  return `Score ${title}`;
+}

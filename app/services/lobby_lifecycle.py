@@ -180,13 +180,12 @@ async def create_lobby(
         await group_access.lock(db, group.id)
         await _require_group_room_admission(db, group.id, host_user.id)
 
-    config = pool_config
     return await _create_lobby_locked(
         db,
         host,
         group,
         participants_override,
-        pool_config=config,
+        pool_config=pool_config,
         use_group_taste=use_group_taste,
         use_member_taste=use_member_taste,
     )
@@ -220,7 +219,6 @@ async def restart_lobby(
     lobby = locked.lobby
     current_participants = locked.participants
     _require_restartable(lobby, current_participants, viewer)
-    config = pool_config
     if lobby.group_id is not None:
         group = await db.get(Group, lobby.group_id)
         if group is None:
@@ -234,7 +232,7 @@ async def restart_lobby(
             viewer,
             group,
             None,
-            pool_config=config,
+            pool_config=pool_config,
             use_group_taste=lobby.use_group_taste,
             use_member_taste=lobby.use_member_taste,
         )
@@ -267,7 +265,7 @@ async def restart_lobby(
             viewer,
             None,
             tuple(viewers),
-            pool_config=config,
+            pool_config=pool_config,
             use_group_taste=False,
             use_member_taste=lobby.use_member_taste,
         )

@@ -336,13 +336,25 @@ describe("PersonalActions", () => {
     mocks.entries.current = [view({ status: "seen" })];
     render(<PersonalActions variant="panel" movie={movie} onWantAdded={onWantAdded} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Add Inception to Want to watch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move Inception to Want to watch" }));
 
     expect(mocks.setEntry).toHaveBeenCalledWith({
       target: { movieId: 1 },
       status: "want_to_watch",
     });
     expect(onWantAdded).toHaveBeenCalledOnce();
+  });
+
+  it("labels destructive Seen and move actions explicitly for watched entries", () => {
+    mocks.entries.current = [view({ status: "watched", score: 8.5 })];
+    render(<PersonalActions variant="panel" movie={movie} />);
+
+    expect(
+      screen.getByRole("button", { name: "Clear score for Inception and mark seen" }),
+    ).toHaveTextContent("Clear score");
+    expect(
+      screen.getByRole("button", { name: "Move Inception to Want to watch" }),
+    ).toHaveTextContent("Want to watch");
   });
 
   it("suppresses the list query error when the page handles it", () => {

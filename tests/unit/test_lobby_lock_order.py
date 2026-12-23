@@ -219,6 +219,32 @@ async def test_leave_locks_only_the_lobby(
     assert labels(records) == ["lobby"]
 
 
+async def test_non_participant_vote_takes_no_locks(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, lobby = await add_group_lobby(db_session, status="playing")
+    outsider = User(username="outsider", password_hash="unused")
+    movie = Movie(tmdb_id=8105, title="Current", media_type="movie")
+    db_session.add_all([outsider, movie])
+    await db_session.flush()
+    lobby.pool = [movie.id]
+    lobby.pool_index = 0
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+
+    with pytest.raises(NotAMemberError):
+        await perform_action(
+            db_session,
+            lobby.id,
+            Viewer.for_user(outsider),
+            "vote",
+            {"movie_id": movie.id, "choice": rules.WATCHED},
+        )
+
+    assert labels(records) == []
+
+
 async def test_member_seen_vote_locks_user_movie_group_lobby_then_personal_entry(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,

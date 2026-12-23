@@ -398,6 +398,7 @@ export function PlayingRoom({
                     <p>Want to score it now?</p>
                   </div>
                   <PersonalScoreEditor
+                    key={`${movie.id}:${suggestedScore}`}
                     movieTitle={movie.title}
                     initialScore={suggestedScore}
                     onSave={saveScore}

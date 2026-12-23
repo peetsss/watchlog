@@ -35,5 +35,4 @@ async def join_lobby(
     ):
         raise NotJoinableError("That display name is taken in this room")
 
-    config = pool_config
-    return await add_participant(db, lobby, viewer, pool_config=config)
+    return await add_participant(db, lobby, viewer, pool_config=pool_config)

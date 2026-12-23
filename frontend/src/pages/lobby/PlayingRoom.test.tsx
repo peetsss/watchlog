@@ -274,6 +274,38 @@ function InteractiveRoom({
   );
 }
 
+function ExternallyRevealedRoom({ initial }: { initial: LobbyState }) {
+  const [state, setState] = useState(initial);
+  const send = useCallback<Send>(async (action, payload = {}) => {
+    if (action === "vote") setState((current) => defaultReduce(current, action, payload));
+    return true;
+  }, []);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          setState((current) => ({
+            ...current,
+            version: current.version + 1,
+            revealed: true,
+            shortlisted: true,
+            viewer_vote: "watched",
+          }))
+        }
+      >
+        External reveal
+      </button>
+      <PlayingRoom
+        lobby={lobbyToView(state)}
+        send={send}
+        pendingAction={null}
+        onOpenFilm={vi.fn()}
+      />
+    </>
+  );
+}
+
 function renderInteractiveRoom({
   overrides = {},
   reduce,
@@ -554,5 +586,49 @@ describe("PlayingRoom Seen it score strip", () => {
 
     expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
     expect(apiMocks.PUT).not.toHaveBeenCalled();
+  });
+  it("closes an open strip when another player triggers the reveal", async () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(personalKeys.list(), []);
+    queryClient.setQueryData(movieKeys.detail(1), {});
+    const initial = lobbyState({
+      viewer_vote: null,
+      revealed: false,
+      current_movie: movieSummary({ id: 1, title: "Inception" }),
+      players: [playerRef()],
+      viewer_id: "player-1",
+    });
+    renderWithProviders(<ExternallyRevealedRoom initial={initial} />, { queryClient });
+
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByLabelText("Score for Inception");
+
+    fireEvent.click(screen.getByRole("button", { name: "External reveal" }));
+    await screen.findByText("Everyone was in.");
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Score for Inception")).not.toBeInTheDocument();
+    });
+  });
+
+  it("updates an open strip when the canonical score arrives later", async () => {
+    const { queryClient } = renderInteractiveRoom();
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    const range = await screen.findByLabelText("Score for Inception");
+    expect(range).toHaveValue("8");
+
+    const watchedApi = personalEntry({
+      movie: movieSummary({ id: 1, title: "Inception" }),
+      status: "watched",
+      score: 9.5,
+    });
+    apiMocks.GET.mockResolvedValue(personalListResponse([watchedApi]));
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: personalKeys.list() });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Score for Inception")).toHaveValue("9.5");
+    });
+    expect(document.querySelector(".personal-score-value")).toHaveTextContent("9.5");
   });
 });
