@@ -239,10 +239,12 @@ function InteractiveRoom({
   initial,
   reduce = defaultReduce,
   onSend,
+  voteSucceeds = true,
 }: {
   initial: LobbyState;
   reduce?: (state: LobbyState, action: LobbyAction, payload?: LobbyActionPayload) => LobbyState;
   onSend?: (action: LobbyAction, payload?: LobbyActionPayload) => void;
+  voteSucceeds?: boolean;
 }) {
   const [state, setState] = useState(initial);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -251,11 +253,12 @@ function InteractiveRoom({
       setPendingAction(action);
       await new Promise((resolve) => window.setTimeout(resolve, 0));
       onSend?.(action, payload);
-      setState((current) => reduce(current, action, payload));
+      const succeeds = action !== "vote" || voteSucceeds;
+      if (succeeds) setState((current) => reduce(current, action, payload));
       setPendingAction(null);
-      return true;
+      return succeeds;
     },
-    [onSend, reduce],
+    [onSend, reduce, voteSucceeds],
   );
   return (
     <PlayingRoom
@@ -271,10 +274,12 @@ function renderInteractiveRoom({
   overrides = {},
   reduce,
   onSend,
+  voteSucceeds = true,
 }: {
   overrides?: Partial<LobbyState>;
   reduce?: (state: LobbyState, action: LobbyAction, payload?: LobbyActionPayload) => LobbyState;
   onSend?: (action: LobbyAction, payload?: LobbyActionPayload) => void;
+  voteSucceeds?: boolean;
 } = {}) {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(personalKeys.list(), []);
@@ -287,9 +292,17 @@ function renderInteractiveRoom({
     viewer_id: "player-1",
     ...overrides,
   });
-  renderWithProviders(<InteractiveRoom initial={initial} reduce={reduce} onSend={onSend} />, {
-    queryClient,
-  });
+  renderWithProviders(
+    <InteractiveRoom
+      initial={initial}
+      reduce={reduce}
+      onSend={onSend}
+      voteSucceeds={voteSucceeds}
+    />,
+    {
+      queryClient,
+    },
+  );
   return { queryClient };
 }
 
@@ -419,5 +432,22 @@ describe("PlayingRoom Seen it score strip", () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(personalKeys.list())?.isInvalidated).toBe(true);
     });
+  });
+  it("keeps the strip closed and caches untouched when a Seen it vote is rejected", async () => {
+    const { queryClient } = renderInteractiveRoom({ voteSucceeds: false });
+    const listQuery = queryClient.getQueryState(personalKeys.list());
+    const detailQuery = queryClient.getQueryState(movieKeys.detail(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Seen it/ })).toBeEnabled());
+    expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    expect(queryClient.getQueryState(personalKeys.list())?.isInvalidated).toBe(
+      listQuery?.isInvalidated,
+    );
+    expect(queryClient.getQueryState(movieKeys.detail(1))?.isInvalidated).toBe(
+      detailQuery?.isInvalidated,
+    );
+    expect(apiMocks.PUT).not.toHaveBeenCalled();
   });
 });

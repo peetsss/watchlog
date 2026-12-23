@@ -90,7 +90,7 @@ paths listed below are the authority if a diagram and the code disagree.
   `scripts/seed_recommendation_eval.py`,
   `alembic/versions/000h_lobby_pool_strategy.py`,
   `alembic/versions/000i_lobby_ideas.py`,
-  `alembic/versions/000r_lobby_taste_switches.py`.
+  `alembic/versions/000u_lobby_taste_switches.py`.
 - Async jobs: `app/celery_app.py`, `app/services/account.py`,
   `app/services/mail.py`, `app/tasks/email.py`, `app/tasks/guests.py`,
   `app/realtime/hub.py`.

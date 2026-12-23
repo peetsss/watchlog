@@ -151,7 +151,7 @@ authority for the retrieval tables.
 
 Constraints enforce one active lobby per group, one seat per member, unique
 invite hashes, uppercase region codes, valid statuses and offer types, and that
-open lobbies never enable group taste. Migration `000p` backfills canonical
+open lobbies never enable group taste. Migration `000s` backfills canonical
 personal entries from legacy reviews (latest score per member and movie), copies
 comments/spoilers/timestamps into `group_comments`, and recomputes stored
 `group_movies.status` from active members' canonical personal scores before
@@ -160,7 +160,7 @@ dropping `reviews`. Its downgrade restores reviews only from preserved
 personal entry for that film (including members who later left the group); it
 cannot restore a review whose personal entry was later unscored or deleted and
 does not synthesize reviews for post-upgrade scores without a preserved group
-comment. Migration `000r` defaults existing group lobbies to group and member
+comment. Migration `000u` defaults existing group lobbies to group and member
 taste on, open lobbies to member taste only, and enforces the open-room check
 constraint.
 ![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
@@ -306,7 +306,9 @@ votes, reveals or winners.
   vote response and `LobbyState` shape stay unchanged. The SPA shows a signed-in
   member a skippable inline 1–10 score strip on the current movie after the
   accepted vote; submitting writes `watched` plus score, skipping leaves the
-  entry as is, and it closes on skip, submit, reveal or movie change.
+  entry as is, and it closes on skip, submit, reveal or movie change. A vote
+  that reveals the round suppresses the score strip because the room is
+  auto-advancing.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
   finalists or an exhausted pool enters the final round; no finalists finishes
   with no winners.
@@ -327,14 +329,17 @@ votes, reveals or winners.
 - Every group winner is added to the group watchlist as `source=movie_night`
   with the host participant's user id as suggester (`null` for a guest host);
   existing rows of any status are skipped, and inserts are idempotent and
-  race-safe per movie. Finalize pre-locks every movie in the room's pool and
-  any current finalists in sorted id order before the group and lobby locks, so
-  a concurrent final-round transition cannot introduce an unlocked finalist; a
-  newly inserted winner row then re-locks its movie and group before recomputing
-  canonical `watched` status from active members' personal scores inside the
-  finalize transaction, and replayed winner events stay idempotent. Manually added films keep
-  `source=member`. Open lobbies show winners without watchlist changes, and a
-  finish with no winners emits no group event and touches no watchlist rows.
+  race-safe per movie. Finalize locks every movie in the room's pool and every
+  current finalist in sorted id order before the group and lobby locks, so a
+  concurrent final-round transition from a playing room cannot introduce an
+  unlocked finalist; ready rooms are rejected before taking locks so no
+  ready-to-final-round progression can bypass that pre-lock. A newly inserted
+  winner row locks its host user before re-locking its movie and group, then
+  recomputes canonical `watched` status from active members' personal scores
+  inside the finalize transaction; replayed winner events stay idempotent.
+  Manually added films keep `source=member`. Open lobbies show winners without
+  watchlist changes, and a finish with no winners emits no group event and
+  touches no watchlist rows.
 
 | Action | Who | When |
 | --- | --- | --- |
@@ -369,13 +374,17 @@ votes, reveals or winners.
   the personal entry and recompute those already-locked groups. Group
   membership insertion locks the joining user before the group; group add-film
   locks the adding user, resolves and locks the movie, then locks the group
-  before ensuring `want_to_watch` or recomputing. Lobby writes lock guests,
-  then the group when present, then the lobby; accepted Seen it votes write
-  personal or guest seen rows after those locks, automatic no-score paths run
-  only after their earlier locks are held, and guest claim locks the user, then
-  the guest, then all its lobbies sorted, before merging personal and guest
-  seen entries. Guest writers lock the guest via `lock_active_guest`; expired
-  guest cleanup locks the guest then its lobbies sorted. Account deletion and
+  before ensuring `want_to_watch` or recomputing. Lobby votes pre-lock their
+  movie before guests, the group when present, and the lobby; a member Seen it
+  vote also pre-locks the user before the movie so the later personal entry
+  write respects the order. Picks pre-lock their selected movies before the
+  lobby. Accepted Seen it votes write personal or guest seen rows after those
+  locks, and automatic no-score paths run only after their earlier locks are
+  held. Guest claim locks the user, pre-locks the movies in the guest seen log,
+  then the guest, then all its lobbies sorted, before merging personal entries
+  and locking/deleting guest seen rows; guest writers lock the guest via
+  `lock_active_guest`; expired guest cleanup locks the guest then its lobbies
+  sorted. Account deletion and
   admin disable/enable lock the user before groups and lobbies; deletion keeps
   last-member protection, locks affected groups sorted, evicts from lobbies
   sorted (rebuilding ready open-room pools from the remaining seats), deletes

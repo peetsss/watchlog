@@ -9,10 +9,11 @@ from app.core.errors import AppError
 from app.domain.lobby import engine
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
+from app.models.personal import GuestSeenEntry
 from app.models.user import User
 from app.services import lobby_pool, lobby_store, locks, personal_list
 from app.services.moderation import is_allowed_name
-from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config
+from app.services.recommendations import PoolConfig
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +41,14 @@ async def claim_guest(
     user: User,
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     await locks.lock_user(db, user.id)
+    guest_movie_ids = list(
+        await db.scalars(
+            select(GuestSeenEntry.movie_id).where(GuestSeenEntry.guest_id == guest_id).order_by(GuestSeenEntry.movie_id)
+        )
+    )
+    await locks.lock_movies(db, guest_movie_ids)
     guest = await db.scalar(
         select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
     )
@@ -70,12 +74,7 @@ async def claim_guest(
         else []
     )
     lobbies_by_id = {lobby.id: lobby for lobby in lobbies}
-    config = coerce_pool_config(
-        pool_config,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig()
     await personal_list.merge_guest_seen_entries(db, guest.id, user.id)
     outcomes: list[lobby_store.SaveOutcome] = []
     for lobby_id in lobby_ids:
@@ -142,21 +141,10 @@ async def claim_guest_for_session(
     user: User,
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     username = user.username
     try:
-        return await claim_guest(
-            db,
-            guest_id,
-            user,
-            pool_config=pool_config,
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
-        )
+        return await claim_guest(db, guest_id, user, pool_config=pool_config)
     except Exception as exc:
         logger.exception("Failed to claim guest %s for user %s", guest_id, username)
         raise GuestClaimError from exc

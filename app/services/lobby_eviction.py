@@ -19,7 +19,7 @@ from app.services.lobby_store import (
     remove_participants,
     remove_participants_sync,
 )
-from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config, sync_pool_config
+from app.services.recommendations import PoolConfig
 
 
 @dataclass(frozen=True)
@@ -73,16 +73,8 @@ async def apply_eviction(
     reason: str,
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
-    config = coerce_pool_config(
-        pool_config,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig()
     events: list[LobbyChanged] = []
     for lobby in plan.deleted:
         events.append(LobbyChanged.deleted(lobby.id, lobby.version))
@@ -107,17 +99,8 @@ def apply_eviction_sync(
     reason: str,
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
-    config = sync_pool_config(
-        pool_config,
-        settings=get_settings,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig.from_settings(get_settings())
     events: list[LobbyChanged] = []
     for lobby in plan.deleted:
         events.append(LobbyChanged.deleted(lobby.id, lobby.version))
@@ -142,16 +125,8 @@ async def remove_group_member_from_lobbies(
     user_id: int,
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
-    config = coerce_pool_config(
-        pool_config,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig()
     lobbies = list(
         await db.scalars(
             select(Lobby)
@@ -185,17 +160,8 @@ def remove_user_from_lobbies_sync(
     reason: str = "member_disabled",
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> list[LobbyChanged]:
-    config = sync_pool_config(
-        pool_config,
-        settings=get_settings,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig.from_settings(get_settings())
     lobby_ids = list(
         session.scalars(
             select(LobbyParticipant.lobby_id)

@@ -26,7 +26,7 @@ from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import require_host, require_status
 from app.services.lobby_pool import select_normal_pool
 from app.services.lobby_store import SaveOutcome, get_lobby, participants
-from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config
+from app.services.recommendations import PoolConfig
 from app.services.viewer_session import guest_is_active, lock_active_guest
 
 
@@ -161,9 +161,6 @@ async def create_lobby(
     participants_override: tuple[Viewer, ...] | None = None,
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
     use_group_taste: bool | None = None,
     use_member_taste: bool | None = None,
 ) -> Lobby:
@@ -183,12 +180,7 @@ async def create_lobby(
         await group_access.lock(db, group.id)
         await _require_group_room_admission(db, group.id, host_user.id)
 
-    config = coerce_pool_config(
-        pool_config,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig()
     return await _create_lobby_locked(
         db,
         host,
@@ -215,9 +207,6 @@ async def restart_lobby(
     viewer: Viewer,
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> SaveOutcome:
     lobby = await get_lobby(db, lobby_id)
     snapshot = await participants(db, lobby_id)
@@ -231,12 +220,7 @@ async def restart_lobby(
     lobby = locked.lobby
     current_participants = locked.participants
     _require_restartable(lobby, current_participants, viewer)
-    config = coerce_pool_config(
-        pool_config,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig()
     if lobby.group_id is not None:
         group = await db.get(Group, lobby.group_id)
         if group is None:

@@ -233,6 +233,20 @@ async def test_personal_entry_state_transitions_and_score_rounding(
     assert len((await client.get("/api/me/list")).json()["entries"]) == 1
 
 
+@pytest.mark.parametrize("score", [1.0, 10.0])
+async def test_personal_entry_accepts_score_bounds(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+    score: float,
+) -> None:
+    await register_member(client)
+    movie_id = movie_factory(tmdb_id=27205, title="Inception")
+
+    entry = await put_entry(client, movie_id, "watched", score)
+
+    assert (entry["status"], entry["score"]) == ("watched", score)
+
+
 @pytest.mark.parametrize(
     "body",
     [

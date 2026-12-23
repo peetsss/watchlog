@@ -155,9 +155,17 @@ async def merge_guest_seen_entries(db: AsyncSession, guest_id: UUID, user_id: in
     )
     for row in rows:
         await ensure_seen_entry(db, user_id, row.movie_id)
-        await db.execute(select(GuestSeenEntry.id).where(GuestSeenEntry.id == row.id).with_for_update())
-        await db.delete(row)
     if rows:
+        locked_rows = list(
+            await db.scalars(
+                select(GuestSeenEntry)
+                .where(GuestSeenEntry.id.in_([row.id for row in rows]))
+                .order_by(GuestSeenEntry.id)
+                .with_for_update()
+            )
+        )
+        for row in locked_rows:
+            await db.delete(row)
         await db.flush()
 
 
@@ -179,6 +187,19 @@ async def _lock_affected_groups(db: AsyncSession, user_id: int, movie_id: int) -
 async def _recompute_groups(db: AsyncSession, group_ids: list[UUID]) -> None:
     await recompute_locked_groups(db, group_ids)
     await db.flush()
+
+
+async def _save_locked_entry(
+    db: AsyncSession,
+    user_id: int,
+    movie_id: int,
+    status: PersonalStatus,
+    score: Decimal | None,
+) -> PersonalEntryRecord:
+    group_ids = await _lock_affected_groups(db, user_id, movie_id)
+    entry = await _write_entry(db, user_id, movie_id, status, score)
+    await _recompute_groups(db, group_ids)
+    return entry
 
 
 async def list_personal_entries(db: AsyncSession, user: User) -> PersonalEntryList:
@@ -203,9 +224,7 @@ async def set_personal_entry(
     movie = await locks.lock_movie(db, movie_id)
     if movie is None:
         raise AppError("Movie not found.", code="not_found", status_code=404)
-    group_ids = await _lock_affected_groups(db, user.id, movie.id)
-    entry = await _write_entry(db, user.id, movie.id, normalized_status, score_value)
-    await _recompute_groups(db, group_ids)
+    entry = await _save_locked_entry(db, user.id, movie.id, normalized_status, score_value)
     return _entry_schema(entry, movie)
 
 
@@ -227,9 +246,7 @@ async def set_personal_entry_by_tmdb(
     if locked_movie is None:
         raise AppError("Movie not found.", code="not_found", status_code=404)
     movie = locked_movie
-    group_ids = await _lock_affected_groups(db, user.id, movie.id)
-    entry = await _write_entry(db, user.id, movie.id, normalized_status, score_value)
-    await _recompute_groups(db, group_ids)
+    entry = await _save_locked_entry(db, user.id, movie.id, normalized_status, score_value)
     return _entry_schema(entry, movie)
 
 
@@ -264,7 +281,4 @@ async def upsert_watched_score(
     normalized_status, score_value = normalize_entry_state("watched", score)
     await locks.lock_user(db, user.id)
     await locks.lock_movie(db, movie_id)
-    group_ids = await _lock_affected_groups(db, user.id, movie_id)
-    entry = await _write_entry(db, user.id, movie_id, normalized_status, score_value)
-    await _recompute_groups(db, group_ids)
-    return entry
+    return await _save_locked_entry(db, user.id, movie_id, normalized_status, score_value)

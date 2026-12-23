@@ -318,6 +318,41 @@ def test_record_group_winner_recovers_from_a_concurrent_insert(
     assert group_movie.status == "watched"
 
 
+def test_record_group_winner_sync_locks_host_user_before_movie_and_group(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = User(username="alice", email="alice@example.com", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920105, title="Hosted", media_type="movie")
+    sync_session.add_all([host, group, movie])
+    sync_session.flush()
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[movie.id],
+        finalists=[movie.id],
+        winner_movie_ids=[movie.id],
+        version=0,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    sync_session.add(seat)
+    sync_session.flush()
+    lobby.host_participant_id = seat.id
+    sync_session.commit()
+    records = record_sync_locks(sync_session, monkeypatch)
+
+    record_group_winner_sync(
+        sync_session,
+        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
+    )
+
+    assert labels(records) == ["user", "movie", "group"]
+
+
 def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -> None:
     finished_at = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)
     winner_group = Group(name="Winner night")

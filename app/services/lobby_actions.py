@@ -230,6 +230,9 @@ async def vote(
     choice = _choice(payload)
     if choice not in rules.VOTE_CHOICES:
         raise InvalidChoiceError("That vote is not valid.")
+    if choice == rules.WATCHED and viewer.user_id is not None:
+        await locks.lock_user(db, viewer.user_id)
+    await locks.lock_movies(db, [movie_id])
     accepted = False
 
     def precondition(lobby: Lobby, _: LobbyParticipant) -> None:
@@ -286,6 +289,7 @@ async def pick(
     payload: Payload,
 ) -> SaveOutcome:
     movie_ids = _movie_ids(payload)
+    await locks.lock_movies(db, movie_ids)
 
     def apply(game: engine.Game, participant: LobbyParticipant) -> engine.Game:
         if any(movie_id not in game.candidates for movie_id in movie_ids):
@@ -334,7 +338,14 @@ async def finalize_lobby(
             raise NotHostError("Only the host can finalize before every pick is in.")
 
     lobby = await get_lobby(db, lobby_id)
+    if lobby.status == rules.READY:
+        raise InvalidStateError("That action is not available right now.")
     if lobby.status in (rules.PLAYING, rules.FINAL_ROUND):
+        host = (
+            await db.get(LobbyParticipant, lobby.host_participant_id) if lobby.host_participant_id is not None else None
+        )
+        if host is not None and host.user_id is not None:
+            await locks.lock_user(db, host.user_id)
         candidate_movie_ids = {int(movie_id) for movie_id in [*(lobby.pool or []), *(lobby.finalists or [])]}
         await locks.lock_movies(db, candidate_movie_ids)
     return await perform_game_action(

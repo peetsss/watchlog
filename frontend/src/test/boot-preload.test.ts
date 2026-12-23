@@ -35,28 +35,24 @@ function withBootConfig(run: () => void, rawConfig: string | null = JSON.stringi
 const anonymousSession = {
   mode: "anonymous",
   viewer: null,
-  stats: null,
   email: null,
 };
 
 const memberSession = {
   mode: "member",
   viewer: null,
-  stats: null,
   email: "member@example.com",
 };
 
 const guestSession = {
   mode: "guest",
   viewer: null,
-  stats: null,
   email: null,
 };
 
 const unknownSession = {
   mode: "unknown",
   viewer: null,
-  stats: null,
   email: null,
 };
 

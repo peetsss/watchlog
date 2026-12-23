@@ -18,7 +18,7 @@ from app.services import lobby_pool
 from app.services.identity import Viewer
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner_sync
 from app.services.lobby_state import prepare_update
-from app.services.recommendations import PoolConfig, PoolOptions, coerce_pool_config, sync_pool_config
+from app.services.recommendations import PoolConfig
 
 
 def now() -> datetime:
@@ -367,16 +367,8 @@ async def add_participant(
     viewer: Viewer,
     *,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> SaveOutcome:
-    config = coerce_pool_config(
-        pool_config,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig()
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
     db.add(
@@ -432,16 +424,8 @@ async def remove_participants(
     *,
     host_replacement_id: UUID | None = None,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> SaveOutcome:
-    config = coerce_pool_config(
-        pool_config,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig()
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = await load_game(db, lobby, before_participants)
@@ -478,17 +462,8 @@ def remove_participants_sync(
     *,
     host_replacement_id: UUID | None = None,
     pool_config: PoolConfig | None = None,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
 ) -> LobbyChanged | None:
-    config = sync_pool_config(
-        pool_config,
-        settings=get_settings,
-        embedding_model=embedding_model,
-        embedding_model_digest=embedding_model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or PoolConfig.from_settings(get_settings())
     before_participants = participants_sync(session, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = load_game_sync(session, lobby, before_participants)

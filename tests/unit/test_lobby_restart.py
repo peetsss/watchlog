@@ -15,6 +15,7 @@ from app.services import lobby_lifecycle
 from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import restart_lobby
+from app.services.recommendations import PoolConfig
 
 
 def _vector(*values: float) -> list[float]:
@@ -74,8 +75,7 @@ async def test_restart_keeps_popular_when_taste_has_no_signals(
         db_session,
         lobby.id,
         Viewer.for_user(host),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig.from_settings(test_settings),
     )
 
     assert outcome.lobby.pool_strategy == rules.POOL_POPULAR
@@ -124,8 +124,7 @@ async def test_restart_reevaluates_popular_with_taste_signals(
         db_session,
         lobby.id,
         Viewer.for_user(host),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig.from_settings(test_settings),
     )
 
     assert outcome.lobby.pool_strategy == rules.POOL_TASTE
@@ -147,8 +146,7 @@ async def test_restart_uses_the_normal_group_pool(
         db_session,
         lobby.id,
         Viewer.for_user(host),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig.from_settings(test_settings),
     )
 
     assert outcome.lobby.pool_strategy == rules.POOL_POPULAR

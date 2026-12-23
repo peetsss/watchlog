@@ -1,7 +1,7 @@
 """group comments and canonical personal scores
 
-Revision ID: 000p_group_comments
-Revises: 000o_personal_list
+Revision ID: 000s_group_comments
+Revises: 000r_personal_list
 Create Date: 2026-12-20
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "000p_group_comments"
-down_revision: str | None = "000o_personal_list"
+revision: str = "000s_group_comments"
+down_revision: str | None = "000r_personal_list"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

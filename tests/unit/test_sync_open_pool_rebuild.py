@@ -10,7 +10,7 @@ from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.lobby_pool import rebuild_open_lobby_pool_sync
-from app.services.recommendations import TIER_POOL_OPTIONS
+from app.services.recommendations import TIER_POOL_OPTIONS, PoolConfig
 
 
 def _vector(*values: float) -> list[float]:
@@ -134,6 +134,67 @@ def test_sync_rebuild_keeps_want_to_watch_and_excludes_seen_and_watched(
     assert seen.id not in lobby.pool
     assert watched.id not in lobby.pool
     assert liked.id not in lobby.pool
+
+
+def test_sync_rebuild_weights_active_seats_equally_and_ignores_inactive_seats(
+    sync_session: Session,
+    test_settings: Settings,
+) -> None:
+    alice = User(username="alice", password_hash="unused")
+    bob = User(username="bob", password_hash="unused")
+    carol = User(username="carol", password_hash="unused", is_active=False)
+    liked_a = Movie(tmdb_id=305001, title="Liked A", media_type="movie")
+    liked_b1 = Movie(tmdb_id=305002, title="Liked B1", media_type="movie")
+    liked_b2 = Movie(tmdb_id=305003, title="Liked B2", media_type="movie")
+    inactive_like = Movie(tmdb_id=305004, title="Inactive Like", media_type="movie")
+    close = Movie(tmdb_id=305005, title="Close", media_type="movie")
+    sharp = Movie(tmdb_id=305006, title="Sharp", media_type="movie")
+    sync_session.add_all([alice, bob, carol, liked_a, liked_b1, liked_b2, inactive_like, close, sharp])
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            PersonalEntry(user_id=alice.id, movie_id=liked_a.id, status="watched", score=8),
+            PersonalEntry(user_id=bob.id, movie_id=liked_b1.id, status="watched", score=8),
+            PersonalEntry(user_id=bob.id, movie_id=liked_b2.id, status="watched", score=8),
+            PersonalEntry(user_id=carol.id, movie_id=inactive_like.id, status="watched", score=8),
+            _embedding(liked_a, _vector(1.0, 0.0), test_settings),
+            _embedding(liked_b1, _vector(0.0, 1.0), test_settings),
+            _embedding(liked_b2, _vector(0.0, 1.0), test_settings),
+            _embedding(inactive_like, _vector(0.0, 10.0), test_settings),
+            _embedding(close, _vector(1.0, 1.0), test_settings),
+            _embedding(sharp, _vector(1.0, 2.0), test_settings),
+        ]
+    )
+    lobby = Lobby(
+        type="open",
+        status="ready",
+        pool=[],
+        pool_strategy=rules.POOL_POPULAR,
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    seats = [
+        LobbyParticipant(lobby_id=lobby.id, user_id=user.id, display_name=user.username) for user in (alice, bob, carol)
+    ]
+    sync_session.add_all(seats)
+    sync_session.flush()
+    lobby.host_participant_id = seats[0].id
+    sync_session.commit()
+
+    selection = rebuild_open_lobby_pool_sync(
+        sync_session,
+        lobby,
+        seats,
+        pool_config=PoolConfig.from_settings(test_settings),
+    )
+
+    assert selection is not None
+    assert selection.strategy == rules.POOL_TASTE
+    assert lobby.pool[0] == close.id
 
 
 def test_sync_rebuild_member_taste_off_falls_back_to_popular_with_exclusions(

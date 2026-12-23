@@ -24,7 +24,7 @@ def test_migration_backfills_taste_switches_and_enforces_open_room_constraint(te
     config.set_main_option("sqlalchemy.url", database_url)
     config.attributes["configure_logging"] = False
     try:
-        command.upgrade(config, "000q_guest_seen_log")
+        command.upgrade(config, "000t_guest_seen_log")
         group_id = uuid.uuid4()
         with psycopg.connect(database_url) as connection:
             connection.execute("INSERT INTO groups (id, name) VALUES (%s, %s)", (group_id, "Friday Film Club"))

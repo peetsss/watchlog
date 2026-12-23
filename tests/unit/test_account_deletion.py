@@ -15,7 +15,7 @@ from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.services.account_deletion import AccountDeletion, AccountDeletionBlockedError
 from app.services.embeddings import EMBED_DIMENSIONS
-from app.services.recommendations import pool_options_from_settings
+from app.services.recommendations import PoolConfig
 from tests.unit.lock_order import labels, record_sync_locks
 
 
@@ -177,9 +177,7 @@ def test_rebuilds_ready_open_room_pool_from_remaining_members(
     AccountDeletion.delete(
         sync_session,
         alice,
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
-        pool_options=pool_options_from_settings(test_settings),
+        pool_config=PoolConfig.from_settings(test_settings),
     )
     sync_session.commit()
     sync_session.expire_all()

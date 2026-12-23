@@ -11,6 +11,7 @@ from app.models.embedding import MovieEmbedding
 from app.realtime.events import LobbyChanged
 from app.services.embeddings import EMBED_DIMENSIONS
 from tests.api.helpers import (
+    add_film,
     create_group,
     create_group_lobby,
     create_lobby,
@@ -260,6 +261,78 @@ async def test_taste_rebuild_excludes_member_scored_up_next_group_film(
     assert state["pool_size"] == 1
     started = await lobby_action(client, lobby["uuid"], "start")
     assert started["current_movie"]["id"] == candidate
+
+
+async def test_group_ready_pool_does_not_rebuild_on_personal_edit_until_start(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    scored = movie_factory(tmdb_id=310007, title="Scored Later", media_type="movie", adult=False, popularity=100.0)
+    candidate = movie_factory(tmdb_id=310008, title="Candidate Later", media_type="movie", adult=False, popularity=1.0)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    await add_film(client, group["id"], 310007)
+    lobby = await create_group_lobby(client, group["id"])
+
+    def current_pool() -> list[int]:
+        with psycopg.connect(_database_url(test_database)) as connection:
+            row = connection.execute("SELECT pool FROM lobbies WHERE id = %s", (UUID(lobby["uuid"]),)).fetchone()
+        assert row is not None
+        return [int(movie_id) for movie_id in row[0]]
+
+    initial_pool = current_pool()
+    assert set(initial_pool) == {scored, candidate}
+    assert (await lobby_state(client, lobby["uuid"]))["version"] == 0
+
+    entry = await client.put(
+        f"/api/me/list/{scored}",
+        json={"status": "watched", "score": 8.0},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert entry.status_code == 200
+
+    assert current_pool() == initial_pool
+    assert (await lobby_state(client, lobby["uuid"]))["version"] == 0
+
+    ideas = await client.put(
+        f"/api/lobby/{lobby['uuid']}/ideas/",
+        json={"ideas": [{"kind": "title", "value": "Candidate Later"}]},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert ideas.status_code == 200
+    started = await lobby_action(client, lobby["uuid"], "start")
+
+    assert started["status"] == "playing"
+    assert started["pool_strategy"] == "popular"
+    rebuilt_pool = current_pool()
+    assert scored not in rebuilt_pool
+    assert candidate in rebuilt_pool
+
+
+async def test_taste_action_rejects_final_round_and_finished_rooms(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    lobby = await create_group_lobby(client, group["id"])
+    headers = csrf_headers(current_csrf(client))
+
+    for status in ("final_round", "finished"):
+        with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+            connection.execute(
+                "UPDATE lobbies SET status = %s WHERE id = %s",
+                (status, UUID(lobby["uuid"])),
+            )
+        response = await client.post(
+            f"/api/lobby/{lobby['uuid']}/taste/",
+            json={"use_member_taste": False},
+            headers=headers,
+        )
+        assert response.status_code == 409, status
+        assert response.json()["error"]["code"] == "invalid_state", status
 
 
 async def test_group_lobby_restart_excludes_member_scored_up_next_film(

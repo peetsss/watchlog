@@ -13,7 +13,7 @@ from app.realtime.events import LobbyChanged
 from app.services import locks
 from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync
 from app.services.lobby_eviction import remove_user_from_lobbies_sync
-from app.services.recommendations import PoolConfig, PoolOptions, sync_pool_config
+from app.services.recommendations import PoolConfig
 
 
 class AccountDeletionBlockedError(RuntimeError):
@@ -33,9 +33,6 @@ class AccountDeletion:
         user: User,
         *,
         pool_config: PoolConfig | None = None,
-        embedding_model: str | None = None,
-        embedding_model_digest: str | None = None,
-        pool_options: PoolOptions | None = None,
     ) -> AccountDeletion:
         user_id = user.id
         locks.lock_user_sync(session, user_id)
@@ -59,14 +56,7 @@ class AccountDeletion:
                     f"Transfer or delete the group {name!r} before deleting its last member."
                 )
 
-        config = sync_pool_config(
-            pool_config,
-            settings=get_settings,
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
-        )
-        user_id = user.id
+        config = pool_config or PoolConfig.from_settings(get_settings())
         events = tuple(
             remove_user_from_lobbies_sync(
                 session,

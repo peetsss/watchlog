@@ -66,11 +66,11 @@ async def test_finalize_locks_sorted_movies_before_group_and_lobby(
 
     await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
 
-    assert labels(records) == ["movie", "group", "lobby"]
-    assert "order by movies.id" in records[0].statement
-    assert "for update of movies" in records[0].statement
-    assert list(records[0].params) == sorted(records[0].params)
-    assert set(records[0].params) == {earlier.id, later.id}
+    assert labels(records) == ["user", "movie", "group", "lobby"]
+    assert "order by movies.id" in records[1].statement
+    assert "for update of movies" in records[1].statement
+    assert list(records[1].params) == sorted(records[1].params)
+    assert set(records[1].params) == {earlier.id, later.id}
 
 
 async def test_finalize_locks_playing_pool_before_group_and_lobby(
@@ -90,8 +90,21 @@ async def test_finalize_locks_playing_pool_before_group_and_lobby(
     with pytest.raises(InvalidStateError):
         await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
 
-    assert labels(records) == ["movie", "group", "lobby"]
-    assert set(records[0].params) == {earlier.id, later.id}
+    assert labels(records) == ["user", "movie", "group", "lobby"]
+    assert set(records[1].params) == {earlier.id, later.id}
+
+
+async def test_finalize_rejects_ready_without_locking_lobby_rows(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, lobby = await add_group_lobby(db_session, status="ready")
+    records = record_async_locks(db_session, monkeypatch)
+
+    with pytest.raises(InvalidStateError):
+        await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
+
+    assert labels(records) == []
 
 
 async def test_join_locks_group_before_lobby(
@@ -136,7 +149,7 @@ async def test_leave_locks_only_the_lobby(
     assert labels(records) == ["lobby"]
 
 
-async def test_member_vote_locks_group_lobby_then_personal_entry(
+async def test_member_seen_vote_locks_user_movie_group_lobby_then_personal_entry(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -157,10 +170,34 @@ async def test_member_vote_locks_group_lobby_then_personal_entry(
         {"movie_id": movie.id, "choice": rules.WATCHED},
     )
 
-    assert labels(records) == ["group", "lobby", "personal"]
+    assert labels(records) == ["user", "movie", "group", "lobby", "personal"]
 
 
-async def test_guest_vote_locks_guest_then_lobby(
+async def test_member_vote_locks_movie_before_group_and_lobby(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, lobby = await add_group_lobby(db_session, status="playing")
+    movie = Movie(tmdb_id=8104, title="Current", media_type="movie")
+    db_session.add(movie)
+    await db_session.flush()
+    lobby.pool = [movie.id]
+    lobby.pool_index = 0
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+
+    await perform_action(
+        db_session,
+        lobby.id,
+        Viewer.for_user(host),
+        "vote",
+        {"movie_id": movie.id, "choice": rules.INTERESTED},
+    )
+
+    assert labels(records) == ["movie", "group", "lobby"]
+
+
+async def test_guest_vote_locks_movie_guest_then_lobby(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -186,7 +223,7 @@ async def test_guest_vote_locks_guest_then_lobby(
         {"movie_id": movie.id, "choice": rules.WATCHED},
     )
 
-    assert labels(records) == ["guest", "lobby"]
+    assert labels(records) == ["movie", "guest", "lobby"]
 
 
 async def test_guest_claim_locks_guest_then_sorted_lobbies_then_personal_entry(
@@ -220,7 +257,7 @@ async def test_guest_claim_locks_guest_then_sorted_lobbies_then_personal_entry(
     claimed, _ = await claim_guest(db_session, guest.id, user)
 
     assert claimed is not None
-    assert labels(records) == ["user", "guest", "lobby", "personal", "guest_seen"]
+    assert labels(records) == ["user", "movie", "guest", "lobby", "personal", "guest_seen"]
     assert any("from lobbies" in record.statement and "order by lobbies.id" in record.statement for record in records)
 
 

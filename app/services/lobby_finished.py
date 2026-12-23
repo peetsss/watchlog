@@ -10,7 +10,7 @@ from app.domain.lobby import engine, rules
 from app.models.group import GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync
-from app.services.locks import lock_movies_sync
+from app.services.locks import lock_movies_sync, lock_user_sync
 
 
 @dataclass(frozen=True)
@@ -44,8 +44,6 @@ async def record_group_winner(db: AsyncSession, event: LobbyFinished) -> None:
 def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
     if not event.winner_movie_ids:
         return
-    lock_movies_sync(session, event.winner_movie_ids)
-    lock_groups_sync(session, [event.group_id])
     lobby = session.get(Lobby, event.lobby_id)
     host = (
         session.get(LobbyParticipant, lobby.host_participant_id)
@@ -53,6 +51,10 @@ def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
         else None
     )
     host_user_id = host.user_id if host is not None else None
+    if host_user_id is not None:
+        lock_user_sync(session, host_user_id)
+    lock_movies_sync(session, event.winner_movie_ids)
+    lock_groups_sync(session, [event.group_id])
     inserted = False
     for movie_id in event.winner_movie_ids:
         existing = session.scalar(
