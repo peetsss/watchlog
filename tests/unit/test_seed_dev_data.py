@@ -175,6 +175,13 @@ def test_seed_is_idempotent(sync_session: Session) -> None:
         27205: "watched",
         155: "up_next",
         157336: "up_next",
+        120467: "up_next",
+        346648: "up_next",
+        545611: "up_next",
+        346698: "up_next",
+        872585: "up_next",
+        569094: "up_next",
+        666277: "up_next",
     }
 
 

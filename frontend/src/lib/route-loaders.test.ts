@@ -9,6 +9,7 @@ const COMPONENT_EXPORTS = {
   LandingPage: ["LandingPage"],
   GroupsPage: ["GroupsPage"],
   GroupPage: ["GroupPage"],
+  ListPage: ["ListPage"],
   SearchPage: ["SearchPage"],
   AccountPage: ["AccountPage"],
   LobbyPage: ["LobbyPage"],

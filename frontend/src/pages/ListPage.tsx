@@ -38,7 +38,8 @@ import {
   type PersonalStatus,
   personalEntryTarget,
 } from "../lib/model/personal";
-import { usePageTitle } from "../lib/usePageTitle";
+import { ROUTE_METADATA } from "../lib/page-metadata";
+import { usePageMetadata } from "../lib/usePageMetadata";
 import { useToast } from "../state/Toast";
 import "./list.css";
 
@@ -501,7 +502,7 @@ function ReelsSection({
 }
 
 export function ListPage() {
-  usePageTitle("My list");
+  usePageMetadata(ROUTE_METADATA.list);
   const listQuery = usePersonalList();
   const setEntry = useSetPersonalEntry();
   const deleteEntry = useDeletePersonalEntry();

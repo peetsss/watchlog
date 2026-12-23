@@ -1080,7 +1080,7 @@ async def _switch_group_fixture(
                     pool=[],
                     finalists=[],
                     version=0,
-                    winner_movie_id=winner.id,
+                    winner_movie_ids=[winner.id],
                 ),
                 _embedding(winner.id, _vector(1.0, 0.0), test_settings),
             ]
@@ -1301,7 +1301,7 @@ async def test_group_pool_falls_back_when_embeddings_are_missing_or_mismatched(
                 pool=[],
                 finalists=[],
                 version=0,
-                winner_movie_id=winner.id,
+                winner_movie_ids=[winner.id],
             ),
             PersonalEntry(user_id=alice.id, movie_id=personal.id, status="watched", score=9),
             MovieEmbedding(

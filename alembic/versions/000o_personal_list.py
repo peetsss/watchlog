@@ -1,7 +1,7 @@
 """personal list
 
 Revision ID: 000o_personal_list
-Revises: 000n_drop_rating_index
+Revises: 000q_drop_lobby_winner_movie_id
 Create Date: 2026-12-20
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "000o_personal_list"
-down_revision: str | None = "000n_drop_rating_index"
+down_revision: str | None = "000q_drop_lobby_winner_movie_id"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

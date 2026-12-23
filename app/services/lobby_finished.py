@@ -46,7 +46,6 @@ def record_group_winner_sync(session: Session, event: LobbyFinished) -> None:
         return
     lock_movies_sync(session, event.winner_movie_ids)
     lock_groups_sync(session, [event.group_id])
-        return
     lobby = session.get(Lobby, event.lobby_id)
     host = (
         session.get(LobbyParticipant, lobby.host_participant_id)

@@ -48,7 +48,7 @@ const {
     movieId: number | null;
     title: string;
     year: string;
-    poster: null;
+    poster: string | null;
     mediaType: "movie" | "series";
     overview: string;
     tmdbScore: number | null;

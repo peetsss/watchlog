@@ -45,7 +45,6 @@ type BootWindow = Window & {
 const anonymousSession: SessionEnvelope = {
   mode: "anonymous",
   viewer: null,
-  stats: null,
   email: null,
 };
 
@@ -60,7 +59,6 @@ const memberSession: SessionEnvelope = {
     is_guest: false,
     email_verified: true,
   },
-  stats: null,
   email: "alice@example.com",
 };
 
@@ -75,7 +73,6 @@ const guestSession: SessionEnvelope = {
     is_guest: true,
     email_verified: false,
   },
-  stats: null,
   email: null,
 };
 

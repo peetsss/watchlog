@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -211,14 +211,18 @@ async def test_record_group_winner_adds_missing_winners_and_preserves_existing_m
     db_session.add(seat)
     await db_session.flush()
     lobby.host_participant_id = seat.id
-    db_session.add(
-        GroupMovie(
-            group_id=group.id,
-            movie_id=second.id,
-            status="watched",
-            source="member",
-            suggested_by_id=other.id,
-        )
+    db_session.add_all(
+        [
+            GroupMembership(group_id=group.id, user_id=other.id),
+            PersonalEntry(user_id=other.id, movie_id=second.id, status="watched", score=8),
+            GroupMovie(
+                group_id=group.id,
+                movie_id=second.id,
+                status="watched",
+                source="member",
+                suggested_by_id=other.id,
+            ),
+        ]
     )
     await db_session.commit()
     event = LobbyFinished(
@@ -248,7 +252,10 @@ async def test_record_group_winner_adds_missing_winners_and_preserves_existing_m
     assert by_movie[third.id].status == "up_next"
 
 
-def test_record_group_winner_recovers_from_a_concurrent_insert(sync_session: Session) -> None:
+def test_record_group_winner_recovers_from_a_concurrent_insert(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     host = User(username="alice", email="alice@example.com", password_hash="unused")
     group = Group(name="Friday Film Club")
     movie = Movie(tmdb_id=920104, title="Race", media_type="movie")
@@ -269,40 +276,35 @@ def test_record_group_winner_recovers_from_a_concurrent_insert(sync_session: Ses
     sync_session.add(seat)
     sync_session.flush()
     lobby.host_participant_id = seat.id
-    sync_session.commit()
-    bound_engine = sync_session.get_bind()
-    fired = False
-
-    def race(
-        conn: object, cursor: object, statement: str, parameters: object, context: object, executemany: bool
-    ) -> None:
-        nonlocal fired
-        if fired or "INSERT INTO group_movies" not in statement:
-            return
-        fired = True
-        with Session(bind=bound_engine) as other:
-            other.add(
-                GroupMovie(
-                    group_id=group.id,
-                    movie_id=movie.id,
-                    status="watched",
-                    source="member",
-                )
-            )
-            other.commit()
-
-    event.listen(bound_engine, "before_cursor_execute", race)
-    try:
-        record_group_winner_sync(
-            sync_session,
-            LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
+    sync_session.add(
+        GroupMovie(
+            group_id=group.id,
+            movie_id=movie.id,
+            status="watched",
+            source="member",
         )
-        sync_session.commit()
-    finally:
-        event.remove(bound_engine, "before_cursor_execute", race)
+    )
+    sync_session.commit()
+
+    original_scalar = sync_session.scalar
+    calls = 0
+
+    def scalar_skip_first_existence_check(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return None
+        return original_scalar(*args, **kwargs)
+
+    monkeypatch.setattr(sync_session, "scalar", scalar_skip_first_existence_check)
+    record_group_winner_sync(
+        sync_session,
+        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
+    )
+    sync_session.commit()
 
     group_movie = sync_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
-    assert fired is True
+    assert calls >= 2
     assert group_movie is not None
     assert group_movie.source == "member"
     assert group_movie.status == "watched"

@@ -287,7 +287,13 @@ def test_lobby_contract_fields() -> None:
     assert _fields(IdeaVocabulary) == {"genres", "decades"}
     assert _fields(FinalistRef) == {"movie", "pick_count", "viewer_picked", "watch"}
     assert _fields(WinnerRef) == {"movie", "pick_count", "watch"}
-    assert _fields(LobbyActionRequest) == {"movie_id", "movie_ids", "choice"}
+    assert _fields(LobbyActionRequest) == {
+        "movie_id",
+        "movie_ids",
+        "choice",
+        "use_group_taste",
+        "use_member_taste",
+    }
     assert _fields(Capabilities) == {
         "can_start",
         "can_unready",
