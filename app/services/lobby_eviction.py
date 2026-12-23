@@ -7,7 +7,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.domain.lobby import rules
 from app.models.lobby import Lobby, LobbyParticipant
 from app.realtime.events import LobbyChanged
@@ -98,9 +97,9 @@ def apply_eviction_sync(
     plan: LobbyEvictionPlan,
     reason: str,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    config = pool_config or PoolConfig.from_settings(get_settings())
+    config = pool_config
     events: list[LobbyChanged] = []
     for lobby in plan.deleted:
         events.append(LobbyChanged.deleted(lobby.id, lobby.version))
@@ -159,9 +158,9 @@ def remove_user_from_lobbies_sync(
     user_id: int,
     reason: str = "member_disabled",
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    config = pool_config or PoolConfig.from_settings(get_settings())
+    config = pool_config
     lobby_ids = list(
         session.scalars(
             select(LobbyParticipant.lobby_id)

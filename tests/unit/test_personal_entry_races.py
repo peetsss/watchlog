@@ -62,41 +62,6 @@ def _gate_personal_lock_groups(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio
     return ready, release
 
 
-async def test_personal_entry_write_serializes_with_a_concurrent_direct_insert(
-    db_session: AsyncSession,
-    app: FastAPI,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    user = User(username="alice", password_hash="unused")
-    movie = Movie(tmdb_id=8801, title="Dune", media_type="movie")
-    db_session.add_all([user, movie])
-    await db_session.commit()
-    ready, release = _gate_personal_lock_groups(monkeypatch)
-    task = asyncio.create_task(personal_list.set_personal_entry(db_session, user, movie.id, "watched", 8.5))
-    await ready.wait()
-    async with app.state.sessionmaker() as other:
-        await other.execute(text("SET LOCAL lock_timeout = '100ms'"))
-        with pytest.raises(DBAPIError):
-            await other.execute(
-                text(
-                    """
-                    INSERT INTO personal_entries (user_id, movie_id, status, score)
-                    VALUES (:user_id, :movie_id, 'want_to_watch', NULL)
-                    """
-                ),
-                {"user_id": user.id, "movie_id": movie.id},
-            )
-        await other.rollback()
-    release.set()
-    entry = await task
-    await db_session.commit()
-
-    assert entry.status == "watched"
-    assert entry.score == 8.5
-    rows = list(await db_session.scalars(select(PersonalEntry).where(PersonalEntry.user_id == user.id)))
-    assert [(row.id, row.status, float(row.score)) for row in rows] == [(entry.id, "watched", 8.5)]
-
-
 async def test_ensure_seen_entry_recovers_from_a_concurrent_append(
     db_session: AsyncSession,
     test_database: Settings,

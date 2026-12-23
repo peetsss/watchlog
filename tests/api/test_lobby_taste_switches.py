@@ -225,6 +225,36 @@ async def test_taste_action_rebuilds_group_pool_and_broadcasts(
     assert {event.lobby_id for event in published} == {UUID(lobby["uuid"])}
 
 
+async def test_taste_action_is_noop_when_switches_and_pool_unchanged(
+    client: AsyncClient,
+    app: FastAPI,
+    movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    insert_movies(movie_factory, 2)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    lobby = await create_group_lobby(client, group["id"])
+    published: list[LobbyChanged] = []
+
+    async def publisher(event: LobbyChanged) -> None:
+        published.append(event)
+
+    monkeypatch.setattr(app.state.hub, "publish", publisher)
+    response = await client.post(
+        f"/api/lobby/{lobby['uuid']}/taste/",
+        json={"use_group_taste": True, "use_member_taste": True},
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 200
+    state = response.json()["lobby"]
+    assert _switches(state) == (True, True)
+    assert state["version"] == lobby["version"]
+    assert state["pool_size"] == lobby["pool_size"]
+    assert published == []
+
+
 async def test_taste_rebuild_excludes_member_scored_up_next_group_film(
     client: AsyncClient,
     app: FastAPI,

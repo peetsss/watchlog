@@ -70,6 +70,8 @@ async def test_finalize_locks_sorted_movies_before_group_and_lobby(
     await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
 
     assert labels(records) == ["user", "movie", "group", "lobby"]
+    assert "order by users.id" in records[0].statement
+    assert list(records[0].params) == sorted(records[0].params)
     assert set(records[0].params) == {host.id, other.id}
     assert "order by movies.id" in records[1].statement
     assert "for update of movies" in records[1].statement

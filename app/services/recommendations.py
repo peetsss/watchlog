@@ -1,6 +1,6 @@
 import random
 from collections import Counter, deque
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from math import log2
 from typing import Final
@@ -138,48 +138,6 @@ class PoolConfig:
             model_digest=settings.embedding_model_digest,
             pool_options=pool_options_from_settings(settings),
         )
-
-
-def coerce_pool_config(
-    pool_config: PoolConfig | None = None,
-    *,
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
-) -> PoolConfig:
-    if pool_config is not None:
-        return pool_config
-    return PoolConfig(
-        model=embedding_model,
-        model_digest=embedding_model_digest,
-        pool_options=pool_options if pool_options is not None else DEFAULT_POOL_OPTIONS,
-    )
-
-
-def sync_pool_config(
-    pool_config: PoolConfig | None = None,
-    *,
-    settings: Callable[[], Settings],
-    embedding_model: str | None = None,
-    embedding_model_digest: str | None = None,
-    pool_options: PoolOptions | None = None,
-) -> PoolConfig:
-    if pool_config is not None:
-        return pool_config
-    if embedding_model is not None or embedding_model_digest is not None:
-        return coerce_pool_config(
-            embedding_model=embedding_model,
-            embedding_model_digest=embedding_model_digest,
-            pool_options=pool_options,
-        )
-    configured = PoolConfig.from_settings(settings())
-    if pool_options is None:
-        return configured
-    return PoolConfig(
-        model=configured.model,
-        model_digest=configured.model_digest,
-        pool_options=pool_options,
-    )
 
 
 async def taste_movie_ids(db: AsyncSession, group_id: UUID) -> list[int]:

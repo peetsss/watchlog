@@ -1,16 +1,11 @@
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 
 import psycopg
-from alembic.config import Config
-from psycopg import sql
-from sqlalchemy.engine import make_url
 
 from alembic import command
-from tests.conftest import ROOT, _admin_url
+from tests.migrations import migration_target
 
 LEGACY_TIMESTAMPS = {
     "alice_g1": (datetime(2026, 1, 1, 0, tzinfo=UTC), datetime(2026, 1, 2, 0, tzinfo=UTC)),
@@ -29,27 +24,6 @@ GROUP_MOVIE_STATUSES = {
     ("Club 3", "Probe"): "up_next",
     ("Club 3", "Second"): "watched",
 }
-
-
-@contextmanager
-def _migration_target(test_settings) -> Iterator[tuple[Config, str]]:
-    database = f"watchlog_migration_pl03_{uuid.uuid4().hex[:12]}"
-    admin_url = _admin_url(test_settings)
-    with psycopg.connect(admin_url, autocommit=True) as connection:
-        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
-    database_url = (
-        make_url(test_settings.sqlalchemy_url)
-        .set(drivername="postgresql", database=database)
-        .render_as_string(hide_password=False)
-    )
-    config = Config(str(ROOT / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", database_url)
-    config.attributes["configure_logging"] = False
-    try:
-        yield config, database_url
-    finally:
-        with psycopg.connect(admin_url, autocommit=True) as connection:
-            connection.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
 
 
 def _insert_legacy_reviews(database_url: str) -> None:
@@ -118,7 +92,7 @@ def _insert_legacy_reviews(database_url: str) -> None:
 
 
 def test_migration_backfills_latest_personal_scores_and_group_comments(test_settings) -> None:
-    with _migration_target(test_settings) as (config, database_url):
+    with migration_target(test_settings, prefix="watchlog_migration_pl03") as (config, database_url):
         command.upgrade(config, "000r_personal_list")
         _insert_legacy_reviews(database_url)
 
@@ -255,7 +229,7 @@ def test_migration_backfills_latest_personal_scores_and_group_comments(test_sett
 
 
 def test_migration_recomputes_group_statuses_from_active_members_only(test_settings) -> None:
-    with _migration_target(test_settings) as (config, database_url):
+    with migration_target(test_settings, prefix="watchlog_migration_pl03") as (config, database_url):
         command.upgrade(config, "000r_personal_list")
         _insert_legacy_reviews(database_url)
         with psycopg.connect(database_url) as connection:
@@ -304,7 +278,7 @@ def test_migration_recomputes_group_statuses_from_active_members_only(test_setti
 def test_migration_backfills_review_from_departed_member_and_restores_it(test_settings) -> None:
     created_at = datetime(2026, 1, 5, 0, tzinfo=UTC)
     updated_at = datetime(2026, 1, 6, 0, tzinfo=UTC)
-    with _migration_target(test_settings) as (config, database_url):
+    with migration_target(test_settings, prefix="watchlog_migration_pl03") as (config, database_url):
         command.upgrade(config, "000r_personal_list")
         with psycopg.connect(database_url) as connection:
             movie_id = connection.execute(
@@ -377,7 +351,7 @@ def test_migration_downgrade_skips_cleared_or_deleted_personal_entries(test_sett
         (datetime(2026, 2, 2, 0, tzinfo=UTC), datetime(2026, 2, 2, 0, tzinfo=UTC)),
         (datetime(2026, 2, 3, 0, tzinfo=UTC), datetime(2026, 2, 3, 0, tzinfo=UTC)),
     ]
-    with _migration_target(test_settings) as (config, database_url):
+    with migration_target(test_settings, prefix="watchlog_migration_pl03") as (config, database_url):
         command.upgrade(config, "000r_personal_list")
         with psycopg.connect(database_url) as connection:
             user_id = connection.execute(

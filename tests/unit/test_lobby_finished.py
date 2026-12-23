@@ -351,6 +351,7 @@ def test_record_group_winner_sync_locks_host_user_before_movie_and_group(
     )
 
     assert labels(records) == ["user", "movie", "group"]
+    assert list(records[0].params) == [host.id]
 
 
 def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -> None:

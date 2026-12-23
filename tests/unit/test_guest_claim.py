@@ -96,6 +96,45 @@ async def test_claim_guest_retries_when_seen_log_changes_before_guest_lock(
     assert (entry.movie_id, entry.status, entry.score) == (movie.id, "seen", None)
 
 
+async def test_claim_guest_fails_after_exhausting_seen_log_retries(
+    db_session: AsyncSession,
+    test_database: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(hours=1))
+    movies = [Movie(tmdb_id=911000 + index, title=f"Seen {index}", media_type="movie") for index in range(5)]
+    db_session.add_all([user, guest, *movies])
+    await db_session.commit()
+    guest_id = guest.id
+    real_lock_movies = guest_service.locks.lock_movies
+    calls = 0
+
+    async def racing_lock_movies(db: AsyncSession, movie_ids: object) -> list[int]:
+        nonlocal calls
+        with psycopg.connect(_database_url(test_database)) as connection:
+            connection.execute(
+                "INSERT INTO guest_seen_entries (guest_id, movie_id) VALUES (%s, %s)",
+                (guest_id, movies[calls].id),
+            )
+            connection.commit()
+        calls += 1
+        return await real_lock_movies(db, movie_ids)
+
+    monkeypatch.setattr(guest_service.locks, "lock_movies", racing_lock_movies)
+
+    with pytest.raises(GuestClaimError):
+        await claim_guest(db_session, guest_id, user)
+
+    assert calls == 5
+    await db_session.rollback()
+    stored_guest = await db_session.get(Guest, guest_id)
+    assert stored_guest is not None
+    assert stored_guest.claimed_by_user_id is None
+    entries = list(await db_session.scalars(select(PersonalEntry)))
+    assert entries == []
+
+
 async def test_claim_guest_converts_every_seat(db_session: AsyncSession) -> None:
     user = User(username="alice", email="alice@example.com", password_hash="unused")
     guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(hours=1))

@@ -87,7 +87,11 @@ async def test_personal_list_rejects_anonymous_and_guest_callers(client: AsyncCl
     anonymous_token = await csrf_token(client)
     anonymous_headers = csrf_headers(anonymous_token)
     assert (await client.get("/api/me/list")).status_code == 401
-    for method, path in (("PUT", "/api/me/list/1"), ("DELETE", "/api/me/list/1")):
+    for method, path in (
+        ("PUT", "/api/me/list/1"),
+        ("PUT", "/api/me/list/by-tmdb/movie/438631"),
+        ("DELETE", "/api/me/list/1"),
+    ):
         response = await client.request(
             method,
             path,
@@ -105,8 +109,14 @@ async def test_personal_list_rejects_anonymous_and_guest_callers(client: AsyncCl
         json={"status": "want_to_watch"},
         headers=headers,
     )
+    put_tmdb_response = await client.put(
+        "/api/me/list/by-tmdb/movie/438631",
+        json={"status": "want_to_watch"},
+        headers=headers,
+    )
     delete_response = await client.delete("/api/me/list/1", headers=headers)
     assert put_response.status_code == 401
+    assert put_tmdb_response.status_code == 401
     assert delete_response.status_code == 401
 
 

@@ -4,7 +4,6 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.models.group import Group, GroupComment, GroupMembership
 from app.models.personal import PersonalEntry
 from app.models.search_event import SearchEvent
@@ -32,7 +31,7 @@ class AccountDeletion:
         session: Session,
         user: User,
         *,
-        pool_config: PoolConfig | None = None,
+        pool_config: PoolConfig,
     ) -> AccountDeletion:
         user_id = user.id
         locks.lock_user_sync(session, user_id)
@@ -56,7 +55,7 @@ class AccountDeletion:
                     f"Transfer or delete the group {name!r} before deleting its last member."
                 )
 
-        config = pool_config or PoolConfig.from_settings(get_settings())
+        config = pool_config
         events = tuple(
             remove_user_from_lobbies_sync(
                 session,

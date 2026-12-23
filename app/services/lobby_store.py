@@ -7,7 +7,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.domain.lobby import engine, rules
 from app.domain.lobby import ideas as idea_rules
 from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
@@ -470,9 +469,9 @@ def remove_participants_sync(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> LobbyChanged | None:
-    config = pool_config or PoolConfig.from_settings(get_settings())
+    config = pool_config
     before_participants = participants_sync(session, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = load_game_sync(session, lobby, before_participants)

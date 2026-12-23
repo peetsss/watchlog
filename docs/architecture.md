@@ -305,9 +305,10 @@ votes, reveals or winners.
   write nothing, changing a vote away from Seen it keeps the entry, and the
   vote response and `LobbyState` shape stay unchanged. The SPA shows a signed-in
   member a skippable inline 1–10 score strip on the current movie after the
-  accepted vote; submitting writes `watched` plus score, skipping leaves the
-  entry as is, and it closes on skip, submit, reveal or movie change. A vote
-  that reveals the round suppresses the score strip because the room is
+  accepted vote; an existing `watched` score is prefilled so saving an unchanged
+  slider cannot overwrite it. Submitting writes `watched` plus score, skipping
+  leaves the entry as is, and it closes on skip, submit, reveal or movie change.
+  A vote that reveals the round suppresses the score strip because the room is
   auto-advancing.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
   finalists or an exhausted pool enters the final round; no finalists finishes

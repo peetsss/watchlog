@@ -2,28 +2,13 @@ import uuid
 
 import psycopg
 import pytest
-from alembic.config import Config
-from psycopg import sql
-from sqlalchemy.engine import make_url
 
 from alembic import command
-from tests.conftest import ROOT, _admin_url
+from tests.migrations import migration_target
 
 
 def test_migration_backfills_taste_switches_and_enforces_open_room_constraint(test_settings) -> None:
-    database = f"watchlog_migration_pl05_{uuid.uuid4().hex[:12]}"
-    admin_url = _admin_url(test_settings)
-    with psycopg.connect(admin_url, autocommit=True) as connection:
-        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
-    database_url = (
-        make_url(test_settings.sqlalchemy_url)
-        .set(drivername="postgresql", database=database)
-        .render_as_string(hide_password=False)
-    )
-    config = Config(str(ROOT / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", database_url)
-    config.attributes["configure_logging"] = False
-    try:
+    with migration_target(test_settings, prefix="watchlog_migration_pl05") as (config, database_url):
         command.upgrade(config, "000t_guest_seen_log")
         group_id = uuid.uuid4()
         with psycopg.connect(database_url) as connection:
@@ -51,6 +36,3 @@ def test_migration_backfills_taste_switches_and_enforces_open_room_constraint(te
             with pytest.raises(psycopg.errors.CheckViolation, match="ck_lobbies_open_group_taste"):
                 connection.execute("UPDATE lobbies SET use_group_taste = true WHERE type = 'open'")
             connection.rollback()
-    finally:
-        with psycopg.connect(admin_url, autocommit=True) as connection:
-            connection.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))

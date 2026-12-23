@@ -1,4 +1,3 @@
-import pytest
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -286,10 +285,9 @@ def test_sync_rebuild_applies_tier_options_and_tops_up(sync_session: Session) ->
     assert not set(movie.id for movie in excluded) & set(lobby.pool)
 
 
-def test_sync_rebuild_without_config_resolves_configured_settings(
+def test_sync_rebuild_uses_provided_pool_config(
     sync_session: Session,
     test_settings: Settings,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     alice = User(username="alice", password_hash="unused")
     liked = Movie(
@@ -312,19 +310,18 @@ def test_sync_rebuild_without_config_resolves_configured_settings(
         ]
     )
     lobby, seats = _open_lobby(sync_session, alice)
-    monkeypatch.setattr("app.services.lobby_pool.get_settings", lambda: test_settings)
-
-    selection = rebuild_open_lobby_pool_sync(sync_session, lobby, seats)
+    selection = rebuild_open_lobby_pool_sync(
+        sync_session, lobby, seats, pool_config=PoolConfig.from_settings(test_settings)
+    )
 
     assert selection is not None
     assert selection.strategy == rules.POOL_TASTE
     assert lobby.pool == [close.id, far.id]
 
 
-def test_sync_rebuild_without_config_falls_back_to_popular_without_embeddings(
+def test_sync_rebuild_falls_back_to_popular_without_embeddings(
     sync_session: Session,
     test_settings: Settings,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     alice = User(username="alice", password_hash="unused")
     liked = Movie(
@@ -340,9 +337,9 @@ def test_sync_rebuild_without_config_falls_back_to_popular_without_embeddings(
     sync_session.flush()
     sync_session.add(PersonalEntry(user_id=alice.id, movie_id=liked.id, status="watched", score=8))
     lobby, seats = _open_lobby(sync_session, alice)
-    monkeypatch.setattr("app.services.lobby_pool.get_settings", lambda: test_settings)
-
-    selection = rebuild_open_lobby_pool_sync(sync_session, lobby, seats)
+    selection = rebuild_open_lobby_pool_sync(
+        sync_session, lobby, seats, pool_config=PoolConfig.from_settings(test_settings)
+    )
 
     assert selection is not None
     assert selection.strategy == rules.POOL_POPULAR

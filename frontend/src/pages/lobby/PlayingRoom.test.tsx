@@ -30,6 +30,7 @@ vi.mock("../../lib/api", async (importOriginal) => {
 import { lobbyToView } from "../../lib/adapters";
 import { ApiError } from "../../lib/api";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
+import { type PersonalEntryView, personalEntryToView } from "../../lib/model/personal";
 import { movieKeys, personalKeys } from "../../lib/query-keys";
 import { lobbyState, movieSummary, personalEntry, playerRef } from "../../test/fixtures";
 import { createTestQueryClient, renderWithProviders } from "../../test/render";
@@ -69,7 +70,9 @@ function renderRoom({
       onOpenFilm={vi.fn()}
     />
   );
-  renderWithProviders(strict ? <StrictMode>{room}</StrictMode> : room);
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(personalKeys.list(), []);
+  renderWithProviders(strict ? <StrictMode>{room}</StrictMode> : room, { queryClient });
   return send;
 }
 
@@ -276,14 +279,16 @@ function renderInteractiveRoom({
   reduce,
   onSend,
   voteSucceeds = true,
+  personalEntries = [],
 }: {
   overrides?: Partial<LobbyState>;
   reduce?: (state: LobbyState, action: LobbyAction, payload?: LobbyActionPayload) => LobbyState;
   onSend?: (action: LobbyAction, payload?: LobbyActionPayload) => void;
   voteSucceeds?: boolean;
+  personalEntries?: PersonalEntryView[];
 } = {}) {
   const queryClient = createTestQueryClient();
-  queryClient.setQueryData(personalKeys.list(), []);
+  queryClient.setQueryData(personalKeys.list(), personalEntries);
   queryClient.setQueryData(movieKeys.detail(1), {});
   const initial = lobbyState({
     viewer_vote: null,
@@ -463,5 +468,36 @@ describe("PlayingRoom Seen it score strip", () => {
     expect(screen.getByRole("region", { name: "Score Inception" })).toBeVisible();
     expect(screen.getByLabelText("Score for Inception")).toBeVisible();
     expect(apiMocks.PUT).toHaveBeenCalledTimes(1);
+  });
+  it("prefills an existing watched score when the strip opens", async () => {
+    const watched = personalEntryToView(
+      personalEntry({
+        movie: movieSummary({ id: 1, title: "Inception" }),
+        status: "watched",
+        score: 9.5,
+      }),
+    );
+    apiMocks.PUT.mockResolvedValue({
+      data: personalEntry({
+        movie: movieSummary({ id: 1, title: "Inception" }),
+        status: "watched",
+        score: 9.5,
+      }),
+      response: new Response(null, { status: 200 }),
+    } as never);
+    renderInteractiveRoom({ personalEntries: [watched] });
+
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    const range = await screen.findByLabelText("Score for Inception");
+
+    expect(range).toHaveValue("9.5");
+    expect(document.querySelector(".personal-score-value")).toHaveTextContent("9.5");
+    fireEvent.click(screen.getByRole("button", { name: "Save score" }));
+    await waitFor(() =>
+      expect(apiMocks.PUT).toHaveBeenCalledWith("/api/me/list/{movie_id}", {
+        params: { path: { movie_id: 1 } },
+        body: { status: "watched", score: 9.5 },
+      }),
+    );
   });
 });

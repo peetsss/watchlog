@@ -9,7 +9,6 @@ from sqlalchemy import ColumnElement, case, false, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.domain.lobby import ideas as idea_rules
 from app.domain.lobby import rules
 from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant
@@ -39,21 +38,13 @@ async def select_normal_pool(
     seated_member_ids: Collection[int] = (),
     size: int = rules.POOL_SIZE,
     pool_config: recommendations.PoolConfig | None = None,
-    model: str | None = None,
-    model_digest: str | None = None,
     exclude_movie_ids: Collection[int] = (),
     use_group_taste: bool = True,
     use_member_taste: bool = True,
-    pool_options: recommendations.PoolOptions | None = None,
 ) -> recommendations.PoolSelection:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    config = recommendations.coerce_pool_config(
-        pool_config,
-        embedding_model=model,
-        embedding_model_digest=model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or recommendations.PoolConfig()
     if group_id is None:
         return await db.run_sync(
             lambda session: select_open_pool_sync(
@@ -162,11 +153,11 @@ def rebuild_open_lobby_pool_sync(
     lobby: Lobby,
     participants: Sequence[LobbyParticipant],
     *,
-    pool_config: recommendations.PoolConfig | None = None,
+    pool_config: recommendations.PoolConfig,
 ) -> recommendations.PoolSelection | None:
     if lobby.type != rules.OPEN_LOBBY or lobby.status != rules.READY:
         return None
-    config = pool_config or recommendations.PoolConfig.from_settings(get_settings())
+    config = pool_config
     selection = select_open_pool_sync(
         session,
         seated_member_ids=seated_user_ids(participants),
@@ -183,22 +174,13 @@ def select_open_pool_sync(
     *,
     seated_member_ids: Collection[int] = (),
     size: int = rules.POOL_SIZE,
-    pool_config: recommendations.PoolConfig | None = None,
-    model: str | None = None,
-    model_digest: str | None = None,
+    pool_config: recommendations.PoolConfig,
     exclude_movie_ids: Collection[int] = (),
     use_member_taste: bool = True,
-    pool_options: recommendations.PoolOptions | None = None,
 ) -> recommendations.PoolSelection:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    config = recommendations.sync_pool_config(
-        pool_config,
-        settings=get_settings,
-        embedding_model=model,
-        embedding_model_digest=model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config
     member_ids = recommendations.active_user_ids_sync(session, seated_member_ids)
     excluded = set(exclude_movie_ids) | recommendations.open_excluded_movie_ids_sync(session, member_ids)
     taste_vector = _open_taste_vector_sync(

@@ -70,7 +70,7 @@ def test_deletes_an_account_and_hands_the_host_seat_on(sync_session: Session) ->
     )
     sync_session.commit()
 
-    deletion = AccountDeletion.delete(sync_session, user)
+    deletion = AccountDeletion.delete(sync_session, user, pool_config=PoolConfig())
     sync_session.commit()
 
     assert sync_session.get(User, user_id) is None
@@ -95,7 +95,7 @@ def test_refuses_to_delete_the_last_member_of_a_group(sync_session: Session) -> 
     user_id = user.id
 
     with pytest.raises(AccountDeletionBlockedError, match="last member"):
-        AccountDeletion.delete(sync_session, user)
+        AccountDeletion.delete(sync_session, user, pool_config=PoolConfig())
 
     assert sync_session.get(User, user_id) is not None
 
@@ -242,7 +242,7 @@ def test_account_deletion_locks_sorted_groups_then_lobbies(
     sync_session.commit()
     records = record_sync_locks(sync_session, monkeypatch)
 
-    AccountDeletion.delete(sync_session, user)
+    AccountDeletion.delete(sync_session, user, pool_config=PoolConfig())
 
     assert labels(records) == ["user", "group", "lobby"]
     assert "order by groups.id" in records[1].statement
@@ -252,10 +252,9 @@ def test_account_deletion_locks_sorted_groups_then_lobbies(
     assert list(records[1].params) == sorted(records[1].params)
 
 
-def test_rebuilds_ready_open_room_pool_without_explicit_config(
+def test_rebuilds_ready_open_room_pool_with_pool_config(
     sync_session: Session,
     test_settings: Settings,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     alice = User(username="alice", password_hash="unused")
     bob = User(username="bob", password_hash="unused")
@@ -312,9 +311,11 @@ def test_rebuilds_ready_open_room_pool_without_explicit_config(
     lobby.host_participant_id = bob_seat.id
     sync_session.commit()
     lobby_id = lobby.id
-    monkeypatch.setattr("app.services.account_deletion.get_settings", lambda: test_settings)
-
-    AccountDeletion.delete(sync_session, alice)
+    AccountDeletion.delete(
+        sync_session,
+        alice,
+        pool_config=PoolConfig.from_settings(test_settings),
+    )
     sync_session.commit()
     sync_session.expire_all()
 

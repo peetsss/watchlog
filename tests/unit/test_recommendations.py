@@ -261,8 +261,7 @@ async def test_taste_pool_excludes_watched_and_keeps_up_next(
         db_session,
         group_id=group.id,
         size=2,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_TASTE
@@ -388,9 +387,11 @@ async def test_tier_group_pool_taste_half_skips_ineligible_candidates(
         db_session,
         group_id=group.id,
         size=4,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
-        pool_options=TIER_POOL_OPTIONS,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+            pool_options=TIER_POOL_OPTIONS,
+        ),
     )
 
     assert selection.strategy == rules.POOL_TASTE
@@ -418,8 +419,7 @@ async def test_taste_pool_falls_back_to_diverse_popular_picks(
         db_session,
         group_id=group.id,
         size=3,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_POPULAR
@@ -456,8 +456,7 @@ async def test_taste_pool_tops_up_with_diverse_popular_picks(
         db_session,
         group_id=group.id,
         size=3,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_TASTE
@@ -580,8 +579,7 @@ async def test_taste_pool_falls_back_when_signals_have_no_embeddings(
         db_session,
         group_id=group.id,
         size=1,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_POPULAR
@@ -612,8 +610,7 @@ async def test_taste_pool_uses_the_default_size(
     selection = await select_normal_pool(
         db_session,
         group_id=group.id,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_TASTE
@@ -645,8 +642,7 @@ async def test_group_pool_uses_taste_history_by_default(
     selection = await select_normal_pool(
         db_session,
         group_id=group.id,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_TASTE
@@ -1154,10 +1150,9 @@ async def test_group_lobby_exclusions_include_watched_and_member_scored_group_fi
         db_session,
         group_id=group.id,
         size=20,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_group_taste=False,
         use_member_taste=False,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_POPULAR
@@ -1174,10 +1169,9 @@ async def test_group_lobby_exclusions_include_watched_and_member_scored_group_fi
         db_session,
         group_id=group.id,
         size=2,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_group_taste=True,
         use_member_taste=True,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert taste_selection.strategy == rules.POOL_TASTE
@@ -1209,10 +1203,9 @@ async def test_group_pool_applies_switch_combinations(
         db_session,
         group_id=group.id,
         size=2,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_group_taste=use_group_taste,
         use_member_taste=use_member_taste,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     expected = {"blend": blend_close, "group": group_close, "member": member_close}[expected_first]
@@ -1232,10 +1225,9 @@ async def test_group_pool_both_switches_off_uses_diverse_popular_and_exclusions(
         db_session,
         group_id=group.id,
         size=2,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_group_taste=False,
         use_member_taste=False,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_POPULAR
@@ -1270,10 +1262,9 @@ async def test_group_pool_uses_one_usable_vector_or_falls_back_to_popular(
         db_session,
         group_id=group.id,
         size=2,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_group_taste=True,
         use_member_taste=True,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     expected = {"group": group_close, "member": member_close, "up_next": up_next}[expected_first]
@@ -1322,8 +1313,7 @@ async def test_group_pool_falls_back_when_embeddings_are_missing_or_mismatched(
         db_session,
         group_id=group.id,
         size=1,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_POPULAR
@@ -1547,9 +1537,8 @@ async def test_open_pool_weights_seated_members_equally(
         db_session,
         seated_member_ids=[alice.id, bob.id, inactive.id],
         size=2,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_member_taste=True,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_TASTE
@@ -1578,9 +1567,8 @@ async def test_open_pool_falls_back_to_popular_without_signals_or_switched_off(
         db_session,
         seated_member_ids=[alice.id, bob.id],
         size=2,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_member_taste=False,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
     guest_only = await select_normal_pool(
         db_session,
@@ -1590,9 +1578,8 @@ async def test_open_pool_falls_back_to_popular_without_signals_or_switched_off(
             ]
         ),
         size=2,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_member_taste=True,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert switched_off.strategy == rules.POOL_POPULAR
@@ -1637,17 +1624,15 @@ async def test_open_pool_always_excludes_seen_and_watched_but_keeps_want_to_watc
         db_session,
         seated_member_ids=[alice.id],
         size=3,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_member_taste=True,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
     taste_off = await select_normal_pool(
         db_session,
         seated_member_ids=[alice.id],
         size=3,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_member_taste=False,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert taste_on.strategy == rules.POOL_TASTE
@@ -1722,9 +1707,8 @@ async def test_open_pool_falls_back_when_embeddings_are_missing(
         db_session,
         seated_member_ids=[member.id],
         size=1,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
         use_member_taste=True,
+        pool_config=PoolConfig(model=test_settings.embedding_model, model_digest=test_settings.embedding_model_digest),
     )
 
     assert selection.strategy == rules.POOL_POPULAR

@@ -26,6 +26,7 @@ from app.services.lobby_store import (
     save_game_sync,
 )
 from app.services.lobby_unit import LobbyUnit
+from app.services.recommendations import PoolConfig
 
 
 async def _playing_lobby(db_session: AsyncSession) -> tuple[Lobby, list[LobbyParticipant], Movie]:
@@ -306,7 +307,7 @@ def test_remove_user_from_lobbies_sync_reassigns_the_host(sync_session: Session)
     sync_session.flush()
     lobby_id = lobby.id
 
-    events = remove_user_from_lobbies_sync(sync_session, host.id)
+    events = remove_user_from_lobbies_sync(sync_session, host.id, pool_config=PoolConfig())
     sync_session.commit()
 
     assert [event.reason for event in events] == ["member_disabled"]
@@ -330,7 +331,7 @@ def test_remove_user_from_lobbies_sync_deletes_a_hostless_lobby(sync_session: Se
     sync_session.flush()
     lobby_id = lobby.id
 
-    events = remove_user_from_lobbies_sync(sync_session, host.id)
+    events = remove_user_from_lobbies_sync(sync_session, host.id, pool_config=PoolConfig())
     sync_session.commit()
 
     assert [event.reason for event in events] == ["lobby_deleted"]

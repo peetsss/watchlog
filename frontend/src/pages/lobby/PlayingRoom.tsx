@@ -10,8 +10,9 @@ import type { LobbyView, LobbyVote } from "../../lib/adapters";
 import { VOTE_TO_API } from "../../lib/adapters";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { useMovieDetail } from "../../lib/api-movies";
-import { useSetPersonalEntry } from "../../lib/api-personal";
+import { usePersonalList, useSetPersonalEntry } from "../../lib/api-personal";
 import { cx } from "../../lib/cx";
+import { findPersonalEntry } from "../../lib/model/personal";
 import { prefetchMovieDetailSheet } from "../../lib/movie-detail-loader";
 import { invalidatePersonalSurfaces } from "../../lib/query-policy";
 import { ROOM_BACKDROP_SIZES, tmdbImageSrcSet, tmdbImageUrl } from "../../lib/tmdb-image";
@@ -55,6 +56,7 @@ export function PlayingRoom({
   const movie = lobby.currentMovie;
   const movieDetail = useMovieDetail(movie?.id ?? null);
   const queryClient = useQueryClient();
+  const personalList = usePersonalList();
   const setEntry = useSetPersonalEntry();
   const overlayOpen = useOverlayOpen();
   const votingRef = useRef(false);
@@ -197,6 +199,15 @@ export function PlayingRoom({
     void send("next-round");
   };
   const showScoreStrip = viewerIsMember && !reveal && scoreMovieId === movie.id;
+  const existingEntry = movie
+    ? findPersonalEntry(personalList.data, {
+        movieId: movie.id,
+        tmdbId: movie.tmdbId,
+        mediaType: movie.mediaType,
+      })
+    : null;
+  const suggestedScore =
+    existingEntry?.status === "watched" && existingEntry.score !== null ? existingEntry.score : 8;
   const saveScore = async (score: number) => {
     await setEntry.mutateAsync({
       target: { movieId: movie.id },
@@ -387,7 +398,7 @@ export function PlayingRoom({
                   </div>
                   <PersonalScoreEditor
                     movieTitle={movie.title}
-                    initialScore={8}
+                    initialScore={suggestedScore}
                     onSave={saveScore}
                     onCancel={skipScore}
                     cancelLabel="Skip"
