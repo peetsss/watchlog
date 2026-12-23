@@ -26,6 +26,7 @@ import { Link } from "react-router-dom";
 import { MoviePoster } from "../components/MoviePoster";
 import { PersonalMovieSheet } from "../components/PersonalMovieSheet";
 import { PersonalScoreEditor } from "../components/PersonalScoreEditor";
+import { PERSONAL_STATUS_BADGE } from "../components/personalStatusBadge";
 import { ScreenState } from "../components/ScreenState";
 import { movieMeta } from "../lib/adapters";
 import { ApiError } from "../lib/api";
@@ -44,20 +45,6 @@ import "./list.css";
 type SectionKey = "want" | "seen" | "watched";
 type EntryTarget = PersonalEntryView;
 const SECTION_KEYS: SectionKey[] = ["want", "seen", "watched"];
-
-const STATUS_BADGE: Record<
-  PersonalStatus,
-  { label: string; shortLabel: string; className: string; icon: LucideIcon }
-> = {
-  want_to_watch: {
-    label: "Want to watch",
-    shortLabel: "Want",
-    className: "is-want",
-    icon: Bookmark,
-  },
-  seen: { label: "Seen", shortLabel: "Seen", className: "is-seen", icon: Eye },
-  watched: { label: "Watched", shortLabel: "Watched", className: "is-watched", icon: Eye },
-};
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -102,7 +89,7 @@ function PersonalEntryCard({
   const watched = entry.status === "watched";
   const score = entry.score;
   const locked = disabled || editingScore;
-  const badge = STATUS_BADGE[entry.status];
+  const badge = PERSONAL_STATUS_BADGE[entry.status];
   const BadgeIcon = badge.icon;
 
   return (

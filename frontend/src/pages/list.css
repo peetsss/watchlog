@@ -1290,10 +1290,6 @@
     flex-basis: clamp(252px, 78vw, 310px);
   }
 
-  .reels-add-tile {
-    display: none;
-  }
-
   .reels-card-body {
     padding: 18px;
   }
@@ -1319,7 +1315,6 @@
   }
 
   .reels-grid .personal-card.is-editing {
-    aspect-ratio: auto;
     min-height: 252px;
   }
 
@@ -1417,7 +1412,8 @@
     grid-template-columns: 1fr;
   }
 
-  .reels-rail .personal-card {
+  .reels-rail .personal-card,
+  .reels-add-tile {
     flex-basis: min(84vw, 290px);
   }
 

@@ -104,6 +104,48 @@ const setRangeValue = async (locator, value) => {
   }, value);
 };
 
+const readCardEditorBounds = async (cardLocator) => {
+  await cardLocator.locator(".personal-score-editor").waitFor({ timeout: 10_000 });
+  return cardLocator.evaluate((card) => {
+    const round = (value) => Math.round(value * 10) / 10;
+    const cardRect = card.getBoundingClientRect();
+    const editor = card.querySelector(".personal-score-editor");
+    const editorRect = editor?.getBoundingClientRect();
+    const slider = card.querySelector(".personal-score-range");
+    const buttons = Array.from(card.querySelectorAll(".personal-score-actions .btn")).map(
+      (button) => button.getBoundingClientRect(),
+    );
+    return {
+      cardTop: round(cardRect.top),
+      cardBottom: round(cardRect.bottom),
+      cardLeft: round(cardRect.left),
+      cardRight: round(cardRect.right),
+      editorTop: round(editorRect?.top ?? 0),
+      editorBottom: round(editorRect?.bottom ?? 0),
+      editorLeft: round(editorRect?.left ?? 0),
+      editorRight: round(editorRect?.right ?? 0),
+      buttonsLeft: buttons.length ? round(Math.min(...buttons.map((rect) => rect.left))) : 0,
+      buttonsRight: buttons.length ? round(Math.max(...buttons.map((rect) => rect.right))) : 0,
+      minButtonHeight: buttons.length
+        ? Math.round(Math.min(...buttons.map((rect) => rect.height)))
+        : 0,
+      sliderHeight: Math.round(slider?.getBoundingClientRect().height ?? 0),
+      buttonCount: buttons.length,
+    };
+  });
+};
+
+const editorFitsCard = (bounds) =>
+  bounds.buttonCount > 0 &&
+  bounds.editorTop >= bounds.cardTop - 0.5 &&
+  bounds.editorBottom <= bounds.cardBottom + 0.5 &&
+  bounds.editorLeft >= bounds.cardLeft - 0.5 &&
+  bounds.editorRight <= bounds.cardRight + 0.5 &&
+  bounds.buttonsLeft >= bounds.cardLeft - 0.5 &&
+  bounds.buttonsRight <= bounds.cardRight + 0.5 &&
+  bounds.minButtonHeight >= 44 &&
+  bounds.sliderHeight >= 44;
+
 const waitForListWrite = (page, method) =>
   page.waitForResponse(
     (response) =>
@@ -437,6 +479,9 @@ try {
   await page.setViewportSize({ width: 1100, height: 1000 });
   await settle(page, 200);
   const midGridColumns = await gridColumnCount();
+  await page.setViewportSize({ width: 1024, height: 1000 });
+  await settle(page, 200);
+  const breakpointGridColumns = await gridColumnCount();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await settle(page, 200);
   check(
@@ -444,11 +489,18 @@ try {
     desktopGridColumns === 3 &&
       wideGridColumns === 3 &&
       midGridColumns === 3 &&
+      breakpointGridColumns === 2 &&
       (await wantSection
         .getByRole("button", { name: "Show less of Want to watch" })
         .getAttribute("aria-expanded")) === "true",
-    JSON.stringify({ desktopGridColumns, wideGridColumns, midGridColumns }),
+    JSON.stringify({
+      desktopGridColumns,
+      wideGridColumns,
+      midGridColumns,
+      breakpointGridColumns,
+    }),
   );
+  await runAxe(page, "My list expanded grid");
   await settle(page, 200);
   await page.screenshot({ path: `${out}/03b-list-see-all.png`, fullPage: true });
   await wantSection.getByRole("button", { name: "Show less of Want to watch" }).click();
@@ -459,17 +511,47 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("heading", { name: "My list", level: 1 }).waitFor({ timeout: 10_000 });
-  const reducedMotionCards = await page.evaluate(() =>
-    Array.from(document.querySelectorAll(".personal-card")).map((card) => ({
-      animation: getComputedStyle(card).animationName,
-      opacity: getComputedStyle(card).opacity,
-    })),
+  const reducedMotionCards = await page.evaluate(() => {
+    const isZeroDuration = (value) =>
+      value.split(",").every((part) => Number.parseFloat(part) <= 0.001);
+    return Array.from(document.querySelectorAll(".personal-card")).map((card) => {
+      const poster = card.querySelector(
+        ".reels-card-poster img, .reels-card-poster .movie-poster-fallback",
+      );
+      const action = card.querySelector(".reels-actions .btn");
+      return {
+        animation: getComputedStyle(card).animationName,
+        opacity: getComputedStyle(card).opacity,
+        cardTransition: getComputedStyle(card).transitionDuration,
+        posterTransition: poster ? getComputedStyle(poster).transitionDuration : null,
+        actionTransition: action ? getComputedStyle(action).transitionDuration : null,
+        transitionsDisabled:
+          isZeroDuration(getComputedStyle(card).transitionDuration) &&
+          Boolean(poster) &&
+          isZeroDuration(getComputedStyle(poster).transitionDuration) &&
+          Boolean(action) &&
+          isZeroDuration(getComputedStyle(action).transitionDuration),
+      };
+    });
+  });
+  check(
+    "reduced motion keeps My list cards visible without stagger or transitions",
+    reducedMotionCards.length > 0 &&
+      reducedMotionCards.every(
+        (card) =>
+          card.animation === "none" && Number(card.opacity) === 1 && card.transitionsDisabled,
+      ),
+    JSON.stringify(reducedMotionCards),
+  );
+  const reducedMotionCard = page.locator(".personal-card").first();
+  await reducedMotionCard.hover();
+  const reducedMotionHoverTransform = await reducedMotionCard.evaluate(
+    (card) => getComputedStyle(card).transform,
   );
   check(
-    "reduced motion keeps My list cards visible without stagger",
-    reducedMotionCards.length > 0 &&
-      reducedMotionCards.every((card) => card.animation === "none" && Number(card.opacity) === 1),
-    JSON.stringify(reducedMotionCards),
+    "reduced motion disables My list card hover lift",
+    reducedMotionHoverTransform === "none",
+    reducedMotionHoverTransform,
   );
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
@@ -717,15 +799,30 @@ try {
     "mobile bottom nav shows My list as active",
     (await page.locator(".bottom-nav-link.is-active").innerText()).trim() === "My list",
   );
-  const mobileRailFits = await wantSection.locator(".reels-rail").evaluate((rail) => ({
+  const mobileRail = wantSection.locator(".reels-rail");
+  const mobileRailFits = await mobileRail.evaluate((rail) => ({
     clientWidth: rail.clientWidth,
     scrollWidth: rail.scrollWidth,
   }));
+  const mobileScrollRight = wantSection.getByRole("button", {
+    name: "Scroll Want to watch right",
+  });
   check(
-    "mobile shelf hides arrows when the single-card rail fits without overflow",
-    (await wantSection.locator(".reels-arrows").count()) === 0 &&
-      mobileRailFits.scrollWidth <= mobileRailFits.clientWidth + 1,
+    "mobile shelf shows arrows and scrolls to the add-a-movie card",
+    (await wantSection.locator(".reels-arrows").count()) === 1 &&
+      mobileRailFits.scrollWidth > mobileRailFits.clientWidth + 1 &&
+      (await mobileScrollRight.isEnabled()),
     JSON.stringify(mobileRailFits),
+  );
+  await mobileScrollRight.click();
+  await page.waitForFunction(
+    () => (document.querySelector("#list-shelf-want .reels-rail")?.scrollLeft ?? 0) > 0,
+  );
+  const mobileRailScrolled = await mobileRail.evaluate((rail) => rail.scrollLeft);
+  check(
+    "mobile shelf arrow scrolls the Want to watch rail",
+    mobileRailScrolled > 0,
+    String(mobileRailScrolled),
   );
 
   await wantSection.getByLabel("Filter Want to watch", { exact: true }).fill("dark");
@@ -746,6 +843,7 @@ try {
   const mobileGridColumns = await wantSection
     .locator(".personal-grid")
     .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
+  await runAxe(page, "My list mobile expanded grid");
   await page.setViewportSize({ width: 320, height: 844 });
   await settle(page, 250);
   const narrowGridColumns = await wantSection
@@ -761,6 +859,45 @@ try {
     ".personal-card-actions .btn",
     ".personal-card-remove",
   ]);
+  const compactCardContract = await wantSection.evaluate((section) => {
+    const card = section.querySelector(".personal-grid .personal-card");
+    const style = (selector) => {
+      const element = card?.querySelector(selector);
+      return element ? getComputedStyle(element) : null;
+    };
+    return {
+      hiddenCopy: [".reels-card-meta", ".reels-card-byline", ".reels-card-overview"].map(
+        (selector) => style(selector)?.display ?? null,
+      ),
+      actionLabelDisplay: style(".reels-actions .btn span")?.display ?? null,
+      longStatusText: card?.querySelector(".reels-status-long")?.textContent?.trim() ?? null,
+      longStatusDisplay: style(".reels-status-long")?.display ?? null,
+      shortStatusDisplay: style(".reels-status-short")?.display ?? null,
+      shortStatusAriaHidden:
+        card?.querySelector(".reels-status-short")?.getAttribute("aria-hidden") ?? null,
+    };
+  });
+  check(
+    "compact mobile grid hides copy and collapses action labels visually",
+    compactCardContract.hiddenCopy.every((display) => display === "none") &&
+      compactCardContract.actionLabelDisplay === "none" &&
+      compactCardContract.longStatusText === "Want to watch" &&
+      compactCardContract.longStatusDisplay !== "none" &&
+      compactCardContract.shortStatusDisplay !== "none" &&
+      compactCardContract.shortStatusAriaHidden === "true",
+    JSON.stringify(compactCardContract),
+  );
+  const expandedCard = wantSection.locator(".personal-card").filter({ hasText: "The Dark Knight" });
+  await expandedCard.getByRole("button", { name: "Score The Dark Knight" }).click();
+  const expandedEditor = expandedCard.locator(".personal-score-editor");
+  const expandedEditorBounds = await readCardEditorBounds(expandedCard);
+  check(
+    "narrow phone expanded grid score editor stays inside its card",
+    editorFitsCard(expandedEditorBounds),
+    JSON.stringify(expandedEditorBounds),
+  );
+  await expandedCard.getByRole("button", { name: "Cancel" }).click();
+  await expandedEditor.waitFor({ state: "detached", timeout: 10_000 });
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page, 250);
   await wantSection.getByRole("button", { name: "Show less of Want to watch" }).click();
@@ -770,31 +907,7 @@ try {
   const mobileSeenCard = seenSection.locator(".personal-card").filter({ hasText: "Inception" });
   await mobileSeenCard.getByRole("button", { name: "Score Inception" }).click();
   const mobileEditor = mobileSeenCard.locator(".personal-score-editor");
-  await mobileEditor.waitFor({ timeout: 10_000 });
-  const readEditorBounds = () =>
-    mobileEditor.evaluate((editor) => {
-      const card = editor.closest(".personal-card").getBoundingClientRect();
-      const editorRect = editor.getBoundingClientRect();
-      const buttons = Array.from(editor.querySelectorAll(".personal-score-actions .btn")).map(
-        (button) => button.getBoundingClientRect(),
-      );
-      return {
-        cardLeft: Math.round(card.left * 10) / 10,
-        cardRight: Math.round(card.right * 10) / 10,
-        editorLeft: Math.round(editorRect.left * 10) / 10,
-        editorRight: Math.round(editorRect.right * 10) / 10,
-        buttonsLeft: Math.round(Math.min(...buttons.map((rect) => rect.left)) * 10) / 10,
-        buttonsRight: Math.round(Math.max(...buttons.map((rect) => rect.right)) * 10) / 10,
-        minButtonHeight: Math.round(Math.min(...buttons.map((rect) => rect.height))),
-      };
-    });
-  const editorFitsCard = (bounds) =>
-    bounds.editorLeft >= bounds.cardLeft - 0.5 &&
-    bounds.editorRight <= bounds.cardRight + 0.5 &&
-    bounds.buttonsLeft >= bounds.cardLeft - 0.5 &&
-    bounds.buttonsRight <= bounds.cardRight + 0.5 &&
-    bounds.minButtonHeight >= 44;
-  const mobileEditorBounds = await readEditorBounds();
+  const mobileEditorBounds = await readCardEditorBounds(mobileSeenCard);
   check(
     "mobile inline score editor actions stay inside their card",
     editorFitsCard(mobileEditorBounds),
@@ -804,7 +917,7 @@ try {
 
   await page.setViewportSize({ width: 320, height: 844 });
   await settle(page, 250);
-  const narrowEditorBounds = await readEditorBounds();
+  const narrowEditorBounds = await readCardEditorBounds(mobileSeenCard);
   check(
     "narrow phone inline score editor actions stay inside their card",
     editorFitsCard(narrowEditorBounds),
@@ -826,10 +939,13 @@ try {
     ".personal-card-actions .btn",
     ".personal-card-remove",
   ]);
+  const mobileAddTile = wantSection.locator(".reels-rail .reels-add-tile");
   check(
-    "mobile My list uses the header CTA instead of the shelf add tile",
-    (await page.getByLabel("Search titles to add to My list").count()) === 0 &&
-      (await page.locator(".reels-add-tile").isVisible()) === false,
+    "mobile My list keeps the add-a-movie card at the end of Want to watch",
+    (await mobileAddTile.isVisible()) &&
+      (await mobileAddTile.getAttribute("href")) === "/search?from=list" &&
+      (await mobileAddTile.evaluate((tile) => tile.parentElement?.lastElementChild === tile)) &&
+      (await page.getByLabel("Search titles to add to My list").count()) === 0,
   );
 
   await runAxe(page, "My list populated mobile");
