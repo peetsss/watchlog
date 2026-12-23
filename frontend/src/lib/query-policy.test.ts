@@ -14,7 +14,6 @@ import {
   clearUserQueries,
   invalidateGroupCreated,
   invalidateGroupFilmAdded,
-  invalidateGroupFilmScored,
   invalidateGroupJoined,
   invalidateNightChanged,
   invalidateNightEntry,
@@ -140,21 +139,6 @@ describe("query policy", () => {
       groupKeys.list(),
       homeKeys.all,
       personalKeys.list(),
-    ]);
-  });
-
-  it("invalidates personal and group score views after scoring a group film", () => {
-    const client = queryClient();
-    vi.spyOn(client, "invalidateQueries");
-
-    invalidateGroupFilmScored(client);
-
-    expect(invalidatedKeys(client)).toEqual([
-      personalKeys.list(),
-      groupKeys.list(),
-      groupKeys.allWatchlists(),
-      groupKeys.allScores(),
-      homeKeys.all,
     ]);
   });
 

@@ -123,8 +123,10 @@ def test_sync_rebuild_keeps_want_to_watch_and_excludes_seen_and_watched(
         sync_session,
         lobby,
         seats,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
 
     assert selection is not None
@@ -235,8 +237,10 @@ def test_sync_rebuild_member_taste_off_falls_back_to_popular_with_exclusions(
         sync_session,
         lobby,
         seats,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
 
     assert selection is not None
@@ -273,7 +277,7 @@ def test_sync_rebuild_applies_tier_options_and_tops_up(sync_session: Session) ->
         sync_session,
         lobby,
         seats,
-        pool_options=TIER_POOL_OPTIONS,
+        pool_config=PoolConfig(pool_options=TIER_POOL_OPTIONS),
     )
 
     assert selection is not None

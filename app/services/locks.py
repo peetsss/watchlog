@@ -12,6 +12,14 @@ async def lock_user(db: AsyncSession, user_id: int) -> None:
     await db.execute(select(User.id).where(User.id == user_id).with_for_update())
 
 
+async def lock_users(db: AsyncSession, user_ids: Iterable[int]) -> list[int]:
+    ordered = sorted(set(user_ids))
+    if not ordered:
+        return ordered
+    await db.execute(select(User.id).where(User.id.in_(ordered)).order_by(User.id).with_for_update(of=User))
+    return ordered
+
+
 def lock_user_sync(session: Session, user_id: int) -> None:
     session.execute(select(User.id).where(User.id == user_id).with_for_update())
 

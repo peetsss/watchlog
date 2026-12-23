@@ -28,6 +28,7 @@ vi.mock("../../lib/api", async (importOriginal) => {
 });
 
 import { lobbyToView } from "../../lib/adapters";
+import { ApiError } from "../../lib/api";
 import type { LobbyAction, LobbyActionPayload } from "../../lib/api-lobby";
 import { movieKeys, personalKeys } from "../../lib/query-keys";
 import { lobbyState, movieSummary, personalEntry, playerRef } from "../../test/fixtures";
@@ -449,5 +450,18 @@ describe("PlayingRoom Seen it score strip", () => {
       detailQuery?.isInvalidated,
     );
     expect(apiMocks.PUT).not.toHaveBeenCalled();
+  });
+  it("keeps the strip open and shows an error when saving the score fails", async () => {
+    apiMocks.PUT.mockRejectedValue(new ApiError("Couldn't save.", "server_error", 500));
+    renderInteractiveRoom();
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByLabelText("Score for Inception");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save score" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save.");
+    expect(screen.getByRole("region", { name: "Score Inception" })).toBeVisible();
+    expect(screen.getByLabelText("Score for Inception")).toBeVisible();
+    expect(apiMocks.PUT).toHaveBeenCalledTimes(1);
   });
 });

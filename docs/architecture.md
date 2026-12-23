@@ -329,14 +329,16 @@ votes, reveals or winners.
 - Every group winner is added to the group watchlist as `source=movie_night`
   with the host participant's user id as suggester (`null` for a guest host);
   existing rows of any status are skipped, and inserts are idempotent and
-  race-safe per movie. Finalize locks every movie in the room's pool and every
-  current finalist in sorted id order before the group and lobby locks, so a
-  concurrent final-round transition from a playing room cannot introduce an
-  unlocked finalist; ready rooms are rejected before taking locks so no
-  ready-to-final-round progression can bypass that pre-lock. A newly inserted
-  winner row locks its host user before re-locking its movie and group, then
-  recomputes canonical `watched` status from active members' personal scores
-  inside the finalize transaction; replayed winner events stay idempotent.
+  race-safe per movie. Finalize locks every user seated in a group room (in
+  sorted id order, so a concurrent host transfer cannot introduce an unlocked
+  suggester) and every movie in the room's pool and current finalists in sorted
+  id order before the group and lobby locks, so a concurrent final-round
+  transition from a playing room cannot introduce an unlocked finalist; ready
+  rooms are rejected before taking locks so no ready-to-final-round progression
+  can bypass that pre-lock. A newly inserted winner row locks its host user
+  before re-locking its movie and group, then recomputes canonical `watched`
+  status from active members' personal scores inside the finalize transaction;
+  replayed winner events stay idempotent.
   Manually added films keep `source=member`. Open lobbies show winners without
   watchlist changes, and a finish with no winners emits no group event and
   touches no watchlist rows.
@@ -381,10 +383,11 @@ votes, reveals or winners.
   lobby. Accepted Seen it votes write personal or guest seen rows after those
   locks, and automatic no-score paths run only after their earlier locks are
   held. Guest claim locks the user, pre-locks the movies in the guest seen log,
-  then the guest, then all its lobbies sorted, before merging personal entries
-  and locking/deleting guest seen rows; guest writers lock the guest via
-  `lock_active_guest`; expired guest cleanup locks the guest then its lobbies
-  sorted. Account deletion and
+  then the guest, re-checks the seen log under the guest lock and retries in a
+  savepoint if a concurrent vote added a movie, then locks all its lobbies
+  sorted before merging personal entries and locking/deleting guest seen rows;
+  guest writers lock the guest via `lock_active_guest`; expired guest cleanup
+  locks the guest then its lobbies sorted. Account deletion and
   admin disable/enable lock the user before groups and lobbies; deletion keeps
   last-member protection, locks affected groups sorted, evicts from lobbies
   sorted (rebuilding ready open-room pools from the remaining seats), deletes

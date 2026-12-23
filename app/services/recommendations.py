@@ -19,7 +19,7 @@ from app.models.movie import Movie
 from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services import group_status
-from app.services.vector_index import configure_hnsw, configure_hnsw_sync, embedding_matches
+from app.services.vector_index import configure_hnsw_sync, embedding_matches
 
 MIN_TASTE_SCORE: Final[int] = 7
 GROUP_TASTE_WEIGHT: Final[float] = 2.0 / 3.0
@@ -324,12 +324,14 @@ async def member_average_vector(
     model: str,
     model_digest: str,
 ) -> list[float] | None:
-    vectors: list[list[float]] = []
-    for user_id in sorted(set(user_ids)):
-        vector = await personal_taste_vector(db, user_id, model=model, model_digest=model_digest)
-        if vector is not None:
-            vectors.append(vector)
-    return _mean_vectors(vectors)
+    return await db.run_sync(
+        lambda session: member_average_vector_sync(
+            session,
+            user_ids,
+            model=model,
+            model_digest=model_digest,
+        )
+    )
 
 
 def member_average_vector_sync(
@@ -447,16 +449,17 @@ async def rank_by_centroid(
     model_digest: str,
     pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> list[int]:
-    statement = rank_by_centroid_statement(
-        centroid,
-        exclude_movie_ids=exclude_movie_ids,
-        size=size,
-        model=model,
-        model_digest=model_digest,
-        pool_options=pool_options,
+    return await db.run_sync(
+        lambda session: rank_by_centroid_sync(
+            session,
+            centroid,
+            exclude_movie_ids=exclude_movie_ids,
+            size=size,
+            model=model,
+            model_digest=model_digest,
+            pool_options=pool_options,
+        )
     )
-    await configure_hnsw(db, max(size * HNSW_DEPTH_MULTIPLIER, HNSW_MIN_DEPTH))
-    return list(await db.scalars(statement))
 
 
 def rank_by_centroid_sync(
@@ -521,15 +524,14 @@ async def diverse_popular_pool(
     size: int,
     pool_options: PoolOptions = DEFAULT_POOL_OPTIONS,
 ) -> list[int]:
-    if size < 1:
-        raise ValueError(f"Pool size must be at least 1, got {size}")
-    if pool_options.deck_tier_enabled:
-        return await _tier_diverse_popular_pool(
-            db, set(exclude_movie_ids), size, external_blend_weight=pool_options.external_blend_weight
+    return await db.run_sync(
+        lambda session: diverse_popular_pool_sync(
+            session,
+            exclude_movie_ids=exclude_movie_ids,
+            size=size,
+            pool_options=pool_options,
         )
-    statement = popular_candidates_statement(exclude_movie_ids, size)
-    rows = list(await db.execute(statement))
-    return _diverse_by_primary_genre(rows, size)
+    )
 
 
 def diverse_popular_pool_sync(
@@ -563,19 +565,6 @@ def popular_candidates_statement(
     if exclude_movie_ids:
         statement = statement.where(Movie.id.not_in(exclude_movie_ids))
     return statement
-
-
-async def _tier_diverse_popular_pool(
-    db: AsyncSession, excluded: set[int], size: int, *, external_blend_weight: float = 0.0
-) -> list[int]:
-    mean_score = await deck_tier_mean_score(db)
-    rows = list(await db.execute(tier_popular_candidates_statement(mean_score, excluded, size, external_blend_weight)))
-    selected = _diverse_by_primary_genre(rows, size)
-    if len(selected) >= size:
-        return selected
-    remaining = size - len(selected)
-    top_up_rows = list(await db.execute(tier_popular_top_up_statement(excluded | set(selected), remaining)))
-    return selected + _diverse_by_primary_genre(top_up_rows, remaining)
 
 
 def _tier_diverse_popular_pool_sync(

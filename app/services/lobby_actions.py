@@ -4,6 +4,7 @@ from types import MappingProxyType
 from typing import Final
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -35,13 +36,13 @@ from app.domain.lobby.exceptions import (
 )
 from app.domain.lobby.taste import TasteSwitchError
 from app.models.lobby import Lobby, LobbyParticipant
-from app.realtime.events import LobbyChanged
 from app.services import lobby_pool, locks, personal_list
 from app.services.identity import Viewer
 from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import perform_game_action, perform_removal, require_host, require_status
 from app.services.lobby_store import (
     SaveOutcome,
+    changed_lobby_outcome,
     get_lobby,
     host_participant,
     load_game,
@@ -201,6 +202,7 @@ async def taste_lobby(
     require_host(locked.participants, lobby, viewer)
     require_status(lobby, *action_specs.TASTE.statuses)
     use_group_taste, use_member_taste = _taste_switches(lobby, payload)
+    previous = (lobby.use_group_taste, lobby.use_member_taste, lobby.pool_strategy, list(lobby.pool))
     lobby.use_group_taste = use_group_taste
     lobby.use_member_taste = use_member_taste
     selection = await lobby_pool.select_lobby_pool(
@@ -209,15 +211,13 @@ async def taste_lobby(
         participants=locked.participants,
         pool_config=PoolConfig.from_settings(settings),
     )
+    current = (use_group_taste, use_member_taste, selection.strategy, selection.movie_ids)
+    if current == previous:
+        return SaveOutcome(lobby=lobby, changed=False)
     lobby.pool = selection.movie_ids
     lobby.pool_strategy = selection.strategy
-    lobby.version += 1
     await db.flush()
-    return SaveOutcome(
-        lobby=lobby,
-        changed=True,
-        event=LobbyChanged.changed(lobby.id, lobby.version, "taste"),
-    )
+    return changed_lobby_outcome(lobby, "taste")
 
 
 async def vote(
@@ -341,11 +341,14 @@ async def finalize_lobby(
     if lobby.status == rules.READY:
         raise InvalidStateError("That action is not available right now.")
     if lobby.status in (rules.PLAYING, rules.FINAL_ROUND):
-        host = (
-            await db.get(LobbyParticipant, lobby.host_participant_id) if lobby.host_participant_id is not None else None
-        )
-        if host is not None and host.user_id is not None:
-            await locks.lock_user(db, host.user_id)
+        if lobby.type == rules.GROUP_LOBBY:
+            participant_user_ids = await db.scalars(
+                select(LobbyParticipant.user_id).where(LobbyParticipant.lobby_id == lobby.id)
+            )
+            await locks.lock_users(
+                db,
+                [int(user_id) for user_id in participant_user_ids if user_id is not None],
+            )
         candidate_movie_ids = {int(movie_id) for movie_id in [*(lobby.pool or []), *(lobby.finalists or [])]}
         await locks.lock_movies(db, candidate_movie_ids)
     return await perform_game_action(

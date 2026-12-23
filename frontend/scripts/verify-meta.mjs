@@ -178,6 +178,10 @@ try {
   await settle(page);
   await assertIndexable(page, "search", "/search", "Search · watchlog");
 
+  await page.goto(`${base}/list`, { waitUntil: "networkidle" });
+  await settle(page);
+  await assertNoindex(page, "list", "My list · watchlog");
+
   await page.goto(`${base}/account`, { waitUntil: "networkidle" });
   await settle(page);
   await assertNoindex(page, "account", "Account · watchlog");

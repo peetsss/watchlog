@@ -16,6 +16,7 @@ from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.lobby_pool import seated_user_ids, select_idea_pool, select_lobby_pool, select_normal_pool
 from app.services.recommendations import (
     TIER_POOL_OPTIONS,
+    PoolConfig,
     PoolOptions,
     active_group_member_ids,
     blend_taste_vectors,
@@ -1371,8 +1372,10 @@ async def test_group_idea_fill_uses_current_taste_switches(
         db_session,
         lobby,
         size=6,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
     assert both is not None
     assert both.movie_ids[0] == idea_movie.id
@@ -1384,8 +1387,10 @@ async def test_group_idea_fill_uses_current_taste_switches(
         db_session,
         lobby,
         size=6,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
     assert group_only is not None
     assert group_only.movie_ids[0] == idea_movie.id
@@ -1398,8 +1403,10 @@ async def test_group_idea_fill_uses_current_taste_switches(
         db_session,
         lobby,
         size=6,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
     assert popular is not None
     assert popular.movie_ids[0] == idea_movie.id
@@ -1459,8 +1466,10 @@ async def test_group_idea_pool_excludes_group_films_scored_by_members(
         db_session,
         lobby,
         size=6,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
 
     assert selection is not None
@@ -1687,8 +1696,10 @@ async def test_open_pool_ignores_guest_seen_entries(
         lobby,
         participants=[member_seat, guest_seat],
         size=3,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
 
     assert guest_seen.id in selection.movie_ids
@@ -1785,8 +1796,10 @@ async def test_open_idea_fill_uses_open_switch_exclusions_and_fallback(
         db_session,
         lobby,
         size=7,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
     assert taste_on is not None
     assert taste_on.movie_ids[0] == idea_movie.id
@@ -1800,8 +1813,10 @@ async def test_open_idea_fill_uses_open_switch_exclusions_and_fallback(
         db_session,
         lobby,
         size=7,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
     assert taste_off is not None
     assert taste_off.movie_ids[0] == idea_movie.id
@@ -1887,8 +1902,10 @@ async def test_open_idea_filter_matches_exclude_seen_and_watched(
         db_session,
         lobby,
         size=6,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig(
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        ),
     )
 
     assert selection is not None

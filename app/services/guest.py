@@ -35,6 +35,41 @@ async def create_guest(db: AsyncSession, display_name: str, ttl_seconds: int) ->
     return guest
 
 
+class _GuestSeenLogChanged(Exception):
+    pass
+
+
+async def _lock_guest_and_seen_movies(db: AsyncSession, guest_id: UUID) -> Guest | None:
+    for _ in range(5):
+        try:
+            async with db.begin_nested():
+                guest_movie_ids = list(
+                    await db.scalars(
+                        select(GuestSeenEntry.movie_id)
+                        .where(GuestSeenEntry.guest_id == guest_id)
+                        .order_by(GuestSeenEntry.movie_id)
+                    )
+                )
+                locked_movie_ids = set(await locks.lock_movies(db, guest_movie_ids))
+                guest = await db.scalar(
+                    select(Guest)
+                    .where(Guest.id == guest_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if guest is None or guest.claimed_by_user_id is not None:
+                    return guest
+                current_movie_ids = set(
+                    await db.scalars(select(GuestSeenEntry.movie_id).where(GuestSeenEntry.guest_id == guest_id))
+                )
+                if not current_movie_ids <= locked_movie_ids:
+                    raise _GuestSeenLogChanged
+                return guest
+        except _GuestSeenLogChanged:
+            continue
+    raise GuestClaimError()
+
+
 async def claim_guest(
     db: AsyncSession,
     guest_id: UUID,
@@ -43,15 +78,7 @@ async def claim_guest(
     pool_config: PoolConfig | None = None,
 ) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     await locks.lock_user(db, user.id)
-    guest_movie_ids = list(
-        await db.scalars(
-            select(GuestSeenEntry.movie_id).where(GuestSeenEntry.guest_id == guest_id).order_by(GuestSeenEntry.movie_id)
-        )
-    )
-    await locks.lock_movies(db, guest_movie_ids)
-    guest = await db.scalar(
-        select(Guest).where(Guest.id == guest_id).with_for_update().execution_options(populate_existing=True)
-    )
+    guest = await _lock_guest_and_seen_movies(db, guest_id)
     now = datetime.now(UTC)
     if guest is None or guest.claimed_by_user_id is not None:
         return None, []

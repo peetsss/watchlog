@@ -112,16 +112,8 @@ async def select_lobby_pool(
     participants: Sequence[LobbyParticipant] | None = None,
     size: int = rules.POOL_SIZE,
     pool_config: recommendations.PoolConfig | None = None,
-    model: str | None = None,
-    model_digest: str | None = None,
-    pool_options: recommendations.PoolOptions | None = None,
 ) -> recommendations.PoolSelection:
-    config = recommendations.coerce_pool_config(
-        pool_config,
-        embedding_model=model,
-        embedding_model_digest=model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or recommendations.PoolConfig()
     if lobby.group_id is not None:
         return await select_normal_pool(
             db,
@@ -150,18 +142,10 @@ async def rebuild_open_lobby_pool(
     participants: Sequence[LobbyParticipant],
     *,
     pool_config: recommendations.PoolConfig | None = None,
-    model: str | None = None,
-    model_digest: str | None = None,
-    pool_options: recommendations.PoolOptions | None = None,
 ) -> recommendations.PoolSelection | None:
     if lobby.type != rules.OPEN_LOBBY or lobby.status != rules.READY:
         return None
-    config = recommendations.coerce_pool_config(
-        pool_config,
-        embedding_model=model,
-        embedding_model_digest=model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or recommendations.PoolConfig()
     selection = await select_lobby_pool(
         db,
         lobby,
@@ -179,19 +163,10 @@ def rebuild_open_lobby_pool_sync(
     participants: Sequence[LobbyParticipant],
     *,
     pool_config: recommendations.PoolConfig | None = None,
-    model: str | None = None,
-    model_digest: str | None = None,
-    pool_options: recommendations.PoolOptions | None = None,
 ) -> recommendations.PoolSelection | None:
     if lobby.type != rules.OPEN_LOBBY or lobby.status != rules.READY:
         return None
-    config = recommendations.sync_pool_config(
-        pool_config,
-        settings=get_settings,
-        embedding_model=model,
-        embedding_model_digest=model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or recommendations.PoolConfig.from_settings(get_settings())
     selection = select_open_pool_sync(
         session,
         seated_member_ids=seated_user_ids(participants),
@@ -311,27 +286,17 @@ async def select_taste_pool(
     model_digest: str,
     pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> recommendations.PoolSelection | None:
-    if taste_vector is None:
-        return None
-    excluded = set(exclude_movie_ids)
-    taste = await recommendations.rank_by_centroid(
-        db,
-        taste_vector,
-        exclude_movie_ids=excluded,
-        size=(size + 1) // 2,
-        model=model,
-        model_digest=model_digest,
-        pool_options=pool_options,
+    return await db.run_sync(
+        lambda session: select_taste_pool_sync(
+            session,
+            taste_vector,
+            exclude_movie_ids=exclude_movie_ids,
+            size=size,
+            model=model,
+            model_digest=model_digest,
+            pool_options=pool_options,
+        )
     )
-    if not taste:
-        return None
-    diverse = await recommendations.diverse_popular_pool(
-        db,
-        exclude_movie_ids=excluded | set(taste),
-        size=size,
-        pool_options=pool_options,
-    )
-    return _taste_selection(taste, diverse, size)
 
 
 def select_taste_pool_sync(
@@ -383,10 +348,7 @@ async def select_idea_pool(
     lobby: Lobby,
     *,
     pool_config: recommendations.PoolConfig | None = None,
-    model: str | None = None,
-    model_digest: str | None = None,
     size: int = rules.POOL_SIZE,
-    pool_options: recommendations.PoolOptions | None = None,
 ) -> recommendations.PoolSelection | None:
     ideas = list(
         await db.scalars(
@@ -399,12 +361,7 @@ async def select_idea_pool(
         return None
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    config = recommendations.coerce_pool_config(
-        pool_config,
-        embedding_model=model,
-        embedding_model_digest=model_digest,
-        pool_options=pool_options,
-    )
+    config = pool_config or recommendations.PoolConfig()
 
     if lobby.group_id is not None:
         excluded = await recommendations.group_lobby_excluded_movie_ids(db, lobby.group_id)
@@ -750,13 +707,14 @@ async def select_popular_pool(
     *,
     pool_options: recommendations.PoolOptions = recommendations.DEFAULT_POOL_OPTIONS,
 ) -> recommendations.PoolSelection:
-    movie_ids = await recommendations.diverse_popular_pool(
-        db,
-        exclude_movie_ids=excluded,
-        size=size,
-        pool_options=pool_options,
+    return await db.run_sync(
+        lambda session: select_popular_pool_sync(
+            session,
+            excluded,
+            size,
+            pool_options=pool_options,
+        )
     )
-    return recommendations.PoolSelection(movie_ids=movie_ids, strategy=rules.POOL_POPULAR)
 
 
 def select_popular_pool_sync(

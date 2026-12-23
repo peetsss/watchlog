@@ -56,10 +56,13 @@ async def test_finalize_locks_sorted_movies_before_group_and_lobby(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     host, lobby = await add_group_lobby(db_session)
+    other = User(username="other", password_hash="unused")
     later = Movie(tmdb_id=8202, title="Later", media_type="movie")
     earlier = Movie(tmdb_id=8201, title="Earlier", media_type="movie")
-    db_session.add_all([later, earlier])
+    db_session.add_all([other, later, earlier])
     await db_session.flush()
+    db_session.add(GroupMembership(group_id=lobby.group_id, user_id=other.id))
+    db_session.add(LobbyParticipant(lobby_id=lobby.id, user_id=other.id, display_name=other.username))
     lobby.finalists = [later.id, earlier.id]
     await db_session.commit()
     records = record_async_locks(db_session, monkeypatch)
@@ -67,6 +70,7 @@ async def test_finalize_locks_sorted_movies_before_group_and_lobby(
     await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
 
     assert labels(records) == ["user", "movie", "group", "lobby"]
+    assert set(records[0].params) == {host.id, other.id}
     assert "order by movies.id" in records[1].statement
     assert "for update of movies" in records[1].statement
     assert list(records[1].params) == sorted(records[1].params)

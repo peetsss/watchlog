@@ -79,10 +79,6 @@ export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: stri
   }
 }
 
-export function invalidateGroupFilmScored(queryClient: QueryClient): void {
-  invalidatePersonalList(queryClient);
-}
-
 function invalidateGroupList(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: groupKeys.list() });
   void queryClient.invalidateQueries({ queryKey: homeKeys.all });

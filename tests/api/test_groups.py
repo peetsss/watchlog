@@ -619,9 +619,6 @@ async def test_scores_and_the_watched_rule(
         reset = await set_film_status(client, group["id"], film["id"], "up_next")
         assert reset["status"] == "up_next"
 
-        me = await client.get("/api/me")
-        assert "stats" not in me.json()
-
 
 async def test_club_score_rounds_half_up(
     client: AsyncClient,

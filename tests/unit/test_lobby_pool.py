@@ -13,7 +13,7 @@ from app.models.movie import Movie
 from app.schemas.lobby import LobbyIdeaIn
 from app.services.lobby_ideas import normalize_ideas
 from app.services.lobby_pool import select_idea_pool, select_normal_pool
-from app.services.recommendations import TIER_POOL_OPTIONS
+from app.services.recommendations import TIER_POOL_OPTIONS, PoolConfig
 
 
 def _idea_movie(
@@ -224,7 +224,7 @@ async def test_cross_genre_order_uses_tier_evergreen_rank(db_session: AsyncSessi
     await db_session.flush()
     lobby = await _idea_lobby(db_session, [[("genre", "Action"), ("genre", "Western")]])
 
-    selection = await select_idea_pool(db_session, lobby, pool_options=TIER_POOL_OPTIONS)
+    selection = await select_idea_pool(db_session, lobby, pool_config=PoolConfig(pool_options=TIER_POOL_OPTIONS))
 
     assert selection is not None
     assert selection.movie_ids[:2] == [newcomer.id, proven.id]

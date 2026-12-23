@@ -219,6 +219,15 @@ class SaveOutcome:
     finished: LobbyFinished | None = None
 
 
+def changed_lobby_outcome(lobby: Lobby, reason: str) -> SaveOutcome:
+    lobby.version += 1
+    return SaveOutcome(
+        lobby=lobby,
+        changed=True,
+        event=LobbyChanged.changed(lobby.id, lobby.version, reason),
+    )
+
+
 @dataclass(frozen=True)
 class SavePlan:
     changed: bool

@@ -2,21 +2,27 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import psycopg
 import pytest
 import time_machine
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import Settings
 from app.domain.lobby.exceptions import NotJoinableError
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
+from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.realtime.events import LobbyChanged
+from app.services import guest as guest_service
 from app.services import lobby_membership
 from app.services.guest import GuestClaimError, claim_guest, claim_guest_for_session
 from app.services.identity import Viewer
 from app.services.lobby_unit import LobbyUnit
 from app.services.viewer_session import guest_is_active
+from tests.conftest import _database_url
 
 
 async def test_claim_guest_publishes_the_room_change(db_session: AsyncSession) -> None:
@@ -51,6 +57,43 @@ async def test_claim_guest_publishes_the_room_change(db_session: AsyncSession) -
     assert claimed_again is None
     assert again_outcomes == []
     assert len(published) == 1
+
+
+async def test_claim_guest_retries_when_seen_log_changes_before_guest_lock(
+    db_session: AsyncSession,
+    test_database: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", email="alice@example.com", password_hash="unused")
+    guest = Guest(display_name="Riley", expires_at=datetime.now(UTC) + timedelta(hours=1))
+    movie = Movie(tmdb_id=910001, title="Seen", media_type="movie")
+    db_session.add_all([user, guest, movie])
+    await db_session.commit()
+    real_lock_movies = guest_service.locks.lock_movies
+    calls = 0
+
+    async def racing_lock_movies(db: AsyncSession, movie_ids: object) -> list[int]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            with psycopg.connect(_database_url(test_database)) as connection:
+                connection.execute(
+                    "INSERT INTO guest_seen_entries (guest_id, movie_id) VALUES (%s, %s)",
+                    (guest.id, movie.id),
+                )
+                connection.commit()
+        return await real_lock_movies(db, movie_ids)
+
+    monkeypatch.setattr(guest_service.locks, "lock_movies", racing_lock_movies)
+
+    claimed, _outcomes = await claim_guest(db_session, guest.id, user)
+    await db_session.commit()
+
+    entry = await db_session.scalar(select(PersonalEntry).where(PersonalEntry.user_id == user.id))
+    assert claimed is not None
+    assert calls >= 2
+    assert entry is not None
+    assert (entry.movie_id, entry.status, entry.score) == (movie.id, "seen", None)
 
 
 async def test_claim_guest_converts_every_seat(db_session: AsyncSession) -> None:

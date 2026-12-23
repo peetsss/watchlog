@@ -14,6 +14,22 @@ vi.mock("../lib/api-groups", () => ({
   }),
 }));
 
+vi.mock("../lib/api-personal", () => ({
+  usePersonalList: () => ({
+    data: [],
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useSetPersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeletePersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+vi.mock("../lib/api-movies", () => ({
+  useMovieDetail: () => ({ data: undefined, isPending: false }),
+}));
+
 vi.mock("../lib/api-account", () => ({
   useAccount: () => ({ isPending: true, isError: false, refetch: vi.fn() }),
   changeEmail: vi.fn(),
@@ -40,6 +56,7 @@ import { renderWithProviders } from "../test/render";
 import { AccountPage } from "./AccountPage";
 import { GroupsPage } from "./GroupsPage";
 import { HubPage } from "./HubPage";
+import { ListPage } from "./ListPage";
 
 const pages = [
   {
@@ -53,6 +70,12 @@ const pages = [
     title: "Groups · watchlog",
     Component: GroupsPage,
     indexable: true,
+  },
+  {
+    route: "/list",
+    title: "My list · watchlog",
+    Component: ListPage,
+    indexable: false,
   },
   {
     route: "/account",
