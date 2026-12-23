@@ -7,6 +7,7 @@ import {
   personalStatusActions,
   personalWantLabel,
 } from "../lib/model/personal";
+import { personalPendingLabel } from "../lib/personal-actions";
 
 export function ListPersonalActionButtons({
   title,
@@ -33,6 +34,7 @@ export function ListPersonalActionButtons({
 }) {
   const actions = personalStatusActions(status);
   const scoreLabel = personalScoreLabel(title, actions.score, watchedScore);
+  const pendingLabel = personalPendingLabel(pendingAction);
   const markSeenButton = (
     <button
       type="button"
@@ -44,7 +46,7 @@ export function ListPersonalActionButtons({
       {pendingAction === "seen" ? (
         <>
           <Loader2 className="spin" size={13} aria-hidden="true" />
-          <span>Saving…</span>
+          <span>{pendingLabel ?? "Saving…"}</span>
         </>
       ) : (
         <>
@@ -87,7 +89,7 @@ export function ListPersonalActionButtons({
           {pendingAction === "want_to_watch" ? (
             <>
               <Loader2 className="spin" size={13} aria-hidden="true" />
-              <span>Adding…</span>
+              <span>{pendingLabel ?? "Adding…"}</span>
             </>
           ) : (
             <>

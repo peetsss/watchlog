@@ -105,40 +105,51 @@ async def test_ensure_seen_entry_recovers_from_a_concurrent_append(
 
 async def test_set_personal_entry_recovers_from_a_concurrent_insert(
     db_session: AsyncSession,
+    test_database: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = User(username="alice", password_hash="unused")
     movie = Movie(tmdb_id=8804, title="Dune", media_type="movie")
     db_session.add_all([user, movie])
-    await db_session.flush()
-    existing = PersonalEntry(user_id=user.id, movie_id=movie.id, status="want_to_watch", score=None)
-    db_session.add(existing)
     await db_session.commit()
-    existing_id = existing.id
-    real_find = personal_list._find_entry
-    calls = 0
+    inserted: dict[str, int] = {}
 
-    async def race_find(
-        db: AsyncSession,
-        user_id: int,
-        movie_id: int,
-        *,
-        lock: bool = False,
-    ) -> PersonalEntry | None:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return None
-        return await real_find(db, user_id, movie_id, lock=lock)
+    async def unlocked_user(db: AsyncSession, user_id: int) -> None:
+        return None
 
-    monkeypatch.setattr(personal_list, "_find_entry", race_find)
+    async def unlocked_movie(db: AsyncSession, movie_id: int) -> Movie | None:
+        return await db.get(Movie, movie_id)
 
-    entry = await personal_list.set_personal_entry(db_session, user, movie.id, "watched", 8.5)
+    monkeypatch.setattr(personal_list.locks, "lock_user", unlocked_user)
+    monkeypatch.setattr(personal_list.locks, "lock_movie", unlocked_movie)
 
-    assert entry.id == existing_id
+    def insert_row() -> None:
+        with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+            row = connection.execute(
+                """
+                INSERT INTO personal_entries (user_id, movie_id, status, score)
+                VALUES (%s, %s, 'want_to_watch', NULL)
+                RETURNING id
+                """,
+                (user.id, movie.id),
+            ).fetchone()
+            assert row is not None
+            inserted["id"] = int(row[0])
+
+    remove = _after_first_matching_statement(
+        db_session.bind.sync_engine,
+        lambda statement: "from personal_entries" in statement and "for update" in statement,
+        insert_row,
+    )
+    try:
+        entry = await personal_list.set_personal_entry(db_session, user, movie.id, "watched", 8.5)
+    finally:
+        remove()
+
+    assert entry.id == inserted["id"]
     assert (entry.status, entry.score) == ("watched", 8.5)
     rows = list(await db_session.scalars(select(PersonalEntry).where(PersonalEntry.user_id == user.id)))
-    assert [(row.id, row.status, row.score) for row in rows] == [(existing_id, "watched", Decimal("8.5"))]
+    assert [(row.id, row.status, row.score) for row in rows] == [(inserted["id"], "watched", Decimal("8.5"))]
 
 
 async def test_record_guest_seen_entry_recovers_from_a_duplicate_insert(

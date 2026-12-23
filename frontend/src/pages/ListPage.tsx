@@ -29,7 +29,6 @@ import { PersonalScoreEditor } from "../components/PersonalScoreEditor";
 import { PERSONAL_STATUS_BADGE } from "../components/personalStatusBadge";
 import { ScreenState } from "../components/ScreenState";
 import { movieMeta } from "../lib/adapters";
-import { ApiError } from "../lib/api";
 import { useDeletePersonalEntry, usePersonalList, useSetPersonalEntry } from "../lib/api-personal";
 import { cx } from "../lib/cx";
 import {
@@ -43,16 +42,13 @@ import {
   personalWantLabel,
 } from "../lib/model/personal";
 import { ROUTE_METADATA } from "../lib/page-metadata";
+import { personalActionErrorMessage } from "../lib/personal-actions";
 import { usePageMetadata } from "../lib/usePageMetadata";
 import { useToast } from "../state/Toast";
 import "./list.css";
 
 type SectionKey = "want" | "seen" | "watched";
 type EntryTarget = PersonalEntryView;
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
-}
 
 function entryTarget(entry: EntryTarget): PersonalMovieTarget {
   return {
@@ -576,7 +572,7 @@ export function ListPage() {
     try {
       await action();
     } catch (error) {
-      setActionError(errorMessage(error, fallback));
+      setActionError(personalActionErrorMessage(error, fallback));
     } finally {
       setBusyEntryId(null);
     }

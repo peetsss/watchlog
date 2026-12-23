@@ -1,6 +1,5 @@
 import { Bookmark, Eye, Star } from "lucide-react";
 import { useState } from "react";
-import { ApiError } from "../lib/api";
 import { usePersonalList, useSetPersonalEntry } from "../lib/api-personal";
 import { cx } from "../lib/cx";
 import {
@@ -13,6 +12,12 @@ import {
   personalStatusActions,
   personalWantLabel,
 } from "../lib/model/personal";
+import {
+  type PersonalPendingAction,
+  personalActionAvailability,
+  personalActionErrorMessage,
+  personalListErrorMessage,
+} from "../lib/personal-actions";
 import { ListPersonalActionButtons } from "./ListPersonalActionButtons";
 import { PersonalScoreEditor } from "./PersonalScoreEditor";
 import "./personal.css";
@@ -35,16 +40,19 @@ export function PersonalActions({
   const listQuery = usePersonalList();
   const setEntry = useSetPersonalEntry();
   const [editingScore, setEditingScore] = useState(false);
-  const [pendingAction, setPendingAction] = useState<"want_to_watch" | "seen" | null>(null);
+  const [pendingAction, setPendingAction] = useState<PersonalPendingAction>(null);
   const [error, setError] = useState<string | null>(null);
   const entry = findPersonalEntry(listQuery.data, movie);
   const target = personalEntryTarget(movie);
   const pending = setEntry.isPending;
-  const listError = listQuery.isError
-    ? listQuery.error?.message || "Couldn't load your list. Try again."
-    : null;
-  const hardUnavailable = listQuery.isPending || listQuery.isError || target === null;
-  const unavailable = pending || pendingAction !== null || hardUnavailable;
+  const listError = personalListErrorMessage(listQuery.isError ? listQuery.error : null);
+  const { hardUnavailable, unavailable } = personalActionAvailability({
+    listPending: listQuery.isPending,
+    listError: listQuery.isError,
+    hasTarget: target !== null,
+    mutationPending: pending,
+    pendingAction,
+  });
   const status = entry?.status ?? null;
   const actions = personalStatusActions(status);
   const watchedScore = actions.score === "edit" ? (entry?.score ?? null) : null;
@@ -61,10 +69,10 @@ export function PersonalActions({
       if (addingToWant) onWantAdded?.();
       onStatusCommitted?.(nextStatus);
     } catch (updateError) {
-      const message =
-        updateError instanceof ApiError
-          ? updateError.message
-          : "Couldn't update your list. Try again.";
+      const message = personalActionErrorMessage(
+        updateError,
+        "Couldn't update your list. Try again.",
+      );
       setError(message);
       onActionError?.(message);
     } finally {

@@ -177,6 +177,37 @@ async def test_open_taste_action_rebuilds_pool_and_broadcasts(
     assert [event.version for event in published] == [1, 2]
 
 
+async def test_open_taste_action_is_noop_when_switch_and_pool_unchanged(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _register_member_with_entries(client, app, movie_factory)
+    lobby = await create_lobby(client)
+    assert (lobby["use_group_taste"], lobby["use_member_taste"]) == (False, True)
+    pool_before = _lobby_pool(test_database, lobby["uuid"])
+    published: list[LobbyChanged] = []
+
+    async def publisher(event: LobbyChanged) -> None:
+        published.append(event)
+
+    monkeypatch.setattr(app.state.hub, "publish", publisher)
+    response = await client.post(
+        f"/api/lobby/{lobby['uuid']}/taste/",
+        json={"use_member_taste": True},
+        headers=csrf_headers(current_csrf(client)),
+    )
+
+    assert response.status_code == 200
+    state = response.json()["lobby"]
+    assert (state["use_group_taste"], state["use_member_taste"]) == (False, True)
+    assert state["version"] == lobby["version"]
+    assert _lobby_pool(test_database, lobby["uuid"]) == pool_before
+    assert published == []
+
+
 async def test_open_guest_host_can_change_players_taste_and_non_host_rejected(
     client: AsyncClient,
     app: FastAPI,

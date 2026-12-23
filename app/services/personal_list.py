@@ -18,7 +18,11 @@ from app.schemas.movies import MovieSummary
 from app.schemas.personal_list import PersonalEntry, PersonalEntryList, PersonalEntryWrite, PersonalStatus
 from app.services import locks
 from app.services.group_status import lock_groups, recompute_locked_groups
-from app.services.movies import get_or_create_movie
+from app.services.movies import (
+    fetch_movie_details,
+    find_movie_by_tmdb,
+    get_or_create_movie_from_details,
+)
 from app.services.scores import round_score, score_decimal
 
 MEDIA_TYPES: frozenset[str] = frozenset({"movie", "series"})
@@ -240,8 +244,13 @@ async def set_personal_entry_by_tmdb(
     normalized_status, score_value = normalize_entry_state(status, score)
     if media_type not in MEDIA_TYPES:
         raise AppError("Unsupported media type.", code="invalid_request", status_code=422)
+    existing = await find_movie_by_tmdb(db, tmdb_id, media_type)
+    details = None if existing is not None else await fetch_movie_details(client, tmdb_id, media_type)
     await locks.lock_user(db, user.id)
-    movie = await get_or_create_movie(db, tmdb_id, media_type, client)
+    movie = existing
+    if movie is None:
+        assert details is not None
+        movie = await get_or_create_movie_from_details(db, tmdb_id, media_type, details)
     locked_movie = await locks.lock_movie(db, movie.id)
     if locked_movie is None:
         raise AppError("Movie not found.", code="not_found", status_code=404)

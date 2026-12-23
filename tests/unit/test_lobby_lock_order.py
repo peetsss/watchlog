@@ -80,26 +80,6 @@ async def test_finalize_locks_sorted_movies_before_group_and_lobby(
     assert set(records[1].params) == {earlier.id, later.id}
 
 
-async def test_finalize_rejects_playing_without_prelocking(
-    db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    host, lobby = await add_group_lobby(db_session, status="playing")
-    later = Movie(tmdb_id=8212, title="Later", media_type="movie")
-    earlier = Movie(tmdb_id=8211, title="Earlier", media_type="movie")
-    db_session.add_all([later, earlier])
-    await db_session.flush()
-    lobby.pool = [later.id, earlier.id]
-    lobby.finalists = []
-    await db_session.commit()
-    records = record_async_locks(db_session, monkeypatch)
-
-    with pytest.raises(InvalidStateError):
-        await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
-
-    assert labels(records) == []
-
-
 async def test_pick_locks_movie_before_lobby(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
@@ -164,11 +144,21 @@ async def test_non_participant_pick_and_finalize_take_no_locks(
     assert labels(records) == []
 
 
-async def test_finalize_rejects_ready_without_locking_lobby_rows(
+@pytest.mark.parametrize("status", ["ready", "playing"])
+async def test_finalize_rejects_non_final_round_without_prelocking(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    status: str,
 ) -> None:
-    host, lobby = await add_group_lobby(db_session, status="ready")
+    host, lobby = await add_group_lobby(db_session, status=status)
+    if status == "playing":
+        later = Movie(tmdb_id=8212, title="Later", media_type="movie")
+        earlier = Movie(tmdb_id=8211, title="Earlier", media_type="movie")
+        db_session.add_all([later, earlier])
+        await db_session.flush()
+        lobby.pool = [later.id, earlier.id]
+        lobby.finalists = []
+        await db_session.commit()
     records = record_async_locks(db_session, monkeypatch)
 
     with pytest.raises(InvalidStateError):
@@ -500,3 +490,28 @@ async def test_invite_join_locks_user_before_group(
     await invites.join_invite(db_session, token, joiner, require_verified=False)
 
     assert labels(records) == ["user", "group"]
+
+
+async def test_group_add_film_fetches_details_before_locks(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    group = Group(name="Friday Film Club")
+    member = User(username="member", password_hash="unused")
+    db_session.add_all([group, member])
+    await db_session.flush()
+    db_session.add(GroupMembership(group_id=group.id, user_id=member.id))
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+    fetched_labels: list[list[str]] = []
+
+    class FetchingTmdbClient:
+        async def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object]:
+            fetched_labels.append(labels(records))
+            return {"id": tmdb_id, "title": "Remote", "media_type": media_type}
+
+    film = await groups.add_film(db_session, member, group, 930011, "movie", FetchingTmdbClient())
+
+    assert fetched_labels == [[]]
+    assert film.movie.title == "Remote"
+    assert labels(records) == ["user", "movie", "group", "personal"]

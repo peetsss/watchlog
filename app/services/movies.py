@@ -102,23 +102,29 @@ def create_movie_from_details(
     return movie
 
 
-async def get_or_create_movie(
-    db: AsyncSession,
+async def find_movie_by_tmdb(db: AsyncSession, tmdb_id: int, media_type: str) -> Movie | None:
+    return await db.scalar(select(Movie).where(Movie.tmdb_id == tmdb_id, Movie.media_type == media_type))
+
+
+async def fetch_movie_details(
+    client: AsyncMovieClient,
     tmdb_id: int,
     media_type: str,
-    client: AsyncMovieClient,
-) -> Movie:
-    if media_type not in {"movie", "series"}:
-        raise ValueError(f"Unsupported media type: {media_type}")
-
-    existing = await db.scalar(select(Movie).where(Movie.tmdb_id == tmdb_id, Movie.media_type == media_type))
-    if existing is not None:
-        return existing
-
+) -> dict[str, object]:
     details = await client.get_details(tmdb_id, media_type)
     if details is None:
         raise AppError("Failed to fetch movie details from TMDB.", code="tmdb_unavailable", status_code=502)
+    return details
 
+
+async def get_or_create_movie_from_details(
+    db: AsyncSession,
+    tmdb_id: int,
+    media_type: str,
+    details: dict[str, object],
+) -> Movie:
+    if media_type not in {"movie", "series"}:
+        raise ValueError(f"Unsupported media type: {media_type}")
     # User-directed additions deliberately bypass the catalogue discovery policy:
     # the member chose this title, so release-status and overview gating would surprise them.
     movie = await get_or_create(
@@ -129,6 +135,22 @@ async def get_or_create_movie(
     )
     await db.refresh(movie)
     return movie
+
+
+async def get_or_create_movie(
+    db: AsyncSession,
+    tmdb_id: int,
+    media_type: str,
+    client: AsyncMovieClient,
+) -> Movie:
+    if media_type not in {"movie", "series"}:
+        raise ValueError(f"Unsupported media type: {media_type}")
+
+    existing = await find_movie_by_tmdb(db, tmdb_id, media_type)
+    if existing is not None:
+        return existing
+    details = await fetch_movie_details(client, tmdb_id, media_type)
+    return await get_or_create_movie_from_details(db, tmdb_id, media_type, details)
 
 
 async def attach_local_ids(db: AsyncSession, results: list[MovieSearchResult]) -> list[MovieSearchResult]:

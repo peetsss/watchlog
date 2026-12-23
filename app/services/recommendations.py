@@ -218,6 +218,25 @@ def personal_taste_vector_sync(
     )
 
 
+def member_taste_embeddings_statement(
+    user_ids: Sequence[int],
+    *,
+    model: str,
+    model_digest: str,
+) -> Select[tuple[int, list[float]]]:
+    return (
+        select(PersonalEntry.user_id, MovieEmbedding.embedding)
+        .join(MovieEmbedding, MovieEmbedding.movie_id == PersonalEntry.movie_id)
+        .where(
+            PersonalEntry.user_id.in_(sorted(set(user_ids))),
+            PersonalEntry.status == "watched",
+            PersonalEntry.score.is_not(None),
+            PersonalEntry.score >= MIN_TASTE_SCORE,
+            *embedding_matches(model, model_digest, EMBED_DIMENSIONS),
+        )
+    )
+
+
 async def active_group_member_ids(db: AsyncSession, group_id: UUID) -> list[int]:
     user_ids = await db.scalars(
         select(GroupMembership.user_id)
@@ -275,6 +294,14 @@ def open_excluded_movie_ids_sync(session: Session, user_ids: Sequence[int]) -> s
     return {int(movie_id) for movie_id in excluded}
 
 
+def _member_average_from_rows(rows: Collection[tuple[int, Sequence[float]]]) -> list[float] | None:
+    by_user: dict[int, list[Sequence[float]]] = {}
+    for user_id, embedding in rows:
+        by_user.setdefault(int(user_id), []).append(embedding)
+    vectors = [vector for user_id in sorted(by_user) if (vector := _mean_vectors(by_user[user_id])) is not None]
+    return _mean_vectors(vectors)
+
+
 async def member_average_vector(
     db: AsyncSession,
     user_ids: Sequence[int],
@@ -282,14 +309,11 @@ async def member_average_vector(
     model: str,
     model_digest: str,
 ) -> list[float] | None:
-    return await db.run_sync(
-        lambda session: member_average_vector_sync(
-            session,
-            user_ids,
-            model=model,
-            model_digest=model_digest,
-        )
-    )
+    unique = sorted(set(user_ids))
+    if not unique:
+        return None
+    rows = (await db.execute(member_taste_embeddings_statement(unique, model=model, model_digest=model_digest))).all()
+    return _member_average_from_rows(rows)
 
 
 def member_average_vector_sync(
@@ -299,12 +323,11 @@ def member_average_vector_sync(
     model: str,
     model_digest: str,
 ) -> list[float] | None:
-    vectors: list[list[float]] = []
-    for user_id in sorted(set(user_ids)):
-        vector = personal_taste_vector_sync(session, user_id, model=model, model_digest=model_digest)
-        if vector is not None:
-            vectors.append(vector)
-    return _mean_vectors(vectors)
+    unique = sorted(set(user_ids))
+    if not unique:
+        return None
+    rows = session.execute(member_taste_embeddings_statement(unique, model=model, model_digest=model_digest)).all()
+    return _member_average_from_rows(rows)
 
 
 def blend_taste_vectors(

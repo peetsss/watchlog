@@ -631,4 +631,55 @@ describe("PlayingRoom Seen it score strip", () => {
     });
     expect(document.querySelector(".personal-score-value")).toHaveTextContent("9.5");
   });
+  it("writes only the personal entry when saving the score", async () => {
+    const onSend = vi.fn();
+    apiMocks.PUT.mockResolvedValue({
+      data: personalEntry({
+        movie: movieSummary({ id: 1, title: "Inception" }),
+        status: "watched",
+        score: 8.5,
+      }),
+      response: new Response(null, { status: 200 }),
+    } as never);
+    renderInteractiveRoom({ onSend });
+
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    const range = await screen.findByLabelText("Score for Inception");
+    fireEvent.change(range, { target: { value: "8.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save score" }));
+    await waitFor(() => expect(apiMocks.PUT).toHaveBeenCalled());
+
+    expect(onSend.mock.calls.map(([action]) => action)).toEqual(["vote"]);
+  });
+
+  it("keeps skip local and allows changing the vote while the strip is open", async () => {
+    const onSend = vi.fn();
+    renderInteractiveRoom({ onSend });
+
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByLabelText("Score for Inception");
+    fireEvent.click(screen.getByRole("button", { name: /I'm in/ }));
+    await screen.findByText(/You chose “I'm in”/);
+    await waitFor(() => expect(screen.getByRole("button", { name: /I'm in/ })).toBeEnabled());
+    expect(screen.getByRole("region", { name: "Score Inception" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    expect(onSend.mock.calls.map(([action]) => action)).toEqual(["vote", "vote"]);
+  });
+
+  it("hides the strip when a personal list refetch fails", async () => {
+    const { queryClient } = renderInteractiveRoom();
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByLabelText("Score for Inception");
+
+    apiMocks.GET.mockRejectedValue(new ApiError("list unavailable", "forbidden", 403));
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: personalKeys.list() });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    });
+  });
 });

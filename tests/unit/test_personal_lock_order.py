@@ -92,3 +92,33 @@ async def test_public_personal_writes_lock_sorted_groups_before_entry(
     assert "order by groups.id" in records[2].statement
     assert "for update of groups" in records[2].statement
     assert recomputed == group_ids
+
+
+async def test_by_tmdb_fetches_details_before_locking_user_and_movie(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    db_session.add(user)
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+    fetched_labels: list[list[str]] = []
+
+    class FetchingTmdbClient:
+        async def get_details(self, tmdb_id: int, media_type: str) -> dict[str, object]:
+            fetched_labels.append(labels(records))
+            return {"id": tmdb_id, "title": "Remote", "media_type": media_type}
+
+    entry = await personal_list.set_personal_entry_by_tmdb(
+        db_session,
+        user,
+        "movie",
+        930010,
+        "watched",
+        8,
+        FetchingTmdbClient(),
+    )
+
+    assert fetched_labels == [[]]
+    assert entry.movie.title == "Remote"
+    assert labels(records)[:2] == ["user", "movie"]

@@ -716,6 +716,18 @@ describe("SearchPage", () => {
     expect(personalListRefetch).toHaveBeenCalledOnce();
   });
 
+  it("shows one page-level error when the personal list fails in normal search", async () => {
+    personalListErrorState.current = new Error("Your list is unavailable.");
+    renderWithProviders(<SearchPage />, { route: "/search?group=group-1" });
+    await search();
+
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Your list is unavailable.");
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(personalListRefetch).toHaveBeenCalledOnce();
+  });
+
   it("deduplicates analytics and avoids a hidden toast across card and dialog adds", async () => {
     let resolveCard: ((value: unknown) => void) | undefined;
     let resolveDialog: ((value: unknown) => void) | undefined;

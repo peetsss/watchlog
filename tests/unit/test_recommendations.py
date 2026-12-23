@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -990,14 +991,33 @@ async def test_member_average_weights_members_equally(
     await db_session.flush()
 
     member_ids = await active_group_member_ids(db_session, group.id)
-    vector = await member_average_vector(
-        db_session,
-        member_ids,
-        model=test_settings.embedding_model,
-        model_digest=test_settings.embedding_model_digest,
-    )
+    embedding_queries: list[str] = []
+
+    def count_queries(
+        connection: object,
+        cursor: object,
+        statement: str,
+        parameters: object,
+        context: object,
+        executemany: bool,
+    ) -> None:
+        lowered = statement.lower()
+        if "personal_entries" in lowered and "movie_embeddings" in lowered:
+            embedding_queries.append(statement)
+
+    event.listen(db_session.bind.sync_engine, "before_cursor_execute", count_queries)
+    try:
+        vector = await member_average_vector(
+            db_session,
+            member_ids,
+            model=test_settings.embedding_model,
+            model_digest=test_settings.embedding_model_digest,
+        )
+    finally:
+        event.remove(db_session.bind.sync_engine, "before_cursor_execute", count_queries)
 
     assert member_ids == sorted([alice.id, bob.id, carol.id])
+    assert len(embedding_queries) == 1
     assert vector is not None
     assert vector[:4] == pytest.approx([0.5, 0.5, 0.0, 0.0])
 

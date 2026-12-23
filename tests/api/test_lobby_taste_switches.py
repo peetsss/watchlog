@@ -217,6 +217,32 @@ async def test_open_lobby_rejects_enabling_group_taste(
     assert non_boolean.json()["error"]["code"] == "invalid_request"
 
 
+async def test_group_lobby_creation_rejects_non_boolean_switches(
+    client: AsyncClient,
+    movie_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 1)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    headers = csrf_headers(current_csrf(client))
+
+    for body in ({"use_group_taste": "no"}, {"use_member_taste": 1}):
+        group_response = await client.post(
+            f"/api/groups/{group['id']}/lobbies",
+            json=body,
+            headers=headers,
+        )
+        general_response = await client.post(
+            "/api/lobby/",
+            json={"group_uuid": group["id"], **body},
+            headers=headers,
+        )
+        assert group_response.status_code == 422, body
+        assert group_response.json()["error"]["code"] == "invalid_request", body
+        assert general_response.status_code == 422, body
+        assert general_response.json()["error"]["code"] == "invalid_request", body
+
+
 async def test_taste_action_rebuilds_group_pool_and_broadcasts(
     client: AsyncClient,
     app: FastAPI,
@@ -542,6 +568,7 @@ async def test_taste_action_permissions_and_payload_validation(
 async def test_taste_capability_is_host_only_and_ready_only(
     client: AsyncClient,
     app: FastAPI,
+    test_database: Settings,
     movie_factory: Callable[..., int],
 ) -> None:
     insert_movies(movie_factory, 2)
@@ -561,6 +588,21 @@ async def test_taste_capability_is_host_only_and_ready_only(
     await lobby_action(client, lobby["uuid"], "start")
     playing = await lobby_state(client, lobby["uuid"])
     assert playing["capabilities"]["can_change_taste"] is False
+
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            "UPDATE lobbies SET status = 'final_round' WHERE id = %s",
+            (UUID(lobby["uuid"]),),
+        )
+    final_round = await lobby_state(client, lobby["uuid"])
+    assert final_round["capabilities"]["can_change_taste"] is False
+    rejected = await client.post(
+        f"/api/lobby/{lobby['uuid']}/taste/",
+        json={"use_member_taste": False},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "invalid_state"
 
     await lobby_action(client, lobby["uuid"], "end")
     finished = await lobby_state(client, lobby["uuid"])

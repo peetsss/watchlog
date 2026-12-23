@@ -378,23 +378,28 @@ votes, reveals or winners.
 - Row locks are taken in one order: **User → Movie → Guest → Group → Lobby →
   PersonalEntry → GuestSeenEntry**, and every multi-row set is locked in
   deterministic sorted id/UUID order. Personal-list writes (My list local/TMDB
-  set, delete and group score upsert) lock the user, then the movie (TMDB
-  imports resolve/create the movie after locking the user, then lock it),
-  discover affected active-member groups and lock them sorted, then lock/write
-  the personal entry and recompute those already-locked groups. Group
-  membership insertion locks the joining user before the group; group add-film
-  locks the adding user, resolves and locks the movie, then locks the group
-  before ensuring `want_to_watch` or recomputing. Lobby votes pre-authorize the
+  set, delete and group score upsert) lock the user, then the movie, discover
+  affected active-member groups and lock them sorted, then lock/write the
+  personal entry and recompute those already-locked groups. TMDB imports fetch
+  movie details before taking the user lock, then lock the user, get-or-create
+  the movie row and lock it, so no row lock is held across the network call.
+  Group membership insertion locks the joining user before the group; group
+  add-film fetches TMDB details before locking the adding user, then locks the
+  user, gets-or-creates and locks the movie, then locks the group before
+  ensuring `want_to_watch` or recomputing. Lobby votes pre-authorize the
   participant, playing status and hidden round before any pre-lock; an
   authorized vote then pre-locks its movie before guests, the group when
   present, and the lobby, and a member Seen it vote also pre-locks the user
   before the movie so the later personal entry write respects the order. Picks
   pre-authorize the participant and final-round status, then pre-lock their
   selected movies (bounded to the finalist count) before the lobby. Accepted
-  Seen it votes write personal entries (locking user/movie/groups then the
-  entry and recomputing locked groups) or guest seen rows (locking the guest
-  via `lock_active_guest` then the guest-seen row) after those locks, and
-  automatic no-score paths run only after their earlier locks are held. Guest
+  member Seen it votes ensure a `seen` personal entry after those locks,
+  locking/updating only the personal entry (the vote path already holds the
+  user, movie and group locks) and not recomputing group watched statuses
+  because `seen` entries never count; guest Seen it votes write the guest-seen
+  row after the guest lock via `lock_active_guest`, relying on the unique
+  constraint plus savepoint recovery for duplicate inserts. Automatic
+  no-score paths run only after their earlier locks are held. Guest
   claim locks the user, pre-locks the movies in the guest seen log, then the
   guest, re-checks the seen log under the guest lock and retries in a savepoint
   if a concurrent vote added a movie, then locks all its lobbies sorted before

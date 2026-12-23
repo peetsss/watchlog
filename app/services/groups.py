@@ -28,7 +28,11 @@ from app.services.group_reads import (
     load_groups,
 )
 from app.services.group_status import active_score_rows, recompute_watched_statuses
-from app.services.movies import get_or_create_movie
+from app.services.movies import (
+    fetch_movie_details,
+    find_movie_by_tmdb,
+    get_or_create_movie_from_details,
+)
 from app.services.recommendations import PoolConfig
 from app.services.scores import round_score
 from app.services.viewer import color_for, initials_for
@@ -119,8 +123,15 @@ async def add_film(
 ) -> GroupFilm:
     group_id = group.id
     user_id = user.id
+    if media_type not in {"movie", "series"}:
+        raise ValueError(f"Unsupported media type: {media_type}")
+    existing_movie = await find_movie_by_tmdb(db, tmdb_id, media_type)
+    details = None if existing_movie is not None else await fetch_movie_details(client, tmdb_id, media_type)
     await locks.lock_user(db, user_id)
-    movie = await get_or_create_movie(db, tmdb_id, media_type, client)
+    movie = existing_movie
+    if movie is None:
+        assert details is not None
+        movie = await get_or_create_movie_from_details(db, tmdb_id, media_type, details)
     await locks.lock_movie(db, movie.id)
     await group_access.lock(db, group_id)
     existing = await db.scalar(

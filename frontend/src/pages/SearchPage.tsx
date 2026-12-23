@@ -15,6 +15,7 @@ import { cx } from "../lib/cx";
 import { resolveTargetGroupId } from "../lib/group-selection";
 import { priorityPosterLimit } from "../lib/media-policy";
 import { ROUTE_METADATA } from "../lib/page-metadata";
+import { personalListErrorMessage } from "../lib/personal-actions";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { usePageMetadata } from "../lib/usePageMetadata";
 import { useToast } from "../state/Toast";
@@ -173,9 +174,9 @@ export function SearchPage() {
   };
 
   const searchError = search.error instanceof ApiError ? search.error : null;
-  const personalListError = personalListQuery.isError
-    ? personalListQuery.error?.message || "Couldn't load your list. Try again."
-    : null;
+  const personalListError = personalListErrorMessage(
+    personalListQuery.isError ? personalListQuery.error : null,
+  );
 
   return (
     <div className={cx("page-inner search-page", fromList && "is-list-mode")}>
@@ -291,7 +292,7 @@ export function SearchPage() {
         </p>
       ) : null}
 
-      {fromList && personalListError ? (
+      {personalListError ? (
         <div className="search-personal-error" role="alert">
           <p className="field-error">{personalListError}</p>
           <button
@@ -435,6 +436,7 @@ export function SearchPage() {
                           movie={personalMovie}
                           onWantAdded={() => handleCardAdded(movie, eventPosition)}
                           onStatusCommitted={(status) => handleStatusCommitted(movie.key, status)}
+                          suppressListError
                         />
                       </>
                     )}
