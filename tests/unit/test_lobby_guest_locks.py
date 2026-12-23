@@ -16,6 +16,7 @@ from app.services.identity import Viewer
 from app.services.lobby_actions import perform_action
 from app.services.lobby_lifecycle import create_lobby, restart_lobby
 from app.services.lobby_unit import LobbyUnit
+from app.services.recommendations import PoolConfig
 from app.services.viewer_session import lock_active_guest
 
 
@@ -28,7 +29,7 @@ async def test_create_lobby_accepts_an_active_guest_host(db_session: AsyncSessio
     db_session.add(guest)
     await db_session.commit()
 
-    lobby = await create_lobby(db_session, Viewer.for_guest(guest))
+    lobby = await create_lobby(db_session, Viewer.for_guest(guest), pool_config=PoolConfig())
 
     assert lobby.type == "open"
     seats = list(await db_session.scalars(select(LobbyParticipant).where(LobbyParticipant.lobby_id == lobby.id)))
@@ -46,7 +47,7 @@ async def test_create_lobby_rejects_a_claimed_guest_host(db_session: AsyncSessio
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await create_lobby(db_session, viewer)
+        await create_lobby(db_session, viewer, pool_config=PoolConfig())
 
 
 async def test_create_lobby_rejects_an_expired_guest_host(db_session: AsyncSession) -> None:
@@ -58,7 +59,7 @@ async def test_create_lobby_rejects_an_expired_guest_host(db_session: AsyncSessi
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await create_lobby(db_session, viewer)
+        await create_lobby(db_session, viewer, pool_config=PoolConfig())
 
 
 async def test_create_lobby_rejects_an_inactive_guest_override(db_session: AsyncSession) -> None:
@@ -76,6 +77,7 @@ async def test_create_lobby_rejects_an_inactive_guest_override(db_session: Async
             db_session,
             Viewer.for_user(host),
             participants_override=(viewer,),
+            pool_config=PoolConfig(),
         )
 
     assert await db_session.scalar(select(func.count()).select_from(Lobby)) == lobbies_before
@@ -103,7 +105,7 @@ async def test_restart_open_lobby_copies_only_active_guests(db_session: AsyncSes
     async def publisher(event: object) -> None:
         published.append(event)
 
-    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host))
+    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_guest(host), pool_config=PoolConfig())
     new_lobby = outcome.lobby
     unit = LobbyUnit(db_session, publisher)
     unit.record(outcome)
@@ -140,7 +142,7 @@ async def test_restart_publishes_after_the_successor_is_committed(db_session: As
         assert isinstance(event, LobbyRestarted)
         committed.append(await db_session.get(Lobby, event.new_lobby_id) is not None)
 
-    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_user(host), pool_config=PoolConfig())
     unit = LobbyUnit(db_session, publisher)
     unit.record(outcome)
     await unit.commit_and_publish()
@@ -164,7 +166,7 @@ async def test_restart_open_lobby_excludes_inactive_members(db_session: AsyncSes
     lobby.host_participant_id = seats[0].id
     await db_session.commit()
 
-    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+    outcome = await restart_lobby(db_session, lobby.id, Viewer.for_user(host), pool_config=PoolConfig())
     new_lobby = outcome.lobby
 
     new_seats = list(
@@ -184,7 +186,7 @@ async def test_lock_active_guest_refreshes_a_stale_identity_map(db_session: Asyn
 
     sessionmaker = async_sessionmaker(db_session.bind, expire_on_commit=False)
     async with sessionmaker() as other:
-        await claim_guest(other, guest.id, user)
+        await claim_guest(other, guest.id, user, pool_config=PoolConfig())
         await other.commit()
 
     assert await lock_active_guest(db_session, guest.id) is None
@@ -275,7 +277,7 @@ async def test_expired_guest_cannot_restart(db_session: AsyncSession) -> None:
     await db_session.commit()
 
     with pytest.raises(NotJoinableError):
-        await restart_lobby(db_session, lobby.id, viewer)
+        await restart_lobby(db_session, lobby.id, viewer, pool_config=PoolConfig())
 
 
 async def test_expired_guest_is_rejected_before_a_missing_lobby(db_session: AsyncSession) -> None:

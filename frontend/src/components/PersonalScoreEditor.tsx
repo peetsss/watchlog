@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { ApiError } from "../lib/api";
 import { Button } from "./Button";
 import "./personal.css";
@@ -21,6 +21,10 @@ export function PersonalScoreEditor({
   const [value, setValue] = useState(initialScore);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setValue(initialScore);
+  }, [initialScore]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();

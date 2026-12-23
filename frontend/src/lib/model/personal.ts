@@ -58,3 +58,20 @@ export function personalEntryTarget(target: PersonalMovieTarget): PersonalEntryT
   }
   return null;
 }
+
+export type PersonalWantAction = "add" | "active" | "move";
+export type PersonalSeenAction = "mark" | "active" | "clear";
+export type PersonalScoreAction = "score" | "edit";
+
+export type PersonalStatusActions = {
+  want: PersonalWantAction;
+  seen: PersonalSeenAction;
+  score: PersonalScoreAction;
+};
+
+export function personalStatusActions(status: PersonalStatus | null): PersonalStatusActions {
+  if (status === "watched") return { want: "move", seen: "clear", score: "edit" };
+  if (status === "seen") return { want: "move", seen: "active", score: "score" };
+  if (status === "want_to_watch") return { want: "active", seen: "mark", score: "score" };
+  return { want: "add", seen: "mark", score: "score" };
+}

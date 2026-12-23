@@ -93,14 +93,14 @@ async def test_idea_pool_caps_title_matches_at_twenty(db_session: AsyncSession) 
         [[("title", f"Title {participant * 3 + offset:02d}") for offset in range(3)] for participant in range(7)],
     )
 
-    selection = await select_idea_pool(db_session, lobby)
+    selection = await select_idea_pool(db_session, lobby, pool_config=PoolConfig())
 
     assert selection is not None
     assert len(selection.movie_ids) == rules.POOL_SIZE
     assert set(selection.movie_ids[:20]) <= {movie.id for movie in title_movies}
     assert len(set(selection.movie_ids[:20])) == 20
     assert selection.movie_ids[20:] == [movie.id for movie in fillers[:5]]
-    again = await select_idea_pool(db_session, lobby)
+    again = await select_idea_pool(db_session, lobby, pool_config=PoolConfig())
     assert again is not None
     assert again.movie_ids == selection.movie_ids
 
@@ -121,7 +121,7 @@ async def test_idea_pool_guarantees_minority_seat_over_three_slots(db_session: A
         [[("genre", "Action")] for _ in range(4)] + [[("genre", "Western")]],
     )
 
-    selection = await select_idea_pool(db_session, lobby, size=8)
+    selection = await select_idea_pool(db_session, lobby, size=8, pool_config=PoolConfig())
 
     assert selection is not None
     assert len(selection.movie_ids) == 8
@@ -151,7 +151,7 @@ async def test_ideas_more_than_seats_guarantee_top_weighted_ideas(db_session: As
         ],
     )
 
-    selection = await select_idea_pool(db_session, lobby, size=7)
+    selection = await select_idea_pool(db_session, lobby, size=7, pool_config=PoolConfig())
 
     assert selection is not None
     assert len(selection.movie_ids) == 7
@@ -180,7 +180,7 @@ async def test_cross_genre_credits_leave_weighted_extra_seats(db_session: AsyncS
         ],
     )
 
-    selection = await select_idea_pool(db_session, lobby)
+    selection = await select_idea_pool(db_session, lobby, pool_config=PoolConfig())
 
     assert selection is not None
     assert len(selection.movie_ids) == rules.POOL_SIZE
@@ -205,7 +205,7 @@ async def test_genre_and_decade_overlap_uses_release_year(db_session: AsyncSessi
     await db_session.flush()
     lobby = await _idea_lobby(db_session, [[("genre", "Action"), ("decade", "1990s")]])
 
-    selection = await select_idea_pool(db_session, lobby)
+    selection = await select_idea_pool(db_session, lobby, pool_config=PoolConfig())
 
     assert selection is not None
     assert selection.movie_ids[0] == both.id
@@ -246,9 +246,9 @@ async def test_idea_order_shuffle_depends_on_lobby_id(db_session: AsyncSession) 
         lobby_id=UUID("adcc33f9-c99c-5d46-b802-ed13b450bf32"),
     )
 
-    first = await select_idea_pool(db_session, first_lobby)
-    again = await select_idea_pool(db_session, first_lobby)
-    second = await select_idea_pool(db_session, second_lobby)
+    first = await select_idea_pool(db_session, first_lobby, pool_config=PoolConfig())
+    again = await select_idea_pool(db_session, first_lobby, pool_config=PoolConfig())
+    second = await select_idea_pool(db_session, second_lobby, pool_config=PoolConfig())
 
     assert first is not None
     assert again is not None
@@ -275,8 +275,8 @@ async def test_title_order_shuffle_depends_on_lobby_id(db_session: AsyncSession)
         lobby_id=UUID("476f8668-58c2-588b-96ab-3cb1139d186c"),
     )
 
-    first = await select_idea_pool(db_session, first_lobby)
-    second = await select_idea_pool(db_session, second_lobby)
+    first = await select_idea_pool(db_session, first_lobby, pool_config=PoolConfig())
+    second = await select_idea_pool(db_session, second_lobby, pool_config=PoolConfig())
 
     assert first is not None
     assert second is not None
@@ -297,7 +297,7 @@ async def test_idea_pool_size_six_uses_one_idea_slot(db_session: AsyncSession) -
     await db_session.flush()
     lobby = await _idea_lobby(db_session, [[("decade", "1990s")]])
 
-    selection = await select_idea_pool(db_session, lobby, size=6)
+    selection = await select_idea_pool(db_session, lobby, size=6, pool_config=PoolConfig())
 
     assert selection is not None
     assert selection.movie_ids == [matches[1].id, *[movie.id for movie in fillers]]
@@ -312,7 +312,7 @@ async def test_idea_pool_small_size_uses_only_normal_fill(db_session: AsyncSessi
     await db_session.flush()
     lobby = await _idea_lobby(db_session, [[("decade", "1990s")]])
 
-    selection = await select_idea_pool(db_session, lobby, size=5)
+    selection = await select_idea_pool(db_session, lobby, size=5, pool_config=PoolConfig())
 
     assert selection is not None
     assert selection.movie_ids == [movie.id for movie in fillers]
@@ -334,7 +334,7 @@ async def test_normal_pool_excludes_adult_and_watched_group_films(db_session: As
     )
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session, group_id=group.id, size=10)
+    selection = await select_normal_pool(db_session, group_id=group.id, size=10, pool_config=PoolConfig())
 
     assert selection.movie_ids == [kept.id]
     assert selection.strategy == rules.POOL_POPULAR
@@ -346,7 +346,7 @@ async def test_normal_pool_respects_the_size_limit(db_session: AsyncSession) -> 
     )
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session, size=3)
+    selection = await select_normal_pool(db_session, size=3, pool_config=PoolConfig())
 
     assert len(selection.movie_ids) == 3
 
@@ -355,7 +355,7 @@ async def test_normal_pool_returns_empty_when_no_eligible_movies(db_session: Asy
     db_session.add(Movie(tmdb_id=200, title="Adult only", media_type="movie", adult=True))
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session)
+    selection = await select_normal_pool(db_session, pool_config=PoolConfig())
 
     assert selection.movie_ids == []
 
@@ -366,7 +366,7 @@ async def test_normal_pool_uses_the_default_size(db_session: AsyncSession) -> No
     )
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session)
+    selection = await select_normal_pool(db_session, pool_config=PoolConfig())
 
     assert len(selection.movie_ids) == rules.POOL_SIZE
 
@@ -374,7 +374,7 @@ async def test_normal_pool_uses_the_default_size(db_session: AsyncSession) -> No
 @pytest.mark.parametrize("size", [0, -1])
 async def test_normal_pool_requires_a_positive_size(db_session: AsyncSession, size: int) -> None:
     with pytest.raises(ValueError, match="at least 1"):
-        await select_normal_pool(db_session, size=size)
+        await select_normal_pool(db_session, size=size, pool_config=PoolConfig())
 
 
 def _tier_movie(
@@ -487,7 +487,7 @@ async def test_popular_pool_without_the_tier_flag_keeps_the_previous_behaviour(
     db_session.add_all([series, movie])
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session, size=2)
+    selection = await select_normal_pool(db_session, size=2, pool_config=PoolConfig())
 
     assert set(selection.movie_ids) == {series.id, movie.id}
 
@@ -538,6 +538,6 @@ async def test_group_pool_falls_back_to_popular_without_an_embedding_model(
     db_session.add(Movie(tmdb_id=400, title="Film", media_type="movie", adult=False))
     await db_session.flush()
 
-    selection = await select_normal_pool(db_session, group_id=group.id)
+    selection = await select_normal_pool(db_session, group_id=group.id, pool_config=PoolConfig())
 
     assert selection.strategy == rules.POOL_POPULAR

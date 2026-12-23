@@ -374,9 +374,9 @@ async def add_participant(
     lobby: Lobby,
     viewer: Viewer,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> SaveOutcome:
-    config = pool_config or PoolConfig()
+    config = pool_config
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
     db.add(
@@ -431,9 +431,9 @@ async def remove_participants(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> SaveOutcome:
-    config = pool_config or PoolConfig()
+    config = pool_config
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
     before = await load_game(db, lobby, before_participants)

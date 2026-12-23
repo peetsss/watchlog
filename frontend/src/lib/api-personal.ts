@@ -57,10 +57,11 @@ async function deletePersonalEntry(movieId: number): Promise<void> {
   );
 }
 
-export function usePersonalList() {
+export function usePersonalList(enabled = true) {
   return useQuery({
     queryKey: personalKeys.list(),
     queryFn: fetchPersonalList,
+    enabled,
     staleTime: 15_000,
     retry: retryUnlessDenied,
   });

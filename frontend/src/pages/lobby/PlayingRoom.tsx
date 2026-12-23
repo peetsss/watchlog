@@ -54,9 +54,11 @@ export function PlayingRoom({
   onOpenFilm: (movieId: number, trigger?: HTMLElement | null) => void;
 }) {
   const movie = lobby.currentMovie;
+  const viewerPlayer = lobby.players.find((player) => player.id === lobby.viewerId);
+  const viewerIsMember = viewerPlayer !== undefined && !viewerPlayer.isGuest;
   const movieDetail = useMovieDetail(movie?.id ?? null);
   const queryClient = useQueryClient();
-  const personalList = usePersonalList();
+  const personalList = usePersonalList(viewerIsMember);
   const setEntry = useSetPersonalEntry();
   const overlayOpen = useOverlayOpen();
   const votingRef = useRef(false);
@@ -69,8 +71,6 @@ export function PlayingRoom({
   const scoreMovieKey = `${lobby.poolIndex}:${movie?.id ?? ""}`;
   const scoreMovieKeyRef = useRef(scoreMovieKey);
   const [scoreMovieId, setScoreMovieId] = useState<number | null>(null);
-  const viewerPlayer = lobby.players.find((player) => player.id === lobby.viewerId);
-  const viewerIsMember = viewerPlayer !== undefined && !viewerPlayer.isGuest;
 
   useEffect(() => {
     sendRef.current = send;
@@ -198,14 +198,15 @@ export function PlayingRoom({
     }
     void send("next-round");
   };
-  const showScoreStrip = viewerIsMember && !reveal && scoreMovieId === movie.id;
-  const existingEntry = movie
-    ? findPersonalEntry(personalList.data, {
-        movieId: movie.id,
-        tmdbId: movie.tmdbId,
-        mediaType: movie.mediaType,
-      })
-    : null;
+  const personalListSettled =
+    personalList.isSuccess && !personalList.isFetching && !personalList.isRefetchError;
+  const showScoreStrip =
+    viewerIsMember && !reveal && scoreMovieId === movie.id && personalListSettled;
+  const existingEntry = findPersonalEntry(personalList.data, {
+    movieId: movie.id,
+    tmdbId: movie.tmdbId,
+    mediaType: movie.mediaType,
+  });
   const suggestedScore =
     existingEntry?.status === "watched" && existingEntry.score !== null ? existingEntry.score : 8;
   const saveScore = async (score: number) => {

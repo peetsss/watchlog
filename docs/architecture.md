@@ -233,9 +233,11 @@ votes, reveals or winners.
   expired-guest cleanup — also rebuild a ready open room after seat removal
   with the same selection rules (remaining seated active members, Players'
   taste switch, always-on seen/watched exclusions, on-demand taste vectors)
-  using the configured `PoolConfig` (embedding model/digest and pool options);
-  synchronous rebuild entry points resolve it from settings when omitted while
-  still honouring explicit model/digest/options. Deleted lobbies are unchanged,
+  using an explicit `PoolConfig` (embedding model/digest and pool options)
+  resolved from settings at the HTTP and worker entry points. Every synchronous
+  and asynchronous pool/rebuild service seam requires that `PoolConfig`; none
+  resolves settings itself or falls back to an empty configuration. Deleted
+  lobbies are unchanged,
   guests contribute nothing, and account deletion removes seats before its
   personal-entry deletion so the rebuild sees the post-removal seat set.
   Personal-list edits made outside the room do not trigger a live rebuild;
@@ -305,10 +307,11 @@ votes, reveals or winners.
   write nothing, changing a vote away from Seen it keeps the entry, and the
   vote response and `LobbyState` shape stay unchanged. The SPA shows a signed-in
   member a skippable inline 1–10 score strip on the current movie after the
-  accepted vote; an existing `watched` score is prefilled so saving an unchanged
-  slider cannot overwrite it. Submitting writes `watched` plus score, skipping
-  leaves the entry as is, and it closes on skip, submit, reveal or movie change.
-  A vote that reveals the round suppresses the score strip because the room is
+  accepted vote; it opens only once the member's personal list has loaded and
+  prefills an existing `watched` score so saving an unchanged slider cannot
+  overwrite it. Submitting writes `watched` plus score, skipping leaves the
+  entry as is, and it closes on skip, submit, reveal or movie change. A vote
+  that reveals the round suppresses the score strip because the room is
   auto-advancing.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
   finalists or an exhausted pool enters the final round; no finalists finishes

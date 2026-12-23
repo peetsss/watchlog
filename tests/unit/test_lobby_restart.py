@@ -157,7 +157,7 @@ async def test_restart_rejects_a_non_host(db_session: AsyncSession) -> None:
     lobbies_before = await _lobby_count(db_session)
 
     with pytest.raises(NotHostError):
-        await restart_lobby(db_session, lobby.id, Viewer.for_user(other))
+        await restart_lobby(db_session, lobby.id, Viewer.for_user(other), pool_config=PoolConfig())
 
     assert await _lobby_count(db_session) == lobbies_before
 
@@ -167,7 +167,7 @@ async def test_restart_rejects_a_lobby_that_is_not_finished(db_session: AsyncSes
     lobbies_before = await _lobby_count(db_session)
 
     with pytest.raises(InvalidStateError):
-        await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+        await restart_lobby(db_session, lobby.id, Viewer.for_user(host), pool_config=PoolConfig())
 
     assert await _lobby_count(db_session) == lobbies_before
 
@@ -190,7 +190,7 @@ async def test_restart_revalidates_after_taking_the_locks(
     monkeypatch.setattr(lobby_lifecycle, "_require_restartable", spy)
 
     with pytest.raises(InvalidStateError, match="under the lock"):
-        await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+        await restart_lobby(db_session, lobby.id, Viewer.for_user(host), pool_config=PoolConfig())
 
     assert calls == ["checked", "checked"]
     assert await _lobby_count(db_session) == lobbies_before
@@ -213,4 +213,4 @@ async def test_restart_rejects_before_taking_group_locks(
     monkeypatch.setattr("app.services.lobby_lifecycle.group_access.lock", fail_lock)
 
     with pytest.raises(NotHostError):
-        await restart_lobby(db_session, lobby.id, Viewer.for_user(other))
+        await restart_lobby(db_session, lobby.id, Viewer.for_user(other), pool_config=PoolConfig())

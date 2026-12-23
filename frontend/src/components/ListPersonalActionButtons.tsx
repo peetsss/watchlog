@@ -1,6 +1,6 @@
 import { Bookmark, Eye, Loader2, Star } from "lucide-react";
 import { cx } from "../lib/cx";
-import type { PersonalStatus } from "../lib/model/personal";
+import { type PersonalStatus, personalStatusActions } from "../lib/model/personal";
 
 export function ListPersonalActionButtons({
   title,
@@ -27,6 +27,7 @@ export function ListPersonalActionButtons({
   onSeen: () => void;
   onOpenScore: () => void;
 }) {
+  const actions = personalStatusActions(status);
   const markSeenButton = (
     <button
       type="button"
@@ -49,7 +50,11 @@ export function ListPersonalActionButtons({
     </button>
   );
 
-  const scoreButton = (className: string, label: string, text: string) => (
+  const scoreButton = (
+    className: string,
+    label: string,
+    text = actions.score === "edit" ? "Edit score" : "Score",
+  ) => (
     <button
       type="button"
       className={cx("personal-action", className)}
@@ -63,7 +68,7 @@ export function ListPersonalActionButtons({
     </button>
   );
 
-  if (status === null) {
+  if (actions.want === "add") {
     return (
       <>
         <button
@@ -92,7 +97,7 @@ export function ListPersonalActionButtons({
     );
   }
 
-  if (status === "want_to_watch") {
+  if (actions.want === "active") {
     return (
       <>
         <button
@@ -111,7 +116,7 @@ export function ListPersonalActionButtons({
     );
   }
 
-  if (status === "seen") {
+  if (actions.seen === "active") {
     return (
       <>
         <span className="personal-status-chip is-seen">
@@ -130,7 +135,7 @@ export function ListPersonalActionButtons({
         <span>Watched</span>
         {watchedScore !== null ? <strong>{watchedScore.toFixed(1)}</strong> : null}
       </span>
-      {scoreButton("is-primary", scoreLabel, "Edit score")}
+      {scoreButton("is-primary", scoreLabel)}
     </>
   );
 }

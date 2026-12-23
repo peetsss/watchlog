@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 
+import psycopg
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
@@ -9,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_tmdb_client
+from app.core.config import Settings
 from app.models.movie import Movie
 from app.models.personal import PersonalEntry
 from app.models.user import User
@@ -20,6 +22,7 @@ from tests.api.helpers import (
     new_client,
     register_member,
 )
+from tests.conftest import _database_url
 
 MOVIE_DETAILS: dict[str, object] = {
     "id": 438631,
@@ -582,3 +585,55 @@ async def test_personal_entry_is_unique_per_member_and_movie_and_cascades(
 
     count = await db_session.scalar(select(func.count()).select_from(PersonalEntry))
     assert count == 0
+
+
+async def test_personal_write_outside_group_membership_leaves_group_untouched(
+    client: AsyncClient,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    movie_id = movie_factory(tmdb_id=993001, title="Club film", media_type="movie")
+    await register_member(client, "alice")
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        group_id = connection.execute(
+            "INSERT INTO groups (id, name) VALUES (gen_random_uuid(), %s) RETURNING id", ("Club",)
+        ).fetchone()[0]
+        member_ids = [
+            connection.execute(
+                "INSERT INTO users (username, password_hash) VALUES (%s, 'unused') RETURNING id",
+                (username,),
+            ).fetchone()[0]
+            for username in ("bob", "carol")
+        ]
+        for member_id in member_ids:
+            connection.execute(
+                "INSERT INTO group_memberships (group_id, user_id) VALUES (%s, %s)",
+                (group_id, member_id),
+            )
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group_id, movie_id),
+        )
+        connection.execute(
+            "INSERT INTO personal_entries (user_id, movie_id, status, score) VALUES (%s, %s, 'watched', 8)",
+            (member_ids[1], movie_id),
+        )
+
+    response = await client.put(
+        f"/api/me/list/{movie_id}",
+        json={"status": "watched", "score": 9},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert response.status_code == 200
+    delete = await client.delete(
+        f"/api/me/list/{movie_id}",
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert delete.status_code == 204
+
+    with psycopg.connect(_database_url(test_database)) as connection:
+        status = connection.execute(
+            "SELECT status FROM group_movies WHERE group_id = %s AND movie_id = %s",
+            (group_id, movie_id),
+        ).fetchone()[0]
+    assert status == "up_next"

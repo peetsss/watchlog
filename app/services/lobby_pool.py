@@ -37,14 +37,14 @@ async def select_normal_pool(
     group_id: UUID | None = None,
     seated_member_ids: Collection[int] = (),
     size: int = rules.POOL_SIZE,
-    pool_config: recommendations.PoolConfig | None = None,
+    pool_config: recommendations.PoolConfig,
     exclude_movie_ids: Collection[int] = (),
     use_group_taste: bool = True,
     use_member_taste: bool = True,
 ) -> recommendations.PoolSelection:
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    config = pool_config or recommendations.PoolConfig()
+    config = pool_config
     if group_id is None:
         return await db.run_sync(
             lambda session: select_open_pool_sync(
@@ -102,9 +102,9 @@ async def select_lobby_pool(
     *,
     participants: Sequence[LobbyParticipant] | None = None,
     size: int = rules.POOL_SIZE,
-    pool_config: recommendations.PoolConfig | None = None,
+    pool_config: recommendations.PoolConfig,
 ) -> recommendations.PoolSelection:
-    config = pool_config or recommendations.PoolConfig()
+    config = pool_config
     if lobby.group_id is not None:
         return await select_normal_pool(
             db,
@@ -132,11 +132,11 @@ async def rebuild_open_lobby_pool(
     lobby: Lobby,
     participants: Sequence[LobbyParticipant],
     *,
-    pool_config: recommendations.PoolConfig | None = None,
+    pool_config: recommendations.PoolConfig,
 ) -> recommendations.PoolSelection | None:
     if lobby.type != rules.OPEN_LOBBY or lobby.status != rules.READY:
         return None
-    config = pool_config or recommendations.PoolConfig()
+    config = pool_config
     selection = await select_lobby_pool(
         db,
         lobby,
@@ -329,7 +329,7 @@ async def select_idea_pool(
     db: AsyncSession,
     lobby: Lobby,
     *,
-    pool_config: recommendations.PoolConfig | None = None,
+    pool_config: recommendations.PoolConfig,
     size: int = rules.POOL_SIZE,
 ) -> recommendations.PoolSelection | None:
     ideas = list(
@@ -343,7 +343,7 @@ async def select_idea_pool(
         return None
     if size < 1:
         raise ValueError(f"Pool size must be at least 1, got {size}")
-    config = pool_config or recommendations.PoolConfig()
+    config = pool_config
 
     if lobby.group_id is not None:
         excluded = await recommendations.group_lobby_excluded_movie_ids(db, lobby.group_id)

@@ -80,7 +80,7 @@ async def perform_removal(
     *,
     spec: action_specs.LobbyActionSpec,
     reason: str,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> SaveOutcome:
     locked = await LockedLobby.open(db, lobby_id, viewer)
     lobby = locked.lobby
@@ -89,5 +89,5 @@ async def perform_removal(
     if participant.id == lobby.host_participant_id:
         raise NotAMemberError("The host cannot leave the room.")
     require_status(lobby, *spec.statuses)
-    config = pool_config or PoolConfig()
+    config = pool_config
     return await remove_participants(db, lobby, {participant.id}, reason, pool_config=config)

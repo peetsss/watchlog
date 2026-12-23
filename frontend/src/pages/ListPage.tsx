@@ -37,6 +37,7 @@ import {
   type PersonalMovieTarget,
   type PersonalStatus,
   personalEntryTarget,
+  personalStatusActions,
 } from "../lib/model/personal";
 import { ROUTE_METADATA } from "../lib/page-metadata";
 import { usePageMetadata } from "../lib/usePageMetadata";
@@ -87,7 +88,8 @@ function PersonalEntryCard({
   onRemove: () => void;
 }) {
   const title = entry.movie.title;
-  const watched = entry.status === "watched";
+  const actions = personalStatusActions(entry.status);
+  const watched = actions.score === "edit";
   const score = entry.score;
   const locked = disabled || editingScore;
   const badge = PERSONAL_STATUS_BADGE[entry.status];
@@ -154,7 +156,7 @@ function PersonalEntryCard({
         ) : null}
 
         <div className="personal-card-actions reels-actions">
-          {entry.status === "want_to_watch" ? (
+          {actions.want === "active" ? (
             <>
               <button
                 type="button"
@@ -180,7 +182,7 @@ function PersonalEntryCard({
             </>
           ) : null}
 
-          {entry.status === "seen" ? (
+          {actions.seen === "active" ? (
             <>
               <button
                 type="button"

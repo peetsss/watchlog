@@ -55,7 +55,7 @@ def _gate_personal_lock_groups(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio
 
     async def gated(db: AsyncSession, group_ids: list[UUID]) -> list[UUID]:
         ready.set()
-        await release.wait()
+        await asyncio.wait_for(release.wait(), timeout=5)
         return await original(db, group_ids)
 
     monkeypatch.setattr(personal_list, "lock_groups", gated)
@@ -166,7 +166,7 @@ async def test_personal_write_serializes_with_concurrent_join(
     await db_session.commit()
     ready, release = _gate_personal_lock_groups(monkeypatch)
     task = asyncio.create_task(personal_list.set_personal_entry(db_session, alice, movie.id, "watched", 8))
-    await ready.wait()
+    await asyncio.wait_for(ready.wait(), timeout=5)
     async with app.state.sessionmaker() as other:
         await other.execute(text("SET LOCAL lock_timeout = '100ms'"))
         with pytest.raises(DBAPIError):
@@ -208,7 +208,7 @@ async def test_personal_write_serializes_with_concurrent_add_film(
     await db_session.commit()
     ready, release = _gate_personal_lock_groups(monkeypatch)
     task = asyncio.create_task(personal_list.set_personal_entry(db_session, alice, movie.id, "watched", 8))
-    await ready.wait()
+    await asyncio.wait_for(ready.wait(), timeout=5)
     async with app.state.sessionmaker() as other:
         await other.execute(text("SET LOCAL lock_timeout = '100ms'"))
         with pytest.raises(DBAPIError):

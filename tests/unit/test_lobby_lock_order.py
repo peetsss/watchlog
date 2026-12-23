@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.domain.lobby import rules
-from app.domain.lobby.exceptions import InvalidStateError
+from app.domain.lobby.exceptions import InvalidStateError, NotAMemberError
 from app.models.group import Group, GroupMembership
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
@@ -19,6 +19,7 @@ from app.services.identity import Viewer
 from app.services.lobby_actions import perform_action
 from app.services.lobby_lifecycle import restart_lobby
 from app.services.lobby_membership import join_lobby
+from app.services.recommendations import PoolConfig
 from tests.unit.lock_order import labels, record_async_locks
 
 
@@ -79,7 +80,7 @@ async def test_finalize_locks_sorted_movies_before_group_and_lobby(
     assert set(records[1].params) == {earlier.id, later.id}
 
 
-async def test_finalize_locks_playing_pool_before_group_and_lobby(
+async def test_finalize_rejects_playing_without_prelocking(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -96,8 +97,71 @@ async def test_finalize_locks_playing_pool_before_group_and_lobby(
     with pytest.raises(InvalidStateError):
         await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
 
-    assert labels(records) == ["user", "movie", "group", "lobby"]
-    assert set(records[1].params) == {earlier.id, later.id}
+    assert labels(records) == []
+
+
+async def test_pick_locks_movie_before_lobby(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, lobby = await add_group_lobby(db_session, status="final_round")
+    movie = Movie(tmdb_id=8213, title="Finalist", media_type="movie")
+    db_session.add(movie)
+    await db_session.flush()
+    lobby.finalists = [movie.id]
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+
+    await perform_action(db_session, lobby.id, Viewer.for_user(host), "pick", {"movie_ids": [movie.id]})
+
+    assert labels(records) == ["movie", "lobby"]
+
+
+async def test_taste_locks_group_before_lobby(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    test_settings: Settings,
+) -> None:
+    host, lobby = await add_group_lobby(db_session, status="ready")
+    records = record_async_locks(db_session, monkeypatch)
+
+    await perform_action(
+        db_session,
+        lobby.id,
+        Viewer.for_user(host),
+        "taste",
+        {"use_group_taste": True, "use_member_taste": True},
+        settings=test_settings,
+    )
+
+    assert labels(records) == ["group", "lobby"]
+
+
+async def test_non_participant_pick_and_finalize_take_no_locks(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, lobby = await add_group_lobby(db_session, status="final_round")
+    outsider = User(username="outsider", password_hash="unused")
+    movie = Movie(tmdb_id=8214, title="Finalist", media_type="movie")
+    db_session.add_all([outsider, movie])
+    await db_session.flush()
+    lobby.finalists = [movie.id]
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+
+    with pytest.raises(NotAMemberError):
+        await perform_action(
+            db_session,
+            lobby.id,
+            Viewer.for_user(outsider),
+            "pick",
+            {"movie_ids": [movie.id]},
+        )
+    with pytest.raises(NotAMemberError):
+        await perform_action(db_session, lobby.id, Viewer.for_user(outsider), "finalize", {})
+
+    assert labels(records) == []
 
 
 async def test_finalize_rejects_ready_without_locking_lobby_rows(
@@ -125,7 +189,7 @@ async def test_join_locks_group_before_lobby(
     await db_session.commit()
     records = record_async_locks(db_session, monkeypatch)
 
-    await join_lobby(db_session, lobby.id, Viewer.for_user(joiner))
+    await join_lobby(db_session, lobby.id, Viewer.for_user(joiner), pool_config=PoolConfig())
 
     assert labels(records) == ["group", "lobby"]
 
@@ -260,7 +324,7 @@ async def test_guest_claim_locks_guest_then_sorted_lobbies_then_personal_entry(
     db_session.add(GuestSeenEntry(guest_id=guest.id, movie_id=movie.id))
     await db_session.commit()
     records = record_async_locks(db_session, monkeypatch)
-    claimed, _ = await claim_guest(db_session, guest.id, user)
+    claimed, _ = await claim_guest(db_session, guest.id, user, pool_config=PoolConfig())
 
     assert claimed is not None
     assert labels(records) == ["user", "movie", "guest", "lobby", "personal", "guest_seen"]
@@ -303,7 +367,7 @@ async def test_restart_open_lobby_locks_sorted_guests_before_old_lobby(
     await db_session.commit()
     records = record_async_locks(db_session, monkeypatch)
 
-    await restart_lobby(db_session, old.id, Viewer.for_user(host))
+    await restart_lobby(db_session, old.id, Viewer.for_user(host), pool_config=PoolConfig())
 
     assert labels(records) == ["guest", "guest", "lobby"]
     guest_locks = [record for record in records if record.label == "guest"]
@@ -350,7 +414,7 @@ async def test_group_leave_locks_group_before_sorted_lobbies(
     await db_session.commit()
     records = record_async_locks(db_session, monkeypatch)
 
-    await groups.leave_group(db_session, group, member)
+    await groups.leave_group(db_session, group, member, pool_config=PoolConfig())
 
     assert labels(records) == ["group", "lobby"]
     assert any(record.label == "lobby" and "order by lobbies.id" in record.statement for record in records)

@@ -16,7 +16,7 @@ async def join_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> SaveOutcome:
     locked = await LockedLobby.open(db, lobby_id, viewer)
     lobby = locked.lobby
@@ -35,5 +35,5 @@ async def join_lobby(
     ):
         raise NotJoinableError("That display name is taken in this room")
 
-    config = pool_config or PoolConfig()
+    config = pool_config
     return await add_participant(db, lobby, viewer, pool_config=config)

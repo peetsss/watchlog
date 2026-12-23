@@ -96,18 +96,87 @@ async def test_group_lobby_creation_accepts_switches_on_both_endpoints(
     assert _switches(second) == (True, False)
 
 
-async def test_group_lobby_restart_carries_switches(
+@pytest.mark.parametrize(
+    ("flags", "expected_switches", "expected_strategy"),
+    [
+        ({"use_group_taste": True, "use_member_taste": False}, (True, False), "taste"),
+        ({"use_group_taste": False, "use_member_taste": True}, (False, True), "taste"),
+        ({"use_group_taste": False, "use_member_taste": False}, (False, False), "popular"),
+    ],
+)
+async def test_group_lobby_creation_switches_select_pool(
     client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
     movie_factory: Callable[..., int],
+    flags: dict[str, bool],
+    expected_switches: tuple[bool, bool],
+    expected_strategy: str,
 ) -> None:
-    insert_movies(movie_factory, 2)
+    liked = movie_factory(tmdb_id=311001, title="Liked", media_type="movie", adult=False)
+    candidate = movie_factory(tmdb_id=311002, title="Candidate", media_type="movie", adult=False)
     await register_member(client)
     group = await create_group(client, "Friday Film Club")
+    score = await client.put(
+        f"/api/me/list/{liked}",
+        json={"status": "watched", "score": 8},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert score.status_code == 200
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group["id"], liked),
+        )
+    await _seed_embeddings(
+        app,
+        [
+            (liked, _vector(1.0, 0.0)),
+            (candidate, _vector(0.9, 0.1)),
+        ],
+    )
+
+    lobby = await create_group_lobby(client, group["id"], flags)
+
+    assert _switches(lobby) == expected_switches
+    assert lobby["pool_strategy"] == expected_strategy
+    assert lobby["pool_size"] == 1
+
+
+async def test_group_lobby_restart_carries_switches_into_pool_selection(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+) -> None:
+    liked = movie_factory(tmdb_id=311003, title="Liked", media_type="movie", adult=False)
+    candidate = movie_factory(tmdb_id=311004, title="Candidate", media_type="movie", adult=False)
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    score = await client.put(
+        f"/api/me/list/{liked}",
+        json={"status": "watched", "score": 8},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert score.status_code == 200
+    with psycopg.connect(_database_url(test_database), autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO group_movies (group_id, movie_id, status) VALUES (%s, %s, 'up_next')",
+            (group["id"], liked),
+        )
+    await _seed_embeddings(
+        app,
+        [
+            (liked, _vector(1.0, 0.0)),
+            (candidate, _vector(0.9, 0.1)),
+        ],
+    )
     lobby = await create_group_lobby(
         client,
         group["id"],
         {"use_group_taste": False, "use_member_taste": False},
     )
+    assert lobby["pool_strategy"] == "popular"
     await lobby_action(client, lobby["uuid"], "end")
 
     response = await client.post(
@@ -119,6 +188,8 @@ async def test_group_lobby_restart_carries_switches(
     assert response.status_code == 201
     restarted = response.json()["lobby"]
     assert _switches(restarted) == (False, False)
+    assert restarted["pool_strategy"] == "popular"
+    assert restarted["pool_size"] == 1
 
 
 async def test_open_lobby_rejects_enabling_group_taste(

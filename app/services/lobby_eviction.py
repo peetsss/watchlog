@@ -71,9 +71,9 @@ async def apply_eviction(
     plan: LobbyEvictionPlan,
     reason: str,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    config = pool_config or PoolConfig()
+    config = pool_config
     events: list[LobbyChanged] = []
     for lobby in plan.deleted:
         events.append(LobbyChanged.deleted(lobby.id, lobby.version))
@@ -123,9 +123,9 @@ async def remove_group_member_from_lobbies(
     group_id: UUID,
     user_id: int,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    config = pool_config or PoolConfig()
+    config = pool_config
     lobbies = list(
         await db.scalars(
             select(Lobby)

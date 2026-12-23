@@ -75,7 +75,7 @@ async def claim_guest(
     guest_id: UUID,
     user: User,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     await locks.lock_user(db, user.id)
     guest = await _lock_guest_and_seen_movies(db, guest_id)
@@ -101,7 +101,7 @@ async def claim_guest(
         else []
     )
     lobbies_by_id = {lobby.id: lobby for lobby in lobbies}
-    config = pool_config or PoolConfig()
+    config = pool_config
     await personal_list.merge_guest_seen_entries(db, guest.id, user.id)
     outcomes: list[lobby_store.SaveOutcome] = []
     for lobby_id in lobby_ids:
@@ -167,7 +167,7 @@ async def claim_guest_for_session(
     guest_id: UUID,
     user: User,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> tuple[Guest | None, list[lobby_store.SaveOutcome]]:
     username = user.username
     try:

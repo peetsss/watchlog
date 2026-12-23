@@ -8,6 +8,7 @@ import {
   type PersonalMovieTarget,
   type PersonalStatus,
   personalEntryTarget,
+  personalStatusActions,
 } from "../lib/model/personal";
 import { ListPersonalActionButtons } from "./ListPersonalActionButtons";
 import { PersonalScoreEditor } from "./PersonalScoreEditor";
@@ -42,7 +43,8 @@ export function PersonalActions({
   const hardUnavailable = listQuery.isPending || listQuery.isError || target === null;
   const unavailable = pending || pendingAction !== null || hardUnavailable;
   const status = entry?.status ?? null;
-  const watchedScore = status === "watched" ? (entry?.score ?? null) : null;
+  const actions = personalStatusActions(status);
+  const watchedScore = actions.score === "edit" ? (entry?.score ?? null) : null;
   const listMode = variant === "list";
 
   const applyState = async (nextStatus: "want_to_watch" | "seen") => {
@@ -79,7 +81,7 @@ export function PersonalActions({
   };
 
   const scoreLabel =
-    status === "watched" && watchedScore !== null
+    actions.score === "edit" && watchedScore !== null
       ? `Edit score for ${movie.title}: ${watchedScore.toFixed(1)}`
       : `Score ${movie.title}`;
 
@@ -120,11 +122,11 @@ export function PersonalActions({
           <>
             <button
               type="button"
-              className={cx("personal-action", status === "want_to_watch" && "is-active")}
-              disabled={unavailable || status === "want_to_watch"}
-              aria-pressed={status === "want_to_watch"}
+              className={cx("personal-action", actions.want === "active" && "is-active")}
+              disabled={unavailable || actions.want === "active"}
+              aria-pressed={actions.want === "active"}
               aria-label={
-                status === "want_to_watch"
+                actions.want === "active"
                   ? `${movie.title} is in Want to watch`
                   : `Add ${movie.title} to Want to watch`
               }
@@ -135,11 +137,13 @@ export function PersonalActions({
             </button>
             <button
               type="button"
-              className={cx("personal-action", status === "seen" && "is-active")}
-              disabled={unavailable || status === "seen"}
-              aria-pressed={status === "seen"}
+              className={cx("personal-action", actions.seen === "active" && "is-active")}
+              disabled={unavailable || actions.seen === "active"}
+              aria-pressed={actions.seen === "active"}
               aria-label={
-                status === "seen" ? `${movie.title} is marked seen` : `Mark ${movie.title} as seen`
+                actions.seen === "active"
+                  ? `${movie.title} is marked seen`
+                  : `Mark ${movie.title} as seen`
               }
               onClick={() => void applyState("seen")}
             >
@@ -148,9 +152,9 @@ export function PersonalActions({
             </button>
             <button
               type="button"
-              className={cx("personal-action", status === "watched" && "is-active")}
+              className={cx("personal-action", actions.score === "edit" && "is-active")}
               disabled={unavailable}
-              aria-pressed={status === "watched"}
+              aria-pressed={actions.score === "edit"}
               aria-expanded={editingScore}
               aria-label={scoreLabel}
               onClick={openScoreEditor}

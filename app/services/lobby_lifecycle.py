@@ -160,7 +160,7 @@ async def create_lobby(
     group: Group | None = None,
     participants_override: tuple[Viewer, ...] | None = None,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
     use_group_taste: bool | None = None,
     use_member_taste: bool | None = None,
 ) -> Lobby:
@@ -180,7 +180,7 @@ async def create_lobby(
         await group_access.lock(db, group.id)
         await _require_group_room_admission(db, group.id, host_user.id)
 
-    config = pool_config or PoolConfig()
+    config = pool_config
     return await _create_lobby_locked(
         db,
         host,
@@ -206,7 +206,7 @@ async def restart_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> SaveOutcome:
     lobby = await get_lobby(db, lobby_id)
     snapshot = await participants(db, lobby_id)
@@ -220,7 +220,7 @@ async def restart_lobby(
     lobby = locked.lobby
     current_participants = locked.participants
     _require_restartable(lobby, current_participants, viewer)
-    config = pool_config or PoolConfig()
+    config = pool_config
     if lobby.group_id is not None:
         group = await db.get(Group, lobby.group_id)
         if group is None:

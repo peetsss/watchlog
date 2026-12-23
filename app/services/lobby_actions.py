@@ -46,6 +46,7 @@ from app.services.lobby_store import (
     get_lobby,
     host_participant,
     load_game,
+    participant_for_viewer,
     participants,
 )
 from app.services.recommendations import PoolConfig
@@ -85,6 +86,8 @@ def _movie_ids(payload: Payload) -> list[int]:
         if value not in seen:
             seen.add(value)
             movie_ids.append(value)
+    if len(movie_ids) > rules.FINALIST_COUNT:
+        raise InvalidChoiceError(f"movie_ids must contain at most {rules.FINALIST_COUNT} values")
     return movie_ids
 
 
@@ -105,6 +108,26 @@ def _taste_switches(lobby: Lobby, payload: Payload) -> tuple[bool, bool]:
         )
     except TasteSwitchError as exc:
         raise InvalidChoiceError(str(exc)) from exc
+
+
+async def _require_prelock_authorization(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    spec: LobbyActionSpec,
+    precondition: Callable[[Lobby, LobbyParticipant], None] | None = None,
+) -> Lobby | None:
+    lobby = await get_lobby(db, lobby_id)
+    current = await participants(db, lobby_id)
+    if lobby.status in spec.noop_statuses:
+        return None
+    participant = participant_for_viewer(current, viewer)
+    if spec.require_host:
+        require_host(current, lobby, viewer)
+    require_status(lobby, *spec.statuses)
+    if precondition is not None:
+        precondition(lobby, participant)
+    return lobby
 
 
 async def mark_ready(
@@ -289,7 +312,9 @@ async def pick(
     payload: Payload,
 ) -> SaveOutcome:
     movie_ids = _movie_ids(payload)
-    await locks.lock_movies(db, movie_ids)
+    snapshot = await _require_prelock_authorization(db, lobby_id, viewer, action_specs.PICK)
+    if snapshot is not None:
+        await locks.lock_movies(db, movie_ids)
 
     def apply(game: engine.Game, participant: LobbyParticipant) -> engine.Game:
         if any(movie_id not in game.candidates for movie_id in movie_ids):
@@ -337,19 +362,23 @@ async def finalize_lobby(
         if not lobby.picks_revealed and participant.id != lobby.host_participant_id:
             raise NotHostError("Only the host can finalize before every pick is in.")
 
-    lobby = await get_lobby(db, lobby_id)
-    if lobby.status == rules.READY:
-        raise InvalidStateError("That action is not available right now.")
-    if lobby.status in (rules.PLAYING, rules.FINAL_ROUND):
-        if lobby.type == rules.GROUP_LOBBY:
+    snapshot = await _require_prelock_authorization(
+        db,
+        lobby_id,
+        viewer,
+        action_specs.FINALIZE,
+        precondition=require_host_before_reveal,
+    )
+    if snapshot is not None:
+        if snapshot.type == rules.GROUP_LOBBY:
             participant_user_ids = await db.scalars(
-                select(LobbyParticipant.user_id).where(LobbyParticipant.lobby_id == lobby.id)
+                select(LobbyParticipant.user_id).where(LobbyParticipant.lobby_id == snapshot.id)
             )
             await locks.lock_users(
                 db,
                 [int(user_id) for user_id in participant_user_ids if user_id is not None],
             )
-        candidate_movie_ids = {int(movie_id) for movie_id in [*(lobby.pool or []), *(lobby.finalists or [])]}
+        candidate_movie_ids = {int(movie_id) for movie_id in [*(snapshot.pool or []), *(snapshot.finalists or [])]}
         await locks.lock_movies(db, candidate_movie_ids)
     return await perform_game_action(
         db,

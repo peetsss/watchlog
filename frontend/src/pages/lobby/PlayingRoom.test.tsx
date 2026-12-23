@@ -280,15 +280,17 @@ function renderInteractiveRoom({
   onSend,
   voteSucceeds = true,
   personalEntries = [],
+  preloadPersonalList = true,
 }: {
   overrides?: Partial<LobbyState>;
   reduce?: (state: LobbyState, action: LobbyAction, payload?: LobbyActionPayload) => LobbyState;
   onSend?: (action: LobbyAction, payload?: LobbyActionPayload) => void;
   voteSucceeds?: boolean;
   personalEntries?: PersonalEntryView[];
+  preloadPersonalList?: boolean;
 } = {}) {
   const queryClient = createTestQueryClient();
-  queryClient.setQueryData(personalKeys.list(), personalEntries);
+  if (preloadPersonalList) queryClient.setQueryData(personalKeys.list(), personalEntries);
   queryClient.setQueryData(movieKeys.detail(1), {});
   const initial = lobbyState({
     viewer_vote: null,
@@ -312,8 +314,17 @@ function renderInteractiveRoom({
   return { queryClient };
 }
 
+function personalListResponse(entries: ReturnType<typeof personalEntry>[]) {
+  return {
+    data: { entries },
+    response: new Response(null, { status: 200 }),
+  } as never;
+}
+
 describe("PlayingRoom Seen it score strip", () => {
   beforeEach(() => {
+    apiMocks.GET.mockReset();
+    apiMocks.GET.mockResolvedValue(personalListResponse([]));
     apiMocks.PUT.mockReset();
   });
 
@@ -335,7 +346,7 @@ describe("PlayingRoom Seen it score strip", () => {
     expect(screen.getByRole("region", { name: "Score Inception" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Skip" })).toBeVisible();
     await waitFor(() => {
-      expect(queryClient.getQueryState(personalKeys.list())?.isInvalidated).toBe(true);
+      expect(apiMocks.GET).toHaveBeenCalledWith("/api/me/list");
       expect(queryClient.getQueryState(movieKeys.detail(1))?.isInvalidated).toBe(true);
     });
 
@@ -400,7 +411,8 @@ describe("PlayingRoom Seen it score strip", () => {
     });
   });
 
-  it("never appears for guests", async () => {
+  it("never appears for guests and does not request their personal list", async () => {
+    apiMocks.GET.mockClear();
     renderInteractiveRoom({
       overrides: {
         players: [playerRef({ is_guest: true })],
@@ -414,10 +426,11 @@ describe("PlayingRoom Seen it score strip", () => {
       expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
     });
     expect(apiMocks.PUT).not.toHaveBeenCalled();
+    expect(apiMocks.GET).not.toHaveBeenCalled();
   });
 
   it("does not show when the Seen it vote reveals the round", async () => {
-    const { queryClient } = renderInteractiveRoom({
+    renderInteractiveRoom({
       reduce: (state, action, payload) => {
         if (action === "vote" && payload?.choice === "watched") {
           return {
@@ -436,7 +449,7 @@ describe("PlayingRoom Seen it score strip", () => {
 
     expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
     await waitFor(() => {
-      expect(queryClient.getQueryState(personalKeys.list())?.isInvalidated).toBe(true);
+      expect(apiMocks.GET).toHaveBeenCalledWith("/api/me/list");
     });
   });
   it("keeps the strip closed and caches untouched when a Seen it vote is rejected", async () => {
@@ -470,19 +483,15 @@ describe("PlayingRoom Seen it score strip", () => {
     expect(apiMocks.PUT).toHaveBeenCalledTimes(1);
   });
   it("prefills an existing watched score when the strip opens", async () => {
-    const watched = personalEntryToView(
-      personalEntry({
-        movie: movieSummary({ id: 1, title: "Inception" }),
-        status: "watched",
-        score: 9.5,
-      }),
-    );
+    const watchedApi = personalEntry({
+      movie: movieSummary({ id: 1, title: "Inception" }),
+      status: "watched",
+      score: 9.5,
+    });
+    const watched = personalEntryToView(watchedApi);
+    apiMocks.GET.mockResolvedValue(personalListResponse([watchedApi]));
     apiMocks.PUT.mockResolvedValue({
-      data: personalEntry({
-        movie: movieSummary({ id: 1, title: "Inception" }),
-        status: "watched",
-        score: 9.5,
-      }),
+      data: watchedApi,
       response: new Response(null, { status: 200 }),
     } as never);
     renderInteractiveRoom({ personalEntries: [watched] });
@@ -499,5 +508,51 @@ describe("PlayingRoom Seen it score strip", () => {
         body: { status: "watched", score: 9.5 },
       }),
     );
+  });
+  it("waits for a pending personal list before opening with the canonical score", async () => {
+    let resolveList: ((value: never) => void) | undefined;
+    const pendingList = new Promise<never>((resolve) => {
+      resolveList = resolve;
+    });
+    apiMocks.GET.mockReturnValue(pendingList);
+    const watchedApi = personalEntry({
+      movie: movieSummary({ id: 1, title: "Inception" }),
+      status: "watched",
+      score: 9.5,
+    });
+    apiMocks.PUT.mockResolvedValue({
+      data: watchedApi,
+      response: new Response(null, { status: 200 }),
+    } as never);
+    renderInteractiveRoom({ preloadPersonalList: false });
+
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByText(/You chose “Seen it”/);
+    expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+
+    resolveList?.(personalListResponse([watchedApi]) as never);
+    const range = await screen.findByLabelText("Score for Inception");
+    expect(range).toHaveValue("9.5");
+    fireEvent.click(screen.getByRole("button", { name: "Save score" }));
+    await waitFor(() =>
+      expect(apiMocks.PUT).toHaveBeenCalledWith("/api/me/list/{movie_id}", {
+        params: { path: { movie_id: 1 } },
+        body: { status: "watched", score: 9.5 },
+      }),
+    );
+  });
+
+  it("keeps the strip closed when the personal list cannot be loaded", async () => {
+    apiMocks.GET.mockRejectedValue(new ApiError("list unavailable", "forbidden", 403));
+    const { queryClient } = renderInteractiveRoom({ preloadPersonalList: false });
+
+    fireEvent.click(screen.getByRole("button", { name: /Seen it/ }));
+    await screen.findByText(/You chose “Seen it”/);
+    await waitFor(() => {
+      expect(queryClient.getQueryState(personalKeys.list())?.status).toBe("error");
+    });
+
+    expect(screen.queryByRole("region", { name: "Score Inception" })).not.toBeInTheDocument();
+    expect(apiMocks.PUT).not.toHaveBeenCalled();
   });
 });

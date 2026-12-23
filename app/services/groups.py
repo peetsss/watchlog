@@ -86,7 +86,7 @@ async def leave_group(
     group: Group,
     user: User,
     *,
-    pool_config: PoolConfig | None = None,
+    pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
     await group_access.lock(db, group.id)
     membership = await db.scalar(
