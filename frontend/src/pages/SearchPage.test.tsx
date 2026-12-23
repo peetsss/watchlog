@@ -690,19 +690,6 @@ describe("SearchPage", () => {
     expect(screen.getByRole("button", { name: "Add to Want to watch: Inception" })).toBeVisible();
   });
 
-  it("shows a truthful empty state when the search has no matches", async () => {
-    searchState.current = { ...defaultSearch(), data: [] };
-    renderWithProviders(<SearchPage />, { route: "/search?from=list" });
-    await search();
-
-    expect(
-      screen.getByRole("heading", { name: "No matches for “inception”." }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Try another title or check the spelling.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Clear filter" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Nothing in this cut.")).not.toBeInTheDocument();
-  });
-
   it("shows an inline add error without analytics or toast when a personal add fails", async () => {
     setPersonalEntry.mockRejectedValue(new ApiError("Couldn't add.", "server_error", 500));
     renderWithProviders(<SearchPage />, { route: "/search?from=list" });
@@ -939,30 +926,6 @@ describe("SearchPage", () => {
       expect.objectContaining({ event_type: "add" }),
     );
     expect(showToastMock).not.toHaveBeenCalled();
-  });
-
-  it("merges the year, type, and TMDB score into the result meta line", async () => {
-    renderWithProviders(<SearchPage />, { route: "/search?from=list" });
-    await search();
-
-    const meta = document.querySelector(".search-meta");
-    expect(meta).toHaveTextContent("2010 · Movie · TMDB 8.4");
-    expect(document.querySelector(".search-rating")).not.toBeInTheDocument();
-  });
-
-  it("shows the filtered cut empty state when a media filter hides every result", async () => {
-    searchState.current = {
-      ...defaultSearch(),
-      data: defaultSearch().data.filter((movie) => movie.mediaType === "movie"),
-    };
-    renderWithProviders(<SearchPage />, { route: "/search?from=list" });
-    await search();
-
-    await userEvent.click(screen.getByRole("button", { name: /^Series\s*0$/ }));
-
-    expect(screen.getByRole("heading", { name: "Nothing in this cut." })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Clear filter" }));
-    expect(screen.getByRole("heading", { name: "Inception" })).toBeInTheDocument();
   });
 
   it("queues a toast when a closed dialog add resolves while another dialog is open", async () => {

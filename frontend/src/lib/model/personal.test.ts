@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { movieSummary, personalEntry } from "../../test/fixtures";
-import {
-  findPersonalEntry,
-  personalEntryTarget,
-  personalEntryToView,
-  personalStatusLabel,
-} from "./personal";
+import { findPersonalEntry, personalEntryTarget, personalEntryToView } from "./personal";
 
 function entry(overrides: Parameters<typeof personalEntry>[0] = {}) {
   return personalEntryToView(personalEntry(overrides));
@@ -51,11 +46,5 @@ describe("personal list model", () => {
       mediaType: "series",
     });
     expect(personalEntryTarget({ movieId: null, tmdbId: null, mediaType: "movie" })).toBeNull();
-  });
-
-  it("labels statuses for the UI", () => {
-    expect(personalStatusLabel("want_to_watch")).toBe("Want to watch");
-    expect(personalStatusLabel("seen")).toBe("Seen");
-    expect(personalStatusLabel("watched")).toBe("Watched");
   });
 });

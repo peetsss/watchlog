@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.domain.lobby import rules
+from app.domain.lobby.exceptions import InvalidStateError
 from app.models.group import Group, GroupMembership
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
@@ -69,6 +70,27 @@ async def test_finalize_locks_sorted_movies_before_group_and_lobby(
     assert "order by movies.id" in records[0].statement
     assert "for update of movies" in records[0].statement
     assert list(records[0].params) == sorted(records[0].params)
+    assert set(records[0].params) == {earlier.id, later.id}
+
+
+async def test_finalize_locks_playing_pool_before_group_and_lobby(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, lobby = await add_group_lobby(db_session, status="playing")
+    later = Movie(tmdb_id=8212, title="Later", media_type="movie")
+    earlier = Movie(tmdb_id=8211, title="Earlier", media_type="movie")
+    db_session.add_all([later, earlier])
+    await db_session.flush()
+    lobby.pool = [later.id, earlier.id]
+    lobby.finalists = []
+    await db_session.commit()
+    records = record_async_locks(db_session, monkeypatch)
+
+    with pytest.raises(InvalidStateError):
+        await perform_action(db_session, lobby.id, Viewer.for_user(host), "finalize", {})
+
+    assert labels(records) == ["movie", "group", "lobby"]
     assert set(records[0].params) == {earlier.id, later.id}
 
 

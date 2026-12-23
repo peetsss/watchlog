@@ -54,36 +54,28 @@ async def select_normal_pool(
         embedding_model_digest=model_digest,
         pool_options=pool_options,
     )
-    excluded = set(exclude_movie_ids)
-    if group_id is not None:
-        excluded |= await recommendations.group_lobby_excluded_movie_ids(db, group_id)
-        taste_vector = None
-        if config.model is not None and config.model_digest is not None:
-            taste_vector = await _group_room_taste_vector(
-                db,
-                group_id,
-                model=config.model,
-                model_digest=config.model_digest,
-                use_group_taste=use_group_taste,
+    if group_id is None:
+        return await db.run_sync(
+            lambda session: select_open_pool_sync(
+                session,
+                seated_member_ids=seated_member_ids,
+                size=size,
+                pool_config=config,
+                exclude_movie_ids=exclude_movie_ids,
                 use_member_taste=use_member_taste,
             )
-    else:
-        member_ids = await recommendations.active_user_ids(db, seated_member_ids)
-        excluded |= await recommendations.open_excluded_movie_ids(db, member_ids)
-        taste_vector = None
-        if use_member_taste and config.model is not None and config.model_digest is not None:
-            member_vector = await recommendations.member_average_vector(
-                db,
-                member_ids,
-                model=config.model,
-                model_digest=config.model_digest,
-            )
-            taste_vector = recommendations.blend_taste_vectors(
-                None,
-                member_vector,
-                use_group_taste=False,
-                use_member_taste=True,
-            )
+        )
+    excluded = set(exclude_movie_ids) | await recommendations.group_lobby_excluded_movie_ids(db, group_id)
+    taste_vector = None
+    if config.model is not None and config.model_digest is not None:
+        taste_vector = await _group_room_taste_vector(
+            db,
+            group_id,
+            model=config.model,
+            model_digest=config.model_digest,
+            use_group_taste=use_group_taste,
+            use_member_taste=use_member_taste,
+        )
     if taste_vector is not None and config.model is not None and config.model_digest is not None:
         selection = await select_taste_pool(
             db,

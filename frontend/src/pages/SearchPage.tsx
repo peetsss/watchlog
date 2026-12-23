@@ -362,9 +362,6 @@ export function SearchPage() {
                 tmdbId: movie.tmdbId,
                 mediaType: movie.mediaType,
               };
-              const meta = [movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
-                .filter(Boolean)
-                .join(" · ");
 
               return (
                 <article className="search-card" key={movie.key}>
@@ -388,14 +385,16 @@ export function SearchPage() {
                   <div className="search-card-body">
                     <h2 className="display">{movie.title}</h2>
                     <p className="search-meta">
-                      {meta}
-                      {movie.tmdbScore !== null ? (
-                        <>
-                          {" · "}TMDB <strong>{movie.tmdbScore.toFixed(1)}</strong>
-                        </>
-                      ) : null}
+                      {[movie.year, movie.mediaType === "series" ? "Series" : "Movie"]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                     {movie.overview ? <p className="search-overview">{movie.overview}</p> : null}
+                    {movie.tmdbScore !== null ? (
+                      <p className="search-rating">
+                        TMDB <strong>{movie.tmdbScore.toFixed(1)}</strong>
+                      </p>
+                    ) : null}
                     {fromList ? (
                       <PersonalActions
                         variant="list"
@@ -445,12 +444,6 @@ export function SearchPage() {
             })}
           </div>
         </>
-      ) : results.length === 0 ? (
-        <EmptyState
-          icon={<Search size={24} />}
-          title={`No matches for “${debouncedQuery}”.`}
-          body="Try another title or check the spelling."
-        />
       ) : (
         <EmptyState
           icon={<Search size={24} />}

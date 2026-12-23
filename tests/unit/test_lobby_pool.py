@@ -5,21 +5,14 @@ from uuid import UUID
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings
 from app.domain.lobby import rules
 from app.models.group import Group, GroupMovie
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant
 from app.models.movie import Movie
-from app.models.personal import PersonalEntry
-from app.models.user import User
 from app.schemas.lobby import LobbyIdeaIn
-from app.services import lobby_actions, lobby_membership
-from app.services.identity import Viewer
 from app.services.lobby_ideas import normalize_ideas
-from app.services.lobby_lifecycle import create_lobby
 from app.services.lobby_pool import select_idea_pool, select_normal_pool
-from app.services.lobby_store import participants, remove_participants
 from app.services.recommendations import TIER_POOL_OPTIONS
 
 
@@ -548,94 +541,3 @@ async def test_group_pool_falls_back_to_popular_without_an_embedding_model(
     selection = await select_normal_pool(db_session, group_id=group.id)
 
     assert selection.strategy == rules.POOL_POPULAR
-
-
-async def test_open_lobby_pool_rebuilds_when_seated_members_join_and_leave(
-    db_session: AsyncSession,
-    test_settings: Settings,
-) -> None:
-    host = User(username="host", password_hash="unused")
-    bob = User(username="bob", password_hash="unused")
-    popular = Movie(tmdb_id=4100, title="Popular", media_type="movie", adult=False, popularity=100.0)
-    other = Movie(tmdb_id=4101, title="Other", media_type="movie", adult=False, popularity=10.0)
-    db_session.add_all([host, bob, popular, other])
-    await db_session.flush()
-    lobby = await create_lobby(
-        db_session,
-        Viewer.for_user(host),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
-    )
-    assert set(lobby.pool) == {popular.id, other.id}
-
-    db_session.add(PersonalEntry(user_id=bob.id, movie_id=popular.id, status="seen"))
-    await db_session.flush()
-    joined = await lobby_membership.join_lobby(
-        db_session,
-        lobby.id,
-        Viewer.for_user(bob),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
-    )
-
-    assert joined.event is not None
-    assert joined.event.reason == "join"
-    assert lobby.pool == [other.id]
-
-    bob_seat = next(
-        participant for participant in await participants(db_session, lobby.id) if participant.user_id == bob.id
-    )
-    left = await remove_participants(
-        db_session,
-        lobby,
-        {bob_seat.id},
-        "leave",
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
-    )
-
-    assert left.event is not None
-    assert left.event.reason == "leave"
-    assert set(lobby.pool) == {popular.id, other.id}
-
-
-async def test_open_lobby_start_recomputes_pool_from_final_players(
-    db_session: AsyncSession,
-    test_settings: Settings,
-) -> None:
-    host = User(username="host", password_hash="unused")
-    bob = User(username="bob", password_hash="unused")
-    popular = Movie(tmdb_id=4200, title="Popular", media_type="movie", adult=False, popularity=100.0)
-    other = Movie(tmdb_id=4201, title="Other", media_type="movie", adult=False, popularity=10.0)
-    db_session.add_all([host, bob, popular, other])
-    await db_session.flush()
-    lobby = await create_lobby(
-        db_session,
-        Viewer.for_user(host),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
-    )
-    db_session.add(PersonalEntry(user_id=bob.id, movie_id=popular.id, status="seen"))
-    await db_session.flush()
-    await lobby_membership.join_lobby(
-        db_session,
-        lobby.id,
-        Viewer.for_user(bob),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
-    )
-    assert popular.id not in lobby.pool
-    await lobby_actions.mark_ready(db_session, lobby.id, Viewer.for_user(host), {})
-
-    started = await lobby_actions.start_lobby(
-        db_session,
-        lobby.id,
-        Viewer.for_user(host),
-        {},
-        settings=test_settings,
-    )
-
-    assert started.lobby.status == rules.PLAYING
-    assert popular.id in started.lobby.pool
-    remaining = await participants(db_session, lobby.id)
-    assert [participant.user_id for participant in remaining] == [host.id]

@@ -5,6 +5,13 @@ export type TasteSwitchFlags = {
   use_member_taste: boolean;
 };
 
+type TasteSwitchItem = {
+  key: string;
+  label: string;
+  checked: boolean;
+  next: TasteSwitchFlags;
+};
+
 export function TasteSwitches({
   roomType = "group",
   useGroupTaste,
@@ -22,29 +29,41 @@ export function TasteSwitches({
 }) {
   const isOpen = roomType === "open";
   const title = isOpen ? "Taste source" : "Taste sources";
+  const switches: TasteSwitchItem[] = isOpen
+    ? [
+        {
+          key: "players",
+          label: "Players' taste",
+          checked: useMemberTaste,
+          next: { use_group_taste: false, use_member_taste: !useMemberTaste },
+        },
+      ]
+    : [
+        {
+          key: "group",
+          label: "Group taste",
+          checked: useGroupTaste,
+          next: { use_group_taste: !useGroupTaste, use_member_taste: useMemberTaste },
+        },
+        {
+          key: "member",
+          label: "Member taste",
+          checked: useMemberTaste,
+          next: { use_group_taste: useGroupTaste, use_member_taste: !useMemberTaste },
+        },
+      ];
 
   if (!canChange) {
     return (
       <fieldset className="taste-switches is-readonly" aria-label={title}>
         <legend className="taste-switches-title">{title}</legend>
         <dl className="taste-switch-list">
-          {isOpen ? (
-            <div className="taste-switch-row">
-              <dt>Players' taste</dt>
-              <dd>{useMemberTaste ? "On" : "Off"}</dd>
+          {switches.map((item) => (
+            <div className="taste-switch-row" key={item.key}>
+              <dt>{item.label}</dt>
+              <dd>{item.checked ? "On" : "Off"}</dd>
             </div>
-          ) : (
-            <>
-              <div className="taste-switch-row">
-                <dt>Group taste</dt>
-                <dd>{useGroupTaste ? "On" : "Off"}</dd>
-              </div>
-              <div className="taste-switch-row">
-                <dt>Member taste</dt>
-                <dd>{useMemberTaste ? "On" : "Off"}</dd>
-              </div>
-            </>
-          )}
+          ))}
         </dl>
       </fieldset>
     );
@@ -54,77 +73,26 @@ export function TasteSwitches({
     <fieldset className="taste-switches" aria-label={title}>
       <legend className="taste-switches-title">{title}</legend>
       <div className="taste-switch-list">
-        {isOpen ? (
+        {switches.map((item) => (
           <button
+            key={item.key}
             type="button"
             role="switch"
-            aria-checked={useMemberTaste}
-            aria-label="Players' taste"
-            className={cx("taste-switch", useMemberTaste && "is-on")}
+            aria-checked={item.checked}
+            aria-label={item.label}
+            className={cx("taste-switch", item.checked && "is-on")}
             disabled={disabled}
-            onClick={() =>
-              onChange({
-                use_group_taste: false,
-                use_member_taste: !useMemberTaste,
-              })
-            }
+            onClick={() => onChange(item.next)}
           >
             <span className="taste-switch-copy" aria-hidden="true">
-              <span className="taste-switch-label">Players' taste</span>
-              <span className="taste-switch-state">{useMemberTaste ? "On" : "Off"}</span>
+              <span className="taste-switch-label">{item.label}</span>
+              <span className="taste-switch-state">{item.checked ? "On" : "Off"}</span>
             </span>
             <span className="taste-switch-track" aria-hidden="true">
               <span className="taste-switch-thumb" />
             </span>
           </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={useGroupTaste}
-              aria-label="Group taste"
-              className={cx("taste-switch", useGroupTaste && "is-on")}
-              disabled={disabled}
-              onClick={() =>
-                onChange({
-                  use_group_taste: !useGroupTaste,
-                  use_member_taste: useMemberTaste,
-                })
-              }
-            >
-              <span className="taste-switch-copy" aria-hidden="true">
-                <span className="taste-switch-label">Group taste</span>
-                <span className="taste-switch-state">{useGroupTaste ? "On" : "Off"}</span>
-              </span>
-              <span className="taste-switch-track" aria-hidden="true">
-                <span className="taste-switch-thumb" />
-              </span>
-            </button>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={useMemberTaste}
-              aria-label="Member taste"
-              className={cx("taste-switch", useMemberTaste && "is-on")}
-              disabled={disabled}
-              onClick={() =>
-                onChange({
-                  use_group_taste: useGroupTaste,
-                  use_member_taste: !useMemberTaste,
-                })
-              }
-            >
-              <span className="taste-switch-copy" aria-hidden="true">
-                <span className="taste-switch-label">Member taste</span>
-                <span className="taste-switch-state">{useMemberTaste ? "On" : "Off"}</span>
-              </span>
-              <span className="taste-switch-track" aria-hidden="true">
-                <span className="taste-switch-thumb" />
-              </span>
-            </button>
-          </>
-        )}
+        ))}
       </div>
     </fieldset>
   );

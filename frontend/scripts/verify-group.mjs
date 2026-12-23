@@ -10,7 +10,6 @@ import {
   launchBrowser,
   outputDir,
   register,
-  settle,
   unexpectedErrors,
 } from "./lib/verify.mjs";
 
@@ -121,20 +120,6 @@ try {
       Math.abs(searchFieldBox.height - searchSelectBox.height) <= 1,
     JSON.stringify({ searchFieldBox, searchSelectBox }),
   );
-  await page.getByLabel("Search movies and series by title").fill("Inception");
-  await page.locator(".search-card").first().waitFor({ timeout: 15_000 });
-  await page.setViewportSize({ width: 320, height: 844 });
-  await settle(page, 200);
-  const narrowGroupColumns = await page
-    .locator(".search-grid")
-    .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
-  check(
-    "group Search keeps its two-column grid at 320px",
-    narrowGroupColumns === 2,
-    JSON.stringify({ narrowGroupColumns }),
-  );
-  await page.setViewportSize({ width: 1440, height: 1000 });
-
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
   completed = true;

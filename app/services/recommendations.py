@@ -159,7 +159,7 @@ def coerce_pool_config(
 def sync_pool_config(
     pool_config: PoolConfig | None = None,
     *,
-    settings: Settings | Callable[[], Settings],
+    settings: Callable[[], Settings],
     embedding_model: str | None = None,
     embedding_model_digest: str | None = None,
     pool_options: PoolOptions | None = None,
@@ -172,8 +172,7 @@ def sync_pool_config(
             embedding_model_digest=embedding_model_digest,
             pool_options=pool_options,
         )
-    resolved_settings = settings() if callable(settings) else settings
-    configured = PoolConfig.from_settings(resolved_settings)
+    configured = PoolConfig.from_settings(settings())
     if pool_options is None:
         return configured
     return PoolConfig(

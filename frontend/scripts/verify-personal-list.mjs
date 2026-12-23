@@ -1,7 +1,6 @@
-import fs from "node:fs";
-import { createRequire } from "node:module";
 import {
   addFilmFromApi,
+  assertTargets,
   base,
   createGroupFromApi,
   createRecorder,
@@ -15,6 +14,7 @@ import {
   movieIdByTmdbId,
   outputDir,
   register,
+  runAxe,
   seedMovieEmbedding,
   setLobbyPool,
   settle,
@@ -31,34 +31,6 @@ const claimerUsername = `verify_list_claim_${Date.now()}`;
 const openUsername = `verify_list_open_${Date.now()}`;
 const groups = [];
 const lobbyIds = [];
-const axeSource = fs.readFileSync(
-  createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
-  "utf8",
-);
-
-const runAxe = async (page, label) => {
-  if (!(await page.evaluate(() => Boolean(window.axe)))) {
-    await page.addScriptTag({ content: axeSource });
-  }
-  const violations = await page.evaluate(async () => {
-    const result = await window.axe.run(document, {
-      runOnly: {
-        type: "tag",
-        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
-      },
-    });
-    return result.violations.map((violation) => ({
-      id: violation.id,
-      impact: violation.impact,
-      nodes: violation.nodes.map((node) => node.target),
-    }));
-  });
-  const serious = violations.filter(
-    (violation) => violation.impact === "serious" || violation.impact === "critical",
-  );
-  check(`${label} has no serious axe violations`, serious.length === 0, JSON.stringify(serious));
-};
-
 const assertNoOverflow = async (page, label) => {
   const result = await page.evaluate(() => ({
     documentOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -66,33 +38,6 @@ const assertNoOverflow = async (page, label) => {
     scrollWidth: document.documentElement.scrollWidth,
   }));
   check(label, !result.documentOverflow, JSON.stringify(result));
-};
-
-const assertTargets = async (page, label, selectors, minSize = 44) => {
-  const targets = await page.evaluate(
-    (selectors) =>
-      selectors.flatMap((selector) => {
-        const elements = Array.from(document.querySelectorAll(selector));
-        if (!elements.length) return [{ selector, missing: true }];
-        return elements.map((element) => {
-          const rect = element.getBoundingClientRect();
-          return {
-            selector,
-            width: Math.round(rect.width),
-            height: Math.round(rect.height),
-          };
-        });
-      }),
-    selectors,
-  );
-  check(
-    label,
-    targets.every(
-      (target) =>
-        !target.missing && Number(target.width) >= minSize && Number(target.height) >= minSize,
-    ),
-    JSON.stringify(targets),
-  );
 };
 
 const setRangeValue = async (locator, value) => {
@@ -213,7 +158,7 @@ try {
     );
   }
   await settle(page);
-  await runAxe(page, "My list empty");
+  await runAxe(page, check, "My list empty");
   await page.screenshot({ path: `${out}/01-list-empty.png`, fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -226,10 +171,13 @@ try {
     (await mobileListLink.getAttribute("class"))?.includes("is-active") ?? false,
   );
   await assertNoOverflow(page, "empty My list has no horizontal overflow on mobile");
-  await assertTargets(page, "mobile bottom nav and add link targets are 44px", [
-    ".bottom-nav-link",
-    ".reels-add-link",
-  ]);
+  await assertTargets(
+    page,
+    check,
+    "mobile bottom nav and add link targets are 44px",
+    [".bottom-nav-link", ".reels-add-link"],
+    44,
+  );
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   const group = await createGroupFromApi(context, `Verify List ${Date.now()}`);
@@ -274,7 +222,7 @@ try {
   await inceptionCard.waitFor({ timeout: 15_000 });
   await settle(page);
   await assertNoOverflow(page, "personal Search mode has no horizontal overflow on desktop");
-  await runAxe(page, "personal Search mode");
+  await runAxe(page, check, "personal Search mode");
   await page.screenshot({ path: `${out}/01b-personal-search.png`, fullPage: true });
   const addInception = inceptionCard.getByRole("button", {
     name: "Add to Want to watch: Inception",
@@ -300,7 +248,7 @@ try {
     "personal Search keeps focus on the Want action after adding",
     await addedInception.evaluate((element) => document.activeElement === element),
   );
-  await runAxe(page, "personal Search added state");
+  await runAxe(page, check, "personal Search added state");
 
   await page.getByLabel("Search movies and series by title").fill("The Dark Knight");
   const darkKnightCard = page
@@ -318,7 +266,7 @@ try {
     JSON.stringify(dialogFooterLabels),
   );
   await settle(page);
-  await runAxe(page, "personal Search dialog");
+  await runAxe(page, check, "personal Search dialog");
   await page.screenshot({ path: `${out}/01c-personal-search-dialog.png`, fullPage: true });
   const addDarkKnight = searchDialog.getByRole("button", {
     name: "Add to Want to watch: The Dark Knight",
@@ -419,7 +367,7 @@ try {
       (await seenSection.locator(".list-empty-hint").isVisible()),
   );
   await settle(page);
-  await runAxe(page, "My list populated");
+  await runAxe(page, check, "My list populated");
   await assertNoOverflow(page, "populated My list has no horizontal overflow on desktop");
   const desktopShelfSummary = await page.evaluate(() => ({
     rails: document.querySelectorAll(".reels-rail").length,
@@ -500,7 +448,7 @@ try {
       breakpointGridColumns,
     }),
   );
-  await runAxe(page, "My list expanded grid");
+  await runAxe(page, check, "My list expanded grid");
   await settle(page, 200);
   await page.screenshot({ path: `${out}/03b-list-see-all.png`, fullPage: true });
   await wantSection.getByRole("button", { name: "Show less of Want to watch" }).click();
@@ -700,7 +648,7 @@ try {
     .getByRole("button", { name: "Edit score for Interstellar: 8.0" })
     .waitFor({ timeout: 10_000 });
   await settle(page);
-  await runAxe(page, "personal Search watched status");
+  await runAxe(page, check, "personal Search watched status");
   await page.screenshot({ path: `${out}/03d-personal-search-watched.png`, fullPage: true });
 
   await page.getByLabel("Search movies and series by title").fill("Inception");
@@ -721,20 +669,27 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page);
   await assertNoOverflow(page, "personal Search mode has no horizontal overflow on mobile");
-  await runAxe(page, "personal Search mode mobile");
-  await assertTargets(page, "mobile personal Search actions are 44px targets", [
-    ".personal-actions.is-list .personal-action",
-  ]);
+  await runAxe(page, check, "personal Search mode mobile");
+  await assertTargets(
+    page,
+    check,
+    "mobile personal Search actions are 44px targets",
+    [".personal-actions.is-list .personal-action"],
+    44,
+  );
   await page.screenshot({ path: `${out}/03c-personal-search-mobile.png`, fullPage: true });
   await readdCard.getByRole("button", { name: "Details for The Dark Knight" }).click();
   const mobileSearchDialog = page.getByRole("dialog");
   await mobileSearchDialog.waitFor({ timeout: 10_000 });
   await settle(page);
-  await runAxe(page, "personal Search dialog mobile");
-  await assertTargets(page, "mobile personal Search dialog actions are 44px targets", [
-    ".search-detail-personal .personal-action",
-    ".search-dialog-close",
-  ]);
+  await runAxe(page, check, "personal Search dialog mobile");
+  await assertTargets(
+    page,
+    check,
+    "mobile personal Search dialog actions are 44px targets",
+    [".search-detail-personal .personal-action", ".search-dialog-close"],
+    44,
+  );
   await page.screenshot({
     path: `${out}/03c-personal-search-mobile-dialog.png`,
     fullPage: true,
@@ -831,11 +786,13 @@ try {
     "mobile shelf filter updates its count",
     (await wantSection.locator(".list-section-count").innerText()).trim() === "1 of 1",
   );
-  await assertTargets(page, "mobile shelf filter controls are 44px targets", [
-    ".reels-section-search",
-    ".reels-section-clear",
-    ".reels-see-all",
-  ]);
+  await assertTargets(
+    page,
+    check,
+    "mobile shelf filter controls are 44px targets",
+    [".reels-section-search", ".reels-section-clear", ".reels-see-all"],
+    44,
+  );
   await wantSection.getByRole("button", { name: "Clear Want to watch filter" }).click();
   await wantSection.locator(".reels-section-clear").waitFor({ state: "detached" });
 
@@ -843,7 +800,7 @@ try {
   const mobileGridColumns = await wantSection
     .locator(".personal-grid")
     .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
-  await runAxe(page, "My list mobile expanded grid");
+  await runAxe(page, check, "My list mobile expanded grid");
   await page.setViewportSize({ width: 320, height: 844 });
   await settle(page, 250);
   const narrowGridColumns = await wantSection
@@ -855,10 +812,13 @@ try {
     JSON.stringify({ mobileGridColumns, narrowGridColumns }),
   );
   await assertNoOverflow(page, "narrow phone expanded grid has no horizontal overflow");
-  await assertTargets(page, "mobile expanded grid controls are 44px targets", [
-    ".personal-card-actions .btn",
-    ".personal-card-remove",
-  ]);
+  await assertTargets(
+    page,
+    check,
+    "mobile expanded grid controls are 44px targets",
+    [".personal-card-actions .btn", ".personal-card-remove"],
+    44,
+  );
   const compactCardContract = await wantSection.evaluate((section) => {
     const card = section.querySelector(".personal-grid .personal-card");
     const style = (selector) => {
@@ -924,21 +884,26 @@ try {
     JSON.stringify(narrowEditorBounds),
   );
   await assertNoOverflow(page, "narrow phone My list score editor has no horizontal overflow");
-  await assertTargets(page, "narrow phone My list controls are 44px targets", [
-    ".reels-section-search",
-    ".reels-see-all",
-    ".personal-score-actions .btn",
-  ]);
+  await assertTargets(
+    page,
+    check,
+    "narrow phone My list controls are 44px targets",
+    [".reels-section-search", ".reels-see-all", ".personal-score-actions .btn"],
+    44,
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page, 250);
   await mobileSeenCard.getByRole("button", { name: "Cancel" }).click();
   await mobileEditor.waitFor({ state: "detached", timeout: 10_000 });
 
   await assertNoOverflow(page, "mobile My list add links fit without overflow");
-  await assertTargets(page, "mobile My list controls are 44px targets", [
-    ".personal-card-actions .btn",
-    ".personal-card-remove",
-  ]);
+  await assertTargets(
+    page,
+    check,
+    "mobile My list controls are 44px targets",
+    [".personal-card-actions .btn", ".personal-card-remove"],
+    44,
+  );
   const mobileAddTile = wantSection.locator(".reels-rail .reels-add-tile");
   check(
     "mobile My list keeps the add-a-movie card at the end of Want to watch",
@@ -948,7 +913,7 @@ try {
       (await page.getByLabel("Search titles to add to My list").count()) === 0,
   );
 
-  await runAxe(page, "My list populated mobile");
+  await runAxe(page, check, "My list populated mobile");
   await page.screenshot({ path: `${out}/04-list-mobile.png`, fullPage: true });
 
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -1018,9 +983,13 @@ try {
   await settle(page, 300);
   check("mobile score strip stays visible", await submittedStrip.isVisible());
   await assertNoOverflow(page, "score strip has no horizontal overflow on mobile");
-  await assertTargets(page, "mobile score strip controls are 44px targets", [
-    ".reel-score-strip .btn",
-  ]);
+  await assertTargets(
+    page,
+    check,
+    "mobile score strip controls are 44px targets",
+    [".reel-score-strip .btn"],
+    44,
+  );
   await page.setViewportSize({ width: 1440, height: 1000 });
   await setRangeValue(
     submittedStrip.getByRole("slider", { name: "Score for The Dark Knight" }),
@@ -1187,7 +1156,7 @@ try {
     }),
   );
   await settle(page);
-  await runAxe(page, "group waiting room taste switches");
+  await runAxe(page, check, "group waiting room taste switches");
   const legendLayout = await page.evaluate(() => {
     const legend = document.querySelector(".cloud-head .legend")?.getBoundingClientRect();
     const side = document.querySelector(".side-col")?.getBoundingClientRect();
@@ -1373,7 +1342,7 @@ try {
     onState.use_member_taste === true && onState.use_group_taste === false,
   );
   await settle(openPage);
-  await runAxe(openPage, "open waiting room Players' taste switch");
+  await runAxe(openPage, check, "open waiting room Players' taste switch");
   await openPage.screenshot({ path: `${out}/08-open-taste-switches.png`, fullPage: true });
   await openGuestContext.close();
 
@@ -1560,7 +1529,7 @@ try {
       (await guestWatched.locator(".personal-card-score").innerText()).includes("9.0"),
   );
   await settle(guestPage);
-  await runAxe(guestPage, "claimed guest My list");
+  await runAxe(guestPage, check, "claimed guest My list");
   await guestPage.screenshot({ path: `${out}/06-guest-claim-list.png`, fullPage: true });
   await guestContext.close();
   await claimerContext.close();

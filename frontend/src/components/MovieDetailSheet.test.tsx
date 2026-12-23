@@ -8,8 +8,16 @@ const sessionState = vi.hoisted(() => ({ status: "member" }));
 vi.mock("../state/Session", () => ({
   useSession: () => ({ status: sessionState.status }),
 }));
-vi.mock("./PersonalActions", () => ({
-  PersonalActions: () => <div data-testid="personal-actions" />,
+vi.mock("../lib/api-personal", () => ({
+  usePersonalList: () => ({
+    data: [],
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useSetPersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeletePersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 import { lobbyToView } from "../lib/adapters";
@@ -118,7 +126,7 @@ describe("MovieDetailSheet", () => {
     renderSheet();
 
     expect(screen.getByRole("heading", { name: "My list" })).toBeInTheDocument();
-    expect(screen.getByTestId("personal-actions")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Dune to Want to watch" })).toBeVisible();
   });
 
   it("hides personal actions from guests", () => {
@@ -128,6 +136,8 @@ describe("MovieDetailSheet", () => {
     renderSheet();
 
     expect(screen.queryByRole("heading", { name: "My list" })).not.toBeInTheDocument();
-    expect(screen.queryByTestId("personal-actions")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add Dune to Want to watch" }),
+    ).not.toBeInTheDocument();
   });
 });

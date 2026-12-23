@@ -269,6 +269,53 @@ def test_migration_backfills_latest_personal_scores_and_group_comments(test_sett
             connection.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
 
 
+def test_migration_recomputes_group_statuses_from_active_members_only(test_settings) -> None:
+    with _migration_target(test_settings) as (config, database_url):
+        command.upgrade(config, "000o_personal_list")
+        _insert_legacy_reviews(database_url)
+        with psycopg.connect(database_url) as connection:
+            carol_id = connection.execute(
+                "INSERT INTO users (username, password_hash) VALUES ('carol', 'unused') RETURNING id"
+            ).fetchone()[0]
+            club_one = connection.execute("SELECT id FROM groups WHERE name = 'Club 1'").fetchone()[0]
+            connection.execute(
+                "INSERT INTO group_memberships (group_id, user_id) VALUES (%s, %s)",
+                (club_one, carol_id),
+            )
+            connection.execute("UPDATE users SET is_active = false WHERE username = 'bob'")
+            connection.commit()
+
+        command.upgrade(config, "000p_group_comments")
+
+        with psycopg.connect(database_url) as connection:
+            statuses = connection.execute(
+                """
+                SELECT groups.name, movies.tmdb_id, group_movies.status
+                FROM group_movies
+                JOIN groups ON groups.id = group_movies.group_id
+                JOIN movies ON movies.id = group_movies.movie_id
+                ORDER BY groups.name, movies.tmdb_id
+                """
+            ).fetchall()
+            assert statuses == [
+                ("Club 1", 1, "up_next"),
+                ("Club 1", 2, "up_next"),
+                ("Club 2", 1, "watched"),
+                ("Club 2", 2, "up_next"),
+                ("Club 3", 1, "watched"),
+                ("Club 3", 2, "up_next"),
+            ]
+            bob_entries = connection.execute(
+                """
+                SELECT COUNT(*)
+                FROM personal_entries
+                JOIN users ON users.id = personal_entries.user_id
+                WHERE users.username = 'bob'
+                """
+            ).fetchone()[0]
+            assert bob_entries == 2
+
+
 def test_migration_backfills_review_from_departed_member_and_restores_it(test_settings) -> None:
     created_at = datetime(2026, 1, 5, 0, tzinfo=UTC)
     updated_at = datetime(2026, 1, 6, 0, tzinfo=UTC)

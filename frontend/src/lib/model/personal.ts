@@ -35,17 +35,6 @@ export function personalEntryToView(entry: ApiPersonalEntry): PersonalEntryView 
   };
 }
 
-export function personalStatusLabel(status: PersonalStatus): string {
-  switch (status) {
-    case "want_to_watch":
-      return "Want to watch";
-    case "seen":
-      return "Seen";
-    case "watched":
-      return "Watched";
-  }
-}
-
 export function findPersonalEntry(
   entries: PersonalEntryView[] | undefined,
   target: PersonalMovieTarget,

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,40 +15,21 @@ from app.models.personal import GuestSeenEntry
 from app.models.personal import PersonalEntry as PersonalEntryRecord
 from app.models.user import User
 from app.schemas.movies import MovieSummary
-from app.schemas.personal_list import PersonalEntry, PersonalEntryList, PersonalStatus
+from app.schemas.personal_list import PersonalEntry, PersonalEntryList, PersonalEntryWrite, PersonalStatus
 from app.services import locks
 from app.services.group_status import lock_groups, recompute_locked_groups
 from app.services.movies import get_or_create_movie
 from app.services.scores import round_score, score_decimal
 
-PERSONAL_STATUSES: frozenset[str] = frozenset({"want_to_watch", "seen", "watched"})
 MEDIA_TYPES: frozenset[str] = frozenset({"movie", "series"})
 
 
 def normalize_entry_state(status: str, score: float | None) -> tuple[PersonalStatus, Decimal | None]:
-    if status not in PERSONAL_STATUSES:
-        raise AppError("Invalid personal list status.", code="invalid_request", status_code=422)
-    if status != "watched":
-        if score is not None:
-            raise AppError(
-                "Only watched entries can have a score.",
-                code="invalid_request",
-                status_code=422,
-            )
-        return status, None
-    if score is None:
-        raise AppError(
-            "Watched entries require a score between 1 and 10.",
-            code="invalid_request",
-            status_code=422,
-        )
-    if not 1 <= score <= 10:
-        raise AppError(
-            "Scores must be between 1 and 10.",
-            code="invalid_request",
-            status_code=422,
-        )
-    return "watched", score_decimal(score)
+    try:
+        payload = PersonalEntryWrite(status=status, score=score)
+    except ValidationError as exc:
+        raise AppError("Invalid personal list entry.", code="invalid_request", status_code=422) from exc
+    return payload.status, score_decimal(payload.score) if payload.score is not None else None
 
 
 def _entry_schema(entry: PersonalEntryRecord, movie: Movie) -> PersonalEntry:

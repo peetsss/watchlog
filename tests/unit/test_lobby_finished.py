@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
 from app.models.personal import PersonalEntry
 from app.models.user import User
+from app.services import lobby_finished
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner, record_group_winner_sync
 from app.services.lobby_store import prepare_save
 from tests.migrations import MOVIE_NIGHT_SOURCE_BACKFILL_SQL
@@ -276,35 +277,42 @@ def test_record_group_winner_recovers_from_a_concurrent_insert(
     sync_session.add(seat)
     sync_session.flush()
     lobby.host_participant_id = seat.id
-    sync_session.add(
-        GroupMovie(
-            group_id=group.id,
-            movie_id=movie.id,
-            status="watched",
-            source="member",
+    sync_session.commit()
+    bound_engine = sync_session.get_bind()
+    fired = False
+
+    def race(
+        conn: object, cursor: object, statement: str, parameters: object, context: object, executemany: bool
+    ) -> None:
+        nonlocal fired
+        if fired or "INSERT INTO group_movies" not in statement:
+            return
+        fired = True
+        with Session(bind=bound_engine) as other:
+            other.add(
+                GroupMovie(
+                    group_id=group.id,
+                    movie_id=movie.id,
+                    status="watched",
+                    source="member",
+                )
+            )
+            other.commit()
+
+    monkeypatch.setattr(lobby_finished, "lock_movies_sync", lambda session, movie_ids: [])
+    monkeypatch.setattr(lobby_finished, "lock_groups_sync", lambda session, group_ids: [])
+    event.listen(bound_engine, "before_cursor_execute", race)
+    try:
+        record_group_winner_sync(
+            sync_session,
+            LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
         )
-    )
-    sync_session.commit()
-
-    original_scalar = sync_session.scalar
-    calls = 0
-
-    def scalar_skip_first_existence_check(*args: object, **kwargs: object) -> object:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return None
-        return original_scalar(*args, **kwargs)
-
-    monkeypatch.setattr(sync_session, "scalar", scalar_skip_first_existence_check)
-    record_group_winner_sync(
-        sync_session,
-        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
-    )
-    sync_session.commit()
+        sync_session.commit()
+    finally:
+        event.remove(bound_engine, "before_cursor_execute", race)
 
     group_movie = sync_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
-    assert calls >= 2
+    assert fired is True
     assert group_movie is not None
     assert group_movie.source == "member"
     assert group_movie.status == "watched"

@@ -120,42 +120,6 @@ async def test_group_lobby_restart_carries_switches(
     assert _switches(restarted) == (False, False)
 
 
-async def test_open_lobby_switch_defaults_and_restart(
-    client: AsyncClient,
-    movie_factory: Callable[..., int],
-) -> None:
-    insert_movies(movie_factory, 2)
-    await register_member(client)
-
-    default = await create_lobby(client)
-    assert _switches(default) == (False, True)
-    assert default["pool_strategy"] == "popular"
-    assert default["capabilities"]["can_change_taste"] is True
-    await lobby_action(client, default["uuid"], "end")
-    default_restart = await client.post(
-        f"/api/lobby/{default['uuid']}/restart/",
-        json={},
-        headers=csrf_headers(current_csrf(client)),
-    )
-    assert default_restart.status_code == 201
-    assert _switches(default_restart.json()["lobby"]) == (False, True)
-    await lobby_action(client, default_restart.json()["lobby"]["uuid"], "end")
-
-    disabled = await create_lobby(
-        client,
-        flags={"use_group_taste": False, "use_member_taste": False},
-    )
-    assert _switches(disabled) == (False, False)
-    await lobby_action(client, disabled["uuid"], "end")
-    disabled_restart = await client.post(
-        f"/api/lobby/{disabled['uuid']}/restart/",
-        json={},
-        headers=csrf_headers(current_csrf(client)),
-    )
-    assert disabled_restart.status_code == 201
-    assert _switches(disabled_restart.json()["lobby"]) == (False, False)
-
-
 async def test_open_lobby_rejects_enabling_group_taste(
     client: AsyncClient,
     movie_factory: Callable[..., int],

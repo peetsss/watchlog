@@ -334,8 +334,9 @@ async def finalize_lobby(
             raise NotHostError("Only the host can finalize before every pick is in.")
 
     lobby = await get_lobby(db, lobby_id)
-    if lobby.status == rules.FINAL_ROUND:
-        await locks.lock_movies(db, [int(movie_id) for movie_id in lobby.finalists or []])
+    if lobby.status in (rules.PLAYING, rules.FINAL_ROUND):
+        candidate_movie_ids = {int(movie_id) for movie_id in [*(lobby.pool or []), *(lobby.finalists or [])]}
+        await locks.lock_movies(db, candidate_movie_ids)
     return await perform_game_action(
         db,
         lobby_id,

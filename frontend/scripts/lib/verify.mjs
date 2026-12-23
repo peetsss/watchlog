@@ -343,7 +343,7 @@ export const runAxe = async (page, check, label) => {
   check(`${label} has no serious axe violations`, serious.length === 0, JSON.stringify(serious));
 };
 
-export const assertTargets = async (page, check, label, selectors) => {
+export const assertTargets = async (page, check, label, selectors, minSize = 24) => {
   const targets = await page.evaluate((selectors) => {
     return selectors.flatMap((selector) => {
       const elements = Array.from(document.querySelectorAll(selector));
@@ -356,7 +356,9 @@ export const assertTargets = async (page, check, label, selectors) => {
   }, selectors);
   check(
     label,
-    targets.every((target) => !target.missing && target.width >= 24 && target.height >= 24),
+    targets.every(
+      (target) => !target.missing && target.width >= minSize && target.height >= minSize,
+    ),
     JSON.stringify(targets),
   );
 };

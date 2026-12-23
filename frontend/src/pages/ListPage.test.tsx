@@ -176,6 +176,10 @@ describe("ListPage", () => {
     await userEvent.type(within(seenRegion).getByLabelText("Filter Seen"), "inter");
     expect(within(seenRegion).getByText("Interstellar")).toBeInTheDocument();
     expect(within(wantRegion).getByText("Inception")).toBeInTheDocument();
+
+    const seenFilter = within(seenRegion).getByLabelText("Filter Seen");
+    await userEvent.type(seenFilter, "{Escape}");
+    expect(seenFilter).toHaveValue("");
   });
 
   it("expands a section to show all entries, filters in grid mode and collapses back", async () => {
@@ -661,6 +665,30 @@ describe("ListPage", () => {
           id: 1,
           movie: movieSummary({ id: 2, tmdb_id: 155, title: "The Dark Knight" }),
           status: "seen",
+        }),
+      ],
+    };
+    renderWithProviders(<ListPage />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Move The Dark Knight to Want to watch" }),
+    );
+
+    expect(mocks.setEntry).toHaveBeenCalledWith({
+      target: { movieId: 2 },
+      status: "want_to_watch",
+    });
+  });
+
+  it("moves watched entries back to Want to watch", async () => {
+    mocks.list.current = {
+      ...defaultList(),
+      data: [
+        view({
+          id: 1,
+          movie: movieSummary({ id: 2, tmdb_id: 155, title: "The Dark Knight" }),
+          status: "watched",
+          score: 8,
         }),
       ],
     };

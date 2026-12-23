@@ -84,6 +84,15 @@ function AccountMetadataPage() {
   return <div>account page</div>;
 }
 
+function ListMetadataPage() {
+  usePageMetadata({
+    title: "My list",
+    description: "Your private watchlog list of movies to watch, seen and scored.",
+    noindex: true,
+  });
+  return <div>list page</div>;
+}
+
 function entryRoutes() {
   return (
     <Routes>
@@ -108,6 +117,7 @@ function entryRoutes() {
         />
         <Route path="/groups/:id" element={<div>group page</div>} />
         <Route path="/search" element={<div>search page</div>} />
+        <Route path="/list" element={<ListMetadataPage />} />
         <Route path="/account" element={<AccountMetadataPage />} />
         <Route path="/broken" element={<BrokenRoute />} />
       </Route>
@@ -209,10 +219,23 @@ describe("AppEntry", () => {
     expect(screen.getByText("/auth?next=%2Fgroups%3Ftab%3Dwatched")).toBeInTheDocument();
   });
 
+  it("sends anonymous visitors from My list to auth with the return path", async () => {
+    useSessionMock.mockReturnValue(session());
+
+    renderEntry("/list");
+
+    expect(await screen.findByText("/auth?next=%2Flist")).toBeInTheDocument();
+  });
+
   it.each([
     {
       path: "/account",
       title: "Account · watchlog",
+      indexable: false,
+    },
+    {
+      path: "/list",
+      title: "My list · watchlog",
       indexable: false,
     },
     {

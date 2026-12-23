@@ -327,11 +327,12 @@ votes, reveals or winners.
 - Every group winner is added to the group watchlist as `source=movie_night`
   with the host participant's user id as suggester (`null` for a guest host);
   existing rows of any status are skipped, and inserts are idempotent and
-  race-safe per movie. Finalize pre-locks all finalist movie rows in sorted id
-  order before the group and lobby locks; a newly inserted winner row then
-  re-locks its movie and group before recomputing canonical `watched` status
-  from active members' personal scores inside the finalize transaction, and
-  replayed winner events stay idempotent. Manually added films keep
+  race-safe per movie. Finalize pre-locks every movie in the room's pool and
+  any current finalists in sorted id order before the group and lobby locks, so
+  a concurrent final-round transition cannot introduce an unlocked finalist; a
+  newly inserted winner row then re-locks its movie and group before recomputing
+  canonical `watched` status from active members' personal scores inside the
+  finalize transaction, and replayed winner events stay idempotent. Manually added films keep
   `source=member`. Open lobbies show winners without watchlist changes, and a
   finish with no winners emits no group event and touches no watchlist rows.
 
