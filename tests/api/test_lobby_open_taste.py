@@ -544,6 +544,15 @@ async def test_open_personal_edit_does_not_rebuild_ready_pool_until_taste_toggle
     assert _lobby_pool(test_database, lobby["uuid"]) == initial_pool
     assert (await lobby_state(client, lobby["uuid"]))["version"] == 0
 
+    unchanged = await client.post(
+        f"/api/lobby/{lobby['uuid']}/taste/",
+        json={"use_member_taste": True},
+        headers=csrf_headers(current_csrf(client)),
+    )
+    assert unchanged.status_code == 200
+    assert unchanged.json()["lobby"]["version"] == 0
+    assert _lobby_pool(test_database, lobby["uuid"]) == initial_pool
+
     response = await client.post(
         f"/api/lobby/{lobby['uuid']}/taste/",
         json={"use_member_taste": False},

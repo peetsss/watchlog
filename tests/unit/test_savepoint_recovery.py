@@ -10,7 +10,7 @@ from app.models.movie import Movie
 from app.models.user import User
 from app.services.auth import create_user
 from app.services.catalog import import_catalogue_items
-from app.services.movies import get_or_create_movie
+from app.services.movies import fetch_movie_details, get_or_create_movie_from_details
 
 MOVIE_DETAILS: dict[str, object] = {
     "id": 438631,
@@ -79,11 +79,16 @@ async def test_create_user_recovers_from_a_concurrent_insert(
     assert await db_session.scalar(select(func.count(User.id))) == 1
 
 
-async def test_get_or_create_movie_recovers_from_a_concurrent_insert(
+async def test_movie_import_uses_row_inserted_during_tmdb_fetch(
     app: FastAPI,
     db_session: AsyncSession,
 ) -> None:
-    movie = await get_or_create_movie(db_session, 438631, "movie", RacingMovieClient(app.state.sessionmaker))
+    details = await fetch_movie_details(
+        RacingMovieClient(app.state.sessionmaker),
+        438631,
+        "movie",
+    )
+    movie = await get_or_create_movie_from_details(db_session, 438631, "movie", details)
 
     assert movie.title == "Existing"
     assert await db_session.scalar(select(func.count(Movie.id))) == 1

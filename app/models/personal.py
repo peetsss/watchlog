@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import (
@@ -14,6 +15,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
+
+PERSONAL_WANT_TO_WATCH: Final[str] = "want_to_watch"
+PERSONAL_SEEN: Final[str] = "seen"
+PERSONAL_WATCHED: Final[str] = "watched"
 
 
 class PersonalEntry(TimestampMixin, Base):

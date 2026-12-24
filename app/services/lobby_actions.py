@@ -225,7 +225,8 @@ async def taste_lobby(
     require_host(locked.participants, lobby, viewer)
     require_status(lobby, *action_specs.TASTE.statuses)
     use_group_taste, use_member_taste = _taste_switches(lobby, payload)
-    previous = (lobby.use_group_taste, lobby.use_member_taste, lobby.pool_strategy, list(lobby.pool))
+    if (use_group_taste, use_member_taste) == (lobby.use_group_taste, lobby.use_member_taste):
+        return SaveOutcome(lobby=lobby, changed=False)
     lobby.use_group_taste = use_group_taste
     lobby.use_member_taste = use_member_taste
     selection = await lobby_pool.select_lobby_pool(
@@ -234,9 +235,6 @@ async def taste_lobby(
         participants=locked.participants,
         pool_config=PoolConfig.from_settings(settings),
     )
-    current = (use_group_taste, use_member_taste, selection.strategy, selection.movie_ids)
-    if current == previous:
-        return SaveOutcome(lobby=lobby, changed=False)
     lobby.pool = selection.movie_ids
     lobby.pool_strategy = selection.strategy
     await db.flush()
@@ -292,9 +290,9 @@ async def vote(
     )
     if accepted and choice == rules.WATCHED:
         if viewer.user_id is not None:
-            await personal_list.ensure_seen_entry(db, viewer.user_id, movie_id)
+            await personal_list.ensure_seen_entry_locked(db, viewer.user_id, movie_id)
         elif viewer.guest_id is not None:
-            await personal_list.record_guest_seen_entry(db, viewer.guest_id, movie_id)
+            await personal_list.record_guest_seen_entry_locked(db, viewer.guest_id, movie_id)
     return outcome
 
 

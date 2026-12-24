@@ -92,7 +92,7 @@ async def test_ensure_seen_entry_recovers_from_a_concurrent_append(
         insert_row,
     )
     try:
-        entry = await personal_list.ensure_seen_entry(db_session, user.id, movie.id)
+        entry = await personal_list.ensure_seen_entry_locked(db_session, user.id, movie.id)
     finally:
         remove()
 
@@ -181,7 +181,7 @@ async def test_record_guest_seen_entry_recovers_from_a_duplicate_insert(
         insert_row,
     )
     try:
-        await personal_list.record_guest_seen_entry(db_session, guest.id, movie.id)
+        await personal_list.record_guest_seen_entry_locked(db_session, guest.id, movie.id)
     finally:
         remove()
 

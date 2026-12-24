@@ -77,7 +77,7 @@ async def require(db: AsyncSession, group_id: UUID, user: User) -> Access:
     return Access(group=group, user=user, membership=membership)
 
 
-async def try_join(
+async def try_join_locked(
     db: AsyncSession,
     group: Group,
     user: User,

@@ -10,7 +10,7 @@ from redis import Redis  # noqa: E402
 from sqlalchemy import create_engine, select, update  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.core.config import Settings, get_settings  # noqa: E402
+from app.core.config import Settings  # noqa: E402
 from app.core.sessions import SESSION_PREFIX, USER_SESSIONS_PREFIX  # noqa: E402
 from app.domain.lobby import rules  # noqa: E402
 from app.models.email import EmailOutbox  # noqa: E402
@@ -59,10 +59,9 @@ def _lobby(session: Session, lobby_id: str) -> Lobby:
     return lobby
 
 
-def cmd_user(session: Session, args: argparse.Namespace, settings: Settings | None = None) -> None:
+def cmd_user(session: Session, args: argparse.Namespace, settings: Settings) -> None:
     user = _user(session, args.username)
-    resolved = settings or get_settings()
-    pool_config = PoolConfig.from_settings(resolved)
+    pool_config = PoolConfig.from_settings(settings)
     if args.action == "disable":
         locks.lock_user_sync(session, user.id)
         user.is_active = False
@@ -92,7 +91,6 @@ def cmd_user(session: Session, args: argparse.Namespace, settings: Settings | No
     elif args.action == "revoke-sessions":
         user.session_epoch += 1
         session.commit()
-        settings = Settings()
         redis = Redis.from_url(settings.redis_url, decode_responses=True)
         key = f"{USER_SESSIONS_PREFIX}{user.id}"
         session_hashes = redis.smembers(key)

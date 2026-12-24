@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.models.group import Group, GroupMembership, GroupMovie
-from app.models.personal import PersonalEntry
+from app.models.personal import PERSONAL_WATCHED, PersonalEntry
 from app.models.user import User
 
 UP_NEXT: Final[str] = "up_next"
@@ -40,7 +40,7 @@ def active_score_rows(
         )
         .join(User, User.id == PersonalEntry.user_id)
         .where(
-            PersonalEntry.status == WATCHED,
+            PersonalEntry.status == PERSONAL_WATCHED,
             PersonalEntry.score.is_not(None),
             User.is_active.is_(True),
         )

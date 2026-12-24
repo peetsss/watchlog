@@ -16,14 +16,14 @@ from app.models.embedding import EMBED_DIMENSIONS, MovieEmbedding
 from app.models.group import GroupMembership, GroupMovie
 from app.models.lobby import Lobby
 from app.models.movie import Movie
-from app.models.personal import PersonalEntry
+from app.models.personal import PERSONAL_SEEN, PERSONAL_WATCHED, PersonalEntry
 from app.models.user import User
 from app.services import group_status
 from app.services.vector_index import configure_hnsw_sync, embedding_matches
 
 MIN_TASTE_SCORE: Final[int] = 7
 GROUP_TASTE_WEIGHT: Final[float] = 2.0 / 3.0
-OPEN_EXCLUDED_STATUSES: Final[tuple[str, ...]] = ("seen", "watched")
+OPEN_EXCLUDED_STATUSES: Final[tuple[str, ...]] = (PERSONAL_SEEN, PERSONAL_WATCHED)
 HNSW_MIN_DEPTH: Final[int] = 100
 HNSW_DEPTH_MULTIPLIER: Final[int] = 4
 POPULAR_CANDIDATE_MULTIPLIER: Final[int] = 8
@@ -175,49 +175,6 @@ async def group_taste_vector(
     )
 
 
-async def personal_taste_vector(
-    db: AsyncSession,
-    user_id: int,
-    *,
-    model: str,
-    model_digest: str,
-) -> list[float] | None:
-    return _mean_vectors(
-        list(await db.scalars(personal_taste_embeddings_statement(user_id, model=model, model_digest=model_digest)))
-    )
-
-
-def personal_taste_embeddings_statement(
-    user_id: int,
-    *,
-    model: str,
-    model_digest: str,
-) -> Select[tuple[list[float]]]:
-    return (
-        select(MovieEmbedding.embedding)
-        .join(PersonalEntry, PersonalEntry.movie_id == MovieEmbedding.movie_id)
-        .where(
-            PersonalEntry.user_id == user_id,
-            PersonalEntry.status == "watched",
-            PersonalEntry.score.is_not(None),
-            PersonalEntry.score >= MIN_TASTE_SCORE,
-            *embedding_matches(model, model_digest, EMBED_DIMENSIONS),
-        )
-    )
-
-
-def personal_taste_vector_sync(
-    session: Session,
-    user_id: int,
-    *,
-    model: str,
-    model_digest: str,
-) -> list[float] | None:
-    return _mean_vectors(
-        list(session.scalars(personal_taste_embeddings_statement(user_id, model=model, model_digest=model_digest)))
-    )
-
-
 def member_taste_embeddings_statement(
     user_ids: Sequence[int],
     *,
@@ -229,7 +186,7 @@ def member_taste_embeddings_statement(
         .join(MovieEmbedding, MovieEmbedding.movie_id == PersonalEntry.movie_id)
         .where(
             PersonalEntry.user_id.in_(sorted(set(user_ids))),
-            PersonalEntry.status == "watched",
+            PersonalEntry.status == PERSONAL_WATCHED,
             PersonalEntry.score.is_not(None),
             PersonalEntry.score >= MIN_TASTE_SCORE,
             *embedding_matches(model, model_digest, EMBED_DIMENSIONS),

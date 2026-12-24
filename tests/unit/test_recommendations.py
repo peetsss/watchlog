@@ -1,8 +1,9 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.domain.lobby import rules
@@ -26,7 +27,6 @@ from app.services.recommendations import (
     group_lobby_excluded_movie_ids,
     group_taste_vector,
     member_average_vector,
-    personal_taste_vector,
     popular_pool,
     random_pool,
     rank_by_centroid,
@@ -855,7 +855,7 @@ async def test_external_blend_weight_outside_range_is_rejected(db_session: Async
         )
 
 
-async def test_personal_taste_vector_uses_watched_scores_at_or_above_seven(
+async def test_member_taste_vector_uses_watched_scores_at_or_above_seven(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -880,9 +880,9 @@ async def test_personal_taste_vector_uses_watched_scores_at_or_above_seven(
     )
     await db_session.flush()
 
-    vector = await personal_taste_vector(
+    vector = await member_average_vector(
         db_session,
-        user.id,
+        [user.id],
         model=test_settings.embedding_model,
         model_digest=test_settings.embedding_model_digest,
     )
@@ -891,7 +891,7 @@ async def test_personal_taste_vector_uses_watched_scores_at_or_above_seven(
     assert vector[:4] == pytest.approx([1.0, 0.0, 0.0, 0.0])
 
 
-async def test_personal_taste_vector_skips_missing_and_mismatched_embeddings(
+async def test_member_taste_vector_skips_missing_and_mismatched_embeddings(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -929,9 +929,9 @@ async def test_personal_taste_vector_skips_missing_and_mismatched_embeddings(
     )
     await db_session.flush()
 
-    vector = await personal_taste_vector(
+    vector = await member_average_vector(
         db_session,
-        user.id,
+        [user.id],
         model=test_settings.embedding_model,
         model_digest=test_settings.embedding_model_digest,
     )
@@ -944,9 +944,9 @@ async def test_personal_taste_vector_skips_missing_and_mismatched_embeddings(
     assert vector is not None
     assert vector[:3] == pytest.approx([0.6, 0.8, 0.0])
     assert (
-        await personal_taste_vector(
+        await member_average_vector(
             db_session,
-            missing_only.id,
+            [missing_only.id],
             model=test_settings.embedding_model,
             model_digest=test_settings.embedding_model_digest,
         )
@@ -1917,3 +1917,37 @@ async def test_open_idea_filter_matches_exclude_seen_and_watched(
     assert seen.id not in selection.movie_ids
     assert selection.movie_ids[0] == eligible.id
     assert filler.id in selection.movie_ids
+
+
+async def test_personal_taste_vectors_are_not_persisted(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    def table_names(session: Session) -> set[str]:
+        return set(inspect(session.connection()).get_table_names())
+
+    before = await db_session.run_sync(table_names)
+    assert "movie_embeddings" in before
+    assert not any("taste" in name for name in before)
+    assert not any("vector" in name and name != "movie_embeddings" for name in before)
+
+    user = User(username="alice", password_hash="unused")
+    movie = Movie(tmdb_id=2030, title="Stored?", media_type="movie")
+    db_session.add_all([user, movie])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=8),
+            _embedding(movie.id, _vector(1.0, 0.0), test_settings),
+        ]
+    )
+    await db_session.flush()
+    await member_average_vector(
+        db_session,
+        [user.id],
+        model=test_settings.embedding_model,
+        model_digest=test_settings.embedding_model_digest,
+    )
+
+    after = await db_session.run_sync(table_names)
+    assert after == before

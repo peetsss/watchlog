@@ -461,7 +461,7 @@ async def test_failed_guest_claim_rolls_back_seats_votes_and_seen_merge(
         before = await lobby_state(guest_client, lobby["uuid"])
         assert await _guest_seen_count(app, guest_id) == 2
 
-        real_ensure = personal_list.ensure_seen_entry
+        real_ensure = personal_list.ensure_seen_entry_locked
         calls = 0
 
         async def fail_second(db: AsyncSession, user_id: int, movie_id: int) -> PersonalEntry:
@@ -471,7 +471,7 @@ async def test_failed_guest_claim_rolls_back_seats_votes_and_seen_merge(
                 raise RuntimeError("seen merge failed")
             return await real_ensure(db, user_id, movie_id)
 
-        monkeypatch.setattr("app.services.personal_list.ensure_seen_entry", fail_second)
+        monkeypatch.setattr("app.services.personal_list.ensure_seen_entry_locked", fail_second)
         login = await guest_client.post(
             "/api/auth/login",
             json={"identifier": "alice", "password": "correct horse"},

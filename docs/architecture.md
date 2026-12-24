@@ -387,8 +387,10 @@ votes, reveals or winners.
   add-film fetches TMDB details before locking the adding user, then locks the
   user, gets-or-creates and locks the movie, then locks the group before
   ensuring `want_to_watch` or recomputing. Lobby votes pre-authorize the
-  participant, playing status and hidden round before any pre-lock; an
-  authorized vote then pre-locks its movie before guests, the group when
+  participant, playing status and hidden round before any pre-lock; the locked
+  reload refreshes lobby and participant rows with `populate_existing` so a
+  concurrent guest claim cannot leave stale participant state in the response.
+  An authorized vote then pre-locks its movie before guests, the group when
   present, and the lobby, and a member Seen it vote also pre-locks the user
   before the movie so the later personal entry write respects the order. Picks
   pre-authorize the participant and final-round status, then pre-lock their

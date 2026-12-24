@@ -104,7 +104,7 @@ async def claim_guest(
         else []
     )
     lobbies_by_id = {lobby.id: lobby for lobby in lobbies}
-    await personal_list.merge_guest_seen_entries(db, guest.id, user.id)
+    await personal_list.merge_guest_seen_entries_locked(db, guest.id, user.id)
     outcomes: list[lobby_store.SaveOutcome] = []
     for lobby_id in lobby_ids:
         lobby = lobbies_by_id.get(lobby_id)

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -265,6 +265,7 @@ async def test_inactive_members_do_not_count_in_group_reads_or_home(
     client: AsyncClient,
     app: FastAPI,
     test_database: Settings,
+    test_settings: Settings,
     movie_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -288,7 +289,7 @@ async def test_inactive_members_do_not_count_in_group_reads_or_home(
         engine = create_engine(test_database.sqlalchemy_url, pool_pre_ping=True)
         try:
             with Session(engine) as session:
-                admin.cmd_user(session, SimpleNamespace(action="disable", username="bob"))
+                admin.cmd_user(session, SimpleNamespace(action="disable", username="bob"), test_settings)
         finally:
             engine.dispose()
 
@@ -307,7 +308,7 @@ async def test_inactive_members_do_not_count_in_group_reads_or_home(
         engine = create_engine(test_database.sqlalchemy_url, pool_pre_ping=True)
         try:
             with Session(engine) as session:
-                admin.cmd_user(session, SimpleNamespace(action="enable", username="bob"))
+                admin.cmd_user(session, SimpleNamespace(action="enable", username="bob"), test_settings)
         finally:
             engine.dispose()
 
@@ -378,3 +379,47 @@ async def test_account_export_includes_personal_entries_and_group_comments(
     assert comment["movie_title"] == "Inception"
     assert comment["comment"] == "Great twist"
     assert comment["contains_spoilers"] is True
+
+
+async def test_personal_write_rolls_back_when_group_recompute_fails(
+    client: AsyncClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tmdb_id = 27205
+    movie_id = movie_factory(tmdb_id=tmdb_id, title="Inception")
+    await register_member(client)
+    group = await create_group(client, "Friday Film Club")
+    film = await add_film(client, group["id"], tmdb_id)
+
+    async def failing_recompute(db: object, group_id: object, *, lock_group: bool = True) -> None:
+        raise RuntimeError("recompute failed")
+
+    monkeypatch.setattr("app.services.group_status.recompute_watched_statuses", failing_recompute)
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://testserver", cookies=client.cookies) as failing:
+        response = await failing.put(
+            f"/api/me/list/{movie_id}",
+            json={"status": "watched", "score": 8.0},
+            headers=csrf_headers(current_csrf(client)),
+        )
+
+    assert response.status_code == 500
+    with psycopg.connect(_database_url(test_database)) as connection:
+        entry_status = connection.execute(
+            """
+            SELECT personal_entries.status
+            FROM personal_entries
+            JOIN users ON users.id = personal_entries.user_id
+            WHERE users.username = 'alice' AND personal_entries.movie_id = %s
+            """,
+            (movie_id,),
+        ).fetchone()[0]
+        film_status = connection.execute(
+            "SELECT status FROM group_movies WHERE id = %s",
+            (film["id"],),
+        ).fetchone()[0]
+    assert entry_status == "want_to_watch"
+    assert film_status == "up_next"

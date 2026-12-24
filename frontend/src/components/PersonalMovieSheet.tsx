@@ -1,9 +1,10 @@
-import { Bookmark, Eye, Star } from "lucide-react";
+import { Star } from "lucide-react";
 import { useMovieDetail } from "../lib/api-movies";
 import type { PersonalEntryView } from "../lib/model/personal";
 import { Button } from "./Button";
 import { MovieDetailBody } from "./MovieDetailBody";
 import { PersonalActions } from "./PersonalActions";
+import { PERSONAL_STATUS_BADGE } from "./personalStatusBadge";
 
 export function PersonalMovieSheet({
   entry,
@@ -20,6 +21,8 @@ export function PersonalMovieSheet({
 
   const movie = entry.movie;
   const score = entry.status === "watched" ? entry.score : null;
+  const badge = PERSONAL_STATUS_BADGE[entry.status];
+  const BadgeIcon = badge.icon;
 
   return (
     <MovieDetailBody
@@ -29,19 +32,9 @@ export function PersonalMovieSheet({
       onOpenChange={onOpenChange}
       description={`Movie details for ${movie.title} and its place in My list.`}
       eyebrow={
-        entry.status === "want_to_watch" ? (
-          <>
-            <Bookmark size={13} aria-hidden="true" /> Want to watch
-          </>
-        ) : entry.status === "seen" ? (
-          <>
-            <Eye size={13} aria-hidden="true" /> Seen
-          </>
-        ) : (
-          <>
-            <Eye size={13} aria-hidden="true" /> Watched
-          </>
-        )
+        <>
+          <BadgeIcon size={13} aria-hidden="true" /> {badge.label}
+        </>
       }
       chip={
         score !== null ? (

@@ -80,7 +80,7 @@ async def join_group(
     group = await group_access.get(db, group_id)
     await locks.lock_user(db, user.id)
     await group_access.lock(db, group.id)
-    await group_access.try_join(db, group, user, require_verified=require_verified)
+    await group_access.try_join_locked(db, group, user, require_verified=require_verified)
     await db.flush()
     return await build_group_detail(db, group, user)
 
@@ -144,7 +144,7 @@ async def add_film(
         lambda: GroupMovie(group_id=group_id, movie_id=movie.id, suggested_by_id=user_id, source="member"),
     )
     await db.flush()
-    await personal_list.ensure_want_to_watch(db, user, movie.id)
+    await personal_list.ensure_want_to_watch_locked(db, user, movie.id)
     if existing is None:
         await recompute_watched_statuses(db, group_id, lock_group=False)
         await db.flush()

@@ -54,6 +54,13 @@ describe("usePersonalList", () => {
       movie: { id: 1, title: "Inception", tmdbId: 27205 },
     });
   });
+
+  it("does not fetch when disabled", async () => {
+    const { result } = renderHook(() => usePersonalList(false), { wrapper });
+
+    await waitFor(() => expect(result.current.fetchStatus).toBe("idle"));
+    expect(get).not.toHaveBeenCalled();
+  });
 });
 
 describe("useSetPersonalEntry", () => {

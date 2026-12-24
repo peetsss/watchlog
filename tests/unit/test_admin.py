@@ -27,6 +27,7 @@ def _vector(*values: float) -> list[float]:
 
 def test_admin_disable_reassigns_the_lobby_host_and_publishes(
     sync_session: Session,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     host = User(username="host", password_hash="unused")
@@ -54,7 +55,7 @@ def test_admin_disable_reassigns_the_lobby_host_and_publishes(
     monkeypatch.setattr(admin, "_publish", lambda events: published.extend(events))
     epoch_before = host.session_epoch
 
-    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="host"))
+    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="host"), test_settings)
 
     assert host.is_active is False
     assert host.session_epoch == epoch_before + 1
@@ -67,6 +68,7 @@ def test_admin_disable_reassigns_the_lobby_host_and_publishes(
 
 def test_admin_disable_and_enable_recompute_watched_statuses(
     sync_session: Session,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reviewer = User(username="reviewer", password_hash="unused")
@@ -97,13 +99,13 @@ def test_admin_disable_and_enable_recompute_watched_statuses(
     monkeypatch.setattr(admin, "_publish", lambda events: None)
     epoch_before = reviewer.session_epoch
 
-    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="reviewer"))
+    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="reviewer"), test_settings)
     sync_session.refresh(group_movie)
     sync_session.refresh(reviewer)
     assert reviewer.session_epoch == epoch_before + 1
     assert group_movie.status == "up_next"
 
-    admin.cmd_user(sync_session, SimpleNamespace(action="enable", username="reviewer"))
+    admin.cmd_user(sync_session, SimpleNamespace(action="enable", username="reviewer"), test_settings)
     sync_session.refresh(group_movie)
     sync_session.refresh(reviewer)
     assert reviewer.session_epoch == epoch_before + 1
@@ -233,6 +235,7 @@ class FakeRedis:
 
 def test_admin_revoke_sessions_bumps_the_epoch_before_redis(
     sync_session: Session,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = User(username="alice", password_hash="unused")
@@ -241,10 +244,9 @@ def test_admin_revoke_sessions_bumps_the_epoch_before_redis(
     epoch_before = user.session_epoch
     fake = FakeRedis()
 
-    monkeypatch.setattr(admin, "Settings", lambda: SimpleNamespace(redis_url="redis://unused"))
     monkeypatch.setattr(admin, "Redis", SimpleNamespace(from_url=lambda *args, **kwargs: fake))
 
-    admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"))
+    admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"), test_settings)
 
     sync_session.refresh(user)
     assert user.session_epoch == epoch_before + 1
@@ -253,6 +255,7 @@ def test_admin_revoke_sessions_bumps_the_epoch_before_redis(
 
 def test_admin_revoke_sessions_persists_the_epoch_when_redis_fails(
     sync_session: Session,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = User(username="alice", password_hash="unused")
@@ -260,11 +263,10 @@ def test_admin_revoke_sessions_persists_the_epoch_when_redis_fails(
     sync_session.commit()
     epoch_before = user.session_epoch
 
-    monkeypatch.setattr(admin, "Settings", lambda: SimpleNamespace(redis_url="redis://unused"))
     monkeypatch.setattr(admin, "Redis", SimpleNamespace(from_url=lambda *args, **kwargs: FakeRedis(failing=True)))
 
     with pytest.raises(RuntimeError, match="redis unavailable"):
-        admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"))
+        admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"), test_settings)
 
     sync_session.expire_all()
     refreshed = sync_session.get(User, user.id)

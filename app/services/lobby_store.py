@@ -40,6 +40,7 @@ async def participants(db: AsyncSession, lobby_id: UUID) -> list[LobbyParticipan
             select(LobbyParticipant)
             .where(LobbyParticipant.lobby_id == lobby_id)
             .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
+            .execution_options(populate_existing=True)
         )
     )
 
@@ -50,6 +51,7 @@ def participants_sync(session: Session, lobby_id: UUID) -> list[LobbyParticipant
             select(LobbyParticipant)
             .where(LobbyParticipant.lobby_id == lobby_id)
             .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
+            .execution_options(populate_existing=True)
         )
     )
 

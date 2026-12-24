@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -6,11 +7,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.domain.lobby import rules
 from app.domain.lobby.exceptions import NotJoinableError
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
+from app.models.movie import Movie
 from app.models.user import User
 from app.realtime.events import LobbyRestarted
+from app.services import lobby_projection, locks
 from app.services.guest import claim_guest
 from app.services.identity import Viewer
 from app.services.lobby_actions import perform_action
@@ -290,3 +294,64 @@ async def test_expired_guest_is_rejected_before_a_missing_lobby(db_session: Asyn
 
     with pytest.raises(NotJoinableError):
         await perform_action(db_session, uuid4(), viewer, "ready", {})
+
+
+async def test_vote_reloads_participants_claimed_after_pre_authorization(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = User(username="host", password_hash="unused")
+    alice = User(username="alice", email="alice@example.com", password_hash="unused")
+    guest = _guest("Riley")
+    movie = Movie(tmdb_id=941001, title="Current", media_type="movie")
+    db_session.add_all([host, alice, guest, movie])
+    await db_session.flush()
+    lobby = Lobby(
+        type="open",
+        status="playing",
+        pool=[movie.id],
+        pool_index=0,
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    host_seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    guest_seat = LobbyParticipant(lobby_id=lobby.id, guest_id=guest.id, display_name=guest.display_name)
+    db_session.add_all([host_seat, guest_seat])
+    await db_session.flush()
+    lobby.host_participant_id = host_seat.id
+    await db_session.commit()
+    lobby_id, movie_id, guest_id, alice_id = lobby.id, movie.id, guest.id, alice.id
+    sessionmaker = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    original_lock_movies = locks.lock_movies
+    triggered = False
+
+    async def racing_lock_movies(db: AsyncSession, movie_ids: Collection[int]) -> list[int]:
+        nonlocal triggered
+        if not triggered:
+            triggered = True
+            async with sessionmaker() as other:
+                alice_row = await other.get(User, alice_id)
+                assert alice_row is not None
+                await claim_guest(other, guest_id, alice_row, pool_config=PoolConfig())
+                await other.commit()
+        return await original_lock_movies(db, movie_ids)
+
+    monkeypatch.setattr(locks, "lock_movies", racing_lock_movies)
+
+    await perform_action(
+        db_session,
+        lobby_id,
+        Viewer.for_user(host),
+        "vote",
+        {"movie_id": movie_id, "choice": rules.INTERESTED},
+    )
+
+    state = await lobby_projection.get_state(db_session, lobby_id, Viewer.for_user(host), test_settings)
+    players = {player.name: player for player in state.players}
+    assert set(players) == {"host", "alice"}
+    assert players["alice"].is_guest is False

@@ -76,7 +76,7 @@ async def join_invite(
     await locks.lock_user(db, user.id)
     await group_access.lock(db, group.id)
     await get_invite(db, raw_token)
-    await group_access.try_join(db, group, user, require_verified=require_verified)
+    await group_access.try_join_locked(db, group, user, require_verified=require_verified)
     await db.flush()
     return group
 

@@ -119,7 +119,7 @@ async def test_try_join_recovers_from_a_concurrent_membership(
 
     monkeypatch.setattr(db_session, "flush", racing_flush)
 
-    await group_access.try_join(db_session, group, user, require_verified=False)
+    await group_access.try_join_locked(db_session, group, user, require_verified=False)
 
     assert await _membership_count(db_session, user_id) == 1
     assert recomputed == [(group.id, False)]
@@ -130,7 +130,7 @@ async def test_try_join_does_not_commit(db_session: AsyncSession) -> None:
     user = await _unverified_user(db_session)
     user_id = user.id
 
-    await group_access.try_join(db_session, group, user, require_verified=False)
+    await group_access.try_join_locked(db_session, group, user, require_verified=False)
     await db_session.rollback()
 
     assert await _membership_count(db_session, user_id) == 0

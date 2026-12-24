@@ -56,7 +56,7 @@ async def test_member_seen_vote_rolls_back_when_seen_entry_fails(
     async def fail(*args: object, **kwargs: object) -> None:
         raise RuntimeError("seen entry failed")
 
-    monkeypatch.setattr("app.services.personal_list.ensure_seen_entry", fail)
+    monkeypatch.setattr("app.services.personal_list.ensure_seen_entry_locked", fail)
     unit = LobbyUnit(db_session, _noop_publish)
     with pytest.raises(RuntimeError, match="seen entry failed"):
         async with unit.transaction():
@@ -87,7 +87,7 @@ async def test_guest_seen_vote_rolls_back_when_seen_log_fails(
     async def fail(*args: object, **kwargs: object) -> None:
         raise RuntimeError("seen log failed")
 
-    monkeypatch.setattr("app.services.personal_list.record_guest_seen_entry", fail)
+    monkeypatch.setattr("app.services.personal_list.record_guest_seen_entry_locked", fail)
     unit = LobbyUnit(db_session, _noop_publish)
     with pytest.raises(RuntimeError, match="seen log failed"):
         async with unit.transaction():
