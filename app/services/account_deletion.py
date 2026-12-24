@@ -10,8 +10,9 @@ from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.services import locks
-from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync
+from app.services.group_status import recompute_locked_groups_sync
 from app.services.lobby_eviction import remove_user_from_lobbies_sync
+from app.services.locks import lock_groups_sync
 from app.services.recommendations import PoolConfig
 
 

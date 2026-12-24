@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from app.domain.lobby import engine, rules
 from app.models.group import GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
-from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync
-from app.services.locks import lock_movies_sync, lock_user_sync
+from app.services.group_status import recompute_locked_groups_sync
+from app.services.locks import lock_groups_sync, lock_movies_sync, lock_user_sync
 
 
 @dataclass(frozen=True)

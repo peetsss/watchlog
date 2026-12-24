@@ -22,7 +22,7 @@ from app.realtime.events import LobbyChanged  # noqa: E402
 from app.realtime.hub import SyncLobbyPublisher  # noqa: E402
 from app.services import lobby_eviction, locks  # noqa: E402
 from app.services.account_deletion import AccountDeletion  # noqa: E402
-from app.services.group_status import lock_groups_sync, recompute_locked_groups_sync  # noqa: E402
+from app.services.group_status import recompute_locked_groups_sync  # noqa: E402
 from app.services.recommendations import PoolConfig  # noqa: E402
 
 
@@ -68,7 +68,7 @@ def cmd_user(session: Session, args: argparse.Namespace, settings: Settings) -> 
         user.session_epoch += 1
         session.flush()
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
-        lock_groups_sync(session, group_ids)
+        locks.lock_groups_sync(session, group_ids)
         recompute_locked_groups_sync(session, group_ids)
         events = lobby_eviction.remove_user_from_lobbies_sync(session, user.id, pool_config=pool_config)
         session.commit()
@@ -79,7 +79,7 @@ def cmd_user(session: Session, args: argparse.Namespace, settings: Settings) -> 
         user.is_active = True
         session.flush()
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
-        lock_groups_sync(session, group_ids)
+        locks.lock_groups_sync(session, group_ids)
         recompute_locked_groups_sync(session, group_ids)
         session.commit()
         print(f"enabled {user.username}")

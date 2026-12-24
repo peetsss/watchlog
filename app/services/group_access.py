@@ -25,10 +25,6 @@ async def get(db: AsyncSession, group_id: UUID) -> Group:
     return group
 
 
-async def lock(db: AsyncSession, group_id: UUID) -> None:
-    await db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
-
-
 async def is_member(db: AsyncSession, group_id: UUID, user_id: int) -> bool:
     return (
         await db.scalar(

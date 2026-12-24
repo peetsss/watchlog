@@ -210,7 +210,7 @@ async def test_restart_rejects_before_taking_group_locks(
     async def fail_lock(db: AsyncSession, group_id: object) -> None:
         raise AssertionError("group lock must not be taken before the pre-check")
 
-    monkeypatch.setattr("app.services.lobby_lifecycle.group_access.lock", fail_lock)
+    monkeypatch.setattr("app.services.lobby_lifecycle.locks.lock_group", fail_lock)
 
     with pytest.raises(NotHostError):
         await restart_lobby(db_session, lobby.id, Viewer.for_user(other), pool_config=PoolConfig())

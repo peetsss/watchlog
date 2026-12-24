@@ -22,7 +22,7 @@ def hash_invite_token(raw_token: str) -> str:
 
 async def create_invite(db: AsyncSession, group: Group, user: User) -> str:
     now = datetime.now(UTC)
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     await db.execute(
         update(GroupInvite)
         .where(
@@ -74,7 +74,7 @@ async def join_invite(
 ) -> Group:
     group = await get_invite_group(db, raw_token)
     await locks.lock_user(db, user.id)
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     await get_invite(db, raw_token)
     await group_access.try_join_locked(db, group, user, require_verified=require_verified)
     await db.flush()
@@ -82,7 +82,7 @@ async def join_invite(
 
 
 async def revoke_invites(db: AsyncSession, group: Group) -> int:
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     result = await db.execute(
         update(GroupInvite)
         .where(

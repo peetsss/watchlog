@@ -20,7 +20,7 @@ from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.user import User
 from app.realtime.events import LobbyRestarted
-from app.services import group_access
+from app.services import group_access, locks
 from app.services.identity import Viewer
 from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import require_host, require_status
@@ -177,7 +177,7 @@ async def create_lobby(
     if group is not None:
         if host_user is None:
             raise NotAMemberError("Guests cannot create group rooms.")
-        await group_access.lock(db, group.id)
+        await locks.lock_group(db, group.id)
         await _require_group_room_admission(db, group.id, host_user.id)
 
     return await _create_lobby_locked(

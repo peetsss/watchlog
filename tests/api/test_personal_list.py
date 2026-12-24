@@ -157,10 +157,16 @@ async def test_personal_list_writes_require_csrf(
         f"/api/me/list/{movie_id}",
         json={"status": "want_to_watch"},
     )
+    put_tmdb_response = await client.put(
+        "/api/me/list/by-tmdb/movie/438631",
+        json={"status": "want_to_watch"},
+    )
     delete_response = await client.delete(f"/api/me/list/{movie_id}")
 
     assert put_response.status_code == 403
     assert put_response.json()["error"]["code"] == "csrf_failed"
+    assert put_tmdb_response.status_code == 403
+    assert put_tmdb_response.json()["error"]["code"] == "csrf_failed"
     assert delete_response.status_code == 403
     assert delete_response.json()["error"]["code"] == "csrf_failed"
     assert (await client.get("/api/me/list")).json() == {"entries": []}
@@ -525,9 +531,16 @@ async def test_personal_list_writes_are_rate_limited(
         json={"status": "want_to_watch"},
         headers=headers,
     )
+    blocked_tmdb = await client.put(
+        "/api/me/list/by-tmdb/movie/438631",
+        json={"status": "want_to_watch"},
+        headers=headers,
+    )
 
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "rate_limited"
+    assert blocked_tmdb.status_code == 429
+    assert blocked_tmdb.json()["error"]["code"] == "rate_limited"
 
 
 @pytest.mark.parametrize(

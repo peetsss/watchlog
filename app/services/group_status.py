@@ -8,9 +8,10 @@ from sqlalchemy import Select, and_, false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, GroupMovie
+from app.models.group import GroupMembership, GroupMovie
 from app.models.personal import PERSONAL_WATCHED, PersonalEntry
 from app.models.user import User
+from app.services import locks
 
 UP_NEXT: Final[str] = "up_next"
 WATCHED: Final[str] = "watched"
@@ -91,7 +92,7 @@ async def member_count(db: AsyncSession, group_id: UUID) -> int:
 
 def _apply_watched_statuses(session: Session, group_id: UUID, *, lock_group: bool = True) -> None:
     if lock_group:
-        session.execute(select(Group.id).where(Group.id == group_id).with_for_update())
+        locks.lock_group_sync(session, group_id)
     total_members = int(
         session.scalar(
             select(func.count())
@@ -120,22 +121,6 @@ async def recompute_watched_statuses(db: AsyncSession, group_id: UUID, *, lock_g
 
 def recompute_watched_statuses_sync(session: Session, group_id: UUID, *, lock_group: bool = True) -> None:
     _apply_watched_statuses(session, group_id, lock_group=lock_group)
-
-
-async def lock_groups(db: AsyncSession, group_ids: Iterable[UUID]) -> list[UUID]:
-    ordered = sorted(set(group_ids))
-    if not ordered:
-        return ordered
-    await db.execute(select(Group.id).where(Group.id.in_(ordered)).order_by(Group.id).with_for_update(of=Group))
-    return ordered
-
-
-def lock_groups_sync(session: Session, group_ids: Iterable[UUID]) -> list[UUID]:
-    ordered = sorted(set(group_ids))
-    if not ordered:
-        return ordered
-    session.execute(select(Group.id).where(Group.id.in_(ordered)).order_by(Group.id).with_for_update(of=Group))
-    return ordered
 
 
 async def recompute_locked_groups(db: AsyncSession, group_ids: Iterable[UUID]) -> None:

@@ -28,11 +28,7 @@ from app.services.group_reads import (
     load_groups,
 )
 from app.services.group_status import active_score_rows, recompute_watched_statuses
-from app.services.movies import (
-    fetch_movie_details,
-    find_movie_by_tmdb,
-    get_or_create_movie_from_details,
-)
+from app.services.movies import import_and_lock_movie
 from app.services.recommendations import PoolConfig
 from app.services.scores import round_score
 from app.services.viewer import color_for, initials_for
@@ -79,7 +75,7 @@ async def join_group(
 ) -> GroupDetail:
     group = await group_access.get(db, group_id)
     await locks.lock_user(db, user.id)
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     await group_access.try_join_locked(db, group, user, require_verified=require_verified)
     await db.flush()
     return await build_group_detail(db, group, user)
@@ -92,7 +88,7 @@ async def leave_group(
     *,
     pool_config: PoolConfig,
 ) -> list[LobbyChanged]:
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     membership = await db.scalar(
         select(GroupMembership).where(
             GroupMembership.group_id == group.id,
@@ -123,17 +119,14 @@ async def add_film(
 ) -> GroupFilm:
     group_id = group.id
     user_id = user.id
-    if media_type not in {"movie", "series"}:
-        raise ValueError(f"Unsupported media type: {media_type}")
-    existing_movie = await find_movie_by_tmdb(db, tmdb_id, media_type)
-    details = None if existing_movie is not None else await fetch_movie_details(client, tmdb_id, media_type)
-    await locks.lock_user(db, user_id)
-    movie = existing_movie
-    if movie is None:
-        assert details is not None
-        movie = await get_or_create_movie_from_details(db, tmdb_id, media_type, details)
-    await locks.lock_movie(db, movie.id)
-    await group_access.lock(db, group_id)
+    movie = await import_and_lock_movie(
+        db,
+        user_id=user_id,
+        tmdb_id=tmdb_id,
+        media_type=media_type,
+        client=client,
+    )
+    await locks.lock_group(db, group_id)
     existing = await db.scalar(
         select(GroupMovie.id).where(GroupMovie.group_id == group_id, GroupMovie.movie_id == movie.id)
     )
@@ -181,7 +174,7 @@ async def set_score(db: AsyncSession, group: Group, user: User, film_id: int, sc
 
 
 async def set_film_status(db: AsyncSession, group: Group, user: User, film_id: int, status: str) -> GroupFilm:
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     group_movie = await _get_group_movie(db, group.id, film_id, lock=True)
     group_movie.status = status
     film = await _build_film(db, group_movie, user.id)
