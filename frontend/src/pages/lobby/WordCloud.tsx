@@ -9,7 +9,6 @@ import {
   centralBounds,
   DESKTOP_QUERY,
   displayLabel,
-  edgeSpawn,
   estimateSize,
   focusWithRetry,
   fontSizeFor,
@@ -42,7 +41,6 @@ type CloudEntity = CloudWord & {
   tilt: number;
   hovered: boolean;
   touched: boolean;
-  wasInside: boolean;
 };
 
 type CloudEntityView = {
@@ -55,7 +53,6 @@ type CloudEntityView = {
   mine: boolean;
   fontPx: number;
   tilt: number;
-  tabbable: boolean;
 };
 
 type ToggleTarget = { key: string; kind: LobbyIdeaKind; fullLabel: string };
@@ -185,8 +182,6 @@ export function WordCloud({
   const expandBtnRef = useRef<HTMLButtonElement | null>(null);
   const mineKeysRef = useRef<Set<string>>(new Set());
   const greyQueueRef = useRef<string[] | null>(null);
-  const cyclingRef = useRef(false);
-  const spawnSeqRef = useRef(0);
   const pendingFocusKeyRef = useRef<string | null>(null);
   const restartLoopRef = useRef<(() => void) | null>(null);
   const pendingGeometryRef = useRef<"none" | "reposition" | "reconcile">("none");
@@ -308,9 +303,8 @@ export function WordCloud({
   }, [readGeometry, applyNoteCenter, publishGeometry]);
 
   const repositionEntities = useCallback((geometry: CloudGeometry): void => {
-    const reduced = reducedRef.current;
     for (const entity of entitiesRef.current.values()) {
-      settleStaticBody(entity, geometry.bounds, geometry.central, geometry.note, reduced);
+      settleStaticBody(entity, geometry.bounds, geometry.central, geometry.note);
       const posEl = posRefs.current.get(entity.key);
       if (posEl) posEl.style.setProperty("transform", translateTransform(entity.x, entity.y));
     }
@@ -347,9 +341,7 @@ export function WordCloud({
         return;
       }
       if (active !== document.body && !onTapped) return;
-      const target = [...entitiesRef.current.values()].find(
-        (entity) => !entity.grey || entity.wasInside || reducedRef.current,
-      );
+      const target = entitiesRef.current.values().next().value;
       if (target) {
         focusWithRetry(() => btnRefs.current.get(target.key) ?? null);
       } else {
@@ -394,21 +386,22 @@ export function WordCloud({
             greyQueueRef.current.push(item.key);
           }
         }
-        const onScreenGrey: CloudWord[] = [];
-        for (const entity of entities.values()) {
-          if (poolByKey.has(entity.key)) {
-            onScreenGrey.push({
-              key: entity.key,
-              kind: entity.kind,
-              label: entity.label,
-              count: 0,
-              grey: true,
-            });
-          }
+        const target = greyTargetFor(
+          fw,
+          bounds.maxY - bounds.minY,
+          new Set(cloudNow.map((idea) => idea.normalized)).size,
+        );
+        const onScreenGrey = [...entities.values()].filter((entity) => poolByKey.has(entity.key));
+        for (const entity of onScreenGrey.slice(0, target)) {
+          desired.set(entity.key, {
+            key: entity.key,
+            kind: entity.kind,
+            label: entity.label,
+            count: 0,
+            grey: true,
+          });
         }
-        for (const word of onScreenGrey) desired.set(word.key, word);
-        const pickCount = new Set(cloudNow.map((idea) => idea.normalized)).size;
-        const fill = Math.max(0, greyTargetFor(fw, bounds.fh, pickCount) - onScreenGrey.length);
+        const fill = Math.max(0, target - onScreenGrey.length);
         for (const key of greyQueueRef.current.slice(0, fill)) {
           const item = poolByKey.get(key);
           if (item) desired.set(key, { ...item, count: 0, grey: true });
@@ -434,17 +427,8 @@ export function WordCloud({
         const est = estimateSize(item, fontPx, fw);
         let entity = entities.get(item.key);
         if (!entity) {
-          const useEdge = item.grey && cyclingRef.current;
-          let rect: Rect;
-          let vel: { vx: number; vy: number };
-          if (useEdge) {
-            const spawned = edgeSpawn(item, fontPx, bounds.fw, bounds.fh, spawnSeqRef.current++);
-            rect = spawned;
-            vel = spawned;
-          } else {
-            rect = spawnPosition(item, placed, bounds, fontPx, fw, note);
-            vel = spawnVelocity(item);
-          }
+          const rect = spawnPosition(item, placed, bounds, fontPx, fw, note);
+          const vel = spawnVelocity(item);
           entity = {
             ...item,
             x: rect.x,
@@ -457,7 +441,6 @@ export function WordCloud({
             tilt: hash01(`${item.key}tilt`) * 7 - 3.5,
             hovered: false,
             touched: false,
-            wasInside: !useEdge,
           };
           entities.set(item.key, entity);
         } else {
@@ -478,7 +461,7 @@ export function WordCloud({
         entity.fontPx = fontPx;
         entity.w = est.w;
         entity.h = est.h;
-        settleStaticBody(entity, bounds, central, note, reducedMotion);
+        settleStaticBody(entity, bounds, central, note);
         placed.push({ x: entity.x, y: entity.y, w: entity.w, h: entity.h });
         nextViews.push({
           key: entity.key,
@@ -490,7 +473,6 @@ export function WordCloud({
           mine: mineKeys.has(entity.key),
           fontPx,
           tilt: entity.tilt,
-          tabbable: !entity.grey || entity.wasInside,
         });
       }
       resolvePendingFocus(mineKeys);
@@ -509,7 +491,7 @@ export function WordCloud({
       if (providedGeometry) flushSync(applyViewCommit);
       else applyViewCommit();
     },
-    [cloud, viewerIdeas, vocabulary, refreshGeometry, resolvePendingFocus, reducedMotion],
+    [cloud, viewerIdeas, vocabulary, refreshGeometry, resolvePendingFocus],
   );
 
   useEffect(() => {
@@ -642,41 +624,16 @@ export function WordCloud({
       }
       const { bounds, central, note } = geometry;
       const activeElement = document.activeElement;
-      const result = stepCloudBodies(
-        [...entitiesRef.current.values()],
-        bounds,
-        central,
-        note,
-        dt,
-        (entity) => {
-          if (entity.hovered || entity.touched) return true;
-          if (activeElement !== btnRefs.current.get(entity.key)) return false;
-          return (
-            entity.x < bounds.fw &&
-            entity.x + entity.w > 0 &&
-            entity.y < bounds.fh &&
-            entity.y + entity.h > 0
-          );
-        },
-      );
-      if (result.exited.length) {
-        cyclingRef.current = true;
-        for (const entity of result.exited) {
-          entitiesRef.current.delete(entity.key);
-          if (greyQueueRef.current) greyQueueRef.current.push(entity.key);
-        }
-      }
-      if (result.exited.length || result.enteredField) {
-        reconcile(geometry);
-        if (disposed) return;
-        if (entitiesRef.current.size === 0) {
-          running = false;
-          animationRunningRef.current = false;
-          return;
-        }
-        raf = requestAnimationFrame(step);
-        return;
-      }
+      stepCloudBodies([...entitiesRef.current.values()], bounds, central, note, dt, (entity) => {
+        if (entity.hovered || entity.touched) return true;
+        if (activeElement !== btnRefs.current.get(entity.key)) return false;
+        return (
+          entity.x < bounds.maxX &&
+          entity.x + entity.w > bounds.minX &&
+          entity.y < bounds.maxY &&
+          entity.y + entity.h > bounds.minY
+        );
+      });
       for (const entity of entitiesRef.current.values()) {
         const posEl = posRefs.current.get(entity.key);
         if (posEl) posEl.style.setProperty("transform", translateTransform(entity.x, entity.y));
@@ -806,7 +763,7 @@ export function WordCloud({
             >
               <button
                 type="button"
-                tabIndex={view.tabbable ? 0 : -1}
+                tabIndex={0}
                 className={cx("word", view.grey && "is-grey", view.mine && "is-mine")}
                 data-kind={view.kind}
                 data-count={view.count}

@@ -1103,32 +1103,51 @@ try {
       tasteBoxLayout.titleInside,
     JSON.stringify(tasteBoxLayout),
   );
+  const tasteCloudClear = () =>
+    page.evaluate(() => {
+      const box = document.querySelector(".waiting-room .taste-switches")?.getBoundingClientRect();
+      const cloudNodes = [
+        ...document.querySelectorAll(
+          ".waiting-room .cloud-field .word, .waiting-room .cloud-empty-note",
+        ),
+      ]
+        .map((element) => element.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0);
+      const overlapping = cloudNodes.filter(
+        (rect) =>
+          box &&
+          rect.left < box.right &&
+          rect.right > box.left &&
+          rect.top < box.bottom &&
+          rect.bottom > box.top,
+      );
+      return {
+        box: box
+          ? {
+              top: Math.round(box.top),
+              bottom: Math.round(box.bottom),
+              left: Math.round(box.left),
+              right: Math.round(box.right),
+            }
+          : null,
+        cloudCount: cloudNodes.length,
+        overlapCount: overlapping.length,
+      };
+    });
+  await settle(page, 250);
+  const desktopTasteCloud = await tasteCloudClear();
+  check(
+    "desktop waiting room taste controls stay clear of the word cloud",
+    desktopTasteCloud.cloudCount > 0 && desktopTasteCloud.overlapCount === 0,
+    JSON.stringify(desktopTasteCloud),
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page, 250);
-  const tasteCloudClear = await page.evaluate(() => {
-    const box = document.querySelector(".waiting-room .taste-switches")?.getBoundingClientRect();
-    const cloudNodes = [
-      ...document.querySelectorAll(
-        ".waiting-room .cloud-field .word, .waiting-room .cloud-empty-note",
-      ),
-    ].filter((element) => {
-      const rect = element.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0;
-    });
-    const belowBox = cloudNodes.filter((element) => {
-      const rect = element.getBoundingClientRect();
-      return rect.top >= (box?.bottom ?? 0) - 0.5;
-    });
-    return {
-      boxBottom: Math.round(box?.bottom ?? 0),
-      cloudCount: cloudNodes.length,
-      overlapCount: cloudNodes.length - belowBox.length,
-    };
-  });
+  const mobileTasteCloud = await tasteCloudClear();
   check(
     "mobile waiting room taste controls stay clear of the word cloud",
-    tasteCloudClear.cloudCount > 0 && tasteCloudClear.overlapCount === 0,
-    JSON.stringify(tasteCloudClear),
+    mobileTasteCloud.cloudCount > 0 && mobileTasteCloud.overlapCount === 0,
+    JSON.stringify(mobileTasteCloud),
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
   await settle(page, 250);

@@ -4,9 +4,7 @@ import {
   centralBounds,
   clampToBounds,
   displayLabel,
-  edgeSpawn,
   fontSizeFor,
-  greyExited,
   greyTargetFor,
   pushOutOfNote,
   separatePair,
@@ -41,33 +39,13 @@ describe("serverKey", () => {
   });
 });
 
-describe("greyExited", () => {
-  const outsideLeft = { x: -100, y: 100, w: 80, h: 40 };
-
-  it("does not exit a word that has not been inside yet (edge spawn)", () => {
-    expect(greyExited(outsideLeft, 390, 844, false)).toBe(false);
-  });
-
-  it("exits a word that was inside and has fully left", () => {
-    expect(greyExited(outsideLeft, 390, 844, true)).toBe(true);
-    expect(greyExited({ x: 400, y: 100, w: 80, h: 40 }, 390, 844, true)).toBe(true);
-    expect(greyExited({ x: 100, y: -60, w: 80, h: 40 }, 390, 844, true)).toBe(true);
-    expect(greyExited({ x: 100, y: 860, w: 80, h: 40 }, 390, 844, true)).toBe(true);
-    expect(greyExited({ x: 100, y: 860, w: 80, h: 40 }, 390, 844, false)).toBe(false);
-  });
-
-  it("keeps words that are inside or only partly out", () => {
-    expect(greyExited({ x: 100, y: 100, w: 80, h: 40 }, 390, 844, true)).toBe(false);
-    expect(greyExited({ x: -20, y: 100, w: 80, h: 40 }, 390, 844, true)).toBe(false);
-  });
-});
-
 describe("greyTargetFor", () => {
   it("tapers grey count as picks accumulate", () => {
-    expect(greyTargetFor(400, 740, 0)).toBe(12);
-    expect(greyTargetFor(400, 740, 9)).toBe(8);
+    expect(greyTargetFor(400, 740, 0)).toBe(10);
+    expect(greyTargetFor(400, 740, 9)).toBe(7);
     expect(greyTargetFor(400, 740, 18)).toBe(3);
     expect(greyTargetFor(400, 740, 99)).toBe(3);
+    expect(greyTargetFor(390, 227, 0)).toBe(3);
     expect(greyTargetFor(1440, 1000, 0)).toBe(20);
     expect(greyTargetFor(1440, 1000, 9)).toBe(13);
     expect(greyTargetFor(1440, 1000, 18)).toBe(5);
@@ -262,34 +240,26 @@ describe("settleStaticBody", () => {
     rect.y + rect.h > obstacle.y;
 
   it("clamps non-grey bodies to central bounds and pushes them clear of the note there", () => {
-    const clamped = { x: 380, y: 100, w: 80, h: 40, vx: 5, vy: 0, grey: false, wasInside: true };
-    settleStaticBody(clamped, bounds, central, note, false);
+    const clamped = { x: 380, y: 100, w: 80, h: 40, vx: 5, vy: 0, grey: false };
+    settleStaticBody(clamped, bounds, central, note);
     expect(inside(clamped, central)).toBe(true);
 
-    const blocked = { x: 200, y: 100, w: 80, h: 40, vx: 5, vy: -3, grey: false, wasInside: true };
-    settleStaticBody(blocked, bounds, central, note, false);
+    const blocked = { x: 200, y: 100, w: 80, h: 40, vx: 5, vy: -3, grey: false };
+    settleStaticBody(blocked, bounds, central, note);
     expect(inside(blocked, central)).toBe(true);
     expect(overlaps(blocked, note)).toBe(false);
   });
 
-  it("keeps reduced-motion grey bodies inside field bounds and clear of the note", () => {
-    const offscreen = { x: -20, y: 100, w: 80, h: 40, vx: 0, vy: 0, grey: true, wasInside: false };
-    settleStaticBody(offscreen, bounds, central, note, true);
+  it("keeps grey bodies inside the reserved bounds and clear of the note", () => {
+    const offscreen = { x: -20, y: 100, w: 80, h: 40, vx: 0, vy: 0, grey: true };
+    settleStaticBody(offscreen, bounds, central, note);
     expect(inside(offscreen, bounds)).toBe(true);
-    expect(offscreen.wasInside).toBe(true);
 
-    const blocked = { x: 300, y: 100, w: 80, h: 40, vx: 4, vy: 0, grey: true, wasInside: true };
+    const blocked = { x: 300, y: 100, w: 80, h: 40, vx: 4, vy: 0, grey: true };
     const edgeNote = { x: 250, y: 80, w: 60, h: 80 };
-    settleStaticBody(blocked, bounds, central, edgeNote, true);
+    settleStaticBody(blocked, bounds, central, edgeNote);
     expect(inside(blocked, bounds)).toBe(true);
     expect(overlaps(blocked, edgeNote)).toBe(false);
-  });
-
-  it("leaves non-reduced grey bodies unclamped when they are not overlapping the note", () => {
-    const offscreen = { x: -20, y: 100, w: 80, h: 40, vx: 0, vy: 0, grey: true, wasInside: false };
-    settleStaticBody(offscreen, bounds, central, note, false);
-    expect(offscreen.x).toBe(-20);
-    expect(offscreen.wasInside).toBe(false);
   });
 });
 
@@ -317,29 +287,6 @@ describe("fontSizeFor", () => {
     expect(fontSizeFor(grey, 400)).toBe(15);
     expect(fontSizeFor(grey, 1440)).toBe(21);
     expect(fontSizeFor(grey, 2000)).toBe(28);
-  });
-});
-
-describe("edgeSpawn", () => {
-  it("never enters from the top edge", () => {
-    const word: CloudWord = {
-      key: "genre:comedy",
-      kind: "genre",
-      label: "Comedy",
-      count: 0,
-      grey: true,
-    };
-    const seen = new Set<string>();
-    for (let seq = 0; seq < 30; seq++) {
-      const spawned = edgeSpawn(word, 21, 1200, 800, seq);
-      if (spawned.y < 0) seen.add("top");
-      else if (spawned.x < 0) seen.add("left");
-      else if (spawned.x > 1200) seen.add("right");
-      else if (spawned.y > 800) seen.add("bottom");
-      else seen.add("inside");
-      expect(spawned.y).toBeGreaterThanOrEqual(0);
-    }
-    expect(seen).toEqual(new Set(["left", "right", "bottom"]));
   });
 });
 
@@ -430,7 +377,6 @@ describe("stepCloudBodies", () => {
     vx: 10,
     vy: 0,
     grey: false,
-    wasInside: true,
     ...overrides,
   });
   const bounds = { minX: 0, minY: 0, maxX: 400, maxY: 300, fw: 400, fh: 300 };
@@ -448,49 +394,26 @@ describe("stepCloudBodies", () => {
     const free = body({ key: "free", x: 100, y: 100, vx: 10, vy: 0 });
     const held = body({ key: "held", x: 150, y: 150, vx: 10, vy: 0 });
     const edge = body({ key: "edge", x: central.maxX - 80 + 30, y: central.minY, vx: 10, vy: 0 });
-    const result = stepCloudBodies(
-      [free, held, edge],
-      bounds,
-      central,
-      null,
-      0.05,
-      (body) => body.key === "held",
-    );
+    stepCloudBodies([free, held, edge], bounds, central, null, 0.05, (body) => body.key === "held");
 
     expect(free.x).toBeCloseTo(100.5);
     expect(free.y).toBeCloseTo(100);
     expect(held.x).toBe(150);
     expect(edge.x).toBe(central.maxX - 80);
     expect(edge.vx).toBeLessThan(0);
-    expect(result.exited).toEqual([]);
-    expect(result.enteredField).toBe(false);
   });
 
-  it("tracks grey bodies entering and leaving the field", () => {
-    const entering = body({
-      key: "enter",
-      grey: true,
-      wasInside: false,
-      x: -70,
-      y: 100,
-      vx: 10,
-      vy: 0,
-    });
-    const entered = stepCloudBodies([entering], bounds, central, null, 0.05, () => false);
-    expect(entered.enteredField).toBe(true);
-    expect(entering.wasInside).toBe(true);
+  it("keeps grey bodies bouncing inside the reserved bounds", () => {
+    const leaving = body({ key: "leave", grey: true, x: 350, y: 200, vx: 50, vy: 0 });
+    const outsideCentral = body({ key: "edge", grey: true, x: -70, y: 20, vx: -10, vy: 0 });
+    stepCloudBodies([leaving, outsideCentral], bounds, central, null, 0.5, () => false);
 
-    const leaving = body({
-      key: "leave",
-      grey: true,
-      wasInside: true,
-      x: 400,
-      y: 100,
-      vx: 50,
-      vy: 0,
-    });
-    const exited = stepCloudBodies([leaving], bounds, central, null, 0.5, () => false);
-    expect(exited.exited).toContain(leaving);
+    expect(leaving.x).toBeCloseTo(bounds.maxX - leaving.w);
+    expect(leaving.vx).toBeLessThan(0);
+    expect(outsideCentral.x).toBeCloseTo(bounds.minX);
+    expect(outsideCentral.vx).toBeGreaterThan(0);
+    expect(outsideCentral.y).toBeGreaterThanOrEqual(bounds.minY);
+    expect(outsideCentral.y).toBeLessThan(central.minY);
   });
 
   it("pushes free bodies around the note obstacle and separates overlapping pairs", () => {
