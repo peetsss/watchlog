@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { cx } from "../lib/cx";
 
 export type TasteSwitchFlags = {
@@ -19,6 +20,7 @@ export function TasteSwitches({
   canChange,
   disabled = false,
   onChange,
+  containerRef,
 }: {
   roomType?: "group" | "open";
   useGroupTaste: boolean;
@@ -26,6 +28,7 @@ export function TasteSwitches({
   canChange: boolean;
   disabled?: boolean;
   onChange: (next: TasteSwitchFlags) => void;
+  containerRef?: Ref<HTMLFieldSetElement>;
 }) {
   const isOpen = roomType === "open";
   const title = isOpen ? "Taste source" : "Taste sources";
@@ -55,7 +58,7 @@ export function TasteSwitches({
 
   if (!canChange) {
     return (
-      <fieldset className="taste-switches is-readonly" aria-label={title}>
+      <fieldset ref={containerRef} className="taste-switches is-readonly" aria-label={title}>
         <p className="taste-switches-title">{title}</p>
         <dl className="taste-switch-list">
           {switches.map((item) => (
@@ -70,7 +73,7 @@ export function TasteSwitches({
   }
 
   return (
-    <fieldset className="taste-switches" aria-label={title}>
+    <fieldset ref={containerRef} className="taste-switches" aria-label={title}>
       <p className="taste-switches-title">{title}</p>
       <div className="taste-switch-list">
         {switches.map((item) => (

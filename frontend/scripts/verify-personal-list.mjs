@@ -1103,6 +1103,35 @@ try {
       tasteBoxLayout.titleInside,
     JSON.stringify(tasteBoxLayout),
   );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page, 250);
+  const tasteCloudClear = await page.evaluate(() => {
+    const box = document.querySelector(".waiting-room .taste-switches")?.getBoundingClientRect();
+    const cloudNodes = [
+      ...document.querySelectorAll(
+        ".waiting-room .cloud-field .word, .waiting-room .cloud-empty-note",
+      ),
+    ].filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
+    const belowBox = cloudNodes.filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.top >= (box?.bottom ?? 0) - 0.5;
+    });
+    return {
+      boxBottom: Math.round(box?.bottom ?? 0),
+      cloudCount: cloudNodes.length,
+      overlapCount: cloudNodes.length - belowBox.length,
+    };
+  });
+  check(
+    "mobile waiting room taste controls stay clear of the word cloud",
+    tasteCloudClear.cloudCount > 0 && tasteCloudClear.overlapCount === 0,
+    JSON.stringify(tasteCloudClear),
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await settle(page, 250);
   const groupTasteOnResponse = await context.request.get(`${base}/api/lobby/${groupLobbyId}/`);
   const groupTasteOn = (await groupTasteOnResponse.json()).lobby;
   const groupTasteOnPool = lobbyPool(groupLobbyId);

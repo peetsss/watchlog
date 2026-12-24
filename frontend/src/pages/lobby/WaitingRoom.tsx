@@ -101,9 +101,16 @@ export function WaitingRoom({
   const dockRef = useRef<HTMLElement | null>(null);
   const sideRef = useRef<HTMLDivElement | null>(null);
   const actionBarRef = useRef<HTMLDivElement | null>(null);
+  const tasteRef = useRef<HTMLFieldSetElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const reserved = useMemo(
-    () => ({ heading: headingRef, dock: dockRef, side: sideRef, actionBar: actionBarRef }),
+    () => ({
+      heading: headingRef,
+      dock: dockRef,
+      side: sideRef,
+      actionBar: actionBarRef,
+      taste: tasteRef,
+    }),
     [],
   );
 
@@ -381,6 +388,7 @@ export function WaitingRoom({
             canChange={lobby.viewerIsHost && lobby.capabilities.canChangeTaste}
             disabled={pendingAction === "taste"}
             onChange={onTasteChange}
+            containerRef={tasteRef}
           />
 
           <section
