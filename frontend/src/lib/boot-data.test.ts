@@ -20,7 +20,6 @@ const memberSession: SessionEnvelope = {
     is_guest: false,
     email_verified: true,
   },
-  stats: null,
   email: "alice@example.com",
 };
 

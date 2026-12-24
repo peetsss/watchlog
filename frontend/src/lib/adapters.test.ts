@@ -242,7 +242,32 @@ describe("lobbyToView", () => {
       canEnd: true,
       canLeave: true,
       canRestart: false,
+      canChangeTaste: false,
     });
+  });
+
+  it("maps group and member taste switches", () => {
+    const view = lobbyToView(
+      lobbyState({
+        use_group_taste: false,
+        use_member_taste: true,
+        capabilities: {
+          can_start: false,
+          can_unready: true,
+          can_advance: true,
+          can_next_round: false,
+          can_finalize: false,
+          can_end: true,
+          can_leave: true,
+          can_restart: false,
+          can_change_taste: true,
+        },
+      }),
+    );
+
+    expect(view.useGroupTaste).toBe(false);
+    expect(view.useMemberTaste).toBe(true);
+    expect(view.capabilities.canChangeTaste).toBe(true);
   });
 });
 

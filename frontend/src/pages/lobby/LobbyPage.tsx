@@ -249,6 +249,7 @@ export function LobbyPage() {
               onUnready={() => void room.send("unready")}
               onStart={() => void room.send("start")}
               onUpdateIdeas={room.updateIdeas}
+              onTasteChange={(flags) => void room.send("taste", flags)}
               pendingAction={room.pendingAction}
             />
           ) : null}

@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
 from typing import Final
@@ -7,38 +8,50 @@ from sqlalchemy import Select, and_, false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import GroupMembership, GroupMovie
+from app.models.personal import PERSONAL_WATCHED, PersonalEntry
 from app.models.user import User
+from app.services import locks
 
 UP_NEXT: Final[str] = "up_next"
 WATCHED: Final[str] = "watched"
 
 
-def active_review_rows(
+def active_score_rows(
     *,
     group_id: UUID | None = None,
     group_ids: list[UUID] | None = None,
     group_movie_ids: list[int] | None = None,
 ) -> Select[tuple[int, int, int, Decimal, datetime]]:
     statement = (
-        select(Review.id, Review.group_movie_id, Review.user_id, Review.score, Review.updated_at)
-        .join(GroupMovie, GroupMovie.id == Review.group_movie_id)
+        select(
+            PersonalEntry.id.label("personal_entry_id"),
+            GroupMovie.id.label("group_movie_id"),
+            PersonalEntry.user_id,
+            PersonalEntry.score,
+            PersonalEntry.updated_at,
+        )
+        .join(GroupMovie, GroupMovie.movie_id == PersonalEntry.movie_id)
         .join(
             GroupMembership,
             and_(
-                GroupMembership.user_id == Review.user_id,
                 GroupMembership.group_id == GroupMovie.group_id,
+                GroupMembership.user_id == PersonalEntry.user_id,
             ),
         )
-        .join(User, User.id == Review.user_id)
-        .where(User.is_active.is_(True))
+        .join(User, User.id == PersonalEntry.user_id)
+        .where(
+            PersonalEntry.status == PERSONAL_WATCHED,
+            PersonalEntry.score.is_not(None),
+            User.is_active.is_(True),
+        )
     )
     if group_id is not None:
         statement = statement.where(GroupMovie.group_id == group_id)
     if group_ids is not None:
         statement = statement.where(GroupMovie.group_id.in_(group_ids) if group_ids else false())
     if group_movie_ids is not None:
-        statement = statement.where(Review.group_movie_id.in_(group_movie_ids) if group_movie_ids else false())
+        statement = statement.where(GroupMovie.id.in_(group_movie_ids) if group_movie_ids else false())
     return statement
 
 
@@ -54,8 +67,15 @@ def status_for(score_count: int, member_count: int) -> str:
     return WATCHED if is_watched(score_count, member_count) else UP_NEXT
 
 
-def promote(current: str, score_count: int, member_count: int) -> str:
-    return WATCHED if is_watched(score_count, member_count) else current
+async def scored_movie_ids(db: AsyncSession, group_id: UUID) -> set[int]:
+    active_scores = active_score_rows(group_id=group_id).subquery()
+    rows = await db.scalars(
+        select(GroupMovie.movie_id)
+        .join(active_scores, active_scores.c.group_movie_id == GroupMovie.id)
+        .where(GroupMovie.group_id == group_id)
+        .distinct()
+    )
+    return {int(movie_id) for movie_id in rows}
 
 
 async def member_count(db: AsyncSession, group_id: UUID) -> int:
@@ -70,8 +90,9 @@ async def member_count(db: AsyncSession, group_id: UUID) -> int:
     )
 
 
-def _apply_watched_statuses(session: Session, group_id: UUID) -> None:
-    session.execute(select(Group.id).where(Group.id == group_id).with_for_update())
+def _apply_watched_statuses(session: Session, group_id: UUID, *, lock_group: bool = True) -> None:
+    if lock_group:
+        locks.lock_group_sync(session, group_id)
     total_members = int(
         session.scalar(
             select(func.count())
@@ -81,12 +102,12 @@ def _apply_watched_statuses(session: Session, group_id: UUID) -> None:
         )
         or 0
     )
-    active_reviews = active_review_rows(group_id=group_id).subquery()
+    active_scores = active_score_rows(group_id=group_id).subquery()
     score_counts = dict(
         session.execute(
-            select(active_reviews.c.group_movie_id, func.count(active_reviews.c.id))
-            .group_by(active_reviews.c.group_movie_id)
-            .order_by(active_reviews.c.group_movie_id)
+            select(active_scores.c.group_movie_id, func.count(active_scores.c.personal_entry_id))
+            .group_by(active_scores.c.group_movie_id)
+            .order_by(active_scores.c.group_movie_id)
         ).all()
     )
     group_movies = session.scalars(select(GroupMovie).where(GroupMovie.group_id == group_id))
@@ -94,9 +115,19 @@ def _apply_watched_statuses(session: Session, group_id: UUID) -> None:
         group_movie.status = status_for(int(score_counts.get(group_movie.id, 0)), total_members)
 
 
-async def recompute_watched_statuses(db: AsyncSession, group_id: UUID) -> None:
-    await db.run_sync(lambda session: _apply_watched_statuses(session, group_id))
+async def recompute_watched_statuses(db: AsyncSession, group_id: UUID, *, lock_group: bool = True) -> None:
+    await db.run_sync(lambda session: _apply_watched_statuses(session, group_id, lock_group=lock_group))
 
 
-def recompute_watched_statuses_sync(session: Session, group_id: UUID) -> None:
-    _apply_watched_statuses(session, group_id)
+def recompute_watched_statuses_sync(session: Session, group_id: UUID, *, lock_group: bool = True) -> None:
+    _apply_watched_statuses(session, group_id, lock_group=lock_group)
+
+
+async def recompute_locked_groups(db: AsyncSession, group_ids: Iterable[UUID]) -> None:
+    for group_id in sorted(set(group_ids)):
+        await recompute_watched_statuses(db, group_id, lock_group=False)
+
+
+def recompute_locked_groups_sync(session: Session, group_ids: Iterable[UUID]) -> None:
+    for group_id in sorted(set(group_ids)):
+        recompute_watched_statuses_sync(session, group_id, lock_group=False)

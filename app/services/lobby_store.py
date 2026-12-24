@@ -13,9 +13,11 @@ from app.domain.lobby.exceptions import LobbyNotFoundError, NotAMemberError
 from app.models.lobby import Lobby, LobbyIdea, LobbyParticipant, LobbyPick, LobbyVote
 from app.models.user import User
 from app.realtime.events import LobbyChanged, LobbyEvent
+from app.services import lobby_pool
 from app.services.identity import Viewer
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner_sync
 from app.services.lobby_state import prepare_update
+from app.services.recommendations import PoolConfig
 
 
 def now() -> datetime:
@@ -38,6 +40,7 @@ async def participants(db: AsyncSession, lobby_id: UUID) -> list[LobbyParticipan
             select(LobbyParticipant)
             .where(LobbyParticipant.lobby_id == lobby_id)
             .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
+            .execution_options(populate_existing=True)
         )
     )
 
@@ -48,6 +51,7 @@ def participants_sync(session: Session, lobby_id: UUID) -> list[LobbyParticipant
             select(LobbyParticipant)
             .where(LobbyParticipant.lobby_id == lobby_id)
             .order_by(LobbyParticipant.joined_at, LobbyParticipant.id)
+            .execution_options(populate_existing=True)
         )
     )
 
@@ -216,6 +220,15 @@ class SaveOutcome:
     finished: LobbyFinished | None = None
 
 
+def changed_lobby_outcome(lobby: Lobby, reason: str) -> SaveOutcome:
+    lobby.version += 1
+    return SaveOutcome(
+        lobby=lobby,
+        changed=True,
+        event=LobbyChanged.changed(lobby.id, lobby.version, reason),
+    )
+
+
 @dataclass(frozen=True)
 class SavePlan:
     changed: bool
@@ -362,6 +375,8 @@ async def add_participant(
     db: AsyncSession,
     lobby: Lobby,
     viewer: Viewer,
+    *,
+    pool_config: PoolConfig,
 ) -> SaveOutcome:
     before_participants = await participants(db, lobby.id)
     before = await load_game(db, lobby, before_participants)
@@ -375,6 +390,12 @@ async def add_participant(
     )
     await db.flush()
     after_participants = await participants(db, lobby.id)
+    await lobby_pool.rebuild_open_lobby_pool(
+        db,
+        lobby,
+        after_participants,
+        pool_config=pool_config,
+    )
     after = engine.reconcile(await load_game(db, lobby, after_participants))
     outcome = await save_game(
         db,
@@ -411,6 +432,7 @@ async def remove_participants(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
+    pool_config: PoolConfig,
 ) -> SaveOutcome:
     before_participants = await participants(db, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
@@ -422,6 +444,12 @@ async def remove_participants(
             await db.delete(participant)
     await db.flush()
     after_participants = await participants(db, lobby.id)
+    await lobby_pool.rebuild_open_lobby_pool(
+        db,
+        lobby,
+        after_participants,
+        pool_config=pool_config,
+    )
     after = engine.reconcile(await load_game(db, lobby, after_participants))
     return await save_game(
         db,
@@ -441,6 +469,7 @@ def remove_participants_sync(
     reason: str,
     *,
     host_replacement_id: UUID | None = None,
+    pool_config: PoolConfig,
 ) -> LobbyChanged | None:
     before_participants = participants_sync(session, lobby.id)
     _validate_host_removal(lobby, before_participants, participant_ids, host_replacement_id)
@@ -452,5 +481,11 @@ def remove_participants_sync(
             session.delete(participant)
     session.flush()
     after_participants = participants_sync(session, lobby.id)
+    lobby_pool.rebuild_open_lobby_pool_sync(
+        session,
+        lobby,
+        after_participants,
+        pool_config=pool_config,
+    )
     after = engine.reconcile(load_game_sync(session, lobby, after_participants))
     return save_game_sync(session, lobby, after_participants, before, after, reason, force=True)

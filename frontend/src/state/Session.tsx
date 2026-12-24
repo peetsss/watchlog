@@ -19,7 +19,6 @@ import { invalidateSession } from "../lib/query-policy";
 import { clearSession, SESSION_QUERY_KEY, writeSession } from "../lib/session-cache";
 import { sessionQueryOptions } from "../lib/session-query";
 
-type ViewerStats = components["schemas"]["ViewerStats"];
 type SessionViewer = components["schemas"]["SessionViewer"];
 
 import type { SessionEnvelope } from "../lib/session-cache";
@@ -38,7 +37,6 @@ export function clearSessionCache(queryClient: QueryClient) {
 type SessionContextValue = {
   status: SessionStatus;
   viewer: SessionViewer | null;
-  stats: ViewerStats | null;
   email: string | null;
   emailVerified: boolean;
   /** Viewer shaped for the existing Avatar and member components. */
@@ -154,7 +152,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return {
       status,
       viewer: session.data?.viewer ?? null,
-      stats: session.data?.stats ?? null,
       email: session.data?.email ?? null,
       emailVerified: session.data?.viewer?.email_verified ?? false,
       person: toPerson(session.data?.viewer ?? null),

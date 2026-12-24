@@ -12,6 +12,7 @@ from app.realtime.events import LobbyChanged
 from app.services import lobby_actions, lobby_intents, lobby_membership
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import create_lobby
+from app.services.recommendations import PoolConfig
 
 
 async def test_join_publishes_after_commit(db_session: AsyncSession, test_settings: Settings) -> None:
@@ -19,7 +20,7 @@ async def test_join_publishes_after_commit(db_session: AsyncSession, test_settin
     newcomer = User(username="newcomer", email="newcomer@example.com", password_hash="unused")
     db_session.add_all([host, newcomer])
     await db_session.flush()
-    lobby = await create_lobby(db_session, Viewer.for_user(host))
+    lobby = await create_lobby(db_session, Viewer.for_user(host), pool_config=PoolConfig())
     published: list[LobbyChanged] = []
 
     async def publisher(event: LobbyChanged) -> None:
@@ -45,8 +46,8 @@ async def test_leave_returns_a_left_outcome(
     other = User(username="other", email="other@example.com", password_hash="unused")
     db_session.add_all([host, other])
     await db_session.flush()
-    lobby = await create_lobby(db_session, Viewer.for_user(host))
-    await lobby_membership.join_lobby(db_session, lobby.id, Viewer.for_user(other))
+    lobby = await create_lobby(db_session, Viewer.for_user(host), pool_config=PoolConfig())
+    await lobby_membership.join_lobby(db_session, lobby.id, Viewer.for_user(other), pool_config=PoolConfig())
     await db_session.commit()
 
     async def publisher(event: object) -> None:
@@ -75,7 +76,7 @@ async def test_commit_failure_rolls_back_and_discards_events(
     newcomer = User(username="newcomer", email="newcomer@example.com", password_hash="unused")
     db_session.add_all([host, newcomer])
     await db_session.flush()
-    lobby = await create_lobby(db_session, Viewer.for_user(host))
+    lobby = await create_lobby(db_session, Viewer.for_user(host), pool_config=PoolConfig())
     lobby_id = lobby.id
     await db_session.commit()
 
@@ -214,7 +215,7 @@ async def test_start_seam_orders_idea_matches_by_external_blend_weight(
     await db_session.flush()
     evergreen_id = evergreen_leader.id
     external_id = external_leader.id
-    lobby = await create_lobby(db_session, Viewer.for_user(host))
+    lobby = await create_lobby(db_session, Viewer.for_user(host), pool_config=PoolConfig())
     lobby_id = lobby.id
     host_seat = await db_session.scalar(
         select(LobbyParticipant).where(LobbyParticipant.lobby_id == lobby_id, LobbyParticipant.user_id == host.id)

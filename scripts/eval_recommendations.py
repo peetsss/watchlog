@@ -33,11 +33,11 @@ from app.services.recommendations import (  # noqa: E402
     deck_eligible_conditions,
     diverse_popular_pool,
     genre_diversity,
+    group_lobby_excluded_movie_ids,
     popular_pool,
     random_pool,
     rank_by_centroid,
     taste_movie_ids,
-    watched_movie_ids,
 )
 from app.services.vector_index import configure_hnsw, embedding_matches  # noqa: E402
 
@@ -160,14 +160,14 @@ async def build_group_cases(
         signals = [movie_id for movie_id in signals if movie_id in embedded]
         if len(signals) < min_signals:
             continue
-        watched = await watched_movie_ids(session, group_id)
+        excluded = await group_lobby_excluded_movie_ids(session, group_id)
         for held_out in signals:
             cases.append(
                 EvaluationCase(
                     group_id=group_id,
                     held_out_movie_id=held_out,
                     signal_movie_ids=tuple(movie_id for movie_id in signals if movie_id != held_out),
-                    excluded_movie_ids=frozenset(watched - {held_out}),
+                    excluded_movie_ids=frozenset(excluded - {held_out}),
                 )
             )
     return cases
@@ -267,13 +267,13 @@ async def load_group_member_metrics(
     settings: Settings,
     group_id: UUID,
 ) -> GroupMemberMetrics | None:
-    active_reviews = group_status.active_review_rows(group_id=group_id).subquery()
+    active_scores = group_status.active_score_rows(group_id=group_id).subquery()
     rows = await session.execute(
-        select(active_reviews.c.user_id, MovieEmbedding.embedding)
-        .join(GroupMovie, GroupMovie.id == active_reviews.c.group_movie_id)
+        select(active_scores.c.user_id, MovieEmbedding.embedding)
+        .join(GroupMovie, GroupMovie.id == active_scores.c.group_movie_id)
         .join(MovieEmbedding, MovieEmbedding.movie_id == GroupMovie.movie_id)
         .where(
-            active_reviews.c.score >= MIN_TASTE_SCORE,
+            active_scores.c.score >= MIN_TASTE_SCORE,
             *embedding_matches(settings.embedding_model, settings.embedding_model_digest, EMBED_DIMENSIONS),
         )
     )

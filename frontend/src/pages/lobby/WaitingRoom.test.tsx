@@ -63,6 +63,7 @@ function readyLobby(overrides: Parameters<typeof lobbyState>[0] = {}) {
         can_end: true,
         can_leave: false,
         can_restart: false,
+        can_change_taste: true,
       },
       ...overrides,
     }),
@@ -72,6 +73,7 @@ function readyLobby(overrides: Parameters<typeof lobbyState>[0] = {}) {
 function roomElement(
   lobby: LobbyView,
   onUpdateIdeas: (ideas: LobbyIdeaInput[]) => Promise<string | null>,
+  onTasteChange: (flags: { use_group_taste: boolean; use_member_taste: boolean }) => void = vi.fn(),
 ) {
   return (
     <WaitingRoom
@@ -80,6 +82,7 @@ function roomElement(
       onUnready={vi.fn()}
       onStart={vi.fn()}
       onUpdateIdeas={onUpdateIdeas}
+      onTasteChange={onTasteChange}
       pendingAction={null}
     />
   );
@@ -1100,6 +1103,7 @@ describe("WaitingRoom ideas", () => {
           onUnready={onUnready}
           onStart={vi.fn()}
           onUpdateIdeas={vi.fn().mockResolvedValue(null)}
+          onTasteChange={vi.fn()}
           pendingAction={null}
         />,
       );
@@ -1608,7 +1612,10 @@ describe("WaitingRoom cloud lifecycle", () => {
       await screen.findByRole("button", { name: /Comedy×2/ });
       const field = container.querySelector(".cloud-field");
       if (!field) throw new Error("Cloud field not found");
+      const header = container.querySelector(".side-head");
+      if (!header) throw new Error("Waiting room header not found");
       expect(observer.observed).toContain(field);
+      expect(observer.observed).toContain(header);
       expect(observer.observed.length).toBeGreaterThan(1);
       expect(observer.activeCount()).toBe(1);
 
@@ -1626,5 +1633,184 @@ describe("WaitingRoom cloud lifecycle", () => {
       observer.restore();
       stub.restore();
     }
+  });
+});
+
+describe("WaitingRoom taste switches", () => {
+  const openTasteMenu = async (roomType: "group" | "open" = "group") => {
+    const label = roomType === "open" ? "Taste source" : "Taste sources";
+    await userEvent.click(screen.getByRole("button", { name: label }));
+  };
+
+  it("keeps taste controls behind a closed menu near the players and closes on Escape", async () => {
+    renderWithProviders(roomElement(readyLobby(), vi.fn().mockResolvedValue(null)));
+
+    const toggle = screen.getByRole("button", { name: "Taste sources" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle.closest(".players-head")).not.toBeNull();
+    expect(screen.queryByRole("switch", { name: "Group taste" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Group taste")).not.toBeInTheDocument();
+
+    await openTasteMenu();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("switch", { name: "Group taste" })).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("switch", { name: "Group taste" })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(toggle);
+
+    await openTasteMenu();
+    await userEvent.click(document.body);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows host group room switches on by default and sends the taste action", async () => {
+    const onTasteChange = vi.fn();
+    const onUpdateIdeas = vi.fn().mockResolvedValue(null);
+    const view = renderWithProviders(roomElement(readyLobby(), onUpdateIdeas, onTasteChange));
+
+    await openTasteMenu();
+    const groupTaste = screen.getByRole("switch", { name: "Group taste" });
+    const memberTaste = screen.getByRole("switch", { name: "Member taste" });
+    expect(groupTaste).toHaveAttribute("aria-checked", "true");
+    expect(memberTaste).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(groupTaste);
+
+    expect(onTasteChange).toHaveBeenCalledWith({
+      use_group_taste: false,
+      use_member_taste: true,
+    });
+    expect(groupTaste).toHaveAttribute("aria-checked", "true");
+
+    view.rerender(
+      roomElement(readyLobby({ use_group_taste: false }), onUpdateIdeas, onTasteChange),
+    );
+    expect(screen.getByRole("switch", { name: "Group taste" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.getByRole("switch", { name: "Member taste" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("shows non-host group taste state without edit controls", async () => {
+    const lobby = readyLobby({
+      viewer_is_host: false,
+      use_group_taste: false,
+      use_member_taste: true,
+      capabilities: {
+        can_start: false,
+        can_unready: false,
+        can_advance: false,
+        can_next_round: false,
+        can_finalize: false,
+        can_end: false,
+        can_leave: true,
+        can_restart: false,
+        can_change_taste: false,
+      },
+    });
+
+    renderWithProviders(roomElement(lobby, vi.fn().mockResolvedValue(null)));
+    await openTasteMenu();
+
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByText("Group taste")).toBeInTheDocument();
+    expect(screen.getByText("Member taste")).toBeInTheDocument();
+    expect(screen.getByText("Off")).toBeInTheDocument();
+    expect(screen.getByText("On")).toBeInTheDocument();
+  });
+
+  it("does not show edit controls when the host cannot change taste", async () => {
+    const lobby = readyLobby({
+      capabilities: {
+        can_start: true,
+        can_unready: false,
+        can_advance: false,
+        can_next_round: false,
+        can_finalize: false,
+        can_end: true,
+        can_leave: false,
+        can_restart: false,
+        can_change_taste: false,
+      },
+    });
+
+    renderWithProviders(roomElement(lobby, vi.fn().mockResolvedValue(null)));
+    await openTasteMenu();
+
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByText("Group taste")).toBeInTheDocument();
+  });
+
+  it("shows host open room Players' taste switch on by default and sends the taste action", async () => {
+    const onTasteChange = vi.fn();
+    const view = renderWithProviders(
+      roomElement(
+        readyLobby({ type: "open", group_uuid: null, group_name: null }),
+        vi.fn().mockResolvedValue(null),
+        onTasteChange,
+      ),
+    );
+
+    await openTasteMenu("open");
+    const playersTaste = screen.getByRole("switch", { name: "Players' taste" });
+    expect(playersTaste).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("switch", { name: "Group taste" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Member taste" })).not.toBeInTheDocument();
+
+    await userEvent.click(playersTaste);
+
+    expect(onTasteChange).toHaveBeenCalledWith({
+      use_group_taste: false,
+      use_member_taste: false,
+    });
+    expect(playersTaste).toHaveAttribute("aria-checked", "true");
+
+    view.rerender(
+      roomElement(
+        readyLobby({ type: "open", group_uuid: null, group_name: null, use_member_taste: false }),
+        vi.fn().mockResolvedValue(null),
+        onTasteChange,
+      ),
+    );
+    expect(screen.getByRole("switch", { name: "Players' taste" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.getByText("Off")).toBeInTheDocument();
+  });
+
+  it("shows non-host open room Players' taste state without edit controls", async () => {
+    const lobby = readyLobby({
+      type: "open",
+      group_uuid: null,
+      group_name: null,
+      viewer_is_host: false,
+      use_member_taste: true,
+      capabilities: {
+        can_start: false,
+        can_unready: false,
+        can_advance: false,
+        can_next_round: false,
+        can_finalize: false,
+        can_end: false,
+        can_leave: true,
+        can_restart: false,
+        can_change_taste: false,
+      },
+    });
+
+    renderWithProviders(roomElement(lobby, vi.fn().mockResolvedValue(null)));
+    await openTasteMenu("open");
+
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByText("Players' taste")).toBeInTheDocument();
+    expect(screen.getByText("On")).toBeInTheDocument();
+    expect(screen.queryByText("Group taste")).not.toBeInTheDocument();
   });
 });

@@ -36,6 +36,7 @@ from app.services import account as account_service
 from app.services.auth import authenticate, create_user, ensure_session, rotate_session, start_member_session
 from app.services.guest import claim_guest_for_session, create_guest
 from app.services.lobby_unit import LobbyUnit
+from app.services.recommendations import PoolConfig
 from app.services.request_session import request_session
 from app.services.session_service import SessionRevocation, SessionService
 from app.services.viewer import anonymous_session_envelope, guest_session_envelope, session_envelope
@@ -95,17 +96,22 @@ async def _claim_request_guest(
     unit: LobbyUnit,
     request: Request,
     user: User,
+    settings: Settings,
 ) -> None:
     guest_id = _guest_id_from_request(request)
     if guest_id is None:
         return
-    _, outcomes = await claim_guest_for_session(db, guest_id, user)
+    _, outcomes = await claim_guest_for_session(
+        db,
+        guest_id,
+        user,
+        pool_config=PoolConfig.from_settings(settings),
+    )
     for outcome in outcomes:
         unit.record(outcome)
 
 
 async def _finish_member_sign_in(
-    db: AsyncSession,
     request: Request,
     settings: Settings,
     store: SessionStore,
@@ -121,7 +127,7 @@ async def _finish_member_sign_in(
         session_epoch=session_epoch,
     )
     request_session(request).issue(session_id, data)
-    return await session_envelope(db, user)
+    return session_envelope(user)
 
 
 @router.get(
@@ -153,7 +159,7 @@ async def session(
     response.headers["Cache-Control"] = "no-store"
     user = await resolve_member(db, data)
     if user is not None:
-        return await session_envelope(db, user)
+        return session_envelope(user)
     guest = await resolve_guest(db, data, settings, touch=False)
     if guest is not None:
         return guest_session_envelope(guest)
@@ -216,9 +222,8 @@ async def register(
     async with unit.transaction():
         user = await create_user(db, payload.username, str(payload.email), payload.password)
         await account_service.queue_verification_email(db, settings, user)
-        await _claim_request_guest(db, unit, request, user)
+        await _claim_request_guest(db, unit, request, user, settings)
     return await _finish_member_sign_in(
-        db,
         request,
         settings,
         store,
@@ -248,9 +253,8 @@ async def login(
     if guest_id is not None:
         unit = LobbyUnit(db, hub.publish)
         async with unit.transaction():
-            await _claim_request_guest(db, unit, request, user)
+            await _claim_request_guest(db, unit, request, user, settings)
     return await _finish_member_sign_in(
-        db,
         request,
         settings,
         store,

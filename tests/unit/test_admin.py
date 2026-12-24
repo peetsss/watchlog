@@ -1,18 +1,33 @@
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.core.config import Settings
+from app.domain.lobby import rules
+from app.models.embedding import MovieEmbedding
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.realtime.events import LobbyChanged
+from app.services.embeddings import EMBED_DIMENSIONS
 from scripts import admin
+from tests.unit.lock_order import labels, record_sync_locks
+
+
+def _vector(*values: float) -> list[float]:
+    vector = [0.0] * EMBED_DIMENSIONS
+    for index, value in enumerate(values):
+        vector[index] = value
+    return vector
 
 
 def test_admin_disable_reassigns_the_lobby_host_and_publishes(
     sync_session: Session,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     host = User(username="host", password_hash="unused")
@@ -40,7 +55,7 @@ def test_admin_disable_reassigns_the_lobby_host_and_publishes(
     monkeypatch.setattr(admin, "_publish", lambda events: published.extend(events))
     epoch_before = host.session_epoch
 
-    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="host"))
+    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="host"), test_settings)
 
     assert host.is_active is False
     assert host.session_epoch == epoch_before + 1
@@ -53,6 +68,7 @@ def test_admin_disable_reassigns_the_lobby_host_and_publishes(
 
 def test_admin_disable_and_enable_recompute_watched_statuses(
     sync_session: Session,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reviewer = User(username="reviewer", password_hash="unused")
@@ -74,8 +90,8 @@ def test_admin_disable_and_enable_recompute_watched_statuses(
     sync_session.flush()
     sync_session.add_all(
         [
-            Review(group_movie_id=group_movie.id, user_id=reviewer.id, score=8),
-            Review(group_movie_id=group_movie.id, user_id=other_reviewer.id, score=9),
+            PersonalEntry(user_id=reviewer.id, movie_id=movie.id, status="watched", score=8),
+            PersonalEntry(user_id=other_reviewer.id, movie_id=movie.id, status="watched", score=9),
         ]
     )
     sync_session.commit()
@@ -83,17 +99,120 @@ def test_admin_disable_and_enable_recompute_watched_statuses(
     monkeypatch.setattr(admin, "_publish", lambda events: None)
     epoch_before = reviewer.session_epoch
 
-    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="reviewer"))
+    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="reviewer"), test_settings)
     sync_session.refresh(group_movie)
     sync_session.refresh(reviewer)
     assert reviewer.session_epoch == epoch_before + 1
     assert group_movie.status == "up_next"
 
-    admin.cmd_user(sync_session, SimpleNamespace(action="enable", username="reviewer"))
+    admin.cmd_user(sync_session, SimpleNamespace(action="enable", username="reviewer"), test_settings)
     sync_session.refresh(group_movie)
     sync_session.refresh(reviewer)
     assert reviewer.session_epoch == epoch_before + 1
     assert group_movie.status == "watched"
+
+
+def test_admin_disable_rebuilds_ready_open_room_pool(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = User(username="host", password_hash="unused")
+    member = User(username="member", password_hash="unused")
+    host_seen = Movie(tmdb_id=961001, title="Host seen", media_type="movie", popularity=100.0)
+    member_seen = Movie(tmdb_id=961002, title="Member seen", media_type="movie", popularity=90.0)
+    host_liked = Movie(tmdb_id=961003, title="Host liked", media_type="movie", popularity=80.0)
+    member_liked = Movie(tmdb_id=961004, title="Member liked", media_type="movie", popularity=70.0)
+    candidate_a = Movie(tmdb_id=961005, title="Candidate A", media_type="movie", popularity=1.0)
+    candidate_b = Movie(tmdb_id=961006, title="Candidate B", media_type="movie", popularity=2.0)
+    sync_session.add_all(
+        [
+            host,
+            member,
+            host_seen,
+            member_seen,
+            host_liked,
+            member_liked,
+            candidate_a,
+            candidate_b,
+        ]
+    )
+    sync_session.flush()
+    sync_session.add_all(
+        [
+            PersonalEntry(user_id=host.id, movie_id=host_seen.id, status="seen"),
+            PersonalEntry(user_id=host.id, movie_id=host_liked.id, status="watched", score=8),
+            PersonalEntry(user_id=member.id, movie_id=member_seen.id, status="seen"),
+            PersonalEntry(user_id=member.id, movie_id=member_liked.id, status="watched", score=8),
+            MovieEmbedding(
+                movie_id=host_liked.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=member_liked.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.0, 1.0),
+            ),
+            MovieEmbedding(
+                movie_id=candidate_a.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(1.0, 0.0),
+            ),
+            MovieEmbedding(
+                movie_id=candidate_b.id,
+                model=test_settings.embedding_model,
+                model_digest=test_settings.embedding_model_digest,
+                dimensions=EMBED_DIMENSIONS,
+                source_digest="test",
+                embedding=_vector(0.0, 1.0),
+            ),
+        ]
+    )
+    lobby = Lobby(
+        type="open",
+        status="ready",
+        pool=[],
+        pool_strategy=rules.POOL_POPULAR,
+        finalists=[],
+        version=0,
+        use_group_taste=False,
+        use_member_taste=True,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    host_seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    member_seat = LobbyParticipant(lobby_id=lobby.id, user_id=member.id, display_name=member.username)
+    sync_session.add_all([host_seat, member_seat])
+    sync_session.flush()
+    lobby.host_participant_id = host_seat.id
+    sync_session.commit()
+    lobby_id, host_seat_id = lobby.id, host_seat.id
+    monkeypatch.setattr(admin, "_publish", lambda events: None)
+
+    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="host"), test_settings)
+    sync_session.expire_all()
+
+    stored = sync_session.get(Lobby, lobby_id)
+    assert stored is not None
+    assert stored.host_participant_id == member_seat.id
+    assert sync_session.get(LobbyParticipant, host_seat_id) is None
+    assert stored.pool_strategy == rules.POOL_TASTE
+    assert stored.pool[0] == candidate_b.id
+    assert host_seen.id in stored.pool
+    assert host_liked.id in stored.pool
+    assert candidate_a.id in stored.pool
+    assert member_seen.id not in stored.pool
+    assert member_liked.id not in stored.pool
 
 
 class FakeRedis:
@@ -116,6 +235,7 @@ class FakeRedis:
 
 def test_admin_revoke_sessions_bumps_the_epoch_before_redis(
     sync_session: Session,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = User(username="alice", password_hash="unused")
@@ -124,10 +244,9 @@ def test_admin_revoke_sessions_bumps_the_epoch_before_redis(
     epoch_before = user.session_epoch
     fake = FakeRedis()
 
-    monkeypatch.setattr(admin, "Settings", lambda: SimpleNamespace(redis_url="redis://unused"))
     monkeypatch.setattr(admin, "Redis", SimpleNamespace(from_url=lambda *args, **kwargs: fake))
 
-    admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"))
+    admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"), test_settings)
 
     sync_session.refresh(user)
     assert user.session_epoch == epoch_before + 1
@@ -136,6 +255,7 @@ def test_admin_revoke_sessions_bumps_the_epoch_before_redis(
 
 def test_admin_revoke_sessions_persists_the_epoch_when_redis_fails(
     sync_session: Session,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = User(username="alice", password_hash="unused")
@@ -143,11 +263,10 @@ def test_admin_revoke_sessions_persists_the_epoch_when_redis_fails(
     sync_session.commit()
     epoch_before = user.session_epoch
 
-    monkeypatch.setattr(admin, "Settings", lambda: SimpleNamespace(redis_url="redis://unused"))
     monkeypatch.setattr(admin, "Redis", SimpleNamespace(from_url=lambda *args, **kwargs: FakeRedis(failing=True)))
 
     with pytest.raises(RuntimeError, match="redis unavailable"):
-        admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"))
+        admin.cmd_user(sync_session, SimpleNamespace(action="revoke-sessions", username="alice"), test_settings)
 
     sync_session.expire_all()
     refreshed = sync_session.get(User, user.id)
@@ -224,3 +343,63 @@ def test_admin_group_delete_publishes_active_lobbies(
     assert [event.reason for event in published] == ["lobby_deleted"]
     assert published[0].lobby_id == lobby_id
     assert published[0].version == 1
+
+
+def test_admin_disable_locks_sorted_groups_before_lobbies(
+    sync_session: Session,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(username="alice", password_hash="unused")
+    other = User(username="bob", password_hash="unused")
+    groups = [
+        Group(id=UUID("00000000-0000-0000-0000-000000000003"), name="Group 3"),
+        Group(id=UUID("00000000-0000-0000-0000-000000000001"), name="Group 1"),
+    ]
+    sync_session.add_all([user, other, *groups])
+    sync_session.flush()
+    for group in groups:
+        sync_session.add_all(
+            [
+                GroupMembership(group_id=group.id, user_id=user.id),
+                GroupMembership(group_id=group.id, user_id=other.id),
+            ]
+        )
+    lobbies = [
+        Lobby(
+            id=UUID("00000000-0000-0000-0000-000000000022"),
+            type="open",
+            status="ready",
+            pool=[],
+            finalists=[],
+            version=0,
+        ),
+        Lobby(
+            id=UUID("00000000-0000-0000-0000-000000000021"),
+            type="open",
+            status="ready",
+            pool=[],
+            finalists=[],
+            version=0,
+        ),
+    ]
+    sync_session.add_all(lobbies)
+    sync_session.flush()
+    for lobby in lobbies:
+        other_seat = LobbyParticipant(lobby_id=lobby.id, user_id=other.id, display_name=other.username)
+        seat = LobbyParticipant(lobby_id=lobby.id, user_id=user.id, display_name=user.username)
+        sync_session.add_all([other_seat, seat])
+        sync_session.flush()
+        lobby.host_participant_id = other_seat.id
+    sync_session.commit()
+    monkeypatch.setattr(admin, "_publish", lambda events: None)
+    records = record_sync_locks(sync_session, monkeypatch)
+
+    admin.cmd_user(sync_session, SimpleNamespace(action="disable", username="alice"), test_settings)
+
+    assert labels(records) == ["user", "group", "lobby"]
+    assert "order by groups.id" in records[1].statement
+    assert "for update of groups" in records[1].statement
+    assert "order by lobbies.id" in records[2].statement
+    assert len(records[1].params) == 2
+    assert list(records[1].params) == sorted(records[1].params)

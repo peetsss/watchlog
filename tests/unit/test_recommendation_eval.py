@@ -4,13 +4,14 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.embedding import MovieEmbedding
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.recommendations import HNSW_MIN_DEPTH
@@ -70,7 +71,7 @@ async def test_build_group_cases_holds_out_each_signal(
         group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
         db_session.add(group_movie)
         await db_session.flush()
-        db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=8))
+        db_session.add(PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=8))
         db_session.add(
             MovieEmbedding(
                 movie_id=movie.id,
@@ -81,6 +82,15 @@ async def test_build_group_cases_holds_out_each_signal(
                 embedding=_axis_vector(index),
             )
         )
+    scored_up_next = Movie(tmdb_id=709, title="Scored up next", media_type="movie")
+    db_session.add(scored_up_next)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            GroupMovie(group_id=group.id, movie_id=scored_up_next.id, status="up_next"),
+            PersonalEntry(user_id=user.id, movie_id=scored_up_next.id, status="watched", score=6),
+        ]
+    )
     await db_session.flush()
 
     cases = await build_group_cases(db_session, test_settings, min_signals=2)
@@ -91,6 +101,7 @@ async def test_build_group_cases_holds_out_each_signal(
         assert len(case.signal_movie_ids) == 2
         assert case.held_out_movie_id not in case.excluded_movie_ids
         assert set(case.signal_movie_ids) <= case.excluded_movie_ids
+        assert scored_up_next.id in case.excluded_movie_ids
 
 
 async def test_build_group_cases_skips_groups_with_fewer_than_two_signals(
@@ -108,7 +119,7 @@ async def test_build_group_cases_skips_groups_with_fewer_than_two_signals(
     group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
     db_session.add(group_movie)
     await db_session.flush()
-    db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=9))
+    db_session.add(PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=9))
     await db_session.flush()
 
     assert await build_group_cases(db_session, test_settings, min_signals=2) == []
@@ -130,7 +141,7 @@ async def test_build_group_cases_skips_signals_without_embeddings(
         group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
         db_session.add(group_movie)
         await db_session.flush()
-        db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=9))
+        db_session.add(PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=9))
     await db_session.flush()
 
     assert await build_group_cases(db_session, test_settings, min_signals=2) == []
@@ -248,7 +259,7 @@ async def test_evaluate_reports_every_strategy_and_repeats_the_seed(
         group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
         db_session.add(group_movie)
         await db_session.flush()
-        db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=score))
+        db_session.add(PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=score))
     vectors = {
         first.id: _vector(1.0, 0.0),
         second.id: _vector(0.9, 0.1),
@@ -319,10 +330,17 @@ async def test_seed_reset_is_deterministic(
     first_likes = [
         tuple(row)
         for row in await db_session.execute(
-            select(Group.name, Movie.title, Review.score)
+            select(Group.name, Movie.title, PersonalEntry.score)
+            .join(GroupMembership, GroupMembership.group_id == Group.id)
             .join(GroupMovie, GroupMovie.group_id == Group.id)
             .join(Movie, Movie.id == GroupMovie.movie_id)
-            .join(Review, Review.group_movie_id == GroupMovie.id)
+            .join(
+                PersonalEntry,
+                and_(
+                    PersonalEntry.user_id == GroupMembership.user_id,
+                    PersonalEntry.movie_id == GroupMovie.movie_id,
+                ),
+            )
             .where(Group.name.like("Eval %"))
             .order_by(Group.name, Movie.title)
         )
@@ -341,10 +359,17 @@ async def test_seed_reset_is_deterministic(
     second_likes = [
         tuple(row)
         for row in await db_session.execute(
-            select(Group.name, Movie.title, Review.score)
+            select(Group.name, Movie.title, PersonalEntry.score)
+            .join(GroupMembership, GroupMembership.group_id == Group.id)
             .join(GroupMovie, GroupMovie.group_id == Group.id)
             .join(Movie, Movie.id == GroupMovie.movie_id)
-            .join(Review, Review.group_movie_id == GroupMovie.id)
+            .join(
+                PersonalEntry,
+                and_(
+                    PersonalEntry.user_id == GroupMembership.user_id,
+                    PersonalEntry.movie_id == GroupMovie.movie_id,
+                ),
+            )
             .where(Group.name.like("Eval %"))
             .order_by(Group.name, Movie.title)
         )
@@ -708,7 +733,7 @@ async def test_evaluate_validates_corpus_before_running(
         await evaluate(db_session, [case], test_settings, limit=1, random_trials=1, seed=1, blend_weight=0.5)
 
 
-async def test_load_group_member_metrics_returns_none_without_active_positive_reviews(
+async def test_load_group_member_metrics_returns_none_without_active_positive_scores(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -724,7 +749,7 @@ async def test_load_group_member_metrics_returns_none_without_active_positive_re
     group_movie = GroupMovie(group_id=group.id, movie_id=movie.id, status="watched")
     db_session.add(group_movie)
     await db_session.flush()
-    db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=4))
+    db_session.add(PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=4))
     await db_session.flush()
 
     assert await load_group_member_metrics(db_session, test_settings, group.id) is None
@@ -754,8 +779,8 @@ async def test_evaluate_reports_member_coverage_fairness_and_repeat_overlap(
     await db_session.flush()
     db_session.add_all(
         [
-            Review(group_movie_id=first_group_movie.id, user_id=first_member.id, score=8),
-            Review(group_movie_id=second_group_movie.id, user_id=second_member.id, score=9),
+            PersonalEntry(user_id=first_member.id, movie_id=first.id, status="watched", score=8),
+            PersonalEntry(user_id=second_member.id, movie_id=second.id, status="watched", score=9),
         ]
     )
     await db_session.flush()
@@ -873,7 +898,7 @@ def test_strategy_result_repeat_overlap_uses_case_first_pool() -> None:
     assert result.repeat_overlaps == [pytest.approx(1 / 3)]
 
 
-async def test_load_group_member_metrics_uses_active_positive_reviews(
+async def test_load_group_member_metrics_uses_active_positive_scores(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> None:
@@ -917,11 +942,11 @@ async def test_load_group_member_metrics_uses_active_positive_reviews(
     await db_session.flush()
     db_session.add_all(
         [
-            Review(group_movie_id=first_movie.id, user_id=active.id, score=8),
-            Review(group_movie_id=second_movie.id, user_id=active.id, score=9),
-            Review(group_movie_id=first_movie.id, user_id=inactive.id, score=9),
-            Review(group_movie_id=second_movie.id, user_id=low_score.id, score=4),
-            Review(group_movie_id=first_movie.id, user_id=non_member.id, score=9),
+            PersonalEntry(user_id=active.id, movie_id=first.id, status="watched", score=8),
+            PersonalEntry(user_id=active.id, movie_id=second.id, status="watched", score=9),
+            PersonalEntry(user_id=inactive.id, movie_id=first.id, status="watched", score=9),
+            PersonalEntry(user_id=low_score.id, movie_id=second.id, status="watched", score=4),
+            PersonalEntry(user_id=non_member.id, movie_id=first.id, status="watched", score=9),
         ]
     )
     await db_session.flush()
@@ -955,7 +980,7 @@ async def test_load_group_member_metrics_caps_affinities_and_configures_hnsw(
     group_movie = GroupMovie(group_id=group.id, movie_id=movies[0].id, status="watched")
     db_session.add(group_movie)
     await db_session.flush()
-    db_session.add(Review(group_movie_id=group_movie.id, user_id=user.id, score=8))
+    db_session.add(PersonalEntry(user_id=user.id, movie_id=movies[0].id, status="watched", score=8))
     await db_session.flush()
 
     metrics = await load_group_member_metrics(db_session, test_settings, group.id)

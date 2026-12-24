@@ -1,7 +1,15 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { LobbyView } from "./adapters";
 import { ApiError } from "./api";
-import { accountKeys, groupKeys, homeKeys, lobbyKeys, movieKeys, sessionKeys } from "./query-keys";
+import {
+  accountKeys,
+  groupKeys,
+  homeKeys,
+  lobbyKeys,
+  movieKeys,
+  personalKeys,
+  sessionKeys,
+} from "./query-keys";
 
 const USER_QUERY_ROOTS = [
   groupKeys.all[0],
@@ -9,6 +17,7 @@ const USER_QUERY_ROOTS = [
   lobbyKeys.all[0],
   movieKeys.all[0],
   accountKeys.all[0],
+  personalKeys.all[0],
 ] as const;
 
 type LobbySnapshot = Pick<LobbyView, "status" | "groupId">;
@@ -41,26 +50,30 @@ export function invalidateSession(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: sessionKeys.me() });
 }
 
-export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: string): void {
+export function invalidatePersonalList(queryClient: QueryClient): void {
   for (const queryKey of [
-    groupKeys.detail(groupId),
-    groupKeys.watchlist(groupId),
+    personalKeys.list(),
     groupKeys.list(),
+    groupKeys.allWatchlists(),
+    groupKeys.allScores(),
     homeKeys.all,
   ]) {
     void queryClient.invalidateQueries({ queryKey });
   }
 }
 
-export function invalidateGroupFilmScored(
-  queryClient: QueryClient,
-  groupId: string,
-  filmId: number,
-): void {
+export function invalidatePersonalSurfaces(queryClient: QueryClient, movieId: number): void {
+  invalidatePersonalList(queryClient);
+  void queryClient.invalidateQueries({ queryKey: movieKeys.detail(movieId) });
+}
+
+export function invalidateGroupFilmAdded(queryClient: QueryClient, groupId: string): void {
   for (const queryKey of [
+    groupKeys.detail(groupId),
     groupKeys.watchlist(groupId),
-    groupKeys.scores(groupId, filmId),
+    groupKeys.list(),
     homeKeys.all,
+    personalKeys.list(),
   ]) {
     void queryClient.invalidateQueries({ queryKey });
   }

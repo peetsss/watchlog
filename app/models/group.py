@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -10,7 +9,6 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
-    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -86,13 +84,12 @@ class GroupMovie(Base):
     )
 
 
-class Review(TimestampMixin, Base):
-    __tablename__ = "reviews"
+class GroupComment(TimestampMixin, Base):
+    __tablename__ = "group_comments"
     __table_args__ = (
-        UniqueConstraint("group_movie_id", "user_id", name="uq_reviews_group_movie_user"),
-        CheckConstraint("score >= 1 AND score <= 10", name="score_range"),
-        Index("ix_reviews_group_movie_id", "group_movie_id"),
-        Index("ix_reviews_user_id", "user_id"),
+        UniqueConstraint("group_movie_id", "user_id", name="uq_group_comments_group_movie_user"),
+        Index("ix_group_comments_group_movie_id", "group_movie_id"),
+        Index("ix_group_comments_user_id", "user_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -106,7 +103,6 @@ class Review(TimestampMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
-    score: Mapped[Decimal] = mapped_column(Numeric(3, 1), nullable=False)
     comment: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
     contains_spoilers: Mapped[bool] = mapped_column(
         Boolean,

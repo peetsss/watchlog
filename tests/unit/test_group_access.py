@@ -105,9 +105,9 @@ async def test_try_join_recovers_from_a_concurrent_membership(
     recomputed: list[object] = []
     original_recompute = group_access.recompute_watched_statuses
 
-    async def recompute(db: AsyncSession, group_id: object) -> None:
-        recomputed.append(group_id)
-        await original_recompute(db, group_id)
+    async def recompute(db: AsyncSession, group_id: object, *, lock_group: bool = True) -> None:
+        recomputed.append((group_id, lock_group))
+        await original_recompute(db, group_id, lock_group=lock_group)
 
     monkeypatch.setattr(group_access, "recompute_watched_statuses", recompute)
 
@@ -119,10 +119,10 @@ async def test_try_join_recovers_from_a_concurrent_membership(
 
     monkeypatch.setattr(db_session, "flush", racing_flush)
 
-    await group_access.try_join(db_session, group, user, require_verified=False)
+    await group_access.try_join_locked(db_session, group, user, require_verified=False)
 
     assert await _membership_count(db_session, user_id) == 1
-    assert recomputed == [group.id]
+    assert recomputed == [(group.id, False)]
 
 
 async def test_try_join_does_not_commit(db_session: AsyncSession) -> None:
@@ -130,7 +130,7 @@ async def test_try_join_does_not_commit(db_session: AsyncSession) -> None:
     user = await _unverified_user(db_session)
     user_id = user.id
 
-    await group_access.try_join(db_session, group, user, require_verified=False)
+    await group_access.try_join_locked(db_session, group, user, require_verified=False)
     await db_session.rollback()
 
     assert await _membership_count(db_session, user_id) == 0

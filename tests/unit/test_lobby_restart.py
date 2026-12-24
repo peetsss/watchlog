@@ -6,14 +6,16 @@ from app.core.config import Settings
 from app.domain.lobby import rules
 from app.domain.lobby.exceptions import InvalidStateError, NotHostError
 from app.models.embedding import MovieEmbedding
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services import lobby_lifecycle
 from app.services.embeddings import EMBED_DIMENSIONS
 from app.services.identity import Viewer
 from app.services.lobby_lifecycle import restart_lobby
+from app.services.recommendations import PoolConfig
 
 
 def _vector(*values: float) -> list[float]:
@@ -73,8 +75,7 @@ async def test_restart_keeps_popular_when_taste_has_no_signals(
         db_session,
         lobby.id,
         Viewer.for_user(host),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig.from_settings(test_settings),
     )
 
     assert outcome.lobby.pool_strategy == rules.POOL_POPULAR
@@ -96,7 +97,7 @@ async def test_restart_reevaluates_popular_with_taste_signals(
     group_movie = GroupMovie(group_id=group.id, movie_id=liked.id, status="watched")
     db_session.add(group_movie)
     await db_session.flush()
-    db_session.add(Review(group_movie_id=group_movie.id, user_id=host.id, score=9))
+    db_session.add(PersonalEntry(user_id=host.id, movie_id=liked.id, status="watched", score=9))
     db_session.add_all(
         [
             MovieEmbedding(
@@ -123,8 +124,7 @@ async def test_restart_reevaluates_popular_with_taste_signals(
         db_session,
         lobby.id,
         Viewer.for_user(host),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig.from_settings(test_settings),
     )
 
     assert outcome.lobby.pool_strategy == rules.POOL_TASTE
@@ -146,8 +146,7 @@ async def test_restart_uses_the_normal_group_pool(
         db_session,
         lobby.id,
         Viewer.for_user(host),
-        embedding_model=test_settings.embedding_model,
-        embedding_model_digest=test_settings.embedding_model_digest,
+        pool_config=PoolConfig.from_settings(test_settings),
     )
 
     assert outcome.lobby.pool_strategy == rules.POOL_POPULAR
@@ -158,7 +157,7 @@ async def test_restart_rejects_a_non_host(db_session: AsyncSession) -> None:
     lobbies_before = await _lobby_count(db_session)
 
     with pytest.raises(NotHostError):
-        await restart_lobby(db_session, lobby.id, Viewer.for_user(other))
+        await restart_lobby(db_session, lobby.id, Viewer.for_user(other), pool_config=PoolConfig())
 
     assert await _lobby_count(db_session) == lobbies_before
 
@@ -168,7 +167,7 @@ async def test_restart_rejects_a_lobby_that_is_not_finished(db_session: AsyncSes
     lobbies_before = await _lobby_count(db_session)
 
     with pytest.raises(InvalidStateError):
-        await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+        await restart_lobby(db_session, lobby.id, Viewer.for_user(host), pool_config=PoolConfig())
 
     assert await _lobby_count(db_session) == lobbies_before
 
@@ -191,7 +190,7 @@ async def test_restart_revalidates_after_taking_the_locks(
     monkeypatch.setattr(lobby_lifecycle, "_require_restartable", spy)
 
     with pytest.raises(InvalidStateError, match="under the lock"):
-        await restart_lobby(db_session, lobby.id, Viewer.for_user(host))
+        await restart_lobby(db_session, lobby.id, Viewer.for_user(host), pool_config=PoolConfig())
 
     assert calls == ["checked", "checked"]
     assert await _lobby_count(db_session) == lobbies_before
@@ -211,7 +210,7 @@ async def test_restart_rejects_before_taking_group_locks(
     async def fail_lock(db: AsyncSession, group_id: object) -> None:
         raise AssertionError("group lock must not be taken before the pre-check")
 
-    monkeypatch.setattr("app.services.lobby_lifecycle.group_access.lock", fail_lock)
+    monkeypatch.setattr("app.services.lobby_lifecycle.locks.lock_group", fail_lock)
 
     with pytest.raises(NotHostError):
-        await restart_lobby(db_session, lobby.id, Viewer.for_user(other))
+        await restart_lobby(db_session, lobby.id, Viewer.for_user(other), pool_config=PoolConfig())

@@ -11,6 +11,17 @@ vi.mock("../../lib/api-movies", () => ({
 vi.mock("../../state/Session", () => ({
   useSession: vi.fn(),
 }));
+vi.mock("../../lib/api-personal", () => ({
+  usePersonalList: () => ({
+    data: [],
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useSetPersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeletePersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 
 import { groupFilmToView } from "../../lib/adapters";
 import { useFilmScores } from "../../lib/api-groups";
@@ -66,6 +77,8 @@ describe("GroupFilmSheet", () => {
     expect(screen.getByRole("button", { name: /Score this movie/ })).toBeInTheDocument();
     expect(screen.getByText("In the club")).toBeInTheDocument();
     expect(screen.getByText("Added by alice · 1 Jan 2024")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "My list" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Inception to Want to watch" })).toBeVisible();
   });
 
   it("shows a movie-night winner without a lobby creator", () => {
@@ -126,5 +139,21 @@ describe("GroupFilmSheet", () => {
       screen.getByText("Couldn't load the scores. Try again in a moment."),
     ).toBeInTheDocument();
     expect(screen.getByText("In your groups")).toBeInTheDocument();
+  });
+  it("hides personal actions from guests", () => {
+    useSessionMock.mockReturnValue({ viewer: { id: "2", is_guest: true } } as never);
+    useFilmScoresMock.mockReturnValue({
+      data: [],
+      scores: [],
+      isPending: false,
+      isError: false,
+    } as never);
+
+    renderSheet();
+
+    expect(screen.queryByRole("heading", { name: "My list" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add Inception to Want to watch" }),
+    ).not.toBeInTheDocument();
   });
 });

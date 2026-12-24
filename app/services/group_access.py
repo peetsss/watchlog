@@ -25,10 +25,6 @@ async def get(db: AsyncSession, group_id: UUID) -> Group:
     return group
 
 
-async def lock(db: AsyncSession, group_id: UUID) -> None:
-    await db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
-
-
 async def is_member(db: AsyncSession, group_id: UUID, user_id: int) -> bool:
     return (
         await db.scalar(
@@ -77,7 +73,7 @@ async def require(db: AsyncSession, group_id: UUID, user: User) -> Access:
     return Access(group=group, user=user, membership=membership)
 
 
-async def try_join(
+async def try_join_locked(
     db: AsyncSession,
     group: Group,
     user: User,
@@ -104,4 +100,4 @@ async def try_join(
         (GroupMembership.group_id == group.id, GroupMembership.user_id == user.id),
         lambda: GroupMembership(group_id=group.id, user_id=user.id),
     )
-    await recompute_watched_statuses(db, group.id)
+    await recompute_watched_statuses(db, group.id, lock_group=False)

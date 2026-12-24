@@ -99,11 +99,6 @@ class ChangeEmailRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-class ViewerStats(BaseModel):
-    titles_watched: int
-    average_score: float | None
-
-
 class SessionViewer(BaseModel):
     mode: Literal["member", "guest"]
     id: str
@@ -117,7 +112,6 @@ class SessionViewer(BaseModel):
 class SessionEnvelope(BaseModel):
     mode: Literal["member", "guest", "anonymous"]
     viewer: SessionViewer | None
-    stats: ViewerStats | None
     email: str | None
 
 
@@ -135,13 +129,21 @@ class AccountExportGroup(BaseModel):
     joined_at: datetime
 
 
-class AccountExportScore(BaseModel):
-    film_id: int
+class AccountExportPersonalEntry(BaseModel):
+    movie_id: int
+    movie_title: str
+    status: Literal["want_to_watch", "seen", "watched"]
+    score: float | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AccountExportGroupComment(BaseModel):
     group_id: UUID
     group_name: str
+    film_id: int
     movie_title: str
-    score: float
-    comment: str | None
+    comment: str
     contains_spoilers: bool
     created_at: datetime
     updated_at: datetime
@@ -155,7 +157,8 @@ class AccountExport(BaseModel):
     exported_at: datetime
     profile: ExportProfile
     groups: list[AccountExportGroup]
-    film_scores: list[AccountExportScore]
+    personal_entries: list[AccountExportPersonalEntry]
+    group_comments: list[AccountExportGroupComment]
 
 
 class CSRFResponse(BaseModel):

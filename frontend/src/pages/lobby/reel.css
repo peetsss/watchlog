@@ -516,6 +516,87 @@
   text-align: center;
 }
 
+.reel-score-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 9px;
+  padding: 9px 11px 10px;
+  border: 1px solid rgba(231, 180, 90, 0.26);
+  border-radius: 10px;
+  background: rgba(231, 180, 90, 0.055);
+  animation: riseIn 0.22s var(--ease-out) both;
+}
+
+.reel-score-strip-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reel-score-strip-copy .section-kicker {
+  color: var(--amber);
+}
+
+.reel-score-strip-copy p {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 10.5px;
+}
+
+.reel-score-strip .personal-score-editor {
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.reel-score-strip .personal-score-head {
+  font-size: 8.5px;
+}
+
+.reel-score-strip .personal-score-value {
+  font-size: 18px;
+}
+
+.reel-score-strip .personal-score-range {
+  height: 26px;
+}
+
+.reel-score-strip .personal-score-scale {
+  height: 10px;
+  font-size: 8px;
+}
+
+.reel-score-strip .personal-score-actions .btn {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 11px;
+}
+
+@media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) {
+  .reel-score-strip {
+    gap: 3px;
+    margin-top: 7px;
+    padding: 7px 9px 8px;
+  }
+
+  .reel-score-strip-copy p {
+    font-size: 9.5px;
+  }
+
+  .reel-score-strip .personal-score-range {
+    height: 44px;
+  }
+
+  .reel-score-strip .personal-score-actions .btn {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 11px;
+  }
+}
+
 .reel-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

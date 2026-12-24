@@ -1,18 +1,22 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
 from app.services.group_status import (
     is_watched,
     member_count,
-    promote,
     recompute_watched_statuses,
     recompute_watched_statuses_sync,
     status_for,
     watched_threshold,
 )
+
+
+def _score(user: User, movie: Movie, score: float) -> PersonalEntry:
+    return PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=score)
 
 
 def test_threshold_is_strictly_more_than_half() -> None:
@@ -28,8 +32,7 @@ def test_status_rules() -> None:
     assert is_watched(0, 0) is False
     assert status_for(2, 3) == "watched"
     assert status_for(1, 3) == "up_next"
-    assert promote("watched", 0, 3) == "watched"
-    assert promote("up_next", 2, 3) == "watched"
+    assert status_for(0, 3) == "up_next"
 
 
 async def test_recompute_ignores_inactive_members(db_session: AsyncSession) -> None:
@@ -50,8 +53,8 @@ async def test_recompute_ignores_inactive_members(db_session: AsyncSession) -> N
     await db_session.flush()
     db_session.add_all(
         [
-            Review(group_movie_id=group_movie.id, user_id=active[0].id, score=8),
-            Review(group_movie_id=group_movie.id, user_id=inactive.id, score=9),
+            _score(active[0], movie, 8),
+            _score(inactive, movie, 9),
         ]
     )
     await db_session.flush()
@@ -83,8 +86,8 @@ def test_recompute_sync_ignores_inactive_members(sync_session: Session) -> None:
     sync_session.flush()
     sync_session.add_all(
         [
-            Review(group_movie_id=group_movie.id, user_id=active[0].id, score=8),
-            Review(group_movie_id=group_movie.id, user_id=inactive.id, score=9),
+            _score(active[0], movie, 8),
+            _score(inactive, movie, 9),
         ]
     )
     sync_session.flush()
@@ -113,8 +116,8 @@ async def test_recompute_promotes_and_demotes_with_membership(db_session: AsyncS
     await db_session.flush()
     db_session.add_all(
         [
-            Review(group_movie_id=group_movie.id, user_id=users[0].id, score=8),
-            Review(group_movie_id=group_movie.id, user_id=users[1].id, score=9),
+            _score(users[0], movie, 8),
+            _score(users[1], movie, 9),
         ]
     )
     await db_session.flush()

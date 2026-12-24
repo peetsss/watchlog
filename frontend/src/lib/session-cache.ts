@@ -15,7 +15,6 @@ export function isParticipantSession(session: SessionEnvelope | null | undefined
 export const ANONYMOUS_SESSION: SessionEnvelope = {
   mode: "anonymous",
   viewer: null,
-  stats: null,
   email: null,
 };
 

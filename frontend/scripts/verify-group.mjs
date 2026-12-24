@@ -120,7 +120,6 @@ try {
       Math.abs(searchFieldBox.height - searchSelectBox.height) <= 1,
     JSON.stringify({ searchFieldBox, searchSelectBox }),
   );
-
   const meaningful = unexpectedErrors(errors);
   check("no unexpected console or page errors", meaningful.length === 0, meaningful.join(" | "));
   completed = true;

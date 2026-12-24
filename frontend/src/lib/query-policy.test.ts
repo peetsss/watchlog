@@ -1,17 +1,26 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
-import { accountKeys, groupKeys, homeKeys, lobbyKeys, movieKeys, sessionKeys } from "./query-keys";
+import {
+  accountKeys,
+  groupKeys,
+  homeKeys,
+  lobbyKeys,
+  movieKeys,
+  personalKeys,
+  sessionKeys,
+} from "./query-keys";
 import {
   clearUserQueries,
   invalidateGroupCreated,
   invalidateGroupFilmAdded,
-  invalidateGroupFilmScored,
   invalidateGroupJoined,
   invalidateNightChanged,
   invalidateNightEntry,
   invalidateNightLeft,
   invalidateNightStarted,
+  invalidatePersonalList,
+  invalidatePersonalSurfaces,
   invalidateSession,
   retryUnlessDenied,
   retryUnlessUnavailable,
@@ -56,6 +65,7 @@ describe("query policy", () => {
     client.setQueryData(lobbyKeys.preview("lobby-1"), { canJoin: true });
     client.setQueryData(movieKeys.search("dune"), []);
     client.setQueryData(accountKeys.all, {});
+    client.setQueryData(personalKeys.list(), []);
     client.setQueryData(["public", "config"], { enabled: true });
     client.setQueryData(sessionKeys.me(), { mode: "member" });
 
@@ -67,6 +77,7 @@ describe("query policy", () => {
       lobbyKeys.active(),
       movieKeys.search("dune"),
       accountKeys.all,
+      personalKeys.list(),
     ]) {
       expect(client.getQueryData(key)).toBeUndefined();
     }
@@ -85,6 +96,37 @@ describe("query policy", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.me() });
   });
 
+  it("invalidates the personal list and group score views", () => {
+    const client = queryClient();
+    vi.spyOn(client, "invalidateQueries");
+
+    invalidatePersonalList(client);
+
+    expect(invalidatedKeys(client)).toEqual([
+      personalKeys.list(),
+      groupKeys.list(),
+      groupKeys.allWatchlists(),
+      groupKeys.allScores(),
+      homeKeys.all,
+    ]);
+  });
+
+  it("invalidates the personal list and movie detail surfaces", () => {
+    const client = queryClient();
+    vi.spyOn(client, "invalidateQueries");
+
+    invalidatePersonalSurfaces(client, 7);
+
+    expect(invalidatedKeys(client)).toEqual([
+      personalKeys.list(),
+      groupKeys.list(),
+      groupKeys.allWatchlists(),
+      groupKeys.allScores(),
+      homeKeys.all,
+      movieKeys.detail(7),
+    ]);
+  });
+
   it("invalidates the full group film-added key set", () => {
     const client = queryClient();
     vi.spyOn(client, "invalidateQueries");
@@ -96,19 +138,7 @@ describe("query policy", () => {
       groupKeys.watchlist("group-1"),
       groupKeys.list(),
       homeKeys.all,
-    ]);
-  });
-
-  it("invalidates the full group film-scored key set", () => {
-    const client = queryClient();
-    vi.spyOn(client, "invalidateQueries");
-
-    invalidateGroupFilmScored(client, "group-1", 7);
-
-    expect(invalidatedKeys(client)).toEqual([
-      groupKeys.watchlist("group-1"),
-      groupKeys.scores("group-1", 7),
-      homeKeys.all,
+      personalKeys.list(),
     ]);
   });
 

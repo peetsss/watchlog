@@ -17,8 +17,8 @@ import { groupKeys } from "./query-keys";
 import {
   invalidateGroupCreated,
   invalidateGroupFilmAdded,
-  invalidateGroupFilmScored,
   invalidateGroupJoined,
+  invalidatePersonalList,
   retryUnlessDenied,
 } from "./query-policy";
 import { requiredValue } from "./required";
@@ -182,8 +182,8 @@ export function useSetFilmScore() {
           body: { score: input.score },
         }),
       ),
-    onSuccess: (_film, input) => {
-      invalidateGroupFilmScored(queryClient, input.groupId, input.filmId);
+    onSuccess: (_film, _input) => {
+      invalidatePersonalList(queryClient);
     },
   });
 }

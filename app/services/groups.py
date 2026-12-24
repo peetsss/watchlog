@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.tmdb import AsyncMovieClient
 from app.core.errors import AppError
-from app.models.group import Group, GroupMembership, GroupMovie, Review
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.user import User
 from app.realtime.events import LobbyChanged
 from app.schemas.groups import (
@@ -17,7 +17,7 @@ from app.schemas.groups import (
     GroupPreview,
     MemberScore,
 )
-from app.services import group_access, lobby_eviction
+from app.services import group_access, lobby_eviction, locks, personal_list
 from app.services.get_or_create import get_or_create
 from app.services.group_reads import (
     GroupSnapshot,
@@ -27,10 +27,10 @@ from app.services.group_reads import (
     load_group_preview,
     load_groups,
 )
-from app.services.group_status import active_review_rows, promote, recompute_watched_statuses
-from app.services.group_status import member_count as group_member_count
-from app.services.movies import get_or_create_movie
-from app.services.scores import round_score, score_decimal
+from app.services.group_status import active_score_rows, recompute_watched_statuses
+from app.services.movies import import_and_lock_movie
+from app.services.recommendations import PoolConfig
+from app.services.scores import round_score
 from app.services.viewer import color_for, initials_for
 
 
@@ -42,11 +42,6 @@ async def _get_group_movie(db: AsyncSession, group_id: UUID, film_id: int, *, lo
     if group_movie is None:
         raise AppError("Movie not found.", code="not_found", status_code=404)
     return group_movie
-
-
-async def _member_score_count(db: AsyncSession, group_movie_id: int) -> int:
-    active_reviews = active_review_rows(group_movie_ids=[group_movie_id]).subquery()
-    return int(await db.scalar(select(func.count()).select_from(active_reviews)) or 0)
 
 
 async def list_groups(db: AsyncSession, user: User) -> GroupList:
@@ -79,14 +74,21 @@ async def join_group(
     require_verified: bool,
 ) -> GroupDetail:
     group = await group_access.get(db, group_id)
-    await group_access.lock(db, group.id)
-    await group_access.try_join(db, group, user, require_verified=require_verified)
+    await locks.lock_user(db, user.id)
+    await locks.lock_group(db, group.id)
+    await group_access.try_join_locked(db, group, user, require_verified=require_verified)
     await db.flush()
     return await build_group_detail(db, group, user)
 
 
-async def leave_group(db: AsyncSession, group: Group, user: User) -> list[LobbyChanged]:
-    await group_access.lock(db, group.id)
+async def leave_group(
+    db: AsyncSession,
+    group: Group,
+    user: User,
+    *,
+    pool_config: PoolConfig,
+) -> list[LobbyChanged]:
+    await locks.lock_group(db, group.id)
     membership = await db.scalar(
         select(GroupMembership).where(
             GroupMembership.group_id == group.id,
@@ -97,8 +99,14 @@ async def leave_group(db: AsyncSession, group: Group, user: User) -> list[LobbyC
         raise AppError("You are not a member of this group.", code="not_a_member", status_code=403)
     await db.delete(membership)
     await db.flush()
-    await recompute_watched_statuses(db, group.id)
-    return await lobby_eviction.remove_group_member_from_lobbies(db, group.id, user.id)
+    await recompute_watched_statuses(db, group.id, lock_group=False)
+    await db.flush()
+    return await lobby_eviction.remove_group_member_from_lobbies(
+        db,
+        group.id,
+        user.id,
+        pool_config=pool_config,
+    )
 
 
 async def add_film(
@@ -111,7 +119,17 @@ async def add_film(
 ) -> GroupFilm:
     group_id = group.id
     user_id = user.id
-    movie = await get_or_create_movie(db, tmdb_id, media_type, client)
+    movie = await import_and_lock_movie(
+        db,
+        user_id=user_id,
+        tmdb_id=tmdb_id,
+        media_type=media_type,
+        client=client,
+    )
+    await locks.lock_group(db, group_id)
+    existing = await db.scalar(
+        select(GroupMovie.id).where(GroupMovie.group_id == group_id, GroupMovie.movie_id == movie.id)
+    )
     group_movie = await get_or_create(
         db,
         GroupMovie,
@@ -119,6 +137,10 @@ async def add_film(
         lambda: GroupMovie(group_id=group_id, movie_id=movie.id, suggested_by_id=user_id, source="member"),
     )
     await db.flush()
+    await personal_list.ensure_want_to_watch_locked(db, user, movie.id)
+    if existing is None:
+        await recompute_watched_statuses(db, group_id, lock_group=False)
+        await db.flush()
     return await _build_film(db, group_movie, user_id)
 
 
@@ -135,8 +157,8 @@ async def _build_film(
 
 async def get_watchlist(db: AsyncSession, group: Group, viewer: User) -> GroupFilmList:
     snapshot = await GroupSnapshot.load(db, group, viewer)
-    active_reviews = active_review_rows(group_id=group.id).subquery()
-    average = await db.scalar(select(func.avg(active_reviews.c.score)))
+    active_scores = active_score_rows(group_id=group.id).subquery()
+    average = await db.scalar(select(func.avg(active_scores.c.score)))
     return GroupFilmList(
         films=await snapshot.films(db, viewer.id),
         average_score=round_score(average),
@@ -144,32 +166,15 @@ async def get_watchlist(db: AsyncSession, group: Group, viewer: User) -> GroupFi
 
 
 async def set_score(db: AsyncSession, group: Group, user: User, film_id: int, score: float) -> GroupFilm:
-    await group_access.lock(db, group.id)
-    group_movie = await _get_group_movie(db, group.id, film_id, lock=True)
-    review = await db.scalar(
-        select(Review).where(
-            Review.group_movie_id == group_movie.id,
-            Review.user_id == user.id,
-        )
-    )
-    score_value = score_decimal(score)
-    if review is None:
-        review = Review(group_movie_id=group_movie.id, user_id=user.id, score=score_value)
-        db.add(review)
-    else:
-        review.score = score_value
-
-    await db.flush()
-    member_count = await group_member_count(db, group.id)
-    score_count = await _member_score_count(db, group_movie.id)
-    group_movie.status = promote(group_movie.status, score_count, member_count)
+    group_movie = await _get_group_movie(db, group.id, film_id)
+    await personal_list.upsert_watched_score(db, user, group_movie.movie_id, score)
     film = await _build_film(db, group_movie, user.id)
     await db.flush()
     return film
 
 
 async def set_film_status(db: AsyncSession, group: Group, user: User, film_id: int, status: str) -> GroupFilm:
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     group_movie = await _get_group_movie(db, group.id, film_id, lock=True)
     group_movie.status = status
     film = await _build_film(db, group_movie, user.id)
@@ -179,10 +184,10 @@ async def set_film_status(db: AsyncSession, group: Group, user: User, film_id: i
 
 async def get_film_scores(db: AsyncSession, group: Group, film_id: int) -> GroupFilmScores:
     group_movie = await _get_group_movie(db, group.id, film_id)
-    active_reviews = active_review_rows(group_movie_ids=[group_movie.id]).subquery()
+    active_scores = active_score_rows(group_movie_ids=[group_movie.id]).subquery()
     rows = await db.execute(
-        select(active_reviews.c.user_id, active_reviews.c.score, User.username)
-        .join(User, User.id == active_reviews.c.user_id)
+        select(active_scores.c.user_id, active_scores.c.score, User.username)
+        .join(User, User.id == active_scores.c.user_id)
         .order_by(User.username)
     )
     scores = [

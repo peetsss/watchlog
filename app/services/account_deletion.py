@@ -4,12 +4,16 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models.group import Group, GroupMembership, Review
+from app.models.group import Group, GroupComment, GroupMembership
+from app.models.personal import PersonalEntry
 from app.models.search_event import SearchEvent
 from app.models.user import User
 from app.realtime.events import LobbyChanged
-from app.services.group_status import recompute_watched_statuses_sync
+from app.services import locks
+from app.services.group_status import recompute_locked_groups_sync
 from app.services.lobby_eviction import remove_user_from_lobbies_sync
+from app.services.locks import lock_groups_sync
+from app.services.recommendations import PoolConfig
 
 
 class AccountDeletionBlockedError(RuntimeError):
@@ -23,10 +27,19 @@ class AccountDeletion:
     events: tuple[LobbyChanged, ...]
 
     @classmethod
-    def delete(cls, session: Session, user: User) -> AccountDeletion:
+    def delete(
+        cls,
+        session: Session,
+        user: User,
+        *,
+        pool_config: PoolConfig,
+    ) -> AccountDeletion:
+        user_id = user.id
+        locks.lock_user_sync(session, user_id)
         group_ids = tuple(
-            sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
+            sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user_id)))
         )
+        lock_groups_sync(session, group_ids)
         for group_id in group_ids:
             remaining = session.scalar(
                 select(func.count())
@@ -43,13 +56,19 @@ class AccountDeletion:
                     f"Transfer or delete the group {name!r} before deleting its last member."
                 )
 
-        user_id = user.id
-        events = tuple(remove_user_from_lobbies_sync(session, user_id, reason="account_deleted"))
-        session.execute(delete(Review).where(Review.user_id == user_id))
+        events = tuple(
+            remove_user_from_lobbies_sync(
+                session,
+                user_id,
+                reason="account_deleted",
+                pool_config=pool_config,
+            )
+        )
+        session.execute(delete(PersonalEntry).where(PersonalEntry.user_id == user_id))
+        session.execute(delete(GroupComment).where(GroupComment.user_id == user_id))
         session.execute(delete(GroupMembership).where(GroupMembership.user_id == user_id))
         session.execute(delete(SearchEvent).where(SearchEvent.viewer_key == f"member:{user_id}"))
-        for group_id in group_ids:
-            recompute_watched_statuses_sync(session, group_id)
+        recompute_locked_groups_sync(session, group_ids)
         session.delete(user)
         session.flush()
         return cls(user_id=user_id, group_ids=group_ids, events=events)

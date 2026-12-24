@@ -3,7 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.schemas.movies import MovieSearchResult
-from app.services.movies import attach_local_ids, get_or_create_movie
+from app.services.movies import (
+    attach_local_ids,
+    fetch_movie_details,
+    get_or_create_movie_from_details,
+)
 
 DETAILS: dict[str, object] = {
     "id": 438631,
@@ -24,11 +28,12 @@ class FakeTMDB:
         return self.details
 
 
-async def test_get_or_create_movie_creates_once(db_session: AsyncSession) -> None:
+async def test_movie_import_fetches_once_and_creates_once(db_session: AsyncSession) -> None:
     client = FakeTMDB(DETAILS)
 
-    movie = await get_or_create_movie(db_session, 438631, "movie", client)
-    again = await get_or_create_movie(db_session, 438631, "movie", client)
+    details = await fetch_movie_details(client, 438631, "movie")
+    movie = await get_or_create_movie_from_details(db_session, 438631, "movie", details)
+    again = await get_or_create_movie_from_details(db_session, 438631, "movie", details)
 
     assert movie.id is not None
     assert movie.title == "Dune"
@@ -36,21 +41,21 @@ async def test_get_or_create_movie_creates_once(db_session: AsyncSession) -> Non
     assert client.calls == [(438631, "movie")]
 
 
-async def test_get_or_create_movie_rejects_unknown_media_type(db_session: AsyncSession) -> None:
+async def test_movie_import_rejects_unknown_media_type(db_session: AsyncSession) -> None:
     with pytest.raises(ValueError, match="Unsupported media type"):
-        await get_or_create_movie(db_session, 438631, "podcast", FakeTMDB(DETAILS))
+        await get_or_create_movie_from_details(db_session, 438631, "podcast", DETAILS)
 
 
-async def test_get_or_create_movie_reports_tmdb_failure(db_session: AsyncSession) -> None:
+async def test_movie_import_reports_tmdb_failure() -> None:
     with pytest.raises(AppError) as exc_info:
-        await get_or_create_movie(db_session, 438631, "movie", FakeTMDB(None))
+        await fetch_movie_details(FakeTMDB(None), 438631, "movie")
 
     assert exc_info.value.code == "tmdb_unavailable"
     assert exc_info.value.status_code == 502
 
 
 async def test_attach_local_ids(db_session: AsyncSession) -> None:
-    movie = await get_or_create_movie(db_session, 438631, "movie", FakeTMDB(DETAILS))
+    movie = await get_or_create_movie_from_details(db_session, 438631, "movie", DETAILS)
     results = [
         MovieSearchResult(tmdb_id=438631, title="Dune", year="2021", poster_url=None, media_type="movie"),
         MovieSearchResult(tmdb_id=999, title="Unknown", year=None, poster_url=None, media_type="movie"),

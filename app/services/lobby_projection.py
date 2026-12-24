@@ -277,6 +277,8 @@ class LobbySnapshot:
             player_count=len(players),
             ready_count=sum(1 for player in players if player.is_ready),
             pool_strategy=lobby.pool_strategy,
+            use_group_taste=lobby.use_group_taste,
+            use_member_taste=lobby.use_member_taste,
             viewer_ideas=viewer_ideas,
             word_cloud=word_cloud,
             idea_count=len(word_cloud),
@@ -316,6 +318,7 @@ def capabilities(lobby: Lobby, viewer_is_host: bool, viewer_ready: bool) -> Capa
         can_end=allowed(action_specs.END),
         can_leave=allowed(action_specs.LEAVE) and not viewer_is_host,
         can_restart=allowed(action_specs.RESTART),
+        can_change_taste=allowed(action_specs.TASTE),
     )
 
 

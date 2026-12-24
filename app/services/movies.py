@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Final, Literal
 
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.models.movie import Movie
 from app.schemas.movies import MovieDetail, MovieSearchResult
+from app.services import locks
 from app.services.get_or_create import get_or_create
 from app.services.identity import Viewer
 from app.services.viewer_session import viewer_region
@@ -47,10 +48,13 @@ def apply_credits_from_details(movie: Movie, details: dict[str, object]) -> bool
     return changed
 
 
+MEDIA_TYPES: Final[frozenset[str]] = frozenset({"movie", "series"})
+
+
 def create_movie_from_details(
     details: dict[str, object], media_type: str, refreshed_at: datetime | None = None
 ) -> Movie:
-    if media_type not in {"movie", "series"}:
+    if media_type not in MEDIA_TYPES:
         raise ValueError(f"Unsupported media type: {media_type}")
 
     tmdb_id = as_int(details.get("id"))
@@ -102,23 +106,29 @@ def create_movie_from_details(
     return movie
 
 
-async def get_or_create_movie(
-    db: AsyncSession,
+async def find_movie_by_tmdb(db: AsyncSession, tmdb_id: int, media_type: str) -> Movie | None:
+    return await db.scalar(select(Movie).where(Movie.tmdb_id == tmdb_id, Movie.media_type == media_type))
+
+
+async def fetch_movie_details(
+    client: AsyncMovieClient,
     tmdb_id: int,
     media_type: str,
-    client: AsyncMovieClient,
-) -> Movie:
-    if media_type not in {"movie", "series"}:
-        raise ValueError(f"Unsupported media type: {media_type}")
-
-    existing = await db.scalar(select(Movie).where(Movie.tmdb_id == tmdb_id, Movie.media_type == media_type))
-    if existing is not None:
-        return existing
-
+) -> dict[str, object]:
     details = await client.get_details(tmdb_id, media_type)
     if details is None:
         raise AppError("Failed to fetch movie details from TMDB.", code="tmdb_unavailable", status_code=502)
+    return details
 
+
+async def get_or_create_movie_from_details(
+    db: AsyncSession,
+    tmdb_id: int,
+    media_type: str,
+    details: dict[str, object],
+) -> Movie:
+    if media_type not in MEDIA_TYPES:
+        raise ValueError(f"Unsupported media type: {media_type}")
     # User-directed additions deliberately bypass the catalogue discovery policy:
     # the member chose this title, so release-status and overview gating would surprise them.
     movie = await get_or_create(
@@ -129,6 +139,29 @@ async def get_or_create_movie(
     )
     await db.refresh(movie)
     return movie
+
+
+async def import_and_lock_movie(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    tmdb_id: int,
+    media_type: str,
+    client: AsyncMovieClient,
+) -> Movie:
+    if media_type not in MEDIA_TYPES:
+        raise ValueError(f"Unsupported media type: {media_type}")
+    existing = await find_movie_by_tmdb(db, tmdb_id, media_type)
+    details = None if existing is not None else await fetch_movie_details(client, tmdb_id, media_type)
+    await locks.lock_user(db, user_id)
+    movie = existing
+    if movie is None:
+        assert details is not None
+        movie = await get_or_create_movie_from_details(db, tmdb_id, media_type, details)
+    locked_movie = await locks.lock_movie(db, movie.id)
+    if locked_movie is None:
+        raise AppError("Movie not found.", code="not_found", status_code=404)
+    return locked_movie
 
 
 async def attach_local_ids(db: AsyncSession, results: list[MovieSearchResult]) -> list[MovieSearchResult]:

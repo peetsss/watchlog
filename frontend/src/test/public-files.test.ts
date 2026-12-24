@@ -23,6 +23,7 @@ describe("public crawl files", () => {
     expect(directives).toContain("Disallow: /join/");
     expect(directives).toContain("Disallow: /lobby/");
     expect(directives).toContain("Disallow: /groups");
+    expect(directives).toContain("Disallow: /list");
   });
 
   it("lists the public pages in the sitemap", () => {

@@ -103,10 +103,20 @@ A guest is a `guests` row with an expiry. Active play extends it; expired guests
 cannot be claimed. Registration or login claims automatically:
 
 - seats become member seats; ready flags, votes and pick sets merge, with
-  duplicates dropped;
+  duplicates dropped; ready open rooms rebuild their pool from the updated
+  seated signed-in members. Claiming locks the claiming user, pre-locks the
+  movies in the guest seen log, then locks the guest, re-checks the seen log
+  and retries in a savepoint if a concurrent vote added a movie, then locks
+  all of its lobbies in sorted UUID order, before merging seats and the guest
+  seen log;
+- guest seen log rows merge into the member's personal entries in the same
+  transaction: an absent entry or `want_to_watch` becomes `seen`, existing
+  `seen`/`watched` entries and scores stay untouched, and the guest rows are
+  deleted;
 - a guest host becomes the surviving host;
 - the row is marked claimed with a non-null expiry and never reused. A failed
-  claim aborts auth before rotation, so the seat can be retried.
+  claim rolls back seats, votes and seen merges and aborts auth before rotation,
+  so the seat can be retried.
 
 ## 5. Data model
 
@@ -116,22 +126,45 @@ The data-model diagram predates `movie_embeddings`; the table list below is the
 authority for the retrieval tables.
 
 - **Identity/groups** — `users`, `guests`, `groups`, `group_memberships`,
-  `group_movies`, `reviews`.
+  `group_movies`, `group_comments`.
+- **Personal list** — `personal_entries` holds one canonical entry per member
+  and movie with state `want_to_watch`, `seen` or `watched`; only `watched`
+  carries a 1–10 score. `group_comments` preserves a group film's comment,
+  spoiler flag and timestamps per member without owning a score.
+  `guest_seen_entries` records guest Seen it votes (one per guest and movie, no
+  score or status; cascades with the guest, expires with it and merges into
+  personal entries on claim). Active members' scored personal entries drive
+  club scores, score counts, watchlist averages, home club scores and
+  group-watched status.
 - **Catalogue** — `movies` with TMDB metadata, credits and trigger-maintained
   retrieval fields; `movie_embeddings` keyed by movie/model/digest.
-- **Search** — `search_events` for query, click and add analytics.
-- **Lobby** — `lobbies` (including `pool_strategy`, `finalists` and the JSONB
-  `winner_movie_ids` list; winners may be empty), `lobby_participants`,
-  `lobby_ideas`, `lobby_votes`, `lobby_picks`. `lobby_ideas` holds a
-  participant's pre-start genre, decade or title suggestion; it cascades with
-  the participant and lobby. `lobby_picks` stores multiple finalist picks per
-  participant, one row per lobby + participant + movie id, so a player can hold
-  several finalist choices. There is no legacy single-winner column.
+- **Search** — `search_events` for query, click and add analytics (group and
+  personal-list adds).
+- **Lobby** — `lobbies` (including `pool_strategy`, `use_group_taste`,
+  `use_member_taste`, `finalists` and the JSONB `winner_movie_ids` list; winners
+  may be empty), `lobby_participants`, `lobby_ideas`, `lobby_votes`,
+  `lobby_picks`. `lobby_ideas` holds a participant's pre-start genre, decade or
+  title suggestion; it cascades with the participant and lobby. `lobby_picks`
+  stores multiple finalist picks per participant, one row per lobby +
+  participant + movie id, so a player can hold several finalist choices. There
+  is no legacy single-winner column.
 - **Mail/watch** — `group_invites`, `email_tokens`, `email_outbox`,
   `movie_watch_regions`, `movie_watch_providers`.
 
 Constraints enforce one active lobby per group, one seat per member, unique
-invite hashes, uppercase region codes, valid statuses and offer types.
+invite hashes, uppercase region codes, valid statuses and offer types, and that
+open lobbies never enable group taste. Migration `000s` backfills canonical
+personal entries from legacy reviews (latest score per member and movie), copies
+comments/spoilers/timestamps into `group_comments`, and recomputes stored
+`group_movies.status` from active members' canonical personal scores before
+dropping `reviews`. Its downgrade restores reviews only from preserved
+`group_comments` rows joined to the member's current canonical `watched` scored
+personal entry for that film (including members who later left the group); it
+cannot restore a review whose personal entry was later unscored or deleted and
+does not synthesize reviews for post-upgrade scores without a preserved group
+comment. Migration `000u` defaults existing group lobbies to group and member
+taste on, open lobbies to member taste only, and enforces the open-room check
+constraint.
 ![Lexical retrieval dataflow](diagrams/dataflow-retrieval-dark.svg)
 
 `movies.search_vector`, `genres_arr` and `release_year` are maintained by
@@ -162,12 +195,61 @@ votes, reveals or winners.
 
 - `group` rooms are members-only; `open` rooms allow guests. Group rooms seat
   every active member; members may rejoin while `ready`, then seats lock.
-- The creation-time pool is the normal deck: 25 non-adult movies, excluding
-  watched group films while `up_next` watchlist films stay eligible. Group rooms
-  interleave a taste half from reviews of 7 or more plus past winners with a
-  diverse popular half; without signals or embeddings they fall back to diverse
-  popular. Open rooms always use diverse popular. The resolved strategy is
-  stored on `lobbies.pool_strategy`; `random` remains only on legacy rows.
+- The normal deck is 25 non-adult movies. Group rooms compute their pool at
+  creation and restart from active members, excluding group films with status
+  `watched` and any group film scored by an active member (any 1–10 score,
+  regardless of group-watched threshold); unscored `up_next` watchlist films
+  stay eligible, and personal entries on movies outside the group never exclude
+  candidates. Open rooms compute and rebuild their pool from
+  seated signed-in participants with active accounts (guests and members without
+  usable vectors contribute nothing), always excluding every movie that any
+  seated signed-in member has in personal status `seen` or `watched` —
+  `want_to_watch` stays eligible and guest preferences or `guest_seen_entries`
+  never exclude. Exclusions apply to both the taste-ranked and popular halves
+  and to idea matches and fill/top-up in both room types. Group and open rooms
+  compute on-demand taste vectors with no persisted vector table or cache:
+  **group taste** averages embeddings of distinct group films scored 7 or more
+  by active members plus past finished group-night winners (winners stay in
+  regardless of score); each active member's **personal taste vector** averages
+  their personal scores of 7 or more, and the **member average** averages those
+  member vectors equally, skipping members without a usable vector. All
+  embeddings must match the configured model, digest and dimensions; missing
+  embeddings are skipped. With both `use_group_taste` and `use_member_taste`
+  on, group rooms blend two-thirds group taste with one-third member average;
+  if only one enabled vector is usable they use that vector alone, and
+  otherwise fall back to the diverse popular deck. Open rooms keep
+  `use_group_taste` false (DB check and request validation) while
+  `use_member_taste` (the Players' taste switch) defaults on: when on, the deck
+  uses the equal-weight member average of seated signed-in members alone; when
+  off or with no usable vector it falls back to the diverse popular deck. The
+  taste half `(size + 1) // 2` interleaves with the diverse popular half; the
+  resolved strategy is stored on `lobbies.pool_strategy` (`taste` when a taste
+  half is applied, otherwise `popular`; `random` remains only on legacy rows).
+  Group defaults are both switches on.
+- Building and rebuilding keep the deck stable during play. Group rooms build
+  at creation/restart and rebuild when the host changes switches while `ready`.
+  Open rooms rebuild while `ready` whenever seated participants change (join,
+  non-host leave, guest-claim conversion or seat merge) or the host changes
+  Players' taste; restart carries the previous switch and seats and computes a
+  fresh pool. Synchronous eviction paths — account deletion, admin disable and
+  expired-guest cleanup — also rebuild a ready open room after seat removal
+  with the same selection rules (remaining seated active members, Players'
+  taste switch, always-on seen/watched exclusions, on-demand taste vectors)
+  using an explicit `PoolConfig` (embedding model/digest and pool options)
+  resolved from settings at the HTTP and worker entry points. Every synchronous
+  and asynchronous pool/rebuild service seam requires that `PoolConfig`; none
+  resolves settings itself or falls back to an empty configuration. Deleted
+  lobbies are unchanged,
+  guests contribute nothing, and account deletion removes seats before its
+  personal-entry deletion so the rebuild sees the post-removal seat set.
+  Personal-list edits made outside the room do not trigger a live rebuild;
+  they are picked up by the next rebuild or start. At start, an open room
+  recomputes its pool once from the final remaining players (after unready
+  non-hosts are removed) with the current switch and exclusions, then freezes;
+  a group room keeps its creation-time pool without ideas. With ideas, matching
+  titles and filters lead the deck and their fill/top-up uses the room's current
+  switches, exclusions and fallback rules for both room types. No pool ever
+  shifts during `playing` or `final_round`.
 - With `WATCHLOG_DECK_TIER_ENABLED` on, every deck fill (popular, taste,
   genre/decade matches) is restricted to the deck-eligible tier — movies with a
   `Released` status, at least 500 TMDB votes, a score of at least 6.0 and a
@@ -188,8 +270,13 @@ votes, reveals or winners.
 - On start, exact titles resolve through local retrieval and lead the deck.
   Idea matches fill up to 20 of the 25 deck slots, leaving at least the last
   five for the normal mix (a deck of five or fewer uses only normal fill);
-  short decks top up from the normal pool, and with no ideas the creation-time
-  pool is kept. Titles resolve first and consume the
+  short decks top up from the normal pool using the room's current switches,
+  exclusions and fallback (group/member blend and group lobby exclusions
+  — watched or member-scored group films — for group rooms; Players' taste and
+  seated seen/watched exclusions for open rooms). With no ideas, open rooms set
+  a freshly computed pool and strategy
+  from the final remaining players, while group rooms keep their creation-time
+  pool. Titles resolve first and consume the
   20-film idea block; extra titles are skipped. Genre/decade ideas are weighted
   by distinct people; each matching idea gets a guaranteed seat (top-weighted
   ideas when there are more ideas than seats), and remaining seats split by
@@ -200,10 +287,34 @@ votes, reveals or winners.
   weighted quotas among ideas with unused matches, including unused cross-genre
   films. Single-idea matches interleave across ideas in weight order, each in
   internal rank order; all matches precede the normal fill.
+- `LobbyState` exposes `use_group_taste`, `use_member_taste` and capability
+  `can_change_taste` (host while `ready`). The host-only `taste` action
+  (`POST /api/lobby/{uuid}/taste/` or the WebSocket action) accepts one or both
+  boolean flags, rejects non-booleans, unknown keys and open rooms enabling
+  group taste with 400, rejects non-hosts with 403 `not_host` and non-ready
+  rooms with 409 `invalid_state`, persists the switches, rebuilds the pool from
+  current seated participants and switches (group blend for group rooms, open
+  Players' taste and exclusions for open rooms, including guest hosts), bumps
+  `version`, and broadcasts full lobby state with reason `taste`. Switches,
+  seats and deck freeze when the night starts.
 - Ready players are the players; unready non-host members are removed on start.
   The host always keeps a seat and cannot leave.
 - Votes hide until everyone has voted. A unanimous `interested` movie becomes a
   finalist, up to 10.
+- A signed-in member's accepted `watched` (“Seen it”) vote ensures a personal
+  `seen` entry in the same lobby transaction: an absent entry is created,
+  `want_to_watch` promotes to `seen`, and existing `seen`/`watched` entries and
+  scores are untouched. A guest's accepted `watched` vote writes a
+  `guest_seen_entries` row in the same transaction. Rejected or invalid votes
+  write nothing, changing a vote away from Seen it keeps the entry, and the
+  vote response and `LobbyState` shape stay unchanged. The SPA shows a signed-in
+  member a skippable inline 1–10 score strip on the current movie after the
+  accepted vote; it opens only once the member's personal list has loaded and
+  prefills an existing `watched` score so saving an unchanged slider cannot
+  overwrite it. Submitting writes `watched` plus score, skipping leaves the
+  entry as is, and it closes on skip, submit, reveal or movie change. A vote
+  that reveals the round suppresses the score strip because the room is
+  auto-advancing.
 - `next-round` moves on after a reveal; `advance` skips an unrevealed movie. Ten
   finalists or an exhausted pool enters the final round; no finalists finishes
   with no winners.
@@ -224,30 +335,90 @@ votes, reveals or winners.
 - Every group winner is added to the group watchlist as `source=movie_night`
   with the host participant's user id as suggester (`null` for a guest host);
   existing rows of any status are skipped, and inserts are idempotent and
-  race-safe per movie. Manually added films keep `source=member`. Open lobbies
-  show winners without watchlist changes, and a finish with no winners emits no
-  group event and touches no watchlist rows.
+  race-safe per movie. Finalize pre-authorizes the participant, host
+  precondition and final-round status before taking pre-locks; ready, playing
+  and finished rooms and non-participants are rejected before any user or
+  movie locks are taken. For an authorized final-round call it then locks
+  every user seated in a group room (in sorted id order, so a concurrent host
+  transfer cannot introduce an unlocked suggester) and every movie in the
+  room's pool and current finalists in sorted id order before the group and
+  lobby locks, so a concurrent final-round transition from a playing room
+  cannot introduce an unlocked finalist. A newly inserted winner row locks its
+  host user before re-locking its movie and group, then recomputes canonical `watched`
+  status from active members' personal scores inside the finalize transaction;
+  replayed winner events stay idempotent.
+  Manually added films keep `source=member`. Open lobbies show winners without
+  watchlist changes, and a finish with no winners emits no group event and
+  touches no watchlist rows.
 
 | Action | Who | When |
 | --- | --- | --- |
 | `start`, `advance`, `end`, `restart` | Host | Per state |
+| `taste` | Host | While `ready` |
 | `next-round` | Any player | After reveal |
 | `finalize` | Host, then any player | Host before picks reveal; any player after |
 
 - `end` finishes an active lobby with no winners and clears its pick-reveal
-  state; `restart` makes a new lobby while the old room stays finished with its
-  winners intact.
-  Each state change bumps `version`; REST returns `ETag: "v<version>"` and
-  honours `If-None-Match`.
-- Group `watched` means more than half of active members scored the movie.
-  Inactive members keep membership but do not count toward threshold, seating or
-  reads. Membership changes can promote or demote; scoring only promotes.
-- Lobby writes take a row lock. Guest writers lock Guest → Group → Lobby
-  (`lock_active_guest`). `lobby_intents.py` opens one `LobbyUnit`, runs one
-  transition, projects state and commits once; the unit writes group winners to
-  the watchlist inside that transaction, publishes recorded outcomes after the
-  commit, and runs recorded post-commit effects (finalist and winner prefetch)
-  best-effort after the commit.
+  state; `restart` makes a new lobby and carries the previous room's taste
+  switches into it (open rooms keep group taste off) and for open rooms carries
+  the current seats and computes a fresh pool from those participants and the
+  carried switch; the old room stays finished with its winners intact. Restart
+  pre-locks seated open-room guests sorted before locking the old lobby and
+  does not re-lock the already-held group or guests; expired or claimed guests
+  are dropped. Each
+  state change bumps `version`; REST returns `ETag: "v<version>"` and honours
+  `If-None-Match`.
+- Group `watched` means more than half of active members have a personal score
+  for the movie; `seen` and `want_to_watch` entries never count. Inactive
+  members keep membership but do not count toward threshold, seating or reads.
+  Scoring, score changes or clearing, entry removal, joins/leaves and account
+  state changes recompute affected groups in deterministic sorted order and can
+  promote or demote. Manual group-film status updates remain available; the next
+  threshold recomputation overwrites them.
+- Row locks are taken in one order: **User → Movie → Guest → Group → Lobby →
+  PersonalEntry → GuestSeenEntry**, and every multi-row set is locked in
+  deterministic sorted id/UUID order. Personal-list writes (My list local/TMDB
+  set, delete and group score upsert) lock the user, then the movie, discover
+  affected active-member groups and lock them sorted, then lock/write the
+  personal entry and recompute those already-locked groups. TMDB imports fetch
+  movie details before taking the user lock, then lock the user, get-or-create
+  the movie row and lock it, so no row lock is held across the network call.
+  Group membership insertion locks the joining user before the group; group
+  add-film fetches TMDB details before locking the adding user, then locks the
+  user, gets-or-creates and locks the movie, then locks the group before
+  ensuring `want_to_watch` or recomputing. Lobby votes pre-authorize the
+  participant, playing status and hidden round before any pre-lock; the locked
+  reload refreshes lobby and participant rows with `populate_existing` so a
+  concurrent guest claim cannot leave stale participant state in the response.
+  An authorized vote then pre-locks its movie before guests, the group when
+  present, and the lobby, and a member Seen it vote also pre-locks the user
+  before the movie so the later personal entry write respects the order. Picks
+  pre-authorize the participant and final-round status, then pre-lock their
+  selected movies (bounded to the finalist count) before the lobby. Accepted
+  member Seen it votes ensure a `seen` personal entry after those locks,
+  locking/updating only the personal entry (the vote path already holds the
+  user, movie and group locks) and not recomputing group watched statuses
+  because `seen` entries never count; guest Seen it votes write the guest-seen
+  row after the guest lock via `lock_active_guest`, relying on the unique
+  constraint plus savepoint recovery for duplicate inserts. Automatic
+  no-score paths run only after their earlier locks are held. Guest
+  claim locks the user, pre-locks the movies in the guest seen log, then the
+  guest, re-checks the seen log under the guest lock and retries in a savepoint
+  if a concurrent vote added a movie, then locks all its lobbies sorted before
+  merging personal entries and locking/deleting guest seen rows; expired guest
+  cleanup locks the guest then its lobbies sorted. Account deletion and
+  admin disable/enable lock the user before groups and lobbies; deletion keeps
+  last-member protection, locks affected groups sorted, evicts from lobbies
+  sorted (rebuilding ready open-room pools from the remaining seats), deletes
+  personal entries/comments/memberships/search events, recomputes the locked
+  groups and deletes the user; admin disable recomputes groups before evicting
+  lobbies; expired-guest cleanup locks the guest then its lobbies sorted.
+  `lobby_intents.py` opens one `LobbyUnit`, runs one transition (actions needing
+  settings dispatch through registered `LobbyCommand` settings handlers),
+  projects state and commits once; the unit writes group winners to the
+  watchlist inside that transaction, publishes recorded outcomes after the
+  commit, and runs recorded post-commit effects (Group winner, finalist and
+  winner prefetch) best-effort after the commit.
 - Writers return their events on `SaveOutcome`; `LobbyUnit.record()` owns them,
   so an outer rollback discards them with the transaction. `LobbyRestarted` is
   returned by the restart outcome and recorded the same way. `LobbyUnit`
@@ -335,7 +506,12 @@ metadata for `/`) before serving the shell.
   attempt number still matches; a newer attempt rejects it.
 - Tokens are single-use and SHA-256 hashed; a new token invalidates the previous
   one. TTLs: verify 24 h, reset 1 h, email change 24 h. Email changes apply only
-  after confirmation. Export is self-serve JSON; deletion is support-assisted.
+  after confirmation. Export is self-serve JSON and carries groups, personal
+  entries and preserved group comments; deletion is support-assisted, locks the
+  user, then affected groups sorted, evicts lobbies sorted (rebuilding ready
+  open-room pools from the remaining seats), removes personal entries and group
+  comments, recomputes the locked groups in sorted order and keeps last-member
+  protection.
 
 ## 10. TMDB and watch availability
 
@@ -419,7 +595,7 @@ snapshot, never a live list render.
 | `email.dispatch_outbox` | 5 s | Enqueue pending mail |
 | `email.cleanup_tokens` | hourly :15 | Prune tokens 7 days after expiry/use |
 | `email.cleanup_outbox` | daily 03:30 | Prune old sent/failed rows |
-| `guests.cleanup_expired` | 5 min | Delete expired guests; transfer host or delete hostless rooms |
+| `guests.cleanup_expired` | 5 min | Delete expired guests (cascading their guest seen log); transfer host or delete hostless rooms |
 | `guests.cleanup_lobbies` | 15 min | Delete open rooms idle 24 h |
 | `watch.refresh_stale` | daily 04:00 | Refresh stale group-watchlist data |
 | `watch.prefetch_active_finalists` | 2 min | Warm live final-round and winner watch data |
@@ -471,6 +647,18 @@ one Redis; WebSockets are best-effort with REST recovery.
 ## 15. Domain vocabulary
 
 - **Movie** — a catalogue title; code and user-facing copy both say "movie".
+- **Personal list / personal entry** — one member-owned private record per
+  movie with state `want_to_watch`, `seen` or `watched`; **watched** carries the
+  member's single 1–10 **personal score**, clearing the score moves it back to
+  **seen**, and a lobby “Seen it” vote ensures `seen` without downgrading.
+- **Club score** — the average of active group members' personal scores for a
+  group film; **group watched** means more than half of active members have a
+  personal score for it. **Group lobby exclusion** means a group film with
+  status `watched` or any personal score from an active group member; such
+  films never enter that group's lobby deck, while non-group scored films and
+  unscored group films remain eligible.
+- **Group comment** — a member's group-scoped comment and spoiler flag on a
+  group film, preserved without owning a score.
 - **Lobby idea** — a participant's pre-start `genre`, `decade` (or exact year) or
   `title` suggestion. The cloud aggregates normalised ideas and counts distinct
   people; identities never leave the server.
@@ -481,3 +669,30 @@ one Redis; WebSockets are best-effort with REST recovery.
   unanimous pick. A group entry won by a movie night is labeled **Winner · date**;
   multiple winners from one movie night share the same label and date, and
   manual entries keep their member credit.
+- **Guest seen log** — temporary guest-owned seen-only rows written by lobby
+  “Seen it” votes; they expire with the guest and merge into personal entries
+  when the guest claims an account.
+- **Taste threshold** — a positive taste signal is a personal entry `watched`
+  with a personal score of 7 or higher; lower scores, unscored seen entries and
+  want-to-watch entries contribute nothing, and there are no negative signals.
+- **Taste vector** — computed on demand from `movie_embeddings` matching the
+  configured model, digest and dimensions; no persisted vectors, cache, refresh
+  job or backfill. **Personal taste vector** averages a member's scored movies
+  meeting the threshold; **group taste vector** averages distinct group films
+  with active members' threshold scores plus past finished group winners
+  (winners included regardless of score); **member average** averages eligible
+  active members' personal taste vectors equally, first averaging each member's
+  movies and skipping members without vectors.
+- **Taste switches** — `lobbies.use_group_taste` and `lobbies.use_member_taste`:
+  both default on for group rooms, both usable vectors blend two-thirds group
+  with one-third member, a single enabled usable vector is used alone, and
+  neither falls back to the **popular deck** (diverse popular picks). Open
+  rooms keep group taste off and default Players' taste (`use_member_taste`)
+  on: when on they rank the taste half from the equal-weight average of seated
+  signed-in members' personal taste vectors, otherwise fall back to the popular
+  deck, always excluding movies any seated signed-in member has seen or
+  watched.
+- **Popular deck** — the diverse popular fallback deck, excluding group films
+  that are watched or scored by an active group member in group rooms and
+  seated signed-in members' seen/watched movies in open rooms; it backs
+  `pool_strategy = popular`.

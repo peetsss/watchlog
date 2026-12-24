@@ -57,21 +57,6 @@ export function translateTransform(x: number, y: number): string {
   return `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
 }
 
-export function greyExited(
-  rect: Rect,
-  fieldWidth: number,
-  fieldHeight: number,
-  wasInside: boolean,
-): boolean {
-  if (!wasInside) return false;
-  return (
-    rect.x + rect.w < -8 ||
-    rect.x > fieldWidth + 8 ||
-    rect.y + rect.h < -8 ||
-    rect.y > fieldHeight + 8
-  );
-}
-
 export function hash01(value: string): number {
   let hash = 2166136261;
   for (let index = 0; index < value.length; index++) {
@@ -99,8 +84,12 @@ export function topNFor(fieldWidth: number): number {
 
 export function greyTargetFor(fieldWidth: number, fieldHeight: number, pickCount: number): number {
   const phone = isPhoneField(fieldWidth);
-  const areaGrey = Math.round(((fieldWidth || 360) * (fieldHeight || 340)) / 90000);
-  const maxGrey = phone ? 12 : Math.min(44, Math.max(20, areaGrey));
+  const stacked = fieldWidth > 0 && fieldWidth < 1024;
+  const area = (fieldWidth || 360) * (fieldHeight || 340);
+  const areaGrey = Math.round(area / 90000);
+  const maxGrey = stacked
+    ? Math.min(12, Math.max(8, Math.floor(area / 38000)))
+    : Math.min(44, Math.max(20, areaGrey));
   const minGrey = phone ? 3 : 5;
   const t = Math.min(1, pickCount / 18);
   return Math.round(maxGrey + (minGrey - maxGrey) * t);
@@ -178,7 +167,6 @@ export type CloudBody = Rect & {
   vx: number;
   vy: number;
   grey: boolean;
-  wasInside: boolean;
 };
 
 type PushSide = "left" | "right" | "top" | "bottom";
@@ -288,30 +276,39 @@ export function settleStaticBody(
   bounds: Bounds,
   central: Bounds,
   note: Rect | null,
-  reduced: boolean,
 ): void {
-  if (!body.grey) clampToBounds(body, central);
-  if (reduced) {
-    body.wasInside = true;
-    if (body.grey) clampToBounds(body, bounds);
-  }
-  pushOutOfNote(body, note, body.grey ? bounds : central);
+  const limit = body.grey ? bounds : central;
+  clampToBounds(body, limit);
+  pushOutOfNote(body, note, limit);
 }
 
-export type CloudStepResult<T extends CloudBody> = {
-  exited: T[];
-  enteredField: boolean;
-};
+function bounceWithinBounds(body: SeparatingRect, bounds: Bounds): void {
+  if (body.x < bounds.minX) {
+    body.x = bounds.minX;
+    body.vx = Math.abs(body.vx);
+  }
+  if (body.y < bounds.minY) {
+    body.y = bounds.minY;
+    body.vy = Math.abs(body.vy);
+  }
+  if (body.x > bounds.maxX - body.w) {
+    body.x = Math.max(bounds.minX, bounds.maxX - body.w);
+    body.vx = -Math.abs(body.vx);
+  }
+  if (body.y > bounds.maxY - body.h) {
+    body.y = Math.max(bounds.minY, bounds.maxY - body.h);
+    body.vy = -Math.abs(body.vy);
+  }
+}
 
 export function stepCloudBodies<T extends CloudBody>(
   bodies: T[],
-  bounds: { fw: number; fh: number },
+  bounds: Bounds,
   central: Bounds,
   note: Rect | null,
   dt: number,
   isHeld: (body: T) => boolean,
-): CloudStepResult<T> {
-  const exited: T[] = [];
+): void {
   const heldFlags = new Map<T, boolean>();
   const held = (body: T) => {
     const cached = heldFlags.get(body);
@@ -320,63 +317,34 @@ export function stepCloudBodies<T extends CloudBody>(
     heldFlags.set(body, value);
     return value;
   };
-  let enteredField = false;
-  const fieldBounds = { minX: 0, minY: 0, maxX: bounds.fw, maxY: bounds.fh };
 
   for (const body of bodies) {
+    const limit = body.grey ? bounds : central;
     if (held(body)) {
-      if (body.grey) clampToBounds(body, fieldBounds);
-      else clampToBounds(body, central);
-      pushOutOfNote(body, note, body.grey ? fieldBounds : central);
+      clampToBounds(body, limit);
+      pushOutOfNote(body, note, limit);
       continue;
     }
     body.x += body.vx * dt;
     body.y += body.vy * dt;
-    if (body.grey) {
-      const inside =
-        body.x < bounds.fw && body.x + body.w > 0 && body.y < bounds.fh && body.y + body.h > 0;
-      if (inside && !body.wasInside) enteredField = true;
-      if (inside) body.wasInside = true;
-      if (greyExited(body, bounds.fw, bounds.fh, body.wasInside)) {
-        exited.push(body);
-        continue;
-      }
-    } else {
-      if (body.x < central.minX) {
-        body.x = central.minX;
-        body.vx = Math.abs(body.vx);
-      }
-      if (body.y < central.minY) {
-        body.y = central.minY;
-        body.vy = Math.abs(body.vy);
-      }
-      if (body.x > central.maxX - body.w) {
-        body.x = Math.max(central.minX, central.maxX - body.w);
-        body.vx = -Math.abs(body.vx);
-      }
-      if (body.y > central.maxY - body.h) {
-        body.y = Math.max(central.minY, central.maxY - body.h);
-        body.vy = -Math.abs(body.vy);
-      }
-    }
-    pushOutOfNote(body, note, body.grey ? fieldBounds : central);
+    bounceWithinBounds(body, limit);
+    pushOutOfNote(body, note, limit);
   }
 
-  const active = exited.length ? bodies.filter((body) => !exited.includes(body)) : bodies;
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < active.length; i++) {
-      for (let j = i + 1; j < active.length; j++) {
-        const first = active[i];
-        const second = active[j];
+    for (let i = 0; i < bodies.length; i++) {
+      for (let j = i + 1; j < bodies.length; j++) {
+        const first = bodies[i];
+        const second = bodies[j];
         separatePair(first, second, held(first), held(second));
       }
     }
   }
-  for (const body of active) {
-    if (!body.grey) clampToBounds(body, central);
-    pushOutOfNote(body, note, body.grey ? fieldBounds : central);
+  for (const body of bodies) {
+    const limit = body.grey ? bounds : central;
+    clampToBounds(body, limit);
+    pushOutOfNote(body, note, limit);
   }
-  return { exited, enteredField };
 }
 
 export function separatePair(
@@ -473,38 +441,6 @@ export function spawnPosition(
     }
   }
   return best ?? { x: bounds.minX, y: bounds.minY, w, h };
-}
-
-export function edgeSpawn(
-  word: CloudWord,
-  fontPx: number,
-  fieldWidth: number,
-  fieldHeight: number,
-  seq: number,
-): Rect & { vx: number; vy: number } {
-  const est = estimateSize(word, fontPx, fieldWidth);
-  const fw = Math.max(1, fieldWidth);
-  const fh = Math.max(1, fieldHeight);
-  const triY = (hash01(`${word.key}ey${seq}`) + hash01(`${word.key}ey${seq}b`)) / 2;
-  const triX = (hash01(`${word.key}ex${seq}`) + hash01(`${word.key}ex${seq}b`)) / 2;
-  const edge = seq % 3;
-  let x = 0;
-  let y = 0;
-  if (edge === 0) {
-    x = -est.w - 14;
-    y = Math.max(40, fh / 2 - est.h / 2 + (triY - 0.5) * Math.max(1, fh - est.h - 80) * 0.8);
-  } else if (edge === 1) {
-    x = fw + 14;
-    y = Math.max(40, fh / 2 - est.h / 2 + (triY - 0.5) * Math.max(1, fh - est.h - 80) * 0.8);
-  } else {
-    y = fh + 14;
-    x = Math.max(10, fw / 2 - est.w / 2 + (triX - 0.5) * Math.max(1, fw - est.w - 20) * 0.8);
-  }
-  const angle =
-    Math.atan2(fh / 2 - (y + est.h / 2), fw / 2 - (x + est.w / 2)) +
-    (hash01(`${word.key}ea${seq}`) - 0.5) * 0.9;
-  const speed = 9 + hash01(`${word.key}es${seq}`) * 7;
-  return { x, y, w: est.w, h: est.h, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed };
 }
 
 export function kindLabel(kind: LobbyIdeaKind): string {

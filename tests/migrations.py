@@ -1,6 +1,17 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
+from uuid import uuid4
+
+import psycopg
+from alembic.config import Config
+from psycopg import sql
+from sqlalchemy.engine import make_url
+
+from app.core.config import Settings
+from tests.conftest import _admin_url
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,3 +43,24 @@ def load_migration(revision: str) -> ModuleType:
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@contextmanager
+def migration_target(test_settings: Settings, *, prefix: str) -> Iterator[tuple[Config, str]]:
+    database = f"{prefix}_{uuid4().hex[:12]}"
+    admin_url = _admin_url(test_settings)
+    with psycopg.connect(admin_url, autocommit=True) as connection:
+        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+    database_url = (
+        make_url(test_settings.sqlalchemy_url)
+        .set(drivername="postgresql", database=database)
+        .render_as_string(hide_password=False)
+    )
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", database_url)
+    config.attributes["configure_logging"] = False
+    try:
+        yield config, database_url
+    finally:
+        with psycopg.connect(admin_url, autocommit=True) as connection:
+            connection.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))

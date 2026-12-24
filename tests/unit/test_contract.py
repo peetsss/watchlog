@@ -5,12 +5,13 @@ from app.core.errors import ErrorBody, ErrorEnvelope
 from app.schemas.auth import (
     AccountExport,
     AccountExportGroup,
+    AccountExportGroupComment,
+    AccountExportPersonalEntry,
     CSRFResponse,
     LoginRequest,
     RegisterRequest,
     SessionEnvelope,
     SessionViewer,
-    ViewerStats,
 )
 from app.schemas.groups import (
     AddFilmRequest,
@@ -50,6 +51,7 @@ from app.schemas.lobby import (
     WordCloudEntry,
 )
 from app.schemas.movies import MovieDetail, MovieSearchEnvelope, MovieSearchResult, SearchInteractionIn
+from app.schemas.personal_list import PersonalEntry, PersonalEntryList, PersonalEntryWrite
 
 EXPECTED_PATHS = {
     "/",
@@ -91,6 +93,9 @@ EXPECTED_PATHS = {
     "/api/lobby/{lobby_uuid}/preview/",
     "/api/lobby/{lobby_uuid}/{action}/",
     "/api/me",
+    "/api/me/list",
+    "/api/me/list/{movie_id}",
+    "/api/me/list/by-tmdb/{media_type}/{tmdb_id}",
     "/api/movies/search",
     "/api/movies/search/events",
     "/api/movies/{movie_id}",
@@ -127,6 +132,15 @@ def test_openapi_carries_no_external_score_fields() -> None:
         assert forbidden not in document
 
 
+def test_openapi_has_no_session_stats() -> None:
+    from app.main import app
+
+    schemas = app.openapi()["components"]["schemas"]
+
+    assert "ViewerStats" not in schemas
+    assert set(schemas["SessionEnvelope"]["properties"]) == {"mode", "viewer", "email"}
+
+
 def test_auth_contract_fields() -> None:
     assert _fields(SessionViewer) == {
         "mode",
@@ -137,9 +151,14 @@ def test_auth_contract_fields() -> None:
         "is_guest",
         "email_verified",
     }
-    assert _fields(ViewerStats) == {"titles_watched", "average_score"}
-    assert _fields(SessionEnvelope) == {"mode", "viewer", "stats", "email"}
-    assert _fields(AccountExport) == {"exported_at", "profile", "groups", "film_scores"}
+    assert _fields(SessionEnvelope) == {"mode", "viewer", "email"}
+    assert _fields(AccountExport) == {
+        "exported_at",
+        "profile",
+        "groups",
+        "personal_entries",
+        "group_comments",
+    }
     assert _fields(CSRFResponse) == {"csrf_token"}
     assert CSRFResponse.model_fields["csrf_token"].serialization_alias == "csrfToken"
     assert _fields(RegisterRequest) == {"username", "email", "password"}
@@ -148,6 +167,27 @@ def test_auth_contract_fields() -> None:
 
 def test_account_export_group_has_no_role() -> None:
     assert _fields(AccountExportGroup) == {"id", "name", "joined_at"}
+
+
+def test_account_export_personal_and_comment_fields() -> None:
+    assert _fields(AccountExportPersonalEntry) == {
+        "movie_id",
+        "movie_title",
+        "status",
+        "score",
+        "created_at",
+        "updated_at",
+    }
+    assert _fields(AccountExportGroupComment) == {
+        "group_id",
+        "group_name",
+        "film_id",
+        "movie_title",
+        "comment",
+        "contains_spoilers",
+        "created_at",
+        "updated_at",
+    }
 
 
 def test_group_contract_fields() -> None:
@@ -247,7 +287,13 @@ def test_lobby_contract_fields() -> None:
     assert _fields(IdeaVocabulary) == {"genres", "decades"}
     assert _fields(FinalistRef) == {"movie", "pick_count", "viewer_picked", "watch"}
     assert _fields(WinnerRef) == {"movie", "pick_count", "watch"}
-    assert _fields(LobbyActionRequest) == {"movie_id", "movie_ids", "choice"}
+    assert _fields(LobbyActionRequest) == {
+        "movie_id",
+        "movie_ids",
+        "choice",
+        "use_group_taste",
+        "use_member_taste",
+    }
     assert _fields(Capabilities) == {
         "can_start",
         "can_unready",
@@ -257,6 +303,7 @@ def test_lobby_contract_fields() -> None:
         "can_end",
         "can_leave",
         "can_restart",
+        "can_change_taste",
     }
     assert _fields(LobbyState) == {
         "uuid",
@@ -276,6 +323,8 @@ def test_lobby_contract_fields() -> None:
         "player_count",
         "ready_count",
         "pool_strategy",
+        "use_group_taste",
+        "use_member_taste",
         "viewer_ideas",
         "word_cloud",
         "idea_count",
@@ -322,7 +371,13 @@ def test_lobby_contract_fields() -> None:
         "created_at",
     }
     assert _fields(ActiveEnvelope) == {"active"}
-    assert _fields(CreateLobbyRequest) == {"group_uuid"}
+    assert _fields(CreateLobbyRequest) == {"group_uuid", "use_group_taste", "use_member_taste"}
+
+
+def test_personal_list_contract_fields() -> None:
+    assert _fields(PersonalEntryWrite) == {"status", "score"}
+    assert _fields(PersonalEntry) == {"id", "movie", "status", "score", "created_at", "updated_at"}
+    assert _fields(PersonalEntryList) == {"entries"}
 
 
 def test_movie_contract_fields() -> None:

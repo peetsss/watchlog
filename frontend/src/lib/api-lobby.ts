@@ -25,11 +25,17 @@ export type LobbyAction =
   | "pick"
   | "advance"
   | "next-round"
-  | "finalize";
+  | "finalize"
+  | "taste";
 
 export type LobbyIdeaInput = {
   kind: LobbyIdeaKind;
   value: string;
+};
+
+export type LobbyTasteFlags = {
+  use_group_taste?: boolean;
+  use_member_taste?: boolean;
 };
 
 type LobbyStateEnvelope = components["schemas"]["LobbyStateEnvelope"];
@@ -145,14 +151,15 @@ export function useLobbyPreview(lobbyId: string | undefined) {
   });
 }
 
-export async function createLobby(groupId?: string): Promise<LobbyView> {
+export async function createLobby(groupId?: string, flags?: LobbyTasteFlags): Promise<LobbyView> {
   const payload = groupId
     ? await unwrap<LobbyStateEnvelope>(
         api.POST("/api/groups/{group_id}/lobbies", {
           params: { path: { group_id: groupId } },
+          ...(flags ? { body: flags } : {}),
         }),
       )
-    : await unwrap<LobbyStateEnvelope>(api.POST("/api/lobby/", { body: {} }));
+    : await unwrap<LobbyStateEnvelope>(api.POST("/api/lobby/", { body: flags ?? {} }));
   return lobbyToView(payload.lobby);
 }
 
@@ -182,6 +189,8 @@ export type LobbyActionPayload = {
   movie_id?: number | null;
   movie_ids?: number[] | null;
   choice?: string | null;
+  use_group_taste?: boolean | null;
+  use_member_taste?: boolean | null;
 };
 
 export async function performLobbyAction(

@@ -4,11 +4,13 @@ from types import MappingProxyType
 from typing import Final
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.domain.lobby import actions as action_specs
 from app.domain.lobby import engine, rules
+from app.domain.lobby import taste as taste_rules
 from app.domain.lobby.actions import (
     ADVANCE,
     END,
@@ -19,6 +21,7 @@ from app.domain.lobby.actions import (
     READY,
     RESTART,
     START,
+    TASTE,
     UNREADY,
     VOTE,
     ActionEffect,
@@ -31,15 +34,26 @@ from app.domain.lobby.exceptions import (
     InvalidStateError,
     NotHostError,
 )
+from app.domain.lobby.taste import TasteSwitchError
 from app.models.lobby import Lobby, LobbyParticipant
-from app.services import lobby_pool
+from app.services import lobby_pool, locks, personal_list
 from app.services.identity import Viewer
-from app.services.lobby_pipeline import perform_game_action, perform_removal
-from app.services.lobby_store import SaveOutcome, host_participant, load_game, participants
-from app.services.recommendations import pool_options_from_settings
+from app.services.lobby_lock import LockedLobby
+from app.services.lobby_pipeline import perform_game_action, perform_removal, require_host, require_status
+from app.services.lobby_store import (
+    SaveOutcome,
+    changed_lobby_outcome,
+    get_lobby,
+    host_participant,
+    load_game,
+    participant_for_viewer,
+    participants,
+)
+from app.services.recommendations import PoolConfig
 
 Payload = Mapping[str, object]
 ActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload], Awaitable[SaveOutcome]]
+SettingsActionHandler = Callable[[AsyncSession, UUID, Viewer, Payload, Settings], Awaitable[SaveOutcome]]
 
 __all__ = [
     "LOBBY_COMMANDS",
@@ -72,6 +86,8 @@ def _movie_ids(payload: Payload) -> list[int]:
         if value not in seen:
             seen.add(value)
             movie_ids.append(value)
+    if len(movie_ids) > rules.FINALIST_COUNT:
+        raise InvalidChoiceError(f"movie_ids must contain at most {rules.FINALIST_COUNT} values")
     return movie_ids
 
 
@@ -80,6 +96,38 @@ def _choice(payload: Payload) -> str:
     if not isinstance(raw, str):
         raise InvalidChoiceError("choice must be a string")
     return raw
+
+
+def _taste_switches(lobby: Lobby, payload: Payload) -> tuple[bool, bool]:
+    try:
+        return taste_rules.parse_taste_action(
+            lobby.type,
+            lobby.use_group_taste,
+            lobby.use_member_taste,
+            payload,
+        )
+    except TasteSwitchError as exc:
+        raise InvalidChoiceError(str(exc)) from exc
+
+
+async def _require_prelock_authorization(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    spec: LobbyActionSpec,
+    precondition: Callable[[Lobby, LobbyParticipant], None] | None = None,
+) -> Lobby | None:
+    lobby = await get_lobby(db, lobby_id)
+    current = await participants(db, lobby_id)
+    if lobby.status in spec.noop_statuses:
+        return None
+    participant = participant_for_viewer(current, viewer)
+    if spec.require_host:
+        require_host(current, lobby, viewer)
+    require_status(lobby, *spec.statuses)
+    if precondition is not None:
+        precondition(lobby, participant)
+    return lobby
 
 
 async def mark_ready(
@@ -118,7 +166,7 @@ async def _prepare_start(
     db: AsyncSession,
     lobby: Lobby,
     current_participants: list[LobbyParticipant],
-    settings: Settings,
+    pool_config: PoolConfig,
 ) -> list[LobbyParticipant]:
     host = host_participant(current_participants, lobby)
     if host is None:
@@ -130,17 +178,19 @@ async def _prepare_start(
         if participant.id not in participating_ids:
             await db.delete(participant)
     await db.flush()
-    selection = await lobby_pool.select_idea_pool(
-        db,
-        lobby,
-        model=settings.embedding_model,
-        model_digest=settings.embedding_model_digest,
-        pool_options=pool_options_from_settings(settings),
-    )
+    remaining = await participants(db, lobby.id)
+    selection = await lobby_pool.select_idea_pool(db, lobby, pool_config=pool_config)
+    if selection is None and lobby.type == rules.OPEN_LOBBY:
+        selection = await lobby_pool.select_lobby_pool(
+            db,
+            lobby,
+            participants=remaining,
+            pool_config=pool_config,
+        )
     if selection is not None:
         lobby.pool = selection.movie_ids
         lobby.pool_strategy = selection.strategy
-    return await participants(db, lobby.id)
+    return remaining
 
 
 async def start_lobby(
@@ -148,18 +198,47 @@ async def start_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
-    *,
     settings: Settings,
 ) -> SaveOutcome:
+    pool_config = PoolConfig.from_settings(settings)
     return await perform_game_action(
         db,
         lobby_id,
         viewer,
         spec=action_specs.START,
-        prepare=lambda db, lobby, current: _prepare_start(db, lobby, current, settings),
+        prepare=lambda db, lobby, current: _prepare_start(db, lobby, current, pool_config),
         apply=lambda game, participant: engine.start(game, game.ready | {str(participant.id)}),
         reason="start",
+        lock_group=True,
     )
+
+
+async def taste_lobby(
+    db: AsyncSession,
+    lobby_id: UUID,
+    viewer: Viewer,
+    payload: Payload,
+    settings: Settings,
+) -> SaveOutcome:
+    locked = await LockedLobby.open(db, lobby_id, viewer)
+    lobby = locked.lobby
+    require_host(locked.participants, lobby, viewer)
+    require_status(lobby, *action_specs.TASTE.statuses)
+    use_group_taste, use_member_taste = _taste_switches(lobby, payload)
+    if (use_group_taste, use_member_taste) == (lobby.use_group_taste, lobby.use_member_taste):
+        return SaveOutcome(lobby=lobby, changed=False)
+    lobby.use_group_taste = use_group_taste
+    lobby.use_member_taste = use_member_taste
+    selection = await lobby_pool.select_lobby_pool(
+        db,
+        lobby,
+        participants=locked.participants,
+        pool_config=PoolConfig.from_settings(settings),
+    )
+    lobby.pool = selection.movie_ids
+    lobby.pool_strategy = selection.strategy
+    await db.flush()
+    return changed_lobby_outcome(lobby, "taste")
 
 
 async def vote(
@@ -177,14 +256,29 @@ async def vote(
         if lobby.revealed:
             raise InvalidStateError("This movie has already been revealed.")
 
+    snapshot = await _require_prelock_authorization(
+        db,
+        lobby_id,
+        viewer,
+        action_specs.VOTE,
+        precondition=precondition,
+    )
+    if snapshot is not None:
+        if choice == rules.WATCHED and viewer.user_id is not None:
+            await locks.lock_user(db, viewer.user_id)
+        await locks.lock_movies(db, [movie_id])
+    accepted = False
+
     def apply(game: engine.Game, participant: LobbyParticipant) -> engine.Game | None:
+        nonlocal accepted
         if game.current is None:
             return engine.reconcile(game)
         if movie_id != game.current:
             return None
+        accepted = str(participant.id) in game.players
         return engine.vote(game, str(participant.id), movie_id, choice)
 
-    return await perform_game_action(
+    outcome = await perform_game_action(
         db,
         lobby_id,
         viewer,
@@ -192,7 +286,14 @@ async def vote(
         apply=apply,
         reason="vote",
         precondition=precondition,
+        lock_group=True,
     )
+    if accepted and choice == rules.WATCHED:
+        if viewer.user_id is not None:
+            await personal_list.ensure_seen_entry_locked(db, viewer.user_id, movie_id)
+        elif viewer.guest_id is not None:
+            await personal_list.record_guest_seen_entry_locked(db, viewer.guest_id, movie_id)
+    return outcome
 
 
 async def next_round(
@@ -218,6 +319,9 @@ async def pick(
     payload: Payload,
 ) -> SaveOutcome:
     movie_ids = _movie_ids(payload)
+    snapshot = await _require_prelock_authorization(db, lobby_id, viewer, action_specs.PICK)
+    if snapshot is not None:
+        await locks.lock_movies(db, movie_ids)
 
     def apply(game: engine.Game, participant: LobbyParticipant) -> engine.Game:
         if any(movie_id not in game.candidates for movie_id in movie_ids):
@@ -265,6 +369,24 @@ async def finalize_lobby(
         if not lobby.picks_revealed and participant.id != lobby.host_participant_id:
             raise NotHostError("Only the host can finalize before every pick is in.")
 
+    snapshot = await _require_prelock_authorization(
+        db,
+        lobby_id,
+        viewer,
+        action_specs.FINALIZE,
+        precondition=require_host_before_reveal,
+    )
+    if snapshot is not None:
+        if snapshot.type == rules.GROUP_LOBBY:
+            participant_user_ids = await db.scalars(
+                select(LobbyParticipant.user_id).where(LobbyParticipant.lobby_id == snapshot.id)
+            )
+            await locks.lock_users(
+                db,
+                [int(user_id) for user_id in participant_user_ids if user_id is not None],
+            )
+        candidate_movie_ids = {int(movie_id) for movie_id in [*(snapshot.pool or []), *(snapshot.finalists or [])]}
+        await locks.lock_movies(db, candidate_movie_ids)
     return await perform_game_action(
         db,
         lobby_id,
@@ -282,6 +404,7 @@ async def leave_lobby(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
+    settings: Settings,
 ) -> SaveOutcome:
     return await perform_removal(
         db,
@@ -289,6 +412,7 @@ async def leave_lobby(
         viewer,
         spec=action_specs.LEAVE,
         reason="leave",
+        pool_config=PoolConfig.from_settings(settings),
     )
 
 
@@ -312,46 +436,38 @@ async def end_lobby(
 class LobbyCommand:
     spec: LobbyActionSpec
     handler: ActionHandler | None = None
+    settings_handler: SettingsActionHandler | None = None
+
+    async def perform(
+        self,
+        db: AsyncSession,
+        lobby_id: UUID,
+        viewer: Viewer,
+        payload: Payload,
+        *,
+        settings: Settings | None = None,
+    ) -> SaveOutcome:
+        if self.settings_handler is not None:
+            if settings is None:
+                raise RuntimeError(f"Lobby action {self.spec.name!r} requires settings")
+            return await self.settings_handler(db, lobby_id, viewer, payload, settings)
+        if self.handler is None:
+            raise InvalidActionError(f"No handler for lobby action: {self.spec.name!r}")
+        return await self.handler(db, lobby_id, viewer, payload)
 
 
 LOBBY_COMMANDS: Final[tuple[LobbyCommand, ...]] = (
-    LobbyCommand(
-        READY,
-        mark_ready,
-    ),
-    LobbyCommand(
-        UNREADY,
-        unready,
-    ),
-    LobbyCommand(START),
-    LobbyCommand(
-        VOTE,
-        vote,
-    ),
-    LobbyCommand(
-        PICK,
-        pick,
-    ),
-    LobbyCommand(
-        ADVANCE,
-        advance,
-    ),
-    LobbyCommand(
-        NEXT_ROUND,
-        next_round,
-    ),
-    LobbyCommand(
-        FINALIZE,
-        finalize_lobby,
-    ),
-    LobbyCommand(
-        LEAVE,
-        leave_lobby,
-    ),
-    LobbyCommand(
-        END,
-        end_lobby,
-    ),
+    LobbyCommand(READY, handler=mark_ready),
+    LobbyCommand(UNREADY, handler=unready),
+    LobbyCommand(START, settings_handler=start_lobby),
+    LobbyCommand(TASTE, settings_handler=taste_lobby),
+    LobbyCommand(VOTE, handler=vote),
+    LobbyCommand(PICK, handler=pick),
+    LobbyCommand(ADVANCE, handler=advance),
+    LobbyCommand(NEXT_ROUND, handler=next_round),
+    LobbyCommand(FINALIZE, handler=finalize_lobby),
+    LobbyCommand(LEAVE, settings_handler=leave_lobby),
+    LobbyCommand(END, handler=end_lobby),
     LobbyCommand(RESTART),
 )
 
@@ -381,10 +497,10 @@ async def perform_command(
     lobby_id: UUID,
     viewer: Viewer,
     payload: Payload,
+    *,
+    settings: Settings | None = None,
 ) -> SaveOutcome:
-    if command.handler is None:
-        raise InvalidActionError(f"No handler for lobby action: {command.spec.name!r}")
-    return await command.handler(db, lobby_id, viewer, payload)
+    return await command.perform(db, lobby_id, viewer, payload, settings=settings)
 
 
 async def perform_action(
@@ -393,8 +509,10 @@ async def perform_action(
     viewer: Viewer,
     action: str,
     payload: Payload,
+    *,
+    settings: Settings | None = None,
 ) -> SaveOutcome:
-    return await perform_command(command_for(action), db, lobby_id, viewer, payload)
+    return await perform_command(command_for(action), db, lobby_id, viewer, payload, settings=settings)
 
 
 def should_prefetch(lobby: Lobby, action_name: str) -> bool:

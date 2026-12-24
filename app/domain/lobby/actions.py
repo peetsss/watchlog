@@ -27,6 +27,7 @@ class LobbyActionSpec:
 READY: Final[LobbyActionSpec] = LobbyActionSpec("ready", ("ready",), (rules.READY,))
 UNREADY: Final[LobbyActionSpec] = LobbyActionSpec("unready", ("unready",), (rules.READY,))
 START: Final[LobbyActionSpec] = LobbyActionSpec("start", ("start",), (rules.READY,), require_host=True)
+TASTE: Final[LobbyActionSpec] = LobbyActionSpec("taste", ("taste",), (rules.READY,), require_host=True)
 VOTE: Final[LobbyActionSpec] = LobbyActionSpec("vote", ("vote",), (rules.PLAYING,))
 PICK: Final[LobbyActionSpec] = LobbyActionSpec("pick", ("pick",), (rules.FINAL_ROUND,))
 ADVANCE: Final[LobbyActionSpec] = LobbyActionSpec(
@@ -75,6 +76,7 @@ LOBBY_ACTIONS: Final[tuple[LobbyActionSpec, ...]] = (
     READY,
     UNREADY,
     START,
+    TASTE,
     VOTE,
     PICK,
     ADVANCE,

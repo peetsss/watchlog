@@ -5,11 +5,10 @@ import { Link } from "react-router-dom";
 import { Toaster, toast } from "sonner";
 import { useOverlayOpen } from "./Overlay";
 
-type ToastAction = {
-  label: string;
-  href: string;
-  kicker?: string;
-};
+type ToastAction = { label: string; kicker?: string } & (
+  | { href: string; onClick?: undefined }
+  | { onClick: () => void; href?: undefined }
+);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const overlayOpen = useOverlayOpen();
@@ -56,10 +55,24 @@ export function useToast() {
             </span>
           </div>
           {action ? (
-            <Link className="toast-action" to={action.href}>
-              {action.label}
-              <ArrowUpRight size={12} aria-hidden="true" />
-            </Link>
+            "href" in action && action.href ? (
+              <Link className="toast-action" to={action.href}>
+                {action.label}
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="toast-action"
+                onClick={() => {
+                  action.onClick?.();
+                  toast.dismiss(id);
+                }}
+              >
+                {action.label}
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </button>
+            )
           ) : null}
           <button
             type="button"

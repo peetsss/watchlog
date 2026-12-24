@@ -1,4 +1,4 @@
-import { Home, LogOut, Search, Settings, UserRound, Users } from "lucide-react";
+import { Bookmark, Home, LogOut, Search, Settings, UserRound, Users } from "lucide-react";
 import { Link, NavLink } from "react-router-dom";
 import { useGroupList } from "../lib/api-groups";
 import { useActiveLobby } from "../lib/api-lobby";
@@ -13,6 +13,7 @@ import { Wordmark } from "./Wordmark";
 
 const navItems = [
   { to: "/", label: "Home", icon: Home, end: true },
+  { to: "/list", label: "My list", icon: Bookmark, end: false },
   { to: "/groups", label: "Groups", icon: Users, end: false },
   { to: "/search", label: "Search", icon: Search, end: false },
   { to: "/account", label: "Account", icon: Settings, end: false },

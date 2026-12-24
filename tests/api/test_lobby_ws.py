@@ -263,6 +263,50 @@ def test_websocket_payload_actions_and_final_round_prefetch(
     assert prefetched == [UUID(lobby["uuid"])]
 
 
+def test_websocket_taste_action_accepts_flags_and_broadcasts(
+    ws_client: TestClient,
+    app: FastAPI,
+    test_database: Settings,
+    movie_factory: Callable[..., int],
+    user_factory: Callable[..., int],
+) -> None:
+    insert_movies(movie_factory, 2)
+    alice_session = register(ws_client, "alice")
+    lobby = create_lobby(ws_client)
+    bob_id = user_factory("bob")
+    add_participant(test_database, lobby["uuid"], bob_id, "bob")
+    bob_session = member_session(app, bob_id)
+
+    with (
+        websocket_for(ws_client, lobby["uuid"], alice_session) as alice_ws,
+        websocket_for(ws_client, lobby["uuid"], bob_session) as bob_ws,
+    ):
+        alice_initial = alice_ws.receive_json()["lobby"]
+        bob_ws.receive_json()
+        alice_ws.send_json(
+            {
+                "action": "taste",
+                "use_group_taste": False,
+                "use_member_taste": False,
+            }
+        )
+        alice_change = alice_ws.receive_json()
+        bob_change = bob_ws.receive_json()
+        assert alice_change["type"] == "lobby.state"
+        assert bob_change["type"] == "lobby.state"
+        assert alice_change["reason"] == "taste"
+        assert bob_change["reason"] == "taste"
+        for update in (alice_change, bob_change):
+            assert update["lobby"]["use_group_taste"] is False
+            assert update["lobby"]["use_member_taste"] is False
+            assert update["lobby"]["version"] == alice_initial["version"] + 1
+
+        bob_ws.send_json({"action": "taste", "use_member_taste": True})
+        rejected = bob_ws.receive_json()
+        assert rejected["type"] == "lobby.error"
+        assert rejected["code"] == "not_host"
+
+
 def test_guest_can_connect_to_an_open_lobby(
     ws_client: TestClient,
     movie_factory: Callable[..., int],

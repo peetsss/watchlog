@@ -4,6 +4,7 @@ Disallow: /api/
 Disallow: /account
 Disallow: /groups
 Disallow: /search
+Disallow: /list
 Disallow: /lobby/
 Disallow: /join/
 Disallow: /prototypes/

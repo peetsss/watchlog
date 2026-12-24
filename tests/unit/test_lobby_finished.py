@@ -2,19 +2,23 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.domain.lobby import engine, rules
-from app.models.group import Group, GroupMovie
+from app.models.group import Group, GroupMembership, GroupMovie
 from app.models.guest import Guest
 from app.models.lobby import Lobby, LobbyParticipant
 from app.models.movie import Movie
+from app.models.personal import PersonalEntry
 from app.models.user import User
+from app.services import lobby_finished
 from app.services.lobby_finished import LobbyFinished, finished_event, record_group_winner, record_group_winner_sync
 from app.services.lobby_store import prepare_save
 from tests.migrations import MOVIE_NIGHT_SOURCE_BACKFILL_SQL
+from tests.unit.lock_order import labels, record_sync_locks
 
 BACKFILL_SQL = MOVIE_NIGHT_SOURCE_BACKFILL_SQL
 
@@ -114,6 +118,74 @@ async def test_record_group_winner_is_idempotent(db_session: AsyncSession) -> No
     assert group_movie.source == "movie_night"
 
 
+async def _winner_lobby(
+    db_session: AsyncSession,
+    *,
+    active_members: int,
+    scored_members: int,
+    inactive_scored: bool = False,
+) -> tuple[LobbyFinished, Group, Movie]:
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920100, title="Winner", media_type="movie")
+    users = [User(username=f"member{index}", password_hash="unused") for index in range(active_members)]
+    inactive = User(username="inactive", password_hash="unused", is_active=False) if inactive_scored else None
+    db_session.add_all([group, movie, *users, *([inactive] if inactive is not None else [])])
+    await db_session.flush()
+    for index, user in enumerate(users):
+        db_session.add(GroupMembership(group_id=group.id, user_id=user.id))
+        if index < scored_members:
+            db_session.add(PersonalEntry(user_id=user.id, movie_id=movie.id, status="watched", score=8))
+    if inactive is not None:
+        db_session.add(GroupMembership(group_id=group.id, user_id=inactive.id))
+        if inactive_scored:
+            db_session.add(PersonalEntry(user_id=inactive.id, movie_id=movie.id, status="watched", score=9))
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[movie.id],
+        finalists=[movie.id],
+        winner_movie_ids=[movie.id],
+        version=0,
+    )
+    db_session.add(lobby)
+    await db_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=users[0].id, display_name=users[0].username)
+    db_session.add(seat)
+    await db_session.flush()
+    lobby.host_participant_id = seat.id
+    await db_session.commit()
+    return LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)), group, movie
+
+
+async def test_record_group_winner_promotes_new_row_from_canonical_score(db_session: AsyncSession) -> None:
+    event, group, movie = await _winner_lobby(db_session, active_members=1, scored_members=1)
+
+    await record_group_winner(db_session, event)
+    await record_group_winner(db_session, event)
+
+    rows = list(await db_session.scalars(select(GroupMovie).where(GroupMovie.group_id == group.id)))
+    assert len(rows) == 1
+    assert rows[0].movie_id == movie.id
+    assert rows[0].source == "movie_night"
+    assert rows[0].status == "watched"
+
+
+async def test_record_group_winner_keeps_new_row_up_next_below_threshold(db_session: AsyncSession) -> None:
+    event, group, _ = await _winner_lobby(
+        db_session,
+        active_members=2,
+        scored_members=1,
+        inactive_scored=True,
+    )
+
+    await record_group_winner(db_session, event)
+
+    group_movie = await db_session.scalar(select(GroupMovie).where(GroupMovie.group_id == group.id))
+    assert group_movie is not None
+    assert group_movie.status == "up_next"
+
+
 async def test_record_group_winner_adds_missing_winners_and_preserves_existing_movies(
     db_session: AsyncSession,
 ) -> None:
@@ -140,14 +212,18 @@ async def test_record_group_winner_adds_missing_winners_and_preserves_existing_m
     db_session.add(seat)
     await db_session.flush()
     lobby.host_participant_id = seat.id
-    db_session.add(
-        GroupMovie(
-            group_id=group.id,
-            movie_id=second.id,
-            status="watched",
-            source="member",
-            suggested_by_id=other.id,
-        )
+    db_session.add_all(
+        [
+            GroupMembership(group_id=group.id, user_id=other.id),
+            PersonalEntry(user_id=other.id, movie_id=second.id, status="watched", score=8),
+            GroupMovie(
+                group_id=group.id,
+                movie_id=second.id,
+                status="watched",
+                source="member",
+                suggested_by_id=other.id,
+            ),
+        ]
     )
     await db_session.commit()
     event = LobbyFinished(
@@ -177,7 +253,10 @@ async def test_record_group_winner_adds_missing_winners_and_preserves_existing_m
     assert by_movie[third.id].status == "up_next"
 
 
-def test_record_group_winner_recovers_from_a_concurrent_insert(sync_session: Session) -> None:
+def test_record_group_winner_recovers_from_a_concurrent_insert(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     host = User(username="alice", email="alice@example.com", password_hash="unused")
     group = Group(name="Friday Film Club")
     movie = Movie(tmdb_id=920104, title="Race", media_type="movie")
@@ -220,6 +299,8 @@ def test_record_group_winner_recovers_from_a_concurrent_insert(sync_session: Ses
             )
             other.commit()
 
+    monkeypatch.setattr(lobby_finished, "lock_movies_sync", lambda session, movie_ids: [])
+    monkeypatch.setattr(lobby_finished, "lock_groups_sync", lambda session, group_ids: [])
     event.listen(bound_engine, "before_cursor_execute", race)
     try:
         record_group_winner_sync(
@@ -235,6 +316,42 @@ def test_record_group_winner_recovers_from_a_concurrent_insert(sync_session: Ses
     assert group_movie is not None
     assert group_movie.source == "member"
     assert group_movie.status == "watched"
+
+
+def test_record_group_winner_sync_locks_host_user_before_movie_and_group(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = User(username="alice", email="alice@example.com", password_hash="unused")
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920105, title="Hosted", media_type="movie")
+    sync_session.add_all([host, group, movie])
+    sync_session.flush()
+    lobby = Lobby(
+        type=rules.GROUP_LOBBY,
+        group_id=group.id,
+        status=rules.FINISHED,
+        pool=[movie.id],
+        finalists=[movie.id],
+        winner_movie_ids=[movie.id],
+        version=0,
+    )
+    sync_session.add(lobby)
+    sync_session.flush()
+    seat = LobbyParticipant(lobby_id=lobby.id, user_id=host.id, display_name=host.username)
+    sync_session.add(seat)
+    sync_session.flush()
+    lobby.host_participant_id = seat.id
+    sync_session.commit()
+    records = record_sync_locks(sync_session, monkeypatch)
+
+    record_group_winner_sync(
+        sync_session,
+        LobbyFinished(lobby_id=lobby.id, group_id=group.id, winner_movie_ids=(movie.id,)),
+    )
+
+    assert labels(records) == ["user", "movie", "group"]
+    assert list(records[0].params) == [host.id]
 
 
 def test_backfill_marks_only_rows_created_at_the_finish(sync_session: Session) -> None:
@@ -541,6 +658,31 @@ async def test_record_group_winner_with_a_guest_host_has_no_suggester(db_session
     assert group_movie is not None
     assert group_movie.suggested_by_id is None
     assert group_movie.source == "movie_night"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_record_group_winner_sync_locks_movie_before_group(
+    sync_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    existing: bool,
+) -> None:
+    group = Group(name="Friday Film Club")
+    movie = Movie(tmdb_id=920020, title="Winner", media_type="movie")
+    sync_session.add_all([group, movie])
+    sync_session.flush()
+    if existing:
+        sync_session.add(GroupMovie(group_id=group.id, movie_id=movie.id, source="member"))
+        sync_session.commit()
+    event = LobbyFinished(lobby_id=uuid4(), group_id=group.id, winner_movie_ids=(movie.id,))
+    records = record_sync_locks(sync_session, monkeypatch)
+
+    record_group_winner_sync(sync_session, event)
+
+    assert labels(records) == ["movie", "group"]
+    assert "for update of movies" in records[0].statement
+    assert "for update of groups" in records[1].statement
+    count = sync_session.scalar(select(func.count()).select_from(GroupMovie).where(GroupMovie.group_id == group.id))
+    assert count == 1
 
 
 def test_prepare_save_carries_the_finished_event() -> None:

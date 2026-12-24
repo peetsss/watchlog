@@ -16,6 +16,7 @@ from sqlalchemy import (
     false,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,6 +34,7 @@ class Lobby(TimestampMixin, Base):
             "(type = 'group' AND group_id IS NOT NULL) OR (type = 'open' AND group_id IS NULL)",
             name="group_matches_type",
         ),
+        CheckConstraint("type = 'group' OR use_group_taste = false", name="open_group_taste"),
         Index(
             "uq_lobbies_active_group",
             "group_id",
@@ -56,6 +58,16 @@ class Lobby(TimestampMixin, Base):
         String(10),
         default="random",
         server_default="random",
+        nullable=False,
+    )
+    use_group_taste: Mapped[bool] = mapped_column(
+        Boolean,
+        server_default=false(),
+        nullable=False,
+    )
+    use_member_taste: Mapped[bool] = mapped_column(
+        Boolean,
+        server_default=true(),
         nullable=False,
     )
     pool: Mapped[list[int]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"), nullable=False)

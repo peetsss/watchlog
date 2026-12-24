@@ -55,11 +55,11 @@
             "title": "Exported At",
             "type": "string"
           },
-          "film_scores": {
+          "group_comments": {
             "items": {
-              "$ref": "#/components/schemas/AccountExportScore"
+              "$ref": "#/components/schemas/AccountExportGroupComment"
             },
-            "title": "Film Scores",
+            "title": "Group Comments",
             "type": "array"
           },
           "groups": {
@@ -67,6 +67,13 @@
               "$ref": "#/components/schemas/AccountExportGroup"
             },
             "title": "Groups",
+            "type": "array"
+          },
+          "personal_entries": {
+            "items": {
+              "$ref": "#/components/schemas/AccountExportPersonalEntry"
+            },
+            "title": "Personal Entries",
             "type": "array"
           },
           "profile": {
@@ -77,7 +84,8 @@
           "exported_at",
           "profile",
           "groups",
-          "film_scores"
+          "personal_entries",
+          "group_comments"
         ],
         "title": "AccountExport",
         "type": "object"
@@ -107,18 +115,11 @@
         "title": "AccountExportGroup",
         "type": "object"
       },
-      "AccountExportScore": {
+      "AccountExportGroupComment": {
         "properties": {
           "comment": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Comment"
+            "title": "Comment",
+            "type": "string"
           },
           "contains_spoilers": {
             "title": "Contains Spoilers",
@@ -146,9 +147,59 @@
             "title": "Movie Title",
             "type": "string"
           },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "group_name",
+          "film_id",
+          "movie_title",
+          "comment",
+          "contains_spoilers",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AccountExportGroupComment",
+        "type": "object"
+      },
+      "AccountExportPersonalEntry": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "movie_id": {
+            "title": "Movie Id",
+            "type": "integer"
+          },
+          "movie_title": {
+            "title": "Movie Title",
+            "type": "string"
+          },
           "score": {
-            "title": "Score",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "enum": [
+              "want_to_watch",
+              "seen",
+              "watched"
+            ],
+            "title": "Status",
+            "type": "string"
           },
           "updated_at": {
             "format": "date-time",
@@ -157,17 +208,14 @@
           }
         },
         "required": [
-          "film_id",
-          "group_id",
-          "group_name",
+          "movie_id",
           "movie_title",
+          "status",
           "score",
-          "comment",
-          "contains_spoilers",
           "created_at",
           "updated_at"
         ],
-        "title": "AccountExportScore",
+        "title": "AccountExportPersonalEntry",
         "type": "object"
       },
       "ActiveEnvelope": {
@@ -254,6 +302,10 @@
             "title": "Can Advance",
             "type": "boolean"
           },
+          "can_change_taste": {
+            "title": "Can Change Taste",
+            "type": "boolean"
+          },
           "can_end": {
             "title": "Can End",
             "type": "boolean"
@@ -291,7 +343,8 @@
           "can_finalize",
           "can_end",
           "can_leave",
-          "can_restart"
+          "can_restart",
+          "can_change_taste"
         ],
         "title": "Capabilities",
         "type": "object"
@@ -378,6 +431,28 @@
               }
             ],
             "title": "Group Uuid"
+          },
+          "use_group_taste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Group Taste"
+          },
+          "use_member_taste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Member Taste"
           }
         },
         "title": "CreateLobbyRequest",
@@ -1490,6 +1565,14 @@
             "title": "Type",
             "type": "string"
           },
+          "use_group_taste": {
+            "title": "Use Group Taste",
+            "type": "boolean"
+          },
+          "use_member_taste": {
+            "title": "Use Member Taste",
+            "type": "boolean"
+          },
           "uuid": {
             "format": "uuid",
             "title": "Uuid",
@@ -1579,6 +1662,8 @@
           "player_count",
           "ready_count",
           "pool_strategy",
+          "use_group_taste",
+          "use_member_taste",
           "viewer_ideas",
           "word_cloud",
           "idea_count",
@@ -1712,6 +1797,34 @@
           "created_at"
         ],
         "title": "LobbySummary",
+        "type": "object"
+      },
+      "LobbyTasteFlagsRequest": {
+        "properties": {
+          "use_group_taste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Group Taste"
+          },
+          "use_member_taste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Member Taste"
+          }
+        },
+        "title": "LobbyTasteFlagsRequest",
         "type": "object"
       },
       "LoginRequest": {
@@ -2499,6 +2612,104 @@
         "title": "PersonRef",
         "type": "object"
       },
+      "PersonalEntry": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "movie": {
+            "$ref": "#/components/schemas/MovieSummary"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "enum": [
+              "want_to_watch",
+              "seen",
+              "watched"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "movie",
+          "status",
+          "score",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PersonalEntry",
+        "type": "object"
+      },
+      "PersonalEntryList": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/PersonalEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "PersonalEntryList",
+        "type": "object"
+      },
+      "PersonalEntryWrite": {
+        "properties": {
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "enum": [
+              "want_to_watch",
+              "seen",
+              "watched"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "PersonalEntryWrite",
+        "type": "object"
+      },
       "PlayerRef": {
         "properties": {
           "color": {
@@ -2738,16 +2949,6 @@
             "title": "Mode",
             "type": "string"
           },
-          "stats": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ViewerStats"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "viewer": {
             "anyOf": [
               {
@@ -2762,7 +2963,6 @@
         "required": [
           "mode",
           "viewer",
-          "stats",
           "email"
         ],
         "title": "SessionEnvelope",
@@ -2868,31 +3068,6 @@
           "token"
         ],
         "title": "VerifyEmailRequest",
-        "type": "object"
-      },
-      "ViewerStats": {
-        "properties": {
-          "average_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Average Score"
-          },
-          "titles_watched": {
-            "title": "Titles Watched",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "titles_watched",
-          "average_score"
-        ],
-        "title": "ViewerStats",
         "type": "object"
       },
       "VoteTally": {
@@ -4086,6 +4261,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LobbyTasteFlagsRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {
@@ -4636,6 +4828,28 @@
                       }
                     ],
                     "title": "Movie Ids"
+                  },
+                  "use_group_taste": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Use Group Taste"
+                  },
+                  "use_member_taste": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Use Member Taste"
                   }
                 },
                 "title": "LobbyActionRequest",
@@ -4691,6 +4905,180 @@
         "summary": "Me",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/me/list": {
+      "get": {
+        "operationId": "list_personal_list_api_me_list_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalEntryList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Personal List",
+        "tags": [
+          "personal-list"
+        ]
+      }
+    },
+    "/api/me/list/by-tmdb/{media_type}/{tmdb_id}": {
+      "put": {
+        "operationId": "set_personal_entry_by_tmdb_api_me_list_by_tmdb__media_type___tmdb_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "series"
+              ],
+              "title": "Media Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tmdb_id",
+            "required": true,
+            "schema": {
+              "exclusiveMinimum": 0,
+              "title": "Tmdb Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalEntryWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Personal Entry By Tmdb",
+        "tags": [
+          "personal-list"
+        ]
+      }
+    },
+    "/api/me/list/{movie_id}": {
+      "delete": {
+        "operationId": "delete_personal_entry_api_me_list__movie_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "movie_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Movie Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Personal Entry",
+        "tags": [
+          "personal-list"
+        ]
+      },
+      "put": {
+        "operationId": "set_personal_entry_api_me_list__movie_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "movie_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Movie Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalEntryWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Personal Entry",
+        "tags": [
+          "personal-list"
         ]
       }
     },

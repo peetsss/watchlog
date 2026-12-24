@@ -10,7 +10,7 @@ from app.core.errors import AppError
 from app.models.group import Group
 from app.models.invite import GroupInvite
 from app.models.user import User
-from app.services import group_access
+from app.services import group_access, locks
 
 INVITE_TTL_SECONDS: Final[int] = 7 * 24 * 60 * 60
 INVITE_TOKEN_BYTES: Final[int] = 32
@@ -22,7 +22,7 @@ def hash_invite_token(raw_token: str) -> str:
 
 async def create_invite(db: AsyncSession, group: Group, user: User) -> str:
     now = datetime.now(UTC)
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     await db.execute(
         update(GroupInvite)
         .where(
@@ -73,15 +73,16 @@ async def join_invite(
     require_verified: bool,
 ) -> Group:
     group = await get_invite_group(db, raw_token)
-    await group_access.lock(db, group.id)
+    await locks.lock_user(db, user.id)
+    await locks.lock_group(db, group.id)
     await get_invite(db, raw_token)
-    await group_access.try_join(db, group, user, require_verified=require_verified)
+    await group_access.try_join_locked(db, group, user, require_verified=require_verified)
     await db.flush()
     return group
 
 
 async def revoke_invites(db: AsyncSession, group: Group) -> int:
-    await group_access.lock(db, group.id)
+    await locks.lock_group(db, group.id)
     result = await db.execute(
         update(GroupInvite)
         .where(

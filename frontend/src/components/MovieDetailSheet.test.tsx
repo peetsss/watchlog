@@ -4,6 +4,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../lib/api-movies", () => ({
   useMovieDetail: vi.fn(),
 }));
+const sessionState = vi.hoisted(() => ({ status: "member" }));
+vi.mock("../state/Session", () => ({
+  useSession: () => ({ status: sessionState.status }),
+}));
+vi.mock("../lib/api-personal", () => ({
+  usePersonalList: () => ({
+    data: [],
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useSetPersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeletePersonalEntry: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 
 import { lobbyToView } from "../lib/adapters";
 import { useMovieDetail } from "../lib/api-movies";
@@ -29,6 +44,7 @@ function renderSheet(targetLobby = lobby()) {
 describe("MovieDetailSheet", () => {
   beforeEach(() => {
     useMovieDetailMock.mockReset();
+    sessionState.status = "member";
   });
 
   it("shows the lobby summary and credits loader while detail is pending", () => {
@@ -102,5 +118,26 @@ describe("MovieDetailSheet", () => {
     expect(screen.getByText("2 picks")).toBeInTheDocument();
     expect(screen.queryByText("Tonight's pick")).not.toBeInTheDocument();
     expect(screen.queryByText("The room has spoken")).not.toBeInTheDocument();
+  });
+
+  it("shows personal actions to signed-in members", () => {
+    useMovieDetailMock.mockReturnValue({ data: undefined, isPending: false } as never);
+
+    renderSheet();
+
+    expect(screen.getByRole("heading", { name: "My list" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Dune to Want to watch" })).toBeVisible();
+  });
+
+  it("hides personal actions from guests", () => {
+    useMovieDetailMock.mockReturnValue({ data: undefined, isPending: false } as never);
+    sessionState.status = "guest";
+
+    renderSheet();
+
+    expect(screen.queryByRole("heading", { name: "My list" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add Dune to Want to watch" }),
+    ).not.toBeInTheDocument();
   });
 });

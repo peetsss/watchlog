@@ -278,6 +278,55 @@ describe("useLobbyRoom", () => {
     expect(socket().sent).toEqual([JSON.stringify({ action: "ready" })]);
   });
 
+  it("sends taste switches over the socket and waits for the broadcast state", async () => {
+    const { result, queryClient } = renderRoom();
+    queryClient.setQueryData(
+      lobbyKeys.state("lobby-1"),
+      lobbyToView(lobbyState({ use_group_taste: true, use_member_taste: true })),
+    );
+    act(() => socket().open());
+
+    await act(async () => {
+      expect(
+        await result.current.send("taste", {
+          use_group_taste: false,
+          use_member_taste: true,
+        }),
+      ).toBe(true);
+    });
+
+    expect(socket().sent).toEqual([
+      JSON.stringify({
+        action: "taste",
+        use_group_taste: false,
+        use_member_taste: true,
+      }),
+    ]);
+    expect(result.current.pendingAction).toBe("taste");
+    expect(queryClient.getQueryData(lobbyKeys.state("lobby-1"))).toMatchObject({
+      useGroupTaste: true,
+      useMemberTaste: true,
+    });
+
+    act(() =>
+      socket().message({
+        type: "lobby.state",
+        lobby: lobbyState({
+          version: 4,
+          use_group_taste: false,
+          use_member_taste: true,
+        }),
+      }),
+    );
+
+    expect(queryClient.getQueryData(lobbyKeys.state("lobby-1"))).toMatchObject({
+      version: 4,
+      useGroupTaste: false,
+      useMemberTaste: true,
+    });
+    expect(result.current.pendingAction).toBeNull();
+  });
+
   it("falls back to REST while connecting", async () => {
     performLobbyActionMock.mockResolvedValue(lobbyToView(lobbyState({ version: 6 })));
     const { result, queryClient } = renderRoom();

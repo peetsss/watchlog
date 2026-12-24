@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from app.schemas.movies import MovieSummary
 from app.schemas.watch import WatchAvailability
@@ -80,6 +80,7 @@ class Capabilities(BaseModel):
     can_end: bool
     can_leave: bool
     can_restart: bool
+    can_change_taste: bool
 
 
 class LobbyState(BaseModel):
@@ -100,6 +101,8 @@ class LobbyState(BaseModel):
     player_count: int
     ready_count: int
     pool_strategy: Literal["random", "taste", "popular"]
+    use_group_taste: bool
+    use_member_taste: bool
     viewer_ideas: list[LobbyIdeaRef]
     word_cloud: list[WordCloudEntry]
     idea_count: int
@@ -130,6 +133,8 @@ class LobbyActionRequest(BaseModel):
     movie_id: int | None = None
     movie_ids: list[int] | None = None
     choice: str | None = None
+    use_group_taste: StrictBool | None = None
+    use_member_taste: StrictBool | None = None
 
 
 class JoinPreview(BaseModel):
@@ -165,5 +170,10 @@ class ActiveEnvelope(BaseModel):
     active: LobbySummary | None
 
 
-class CreateLobbyRequest(BaseModel):
+class LobbyTasteFlagsRequest(BaseModel):
+    use_group_taste: StrictBool | None = None
+    use_member_taste: StrictBool | None = None
+
+
+class CreateLobbyRequest(LobbyTasteFlagsRequest):
     group_uuid: str | None = None

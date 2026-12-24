@@ -20,9 +20,10 @@ from app.models.lobby import Lobby  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.realtime.events import LobbyChanged  # noqa: E402
 from app.realtime.hub import SyncLobbyPublisher  # noqa: E402
-from app.services import lobby_eviction  # noqa: E402
+from app.services import lobby_eviction, locks  # noqa: E402
 from app.services.account_deletion import AccountDeletion  # noqa: E402
-from app.services.group_status import recompute_watched_statuses_sync  # noqa: E402
+from app.services.group_status import recompute_locked_groups_sync  # noqa: E402
+from app.services.recommendations import PoolConfig  # noqa: E402
 
 
 def _publish(events: list[LobbyChanged]) -> None:
@@ -58,36 +59,38 @@ def _lobby(session: Session, lobby_id: str) -> Lobby:
     return lobby
 
 
-def cmd_user(session: Session, args: argparse.Namespace) -> None:
+def cmd_user(session: Session, args: argparse.Namespace, settings: Settings) -> None:
     user = _user(session, args.username)
+    pool_config = PoolConfig.from_settings(settings)
     if args.action == "disable":
+        locks.lock_user_sync(session, user.id)
         user.is_active = False
         user.session_epoch += 1
         session.flush()
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
-        for group_id in group_ids:
-            recompute_watched_statuses_sync(session, group_id)
-        events = lobby_eviction.remove_user_from_lobbies_sync(session, user.id)
+        locks.lock_groups_sync(session, group_ids)
+        recompute_locked_groups_sync(session, group_ids)
+        events = lobby_eviction.remove_user_from_lobbies_sync(session, user.id, pool_config=pool_config)
         session.commit()
         _publish(events)
         print(f"disabled {user.username}")
     elif args.action == "enable":
+        locks.lock_user_sync(session, user.id)
         user.is_active = True
         session.flush()
         group_ids = sorted(session.scalars(select(GroupMembership.group_id).where(GroupMembership.user_id == user.id)))
-        for group_id in group_ids:
-            recompute_watched_statuses_sync(session, group_id)
+        locks.lock_groups_sync(session, group_ids)
+        recompute_locked_groups_sync(session, group_ids)
         session.commit()
         print(f"enabled {user.username}")
     elif args.action == "delete":
-        deletion = AccountDeletion.delete(session, user)
+        deletion = AccountDeletion.delete(session, user, pool_config=pool_config)
         session.commit()
         _publish(list(deletion.events))
         print(f"deleted {user.username}")
     elif args.action == "revoke-sessions":
         user.session_epoch += 1
         session.commit()
-        settings = Settings()
         redis = Redis.from_url(settings.redis_url, decode_responses=True)
         key = f"{USER_SESSIONS_PREFIX}{user.id}"
         session_hashes = redis.smembers(key)
@@ -188,7 +191,10 @@ def main() -> None:
     settings = Settings()
     engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True)
     with Session(engine) as session:
-        args.handler(session, args)
+        if args.command == "user":
+            args.handler(session, args, settings)
+        else:
+            args.handler(session, args)
 
 
 if __name__ == "__main__":

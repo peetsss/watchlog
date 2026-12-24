@@ -12,6 +12,7 @@
     { "pattern": "start", "route": "start" },
     { "pattern": "search", "route": "search" },
     { "pattern": "account", "route": "account" },
+    { "pattern": "list", "route": "list" },
     { "pattern": "groups", "route": "groups" },
     { "pattern": "groups/[^/]+", "route": "group" },
     { "pattern": "lobby/[^/]+", "route": "lobby" },
@@ -38,6 +39,11 @@
     "search": {
       "title": "Search",
       "description": "Search movies and series on watchlog, check ratings and add a title to a group's watchlist."
+    },
+    "list": {
+      "title": "My list",
+      "description": "Your private watchlog list of movies to watch, seen and scored.",
+      "noindex": true
     },
     "account": {
       "title": "Account",

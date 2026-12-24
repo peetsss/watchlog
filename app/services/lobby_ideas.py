@@ -10,12 +10,11 @@ from app.domain.lobby import rules
 from app.domain.lobby.exceptions import InvalidChoiceError
 from app.models.lobby import LobbyIdea
 from app.models.movie import Movie
-from app.realtime.events import LobbyChanged
 from app.schemas.lobby import IdeaVocabulary, LobbyIdeaIn
 from app.services.identity import Viewer
 from app.services.lobby_lock import LockedLobby
 from app.services.lobby_pipeline import require_status
-from app.services.lobby_store import SaveOutcome, participant_for_viewer
+from app.services.lobby_store import SaveOutcome, changed_lobby_outcome, participant_for_viewer
 from app.services.moderation import is_allowed_name, is_allowed_title
 
 GENRES: Final[tuple[str, ...]] = (
@@ -114,13 +113,8 @@ async def replace_ideas(
             for index, idea in enumerate(normalized)
         ]
     )
-    lobby.version += 1
     await db.flush()
-    return SaveOutcome(
-        lobby=lobby,
-        changed=True,
-        event=LobbyChanged.changed(lobby.id, lobby.version, "ideas"),
-    )
+    return changed_lobby_outcome(lobby, "ideas")
 
 
 async def vocabulary(db: AsyncSession) -> IdeaVocabulary:

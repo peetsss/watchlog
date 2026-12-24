@@ -26,6 +26,7 @@ from app.services.lobby_store import (
     save_game_sync,
 )
 from app.services.lobby_unit import LobbyUnit
+from app.services.recommendations import PoolConfig
 
 
 async def _playing_lobby(db_session: AsyncSession) -> tuple[Lobby, list[LobbyParticipant], Movie]:
@@ -173,7 +174,7 @@ async def test_add_participant_returns_its_event(db_session: AsyncSession) -> No
     db_session.add(user)
     await db_session.flush()
 
-    outcome = await add_participant(db_session, lobby, Viewer.for_user(user))
+    outcome = await add_participant(db_session, lobby, Viewer.for_user(user), pool_config=PoolConfig())
 
     assert lobby.version == 1
     assert outcome.event is not None
@@ -226,7 +227,7 @@ async def test_remove_participants_returns_and_publishes_its_event(db_session: A
     async def publisher(event: LobbyChanged) -> None:
         published.append(event)
 
-    outcome = await remove_participants(db_session, lobby, {players[1].id}, "leave")
+    outcome = await remove_participants(db_session, lobby, {players[1].id}, "leave", pool_config=PoolConfig())
 
     assert await db_session.get(LobbyParticipant, players[1].id) is None
     assert outcome.event is not None
@@ -306,7 +307,7 @@ def test_remove_user_from_lobbies_sync_reassigns_the_host(sync_session: Session)
     sync_session.flush()
     lobby_id = lobby.id
 
-    events = remove_user_from_lobbies_sync(sync_session, host.id)
+    events = remove_user_from_lobbies_sync(sync_session, host.id, pool_config=PoolConfig())
     sync_session.commit()
 
     assert [event.reason for event in events] == ["member_disabled"]
@@ -330,7 +331,7 @@ def test_remove_user_from_lobbies_sync_deletes_a_hostless_lobby(sync_session: Se
     sync_session.flush()
     lobby_id = lobby.id
 
-    events = remove_user_from_lobbies_sync(sync_session, host.id)
+    events = remove_user_from_lobbies_sync(sync_session, host.id, pool_config=PoolConfig())
     sync_session.commit()
 
     assert [event.reason for event in events] == ["lobby_deleted"]
@@ -392,7 +393,7 @@ async def test_remove_group_member_does_not_commit(db_session: AsyncSession) -> 
     await db_session.commit()
     member_seat_id = member_seat.id
 
-    await remove_group_member_from_lobbies(db_session, group.id, member.id)
+    await remove_group_member_from_lobbies(db_session, group.id, member.id, pool_config=PoolConfig())
     await db_session.rollback()
 
     assert await db_session.get(LobbyParticipant, member_seat_id) is not None
@@ -418,7 +419,7 @@ async def test_remove_group_member_returns_a_member_left_event(db_session: Async
     await db_session.delete(membership)
     await db_session.flush()
 
-    events = await remove_group_member_from_lobbies(db_session, group.id, member.id)
+    events = await remove_group_member_from_lobbies(db_session, group.id, member.id, pool_config=PoolConfig())
 
     assert [event.reason for event in events] == ["member_left"]
     assert events[0].lobby_id == lobby.id
@@ -442,7 +443,7 @@ async def test_remove_last_group_member_returns_lobby_deleted(db_session: AsyncS
     await db_session.delete(membership)
     await db_session.flush()
 
-    events = await remove_group_member_from_lobbies(db_session, group.id, member.id)
+    events = await remove_group_member_from_lobbies(db_session, group.id, member.id, pool_config=PoolConfig())
 
     assert [event.reason for event in events] == ["lobby_deleted"]
     assert events[0].lobby_id == lobby_id
@@ -454,7 +455,7 @@ async def test_remove_host_requires_a_remaining_replacement(db_session: AsyncSes
     lobby, players, _ = await _playing_lobby(db_session)
 
     with pytest.raises(ValueError, match="replacement"):
-        await remove_participants(db_session, lobby, {players[0].id}, "leave")
+        await remove_participants(db_session, lobby, {players[0].id}, "leave", pool_config=PoolConfig())
 
     assert await db_session.get(LobbyParticipant, players[0].id) is not None
 
@@ -469,6 +470,7 @@ async def test_remove_host_rejects_a_replacement_that_is_not_present(db_session:
             {players[0].id},
             "leave",
             host_replacement_id=uuid4(),
+            pool_config=PoolConfig(),
         )
 
 
@@ -493,7 +495,7 @@ async def test_group_leave_replacement_skips_inactive_members(db_session: AsyncS
     lobby.host_participant_id = seats[0].id
     await db_session.commit()
 
-    await remove_group_member_from_lobbies(db_session, group.id, host.id)
+    await remove_group_member_from_lobbies(db_session, group.id, host.id, pool_config=PoolConfig())
 
     stored = await db_session.get(Lobby, lobby.id)
     assert stored is not None

@@ -66,6 +66,7 @@ async def test_vote_payload_rejects_a_boolean_movie_id() -> None:
         {"movie_ids": [-1]},
         {"movie_ids": [10, False]},
         {"movie_ids": "10"},
+        {"movie_ids": list(range(1, 12))},
     ],
 )
 async def test_pick_payload_rejects_missing_empty_and_invalid_movie_ids(payload: dict[str, object]) -> None:

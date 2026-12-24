@@ -142,6 +142,7 @@ describe("routeFallbackMetadata", () => {
       home: "Movie nights",
       groups: "Groups",
       group: "Group",
+      list: "My list",
       search: "Search",
       account: "Account",
       lobby: "Movie night",
@@ -160,6 +161,7 @@ describe("routeFallbackMetadata", () => {
     };
     const noindexRoutes = new Set([
       "account",
+      "list",
       "lobby",
       "groupJoin",
       "join",

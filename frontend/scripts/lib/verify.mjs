@@ -343,7 +343,7 @@ export const runAxe = async (page, check, label) => {
   check(`${label} has no serious axe violations`, serious.length === 0, JSON.stringify(serious));
 };
 
-export const assertTargets = async (page, check, label, selectors) => {
+export const assertTargets = async (page, check, label, selectors, minSize = 24) => {
   const targets = await page.evaluate((selectors) => {
     return selectors.flatMap((selector) => {
       const elements = Array.from(document.querySelectorAll(selector));
@@ -356,7 +356,9 @@ export const assertTargets = async (page, check, label, selectors) => {
   }, selectors);
   check(
     label,
-    targets.every((target) => !target.missing && target.width >= 24 && target.height >= 24),
+    targets.every(
+      (target) => !target.missing && target.width >= minSize && target.height >= minSize,
+    ),
     JSON.stringify(targets),
   );
 };
@@ -532,9 +534,52 @@ export function movieIdByTmdbId(tmdbId) {
   return id;
 }
 
+const VERIFY_EMBEDDING_MODEL = "harrier-0.6b:f16";
+const VERIFY_EMBEDDING_MODEL_DIGEST = "harrier-0.6b-f16";
+const VERIFY_EMBEDDING_SOURCE_DIGEST = "verify-personal-list";
+const EMBEDDING_DIMENSIONS = 1024;
+
+export function seedMovieEmbedding(movieId, values = [1]) {
+  if (!Number.isInteger(movieId) || movieId <= 0) {
+    throw new TypeError(`movieId must be a positive integer, got ${movieId}`);
+  }
+  if (!Array.isArray(values) || values.length === 0 || values.length > EMBEDDING_DIMENSIONS) {
+    throw new TypeError(`values must contain 1 to ${EMBEDDING_DIMENSIONS} numbers`);
+  }
+  const vector = Array.from({ length: EMBEDDING_DIMENSIONS }, (_, index) => {
+    const value = values[index] ?? 0;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new TypeError(`Embedding value at index ${index} must be a finite number`);
+    }
+    return value;
+  });
+  databaseSql(
+    `INSERT INTO movie_embeddings (movie_id, model, model_digest, dimensions, source_digest, embedding)
+     VALUES (${movieId}, '${VERIFY_EMBEDDING_MODEL}', '${VERIFY_EMBEDDING_MODEL_DIGEST}', ${EMBEDDING_DIMENSIONS}, '${VERIFY_EMBEDDING_SOURCE_DIGEST}', '[${vector.join(",")}]'::vector)
+     ON CONFLICT (movie_id, model, model_digest) DO UPDATE SET
+       dimensions = EXCLUDED.dimensions,
+       source_digest = EXCLUDED.source_digest,
+       embedding = EXCLUDED.embedding,
+       updated_at = now()`,
+  );
+}
+
+export function deleteVerifyMovieEmbeddings() {
+  databaseSql(
+    `DELETE FROM movie_embeddings WHERE source_digest='${VERIFY_EMBEDDING_SOURCE_DIGEST}'`,
+  );
+}
+
 export function setLobbyPool(lobbyId, movieIds) {
   if (!movieIds.length) throw new Error("setLobbyPool needs at least one movie id");
   databaseSql(`UPDATE lobbies SET pool='[${movieIds.join(",")}]'::jsonb WHERE id='${lobbyId}'`);
+}
+
+export function lobbyPool(lobbyId) {
+  const raw = databaseSql(`SELECT pool FROM lobbies WHERE id='${lobbyId}'`);
+  const pool = JSON.parse(raw || "[]");
+  if (!Array.isArray(pool)) throw new TypeError(`Lobby ${lobbyId} pool is not an array`);
+  return pool.map(Number);
 }
 
 export function removeGroupFilm(groupId, movieId) {

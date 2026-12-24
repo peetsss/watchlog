@@ -66,7 +66,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dataflow-group-dark-title dataflow-group-dark-desc">
         <title id="dataflow-group-dark-title">watchlog group watchlist dataflow</title>
-        <desc id="dataflow-group-dark-desc">A member adds a film, which fetches TMDB details into the movies catalogue and creates a group_movies watchlist row; scoring upserts one review per member and the watched rule promotes the row once more than half of current members have scored it; group_reads then projects the watchlist and home log back to the SPA.</desc>
+        <desc id="dataflow-group-dark-desc">A member adds a film, which fetches TMDB details into the movies catalogue, creates a group_movies watchlist row and ensures the adder's personal want_to_watch entry; scoring upserts a watched personal_entries row and the watched rule derives from active members' personal scores, with legacy comments preserved in group_comments; group_reads projects watchlists and home log back to the SPA.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
@@ -135,7 +135,7 @@
         <text x="112" y="294" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
               text-anchor="middle">Browser SPA</text>
         <text x="112" y="312" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">search · add · score</text>
+              text-anchor="middle">search · My list · score</text>
         <text x="112" y="328" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
               text-anchor="middle">React Query cache</text>
 
@@ -147,7 +147,7 @@
         <text x="308" y="294" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
               text-anchor="middle">Groups service</text>
         <text x="308" y="312" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">add_film · set_score</text>
+              text-anchor="middle">add_film · personal score</text>
         <text x="308" y="328" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
               text-anchor="middle">row lock · commit</text>
 
@@ -187,9 +187,9 @@
         <text x="454" y="423" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', monospace"
               text-anchor="middle" letter-spacing="0.08em">SQL</text>
         <text x="504" y="450" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
-              text-anchor="middle">reviews</text>
+              text-anchor="middle">personal_entries</text>
         <text x="504" y="466" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">one score / member</text>
+              text-anchor="middle">one entry / member-movie</text>
 
         <rect x="624" y="408" width="152" height="80" rx="6" fill="#2d3142"/>
         <rect x="624" y="408" width="152" height="80" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
@@ -199,7 +199,7 @@
         <text x="700" y="450" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
               text-anchor="middle">Watched rule</text>
         <text x="700" y="466" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">score &gt; 50% members</text>
+              text-anchor="middle">active scores &gt; 50%</text>
 
         <rect x="800" y="408" width="120" height="80" rx="6" fill="#2d3142"/>
         <rect x="800" y="408" width="120" height="80" rx="6" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
@@ -209,11 +209,11 @@
         <text x="860" y="450" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', sans-serif"
               text-anchor="middle">memberships</text>
         <text x="860" y="466" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', monospace"
-              text-anchor="middle">member count</text>
+              text-anchor="middle">active members</text>
 
         <!-- Callout -->
         <text x="40" y="548" fill="#bfc0c0" font-size="14" font-style="italic" font-family="'Instrument Serif', serif">
-          Watched status is derived from member scores; group_reads joins films and scores for every list.
+          Watched status derives from active members' personal scores; group_reads joins films and scores for every list.
         </text>
 
         <!-- Legend strip -->

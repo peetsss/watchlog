@@ -197,6 +197,7 @@ async def test_spa_shell_metadata_matrix_matches_shared_config(test_database: Se
         ("/start", "start", 200),
         ("/search", "search", 200),
         ("/account", "account", 200),
+        ("/list", "list", 200),
         ("/groups", "groups", 200),
         ("/groups/crew", "group", 200),
         ("/lobby/abc", "lobby", 200),

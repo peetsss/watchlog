@@ -423,7 +423,7 @@ async def test_register_me_logout_and_login(client: AsyncClient) -> None:
     me = await client.get("/api/me")
     assert me.status_code == 200
     assert me.json()["viewer"] == viewer
-    assert me.json()["stats"] == {"titles_watched": 0, "average_score": None}
+    assert "stats" not in me.json()
     assert me.json()["email"] == "alice@example.com"
 
     logout = await client.post("/api/auth/logout", headers=csrf_headers(member_token))
@@ -447,7 +447,7 @@ async def test_register_and_login_return_a_session_envelope(client: AsyncClient)
     payload = registered.json()
     assert payload["mode"] == "member"
     assert payload["email"] == "alice@example.com"
-    assert payload["stats"] == {"titles_watched": 0, "average_score": None}
+    assert "stats" not in payload
 
     member_token = client.cookies.get("wl_csrf")
     assert member_token
@@ -462,7 +462,7 @@ async def test_register_and_login_return_a_session_envelope(client: AsyncClient)
     body = login.json()
     assert body["mode"] == "member"
     assert body["email"] == payload["email"]
-    assert body["stats"] == payload["stats"]
+    assert "stats" not in body
     assert body["viewer"] == payload["viewer"]
 
 
@@ -1083,7 +1083,8 @@ async def test_account_export_returns_profile_and_attachment(
             "joined_at": payload["groups"][0]["joined_at"],
         }
     ]
-    assert payload["film_scores"] == []
+    assert payload["personal_entries"] == []
+    assert payload["group_comments"] == []
 
 
 async def test_session_endpoint_describes_a_member(client: AsyncClient) -> None:
@@ -1098,7 +1099,7 @@ async def test_session_endpoint_describes_a_member(client: AsyncClient) -> None:
     assert payload["viewer"]["name"] == "alice"
     assert payload["viewer"]["email_verified"] is False
     assert payload["email"] == "alice@example.com"
-    assert payload["stats"] == {"titles_watched": 0, "average_score": None}
+    assert "stats" not in payload
 
 
 async def test_session_endpoint_describes_a_guest(client: AsyncClient) -> None:
@@ -1117,7 +1118,7 @@ async def test_session_endpoint_describes_a_guest(client: AsyncClient) -> None:
     assert payload["mode"] == "guest"
     assert payload["viewer"]["name"] == "Riley"
     assert payload["viewer"]["is_guest"] is True
-    assert payload["stats"] is None
+    assert "stats" not in payload
     assert payload["email"] is None
 
 

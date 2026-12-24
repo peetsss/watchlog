@@ -62,6 +62,7 @@ export type LobbyCapabilitiesView = {
   canEnd: boolean;
   canLeave: boolean;
   canRestart: boolean;
+  canChangeTaste: boolean;
 };
 
 export type LobbyView = {
@@ -80,6 +81,8 @@ export type LobbyView = {
   playerCount: number;
   readyCount: number;
   poolStrategy: "random" | "taste" | "popular";
+  useGroupTaste: boolean;
+  useMemberTaste: boolean;
   viewerIdeas: LobbyIdeaView[];
   wordCloud: WordCloudEntryView[];
   ideaCount: number;
@@ -216,6 +219,8 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
     playerCount: state.player_count,
     readyCount: state.ready_count,
     poolStrategy: state.pool_strategy,
+    useGroupTaste: state.use_group_taste,
+    useMemberTaste: state.use_member_taste,
     viewerIdeas: state.viewer_ideas.map((idea) => ({
       kind: idea.kind,
       value: idea.value,
@@ -259,6 +264,7 @@ export function lobbyToView(state: ApiLobbyState): LobbyView {
       canEnd: state.capabilities.can_end,
       canLeave: state.capabilities.can_leave,
       canRestart: state.capabilities.can_restart,
+      canChangeTaste: state.capabilities.can_change_taste,
     },
   };
 }
