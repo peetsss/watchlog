@@ -283,7 +283,7 @@ function ReelsSection({
   note: string;
   icon: LucideIcon;
   entries: PersonalEntryView[];
-  emptyHint: string;
+  emptyHint?: string;
   busyEntryId: number | null;
   scoringEntryId: number | null;
   onOpenDetails: (entry: PersonalEntryView) => void;
@@ -385,6 +385,8 @@ function ReelsSection({
       </span>
     </Link>
   ) : null;
+  const showEmptyTile = showRail && showAddTile;
+  const showEmptyHint = !showEmptyTile && (entries.length > 0 || emptyHint !== undefined);
 
   return (
     <section
@@ -489,12 +491,14 @@ function ReelsSection({
           )
         ) : (
           <>
-            <p className="list-empty-hint reels-empty">
-              {entries.length === 0
-                ? emptyHint
-                : `No movies in ${title} match “${trimmedFilter}”. Clear the filter to see all ${entries.length}.`}
-            </p>
-            {showRail && addTile ? (
+            {showEmptyHint ? (
+              <p className="list-empty-hint reels-empty">
+                {entries.length === 0
+                  ? emptyHint
+                  : `No movies in ${title} match “${trimmedFilter}”. Clear the filter to see all ${entries.length}.`}
+              </p>
+            ) : null}
+            {showEmptyTile && addTile ? (
               <div ref={railRef} className="reels-rail">
                 {addTile}
               </div>
@@ -533,7 +537,7 @@ export function ListPage() {
     note: string;
     icon: LucideIcon;
     entries: PersonalEntryView[];
-    emptyHint: string;
+    emptyHint?: string;
   }[] = [
     {
       sectionKey: "want",
@@ -541,7 +545,6 @@ export function ListPage() {
       note: "Saved for later",
       icon: Bookmark,
       entries: wantEntries,
-      emptyHint: "Nothing queued yet. Use Add a movie to search the catalog.",
     },
     {
       sectionKey: "seen",

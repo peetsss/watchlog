@@ -214,12 +214,7 @@ def _open_taste_vector_sync(
         model=pool_config.model,
         model_digest=pool_config.model_digest,
     )
-    return recommendations.blend_taste_vectors(
-        None,
-        member_vector,
-        use_group_taste=False,
-        use_member_taste=True,
-    )
+    return member_vector
 
 
 async def _group_room_taste_vector(

@@ -244,11 +244,13 @@ async def test_open_guest_host_can_change_players_taste_and_non_host_rejected(
     async with new_client(app) as bob:
         await register_member(bob, "bob")
         await join_open_lobby(bob, lobby["uuid"])
+        bob_state = await lobby_state(bob, lobby["uuid"])
         rejected = await bob.post(
             f"/api/lobby/{lobby['uuid']}/taste/",
             json={"use_member_taste": True},
             headers=csrf_headers(current_csrf(bob)),
         )
+    assert bob_state["capabilities"]["can_change_taste"] is False
     assert rejected.status_code == 403
     assert rejected.json()["error"]["code"] == "not_host"
 

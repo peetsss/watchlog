@@ -152,6 +152,13 @@ try {
       "empty My list section shows a zero count",
       (await section.locator(".list-section-count").innerText()).trim() === "0",
     );
+  }
+  check(
+    "empty Want to watch shows only the add-a-movie tile",
+    (await wantSection.locator(".reels-add-tile").isVisible()) &&
+      (await wantSection.locator(".list-empty-hint").count()) === 0,
+  );
+  for (const section of [seenSection, watchedSection]) {
     check(
       "empty My list section shows an empty hint",
       await section.locator(".list-empty-hint").isVisible(),
@@ -626,24 +633,19 @@ try {
     .getByRole("button", { name: "Remove The Dark Knight from My list" })
     .click();
   await removeResponse;
-  await wantSection.locator(".list-empty-hint").waitFor({ timeout: 10_000 });
+  const emptyAddTile = wantSection.locator(".reels-rail .reels-add-tile");
+  await emptyAddTile.waitFor({ timeout: 10_000 });
   check(
-    "removing an entry clears it from the section",
+    "removing an entry clears it from the section and shows only the add tile",
     (await wantSection.locator(".list-section-count").innerText()).trim() === "0" &&
-      (await wantSection.locator(".list-empty-hint").isVisible()),
+      (await emptyAddTile.isVisible()) &&
+      (await wantSection.locator(".list-empty-hint").count()) === 0,
   );
   const removeToastDismiss = page.getByRole("button", { name: "Dismiss notification" });
   if (await removeToastDismiss.isVisible()) await removeToastDismiss.click();
-
-  check(
-    "empty Want to watch hint points to Add a movie",
-    (await wantSection.locator(".list-empty-hint").innerText()).includes("Add a movie"),
-  );
-  const emptyAddTile = wantSection.locator(".reels-rail .reels-add-tile");
   check(
     "empty Want to watch keeps the add-a-movie tile",
-    (await emptyAddTile.isVisible()) &&
-      (await emptyAddTile.getAttribute("href")) === "/search?from=list",
+    (await emptyAddTile.getAttribute("href")) === "/search?from=list",
   );
   await page.getByRole("link", { name: "Add a movie", exact: true }).click();
   await page.waitForURL(`${base}/search?from=list`, { timeout: 10_000 });
@@ -1523,7 +1525,8 @@ try {
   check(
     "guest claim merges absent and want-to-watch seen movies into Seen",
     (await guestWant.locator(".list-section-count").innerText()).trim() === "0" &&
-      (await guestWant.locator(".list-empty-hint").isVisible()) &&
+      (await guestWant.locator(".reels-add-tile").isVisible()) &&
+      (await guestWant.locator(".list-empty-hint").count()) === 0 &&
       (await guestSeen.locator(".list-section-count").innerText()).trim() === "2" &&
       guestSeenText.includes("Inception") &&
       guestSeenText.includes("The Dark Knight"),

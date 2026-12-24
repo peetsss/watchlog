@@ -65,12 +65,17 @@ describe("ListPage", () => {
     mocks.showToast.mockReset();
   });
 
-  it("shows the three sections with counts, empty hints and a link to Search", () => {
+  it("shows the three sections with counts, empty hints, the Want add tile and a link to Search", () => {
     renderWithProviders(<ListPage />);
 
     expect(screen.getByRole("heading", { name: "My list", level: 1 })).toBeInTheDocument();
+    const wantRegion = screen.getByRole("region", { name: "Want to watch" });
+    expect(within(wantRegion).getByText("0")).toBeInTheDocument();
+    expect(
+      within(wantRegion).getByRole("link", { name: "Add a movie — Search the catalog" }),
+    ).toHaveAttribute("href", "/search?from=list");
+    expect(within(wantRegion).queryByText(/Nothing queued yet/)).not.toBeInTheDocument();
     for (const [heading, hint] of [
-      ["Want to watch", /Nothing queued yet/],
       ["Seen", /Nothing marked seen yet/],
       ["Watched", /No scores yet/],
     ] as const) {
@@ -82,15 +87,7 @@ describe("ListPage", () => {
       "href",
       "/search?from=list",
     );
-    expect(
-      within(screen.getByRole("region", { name: "Want to watch" })).getByRole("link", {
-        name: "Add a movie — Search the catalog",
-      }),
-    ).toHaveAttribute("href", "/search?from=list");
     expect(screen.queryByLabelText("Search titles to add to My list")).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Nothing queued yet. Use Add a movie to search the catalog."),
-    ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\bfilms?\b/i);
 
     const summary = within(screen.getByLabelText("List summary"));

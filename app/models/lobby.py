@@ -19,14 +19,9 @@ from sqlalchemy import (
     true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.engine.interfaces import ExecutionContext
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
-
-
-def _default_group_taste(context: ExecutionContext) -> bool:
-    return context.get_current_parameters().get("type") == "group"
 
 
 class Lobby(TimestampMixin, Base):
@@ -67,13 +62,11 @@ class Lobby(TimestampMixin, Base):
     )
     use_group_taste: Mapped[bool] = mapped_column(
         Boolean,
-        default=_default_group_taste,
         server_default=false(),
         nullable=False,
     )
     use_member_taste: Mapped[bool] = mapped_column(
         Boolean,
-        default=True,
         server_default=true(),
         nullable=False,
     )

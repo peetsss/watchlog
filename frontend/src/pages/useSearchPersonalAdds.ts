@@ -41,13 +41,12 @@ export function useSearchPersonalAdds({
     return true;
   };
 
-  const notifyOrDefer = (movieKey: string, message: string) => {
-    const active = activeDialogRef.current;
-    if (active?.movieKey === movieKey) {
+  const routeNotice = (matchesActiveDialog: boolean, message: string) => {
+    if (matchesActiveDialog) {
       setDialogNotice(message);
       return;
     }
-    if (active) {
+    if (activeDialogRef.current) {
       pendingToastsRef.current.push(message);
       return;
     }
@@ -58,7 +57,10 @@ export function useSearchPersonalAdds({
     const recorded = recordPersonalAdd(movie, position);
     setError(null);
     if (!recorded) return;
-    notifyOrDefer(movie.key, `Added ${movie.title} to Want to watch.`);
+    routeNotice(
+      activeDialogRef.current?.movieKey === movie.key,
+      `Added ${movie.title} to Want to watch.`,
+    );
   };
 
   const handleDialogAdded = (
@@ -69,17 +71,10 @@ export function useSearchPersonalAdds({
     const recorded = recordPersonalAdd(movie, position);
     setError(null);
     if (!recorded) return;
-    const message = `Added ${movie.title} to Want to watch.`;
-    const active = activeDialogRef.current;
-    if (active?.session === session) {
-      setDialogNotice(message);
-      return;
-    }
-    if (active) {
-      pendingToastsRef.current.push(message);
-      return;
-    }
-    notify(message);
+    routeNotice(
+      activeDialogRef.current?.session === session,
+      `Added ${movie.title} to Want to watch.`,
+    );
   };
 
   const handleDialogError = (message: string, session: number) => {
