@@ -995,7 +995,7 @@ try {
     page,
     check,
     "mobile score strip controls are 44px targets",
-    [".reel-score-strip .btn"],
+    [".reel-score-strip .btn", ".reel-score-strip .personal-score-range"],
     44,
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
