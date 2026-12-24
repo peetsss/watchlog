@@ -56,7 +56,7 @@ export function TasteSwitches({
   if (!canChange) {
     return (
       <fieldset className="taste-switches is-readonly" aria-label={title}>
-        <legend className="taste-switches-title">{title}</legend>
+        <p className="taste-switches-title">{title}</p>
         <dl className="taste-switch-list">
           {switches.map((item) => (
             <div className="taste-switch-row" key={item.key}>
@@ -71,7 +71,7 @@ export function TasteSwitches({
 
   return (
     <fieldset className="taste-switches" aria-label={title}>
-      <legend className="taste-switches-title">{title}</legend>
+      <p className="taste-switches-title">{title}</p>
       <div className="taste-switch-list">
         {switches.map((item) => (
           <button

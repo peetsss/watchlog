@@ -1081,6 +1081,28 @@ try {
     (await hostGroupTaste.getAttribute("aria-checked")) === "true" &&
       (await hostMemberTaste.getAttribute("aria-checked")) === "true",
   );
+  const tasteBox = page.locator(".waiting-room .taste-switches");
+  const tasteBoxLayout = await tasteBox.evaluate((box) => {
+    const boxRect = box.getBoundingClientRect();
+    const title = box.querySelector(".taste-switches-title");
+    const titleRect = title?.getBoundingClientRect();
+    const style = getComputedStyle(box);
+    return {
+      borderTopWidth: Number.parseFloat(style.borderTopWidth),
+      borderTopStyle: style.borderTopStyle,
+      hasLegend: box.querySelector("legend") !== null,
+      titleInside:
+        titleRect !== undefined && titleRect.top > boxRect.top && titleRect.bottom < boxRect.bottom,
+    };
+  });
+  check(
+    "the waiting room taste box shows a top border and an inside title",
+    tasteBoxLayout.borderTopWidth >= 1 &&
+      tasteBoxLayout.borderTopStyle === "solid" &&
+      !tasteBoxLayout.hasLegend &&
+      tasteBoxLayout.titleInside,
+    JSON.stringify(tasteBoxLayout),
+  );
   const groupTasteOnResponse = await context.request.get(`${base}/api/lobby/${groupLobbyId}/`);
   const groupTasteOn = (await groupTasteOnResponse.json()).lobby;
   const groupTasteOnPool = lobbyPool(groupLobbyId);

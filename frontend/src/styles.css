@@ -7069,11 +7069,13 @@ body.has-open-overlay .toast {
 @media (prefers-reduced-transparency: reduce) {
   .dock,
   .cloud-more,
-  .expand-btn {
+  .expand-btn,
+  .taste-switches {
     backdrop-filter: none;
   }
 
-  .dock {
+  .dock,
+  .taste-switches {
     background: var(--surface);
   }
 }
@@ -7266,11 +7268,14 @@ body.has-open-overlay .toast {
 }
 
 .taste-switches {
+  position: relative;
+  z-index: 1;
   margin-top: 14px;
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(23, 24, 27, 0.68);
+  background: rgba(15, 16, 18, 0.92);
+  backdrop-filter: blur(16px);
 }
 
 .dialog-taste {
@@ -7282,11 +7287,11 @@ body.has-open-overlay .toast {
 }
 
 .taste-switches-title {
+  display: block;
   width: 100%;
+  margin: 0 0 8px;
   padding: 0;
   border: 0;
-  display: block;
-  margin-bottom: 8px;
   color: var(--muted-2);
   font-size: 9.5px;
   font-weight: 700;
