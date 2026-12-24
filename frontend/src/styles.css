@@ -6652,7 +6652,8 @@ body.has-open-overlay .toast {
 
 .waiting-room .dock,
 .waiting-room .room-actionbar,
-.waiting-room .invite-pill {
+.waiting-room .invite-pill,
+.waiting-room .taste-toggle {
   pointer-events: auto;
 }
 
@@ -7274,7 +7275,7 @@ body.has-open-overlay .toast {
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(15, 16, 18, 0.92);
+  background: rgb(15, 16, 18);
   backdrop-filter: blur(16px);
 }
 
@@ -7482,5 +7483,122 @@ body.has-open-overlay .toast {
 
   .waiting-room .taste-switches.is-readonly .taste-switch-list {
     flex-direction: column;
+  }
+}
+
+.players-head {
+  flex-wrap: wrap;
+}
+
+.players-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.players-actions .invite-pill {
+  margin-left: 0;
+}
+
+.taste-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(23, 24, 27, 0.72);
+  backdrop-filter: blur(12px);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s var(--ease-out);
+}
+
+.taste-toggle svg:last-child {
+  transition: transform 0.18s var(--ease-out);
+}
+
+.taste-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.taste-toggle:active {
+  transform: scale(0.97);
+}
+
+.taste-toggle:focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .taste-toggle:hover {
+    border-color: rgba(231, 180, 90, 0.52);
+    background: rgba(231, 180, 90, 0.12);
+    color: var(--amber);
+  }
+}
+
+@media (max-width: 1023px) {
+  .waiting-room .taste-toggle,
+  .waiting-room .players-actions .invite-pill {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+}
+
+.side-head {
+  position: relative;
+}
+
+.taste-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: 0;
+  z-index: 8;
+  pointer-events: auto;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.16s var(--ease-out),
+    transform 0.16s var(--ease-out);
+}
+
+.taste-menu .taste-switches {
+  margin-top: 0;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+@starting-style {
+  .taste-menu {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .taste-toggle,
+  .taste-toggle svg:last-child,
+  .taste-menu {
+    transition-duration: 0ms;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .taste-toggle {
+    backdrop-filter: none;
+    background: var(--surface);
   }
 }

@@ -84,10 +84,11 @@ export function topNFor(fieldWidth: number): number {
 
 export function greyTargetFor(fieldWidth: number, fieldHeight: number, pickCount: number): number {
   const phone = isPhoneField(fieldWidth);
+  const stacked = fieldWidth > 0 && fieldWidth < 1024;
   const area = (fieldWidth || 360) * (fieldHeight || 340);
   const areaGrey = Math.round(area / 90000);
-  const maxGrey = phone
-    ? Math.min(12, Math.max(3, Math.floor(area / 28000)))
+  const maxGrey = stacked
+    ? Math.min(12, Math.max(8, Math.floor(area / 38000)))
     : Math.min(44, Math.max(20, areaGrey));
   const minGrey = phone ? 3 : 5;
   const t = Math.min(1, pickCount / 18);

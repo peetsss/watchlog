@@ -41,11 +41,14 @@ describe("serverKey", () => {
 
 describe("greyTargetFor", () => {
   it("tapers grey count as picks accumulate", () => {
-    expect(greyTargetFor(400, 740, 0)).toBe(10);
-    expect(greyTargetFor(400, 740, 9)).toBe(7);
+    expect(greyTargetFor(400, 740, 0)).toBe(8);
+    expect(greyTargetFor(400, 740, 9)).toBe(6);
     expect(greyTargetFor(400, 740, 18)).toBe(3);
     expect(greyTargetFor(400, 740, 99)).toBe(3);
-    expect(greyTargetFor(390, 227, 0)).toBe(3);
+    expect(greyTargetFor(390, 297, 0)).toBe(8);
+    expect(greyTargetFor(390, 202, 0)).toBe(8);
+    expect(greyTargetFor(844, 420, 0)).toBe(9);
+    expect(greyTargetFor(768, 300, 0)).toBe(8);
     expect(greyTargetFor(1440, 1000, 0)).toBe(20);
     expect(greyTargetFor(1440, 1000, 9)).toBe(13);
     expect(greyTargetFor(1440, 1000, 18)).toBe(5);

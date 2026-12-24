@@ -109,7 +109,6 @@ type ReservedRefs = {
   dock: RefObject<HTMLElement | null>;
   side: RefObject<HTMLDivElement | null>;
   actionBar: RefObject<HTMLDivElement | null>;
-  taste: RefObject<HTMLElement | null>;
 };
 
 type CloudGeometry = {
@@ -235,10 +234,6 @@ export function WordCloud({
           const headingRect = reserved.heading.current?.getBoundingClientRect();
           if (headingRect && headingRect.height > 0) {
             minY = Math.max(minY, headingRect.bottom - fieldRect.top + 14);
-          }
-          const tasteRect = reserved.taste.current?.getBoundingClientRect();
-          if (tasteRect && tasteRect.height > 0) {
-            minY = Math.max(minY, tasteRect.bottom - fieldRect.top + 14);
           }
           const dockRect = reserved.dock.current?.getBoundingClientRect();
           if (dockRect && dockRect.height > 0) {
@@ -499,6 +494,10 @@ export function WordCloud({
   }, [reconcile]);
 
   useEffect(() => {
+    if (reducedMotion) reconcile();
+  }, [reconcile, reducedMotion]);
+
+  useEffect(() => {
     if (document.fonts?.ready) {
       document.fonts.ready.then(() => reconcile()).catch(() => undefined);
     }
@@ -549,7 +548,6 @@ export function WordCloud({
         reserved.side.current,
         reserved.dock.current,
         reserved.actionBar.current,
-        reserved.taste.current,
       ];
       for (const target of targets) {
         if (target) observer.observe(target);

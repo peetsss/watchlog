@@ -7,6 +7,7 @@ import {
   Info,
   Loader2,
   Plus,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -101,20 +102,39 @@ export function WaitingRoom({
   const dockRef = useRef<HTMLElement | null>(null);
   const sideRef = useRef<HTMLDivElement | null>(null);
   const actionBarRef = useRef<HTMLDivElement | null>(null);
-  const tasteRef = useRef<HTMLFieldSetElement | null>(null);
+  const tasteToggleRef = useRef<HTMLButtonElement | null>(null);
+  const tasteMenuRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const [tasteOpen, setTasteOpen] = useState(false);
   const reserved = useMemo(
-    () => ({
-      heading: headingRef,
-      dock: dockRef,
-      side: sideRef,
-      actionBar: actionBarRef,
-      taste: tasteRef,
-    }),
+    () => ({ heading: headingRef, dock: dockRef, side: sideRef, actionBar: actionBarRef }),
     [],
   );
 
+  useEffect(() => {
+    if (!tasteOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setTasteOpen(false);
+      tasteToggleRef.current?.focus();
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (tasteMenuRef.current?.contains(target) || tasteToggleRef.current?.contains(target))
+        return;
+      setTasteOpen(false);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [tasteOpen]);
+
   const view = waitingView(lobby);
+  const tasteTitle = lobby.type === "open" ? "Taste source" : "Taste sources";
   const inviteUrl = `${window.location.origin}/join/${lobby.uuid}`;
   const atLimit = lobby.viewerIdeas.length >= MAX_IDEAS;
 
@@ -308,11 +328,26 @@ export function WaitingRoom({
                 <span className="ready-text">
                   {view.readyCount} of {view.playerCount} ready
                 </span>
-                {lobby.type === "open" ? (
-                  <button type="button" className="invite-pill" onClick={handleCopy}>
-                    <Copy size={13} aria-hidden="true" /> Copy invite
+                <div className="players-actions">
+                  {lobby.type === "open" ? (
+                    <button type="button" className="invite-pill" onClick={handleCopy}>
+                      <Copy size={13} aria-hidden="true" /> Copy invite
+                    </button>
+                  ) : null}
+                  <button
+                    ref={tasteToggleRef}
+                    type="button"
+                    className="taste-toggle"
+                    aria-label={tasteTitle}
+                    aria-expanded={tasteOpen}
+                    aria-controls={tasteOpen ? "taste-menu" : undefined}
+                    onClick={() => setTasteOpen((open) => !open)}
+                  >
+                    <SlidersHorizontal size={13} aria-hidden="true" />
+                    <span aria-hidden="true">Taste</span>
+                    <ChevronDown size={13} aria-hidden="true" />
                   </button>
-                ) : null}
+                </div>
               </div>
               <ul className="person-pills" aria-label="Everyone in the room">
                 {lobby.players.map((player) => {
@@ -379,17 +414,19 @@ export function WaitingRoom({
                 </p>
               ) : null}
             </div>
+            {tasteOpen ? (
+              <div className="taste-menu" id="taste-menu" ref={tasteMenuRef}>
+                <TasteSwitches
+                  roomType={lobby.type}
+                  useGroupTaste={lobby.useGroupTaste}
+                  useMemberTaste={lobby.useMemberTaste}
+                  canChange={lobby.viewerIsHost && lobby.capabilities.canChangeTaste}
+                  disabled={pendingAction === "taste"}
+                  onChange={onTasteChange}
+                />
+              </div>
+            ) : null}
           </header>
-
-          <TasteSwitches
-            roomType={lobby.type}
-            useGroupTaste={lobby.useGroupTaste}
-            useMemberTaste={lobby.useMemberTaste}
-            canChange={lobby.viewerIsHost && lobby.capabilities.canChangeTaste}
-            disabled={pendingAction === "taste"}
-            onChange={onTasteChange}
-            containerRef={tasteRef}
-          />
 
           <section
             className={cx("dock", ideasExpanded && "is-expanded")}

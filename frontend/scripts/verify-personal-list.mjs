@@ -1073,6 +1073,20 @@ try {
   const groupLobbyId = new URL(page.url()).pathname.split("/").pop();
   lobbyIds.push(groupLobbyId);
   await page.getByRole("heading", { name: "What should we watch?" }).waitFor({ timeout: 10_000 });
+  const tasteToggle = page.getByRole("button", { name: "Taste sources" });
+  await tasteToggle.waitFor({ timeout: 10_000 });
+  check(
+    "the waiting room hides taste switches behind a closed toggle near the players",
+    (await tasteToggle.getAttribute("aria-expanded")) === "false" &&
+      (await page.getByRole("switch", { name: "Group taste" }).count()) === 0 &&
+      (await page.locator(".waiting-room .taste-menu").count()) === 0 &&
+      (await page.locator(".players-head .taste-toggle").count()) === 1,
+  );
+  await tasteToggle.click();
+  check(
+    "the waiting room taste toggle opens the switches",
+    (await tasteToggle.getAttribute("aria-expanded")) === "true",
+  );
   const hostGroupTaste = page.getByRole("switch", { name: "Group taste" });
   const hostMemberTaste = page.getByRole("switch", { name: "Member taste" });
   await hostGroupTaste.waitFor({ timeout: 10_000 });
@@ -1106,10 +1120,13 @@ try {
   const tasteCloudClear = () =>
     page.evaluate(() => {
       const box = document.querySelector(".waiting-room .taste-switches")?.getBoundingClientRect();
+      const wordElements = [...document.querySelectorAll(".waiting-room .cloud-field .word")];
+      const wordNodes = wordElements
+        .map((element) => element.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0);
       const cloudNodes = [
-        ...document.querySelectorAll(
-          ".waiting-room .cloud-field .word, .waiting-room .cloud-empty-note",
-        ),
+        ...wordElements,
+        ...document.querySelectorAll(".waiting-room .cloud-empty-note"),
       ]
         .map((element) => element.getBoundingClientRect())
         .filter((rect) => rect.width > 0 && rect.height > 0);
@@ -1130,6 +1147,7 @@ try {
               right: Math.round(box.right),
             }
           : null,
+        wordCount: wordNodes.length,
         cloudCount: cloudNodes.length,
         overlapCount: overlapping.length,
       };
@@ -1138,16 +1156,58 @@ try {
   const desktopTasteCloud = await tasteCloudClear();
   check(
     "desktop waiting room taste controls stay clear of the word cloud",
-    desktopTasteCloud.cloudCount > 0 && desktopTasteCloud.overlapCount === 0,
+    desktopTasteCloud.wordCount > 0 &&
+      desktopTasteCloud.cloudCount > 0 &&
+      desktopTasteCloud.overlapCount === 0,
     JSON.stringify(desktopTasteCloud),
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page, 250);
-  const mobileTasteCloud = await tasteCloudClear();
+  const mobileTasteLayout = await page.evaluate(() => {
+    const box = document.querySelector(".waiting-room .taste-switches");
+    if (!box) return null;
+    const boxRect = box.getBoundingClientRect();
+    const noteRect = document
+      .querySelector(".waiting-room .cloud-empty-note")
+      ?.getBoundingClientRect();
+    const switches = [...box.querySelectorAll("button.taste-switch")].map((item) =>
+      item.getBoundingClientRect(),
+    );
+    const style = getComputedStyle(box);
+    return {
+      height: Math.round(boxRect.height),
+      switchCount: switches.length,
+      sameRow:
+        switches.length === 2 &&
+        Math.abs(switches[0].top - switches[1].top) <= 1 &&
+        switches[1].left >= switches[0].right - 1,
+      background: style.backgroundColor,
+      backdrop: style.backdropFilter || style.webkitBackdropFilter,
+      wordCount: document.querySelectorAll(".waiting-room .cloud-field .word").length,
+      noteOverlap:
+        noteRect !== undefined &&
+        boxRect.left < noteRect.right &&
+        boxRect.right > noteRect.left &&
+        boxRect.top < noteRect.bottom &&
+        boxRect.bottom > noteRect.top,
+    };
+  });
   check(
-    "mobile waiting room taste controls stay clear of the word cloud",
-    mobileTasteCloud.cloudCount > 0 && mobileTasteCloud.overlapCount === 0,
-    JSON.stringify(mobileTasteCloud),
+    "mobile waiting room taste menu stays clear of the cloud and keeps at least eight words",
+    Boolean(mobileTasteLayout) &&
+      mobileTasteLayout.wordCount >= 8 &&
+      !mobileTasteLayout.noteOverlap,
+    JSON.stringify(mobileTasteLayout),
+  );
+  check(
+    "mobile waiting room taste switches sit side by side in a compact opaque box",
+    Boolean(mobileTasteLayout) &&
+      mobileTasteLayout.switchCount === 2 &&
+      mobileTasteLayout.sameRow &&
+      mobileTasteLayout.height <= 100 &&
+      mobileTasteLayout.background === "rgb(15, 16, 18)" &&
+      mobileTasteLayout.backdrop.includes("blur"),
+    JSON.stringify(mobileTasteLayout),
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
   await settle(page, 250);
@@ -1167,6 +1227,8 @@ try {
   await memberPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
     timeout: 10_000,
   });
+  await memberPage.getByRole("button", { name: "Taste sources" }).click();
+  await memberPage.locator(".taste-switches.is-readonly").waitFor({ timeout: 10_000 });
   check(
     "a non-host sees the taste state without edit controls",
     (await memberPage.getByRole("switch", { name: "Group taste" }).count()) === 0 &&
@@ -1332,6 +1394,14 @@ try {
   await openPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
     timeout: 10_000,
   });
+  const openTasteToggle = openPage.getByRole("button", { name: "Taste source" });
+  await openTasteToggle.waitFor({ timeout: 10_000 });
+  check(
+    "the open waiting room hides Players' taste behind a closed toggle",
+    (await openTasteToggle.getAttribute("aria-expanded")) === "false" &&
+      (await openPage.getByRole("switch", { name: "Players' taste" }).count()) === 0,
+  );
+  await openTasteToggle.click();
   const hostPlayersTaste = openPage.getByRole("switch", { name: "Players' taste" });
   await hostPlayersTaste.waitFor({ timeout: 10_000 });
   check(
@@ -1359,6 +1429,8 @@ try {
   await openGuestPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
     timeout: 10_000,
   });
+  await openGuestPage.getByRole("button", { name: "Taste source" }).click();
+  await openGuestPage.locator(".taste-switches.is-readonly").waitFor({ timeout: 10_000 });
   check(
     "a non-host in an open room sees Players' taste read-only",
     (await openGuestPage.getByRole("switch", { name: "Players' taste" }).count()) === 0 &&
@@ -1456,6 +1528,7 @@ try {
   await openPage.getByRole("heading", { name: "What should we watch?" }).waitFor({
     timeout: 10_000,
   });
+  await openPage.getByRole("button", { name: "Taste source" }).click();
   const restartedPlayersTaste = openPage.getByRole("switch", { name: "Players' taste" });
   await restartedPlayersTaste.waitFor({ timeout: 10_000 });
   const restartedStateResponse = await openContext.request.get(`${base}/api/lobby/${openLobbyId}/`);
